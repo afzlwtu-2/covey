@@ -44,6 +44,46 @@ object CoreRuntime {
         if (networkSensitive && !fallbackAllowed) cancel()
     }
 
+    /**
+     * Starts a long-lived CLI process (such as remote desktop attach) bound to
+     * the same approved network as one-shot commands: the selected Wi-Fi or
+     * Direct link for LAN, and the app-visible Tailscale VPN when present.
+     * The caller owns the process and its streams.
+     */
+    fun startStream(context: Context, arguments: List<String>): Process {
+        val binary = GoBinaryManager.resolve(context, "cli")
+        check(binary.canExecute()) { "Bundled Go core is unavailable for this ABI" }
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val cidrIndex = arguments.lastIndexOf("--lan-cidr")
+        val cidr = if (cidrIndex >= 0 && cidrIndex + 1 < arguments.size) arguments[cidrIndex + 1] else null
+        val transportIndex = arguments.lastIndexOf("--transport")
+        val transportMode = if (transportIndex >= 0 && transportIndex + 1 < arguments.size) arguments[transportIndex + 1] else "lan"
+        val selectedWifi = if (cidr != null && transportMode == "lan") {
+            cm.allNetworks.firstOrNull { network ->
+                val caps = cm.getNetworkCapabilities(network)
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    cm.getLinkProperties(network)?.linkAddresses?.any { "${it.address.hostAddress}/${it.prefixLength}" == cidr } == true
+            }
+        } else null
+        val directHandle = directNetworkProvider?.invoke()?.takeIf { cidr != null && it.second == cidr }?.first
+        val builder = ProcessBuilder(listOf(binary.path) + arguments).redirectErrorStream(false)
+        builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
+        (selectedWifi?.networkHandle?.toString() ?: directHandle)?.let {
+            builder.environment()["DEVICEBRIDGE_NETWORK_HANDLE"] = it
+        }
+        val vpn = cm.activeNetwork?.takeIf {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val tailnetIp = vpn?.let { cm.getLinkProperties(it) }?.linkAddresses
+            ?.map { it.address }?.filterIsInstance<java.net.Inet4Address>()
+            ?.firstOrNull { val b = it.address; b[0].toInt() == 100 && (b[1].toInt() and 0xff) in 64..127 }
+        if (vpn != null && tailnetIp != null) {
+            builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_HANDLE"] = vpn.networkHandle.toString()
+            builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_IP"] = tailnetIp.hostAddress.orEmpty()
+        }
+        return builder.start()
+    }
+
     fun execute(
         context: Context,
         arguments: List<String>,

@@ -1174,60 +1174,14 @@ class LocalCore implements CoreBridge {
     return args.isEmpty ? 'cli' : args.first;
   }
 
-  @override
-  Future<dynamic> run(List<String> arguments, {String? input}) async {
+  /// Starts a long-lived CLI process with full routing arguments (desktop).
+  Future<Process> startCliProcess(List<String> arguments) async =>
+      Process.start(_binary, await cliArguments(arguments), runInShell: false);
+
+  /// The full CLI argument list for [arguments]: state directory, approved
+  /// LAN interface and the transport saved for the target device.
+  Future<List<String>> cliArguments(List<String> arguments) async {
     final op = _cliOp(arguments);
-    final localSyncControl =
-        op == 'sync-local' &&
-        input != null &&
-        const {
-          'status',
-          'stop',
-        }.contains((jsonDecode(input) as Map)['operation']);
-    final parallelProbe =
-        const {
-          'sync-control',
-          'local-files',
-          'public-share',
-          'vault',
-        }.contains(op) ||
-        localSyncControl ||
-        (input == null &&
-            (const {
-                  'network-policy',
-                  'acl',
-                  'peer-tags',
-                  'acl-group',
-                  'peer-ssh-access',
-                  'peer-ssh-method',
-                  'ssh-hosts',
-                  'link-operation',
-                  'discover',
-                  'peers',
-                  'finish',
-                  'resolve',
-                  'roots',
-                  'peer-caps',
-                  'networks',
-                  'adb-devices',
-                  'share-inbox',
-                  'share-files',
-                  'action-inbox',
-                  'agent-actions',
-                  'guest-close',
-                  'guest-terminal-revoke',
-                }.contains(op) ||
-                op == 'sync-pairs' ||
-                op == 'sync-owner-stop' ||
-                (op == 'syncthing' && arguments.last == 'status') ||
-                (op == 'connection' && arguments.length == 2) ||
-                ((op == 'share-text-access' ||
-                        op == 'share-file-access' ||
-                        op == 'sync-control-access' ||
-                        op == 'sync-remote-access') &&
-                    arguments.length == 2) ||
-                ((op == 'tailnet' || op == 'wireguard') &&
-                    arguments.last == 'status')));
     final args = ['--state', _state];
     if (const {
       'hotspot',
@@ -1278,8 +1232,19 @@ class LocalCore implements CoreBridge {
       'pull',
       'pull-tar',
     };
-    if (deviceOperations.contains(arguments.first) && arguments.length > 1) {
-      final connection = await run(['connection', arguments[1]]) as Map;
+    final desktopPeer =
+        arguments.first == 'desktop' &&
+            arguments.length > 2 &&
+            const {'attach', 'connect', 'view'}.contains(arguments[1])
+        ? arguments[2]
+        : null;
+    final devicePeer =
+        desktopPeer ??
+        (deviceOperations.contains(arguments.first) && arguments.length > 1
+            ? arguments[1]
+            : null);
+    if (devicePeer != null) {
+      final connection = await run(['connection', devicePeer]) as Map;
       final transport = connection['transport'] as String? ?? 'lan';
       if (transport == 'tailnet') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
@@ -1325,6 +1290,65 @@ class LocalCore implements CoreBridge {
       }
     }
     args.addAll(arguments);
+    return args;
+  }
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    final op = _cliOp(arguments);
+    final localSyncControl =
+        op == 'sync-local' &&
+        input != null &&
+        const {
+          'status',
+          'stop',
+        }.contains((jsonDecode(input) as Map)['operation']);
+    final parallelProbe =
+        const {
+          'sync-control',
+          'local-files',
+          'public-share',
+          'vault',
+        }.contains(op) ||
+        localSyncControl ||
+        (input == null &&
+            (const {
+                  'network-policy',
+                  'acl',
+                  'peer-tags',
+                  'acl-group',
+                  'desktop-access',
+                  'peer-ssh-access',
+                  'peer-ssh-method',
+                  'ssh-hosts',
+                  'link-operation',
+                  'discover',
+                  'peers',
+                  'finish',
+                  'resolve',
+                  'roots',
+                  'peer-caps',
+                  'networks',
+                  'adb-devices',
+                  'share-inbox',
+                  'share-files',
+                  'action-inbox',
+                  'agent-actions',
+                  'guest-close',
+                  'guest-terminal-revoke',
+                }.contains(op) ||
+                op == 'sync-pairs' ||
+                op == 'sync-owner-stop' ||
+                (op == 'syncthing' && arguments.last == 'status') ||
+                (op == 'connection' && arguments.length == 2) ||
+                ((op == 'share-text-access' ||
+                        op == 'share-file-access' ||
+                        op == 'sync-control-access' ||
+                        op == 'sync-remote-access') &&
+                    arguments.length == 2) ||
+                ((op == 'tailnet' || op == 'wireguard') &&
+                    arguments.last == 'status')));
+    final args = await cliArguments(arguments);
     final transfer =
         const {
           'pull',

@@ -92,6 +92,8 @@ class MainActivity : FlutterActivity() {
         return mapOf("enabled" to enabled, "selected" to (current == id || current == full))
     }
     private val speechTyping by lazy { SpeechTyping(this) }
+    private var desktopViewer: DesktopViewer? = null
+    @Volatile private var desktopEvents: EventChannel.EventSink? = null
     private val appUpdates by lazy {
         AppUpdates(this, worker, { deviceSettings.verifyRootEnabled(forceRefresh = true) }, ::bundledChecksum)
     }
@@ -690,6 +692,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        desktopViewer?.stopAll()
         closeStatsRootSession()
         localTerminal.close()
         try { bellSoundPool?.release() } catch (_: Exception) {}
@@ -849,6 +852,13 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = speechTyping.observe(events)
             override fun onCancel(arguments: Any?) = speechTyping.observe(null)
         })
+        desktopViewer = DesktopViewer(applicationContext, engine.renderer) { event ->
+            runOnUiThread { desktopEvents?.success(event) }
+        }
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/desktop").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) { desktopEvents = events }
+            override fun onCancel(arguments: Any?) { desktopEvents = null }
+        })
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/termux_backup").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = termuxBackup.observeProgress(events)
             override fun onCancel(arguments: Any?) = termuxBackup.observeProgress(null)
@@ -861,6 +871,28 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
                     call.argument<String>("engine") ?: "system", call.argument<Boolean>("roman_urdu") == true))
                 "voiceKeyboardStatus" -> result.success(voiceKeyboardStatus())
+                "desktopStart" -> {
+                    val args = call.argument<List<String>>("args").orEmpty()
+                    val viewer = desktopViewer
+                    if (viewer == null || args.isEmpty()) {
+                        result.error("desktop_unavailable", "The remote desktop viewer is not ready.", null)
+                    } else worker.execute {
+                        try {
+                            val id = viewer.start(args)
+                            runOnUiThread { result.success(id) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("desktop_start_failed", e.message, null) }
+                        }
+                    }
+                }
+                "desktopSend" -> {
+                    desktopViewer?.send(call.argument<Number>("id")?.toLong() ?: -1, call.argument<String>("line").orEmpty())
+                    result.success(true)
+                }
+                "desktopStop" -> {
+                    desktopViewer?.stop(call.argument<Number>("id")?.toLong() ?: -1)
+                    result.success(true)
+                }
                 "voiceKeyboardEnable" -> worker.execute {
                     val enabled = permissionManager.runPrivileged("ime enable $packageName/.VoiceInputService")
                     runOnUiThread {

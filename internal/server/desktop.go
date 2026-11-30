@@ -6,6 +6,7 @@ import (
 	"devicebridge/internal/storage"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,7 +69,12 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remotedesk.StateDir = s.StateDir
-	backend, err := remotedesk.Pick(r.Header.Get("X-DeviceBridge-Desktop-Backend"))
+	name := r.Header.Get("X-DeviceBridge-Desktop-Backend")
+	if name == "" {
+		// A headless host or test agent can pin its backend.
+		name = os.Getenv("DEVICEBRIDGE_DESKTOP_BACKEND")
+	}
+	backend, err := remotedesk.Pick(name)
 	if err != nil {
 		failMessage(w, http.StatusServiceUnavailable, "desktop_unavailable", err.Error())
 		return

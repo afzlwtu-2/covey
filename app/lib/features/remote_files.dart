@@ -21,6 +21,7 @@ import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
 import 'acl_screen.dart';
+import 'remote_desktop.dart';
 
 class DeviceDetail extends StatefulWidget {
   const DeviceDetail({
@@ -105,6 +106,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   Map<String, dynamic> get _namedPeer => {...widget.peer, 'name': _deviceName};
   Map<String, dynamic> _sshAccess = {};
   Map<String, dynamic> _aclEval = {};
+  String? _desktopLevel;
   Map<String, dynamic> _linkOperation = {};
   String? _localLeaseStage;
   int? _localLeaseDeadlineMs;
@@ -164,6 +166,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       initialIndex: widget.openConnections ? 1 : 0,
     );
     final peerId = widget.peer['id'] as String;
+    unawaited(_loadDesktopLevel(peerId));
     final snap = _peerCache[widget.core]?[peerId];
     if (snap != null) {
       connectionCfg = snap.connectionCfg;
@@ -3958,6 +3961,56 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     }
   }
 
+  Future<void> _loadDesktopLevel(String peerId) async {
+    try {
+      final r = await widget.core.run(['desktop-access', peerId]) as Map;
+      if (mounted) setState(() => _desktopLevel = '${r['level']}');
+    } catch (_) {}
+  }
+
+  Future<void> _setDesktopLevel(String level) async {
+    final peerId = widget.peer['id'] as String;
+    try {
+      final r = await widget.core.run(['desktop-access', peerId, level]) as Map;
+      if (mounted) setState(() => _desktopLevel = '${r['level']}');
+      if (mounted && r['level'] != level) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Access rules decide this device\'s remote desktop access.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Widget _desktopAccessTile() => ListTile(
+    key: const ValueKey('device-desktop-access'),
+    contentPadding: EdgeInsets.zero,
+    leading: const Icon(Icons.screen_share_outlined),
+    title: const Text('Remote desktop access to this device'),
+    subtitle: Text(switch (_desktopLevel) {
+      'control' => '$_deviceName can see and control this screen.',
+      'view' => '$_deviceName can see this screen, without control.',
+      _ => '$_deviceName cannot see this screen.',
+    }),
+    trailing: DropdownButton<String>(
+      value: _desktopLevel ?? 'none',
+      onChanged: (v) => v == null ? null : _setDesktopLevel(v),
+      items: const [
+        DropdownMenuItem(value: 'none', child: Text('Off')),
+        DropdownMenuItem(value: 'view', child: Text('View')),
+        DropdownMenuItem(value: 'control', child: Text('Control')),
+      ],
+    ),
+  );
+
   Future<void> _openDeviceFiles() async {
     final os = peerCaps?['os'] ?? widget.peer['os'];
     final root =
@@ -4250,11 +4303,33 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   icon: const Icon(Icons.folder_open),
                   label: const Text('Files'),
                 ),
+                if ((peerCaps?['features'] as List? ?? const []).contains(
+                  remoteDesktopFeature,
+                ))
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('device-open-desktop'),
+                    onPressed: busy
+                        ? null
+                        : () => openRemoteDesktop(
+                            context,
+                            widget.core,
+                            peerId: widget.peer['id'] as String,
+                            name: _deviceName,
+                          ),
+                    icon: const Icon(Icons.desktop_windows_outlined),
+                    label: const Text('Remote desktop'),
+                  ),
                 if (needsTerminalSetup && !hasSsh)
-                  Text('On $_deviceName, open Networks → SSH to set up Terminal.'),
+                  Text(
+                    'On $_deviceName, open Networks → SSH to set up Terminal.',
+                  ),
               ],
             ),
           ),
+        if (!isRevoked &&
+            widget.peer['status'] == 'paired' &&
+            _desktopLevel != null)
+          _desktopAccessTile(),
         if (roots.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text('Folders', style: Theme.of(context).textTheme.titleMedium),
