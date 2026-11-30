@@ -211,3 +211,46 @@ func TestRemoteDesktopAttach(t *testing.T) {
 		t.Fatal("attach did not end after bye")
 	}
 }
+
+// TestRemoteDesktopAttachRender decodes in the CLI (Linux viewer path):
+// stdout carries frame notifications instead of video.
+func TestRemoteDesktopAttachRender(t *testing.T) {
+	fx := newDesktopFixture(t)
+	if err := fx.ss.SetDesktopAccess(fx.ctx, fx.cid.ID, storage.DesktopView); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.DialDesktop(fx.ctx, fx.cid, fx.cs, fx.prov, fx.cand, "test-pattern-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shm := filepath.Join(t.TempDir(), "view.shm")
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() {
+		_ = desktopAttach(conn, map[string]string{"--width": "640", "--height": "360", "--fps": "30", "--render": "shm:" + shm}, inR, outW)
+		outW.Close()
+	}()
+	out := remotedesk.NewSplitConn(outR, nil)
+	frames := 0
+	deadline := time.Now().Add(10 * time.Second)
+	for frames < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("no frame notifications")
+		}
+		kind, p, err := out.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == remotedesk.MsgVideo {
+			t.Fatal("raw video reached stdout in render mode")
+		}
+		if kind == msgFrame {
+			var f map[string]int
+			if json.Unmarshal(p, &f) != nil || f["width"] != 640 || f["height"] != 360 {
+				t.Fatalf("frame %s", p)
+			}
+			frames++
+		}
+	}
+	_, _ = io.WriteString(inW, `{"t":"bye"}`+"\n")
+}

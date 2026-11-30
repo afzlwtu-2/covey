@@ -73,31 +73,6 @@ Future<void> openRemoteDesktop(
   );
   if (settings == null || !context.mounted) return;
   DesktopViewSettings.last = settings;
-  if (Platform.isLinux && core is LocalCore) {
-    // Until the in-app Linux viewer lands, GStreamer shows the screen in its
-    // own window (view only).
-    try {
-      final p = await core.startCliProcess([
-        'desktop',
-        'view',
-        peerId,
-        if (settings.height > 0) ...['--height', '${settings.height}'],
-        '--fps',
-        '${settings.fps}',
-        '--kbps',
-        '${settings.maxKbps}',
-      ]);
-      unawaited(p.stdout.drain<void>());
-      unawaited(p.stderr.drain<void>());
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open the viewer: $e')),
-        );
-      }
-    }
-    return;
-  }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
@@ -223,8 +198,8 @@ class RemoteDesktopScreen extends StatefulWidget {
 }
 
 class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
-  static const _events = EventChannel('dev.devicebridge/desktop');
-  StreamSubscription<dynamic>? _sub;
+  final _link = _DesktopLink.create();
+  StreamSubscription<Map<String, dynamic>>? _sub;
   int? _texture;
   String? _error;
   String _phase = 'Connecting…';
@@ -254,8 +229,10 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   @override
   void initState() {
     super.initState();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    _sub = _events.receiveBroadcastStream().listen(_onEvent);
+    if (Platform.isAndroid) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+    _sub = _link.events.listen(_onEvent);
     unawaited(_start());
   }
 
@@ -267,7 +244,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
     }
     try {
       final s = widget.settings;
-      final args = await core.cliArguments([
+      final id = await _link.start(core, [
         'desktop',
         'attach',
         widget.peerId,
@@ -279,24 +256,16 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
         '--mode',
         s.mode,
       ]);
-      final id = await LocalCore.channel.invokeMethod<int>('desktopStart', {
-        'args': args,
-      });
-      if (!mounted) {
-        if (id != null) {
-          unawaited(LocalCore.channel.invokeMethod('desktopStop', {'id': id}));
-        }
-        return;
-      }
-      setState(() => _texture = id);
+      if (mounted) setState(() => _texture = id);
     } on PlatformException catch (e) {
       if (mounted) setState(() => _error = e.message ?? e.code);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
-  void _onEvent(dynamic raw) {
-    if (raw is! Map || raw['session'] != _texture || !mounted) return;
-    final e = Map<String, dynamic>.from(raw);
+  void _onEvent(Map<String, dynamic> e) {
+    if (!mounted) return;
     setState(() {
       switch (e['type']) {
         case 'hello':
@@ -340,13 +309,12 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
 
   @override
   void dispose() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (Platform.isAndroid) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     _holdTimer?.cancel();
     unawaited(_sub?.cancel());
-    final id = _texture;
-    if (id != null) {
-      unawaited(LocalCore.channel.invokeMethod('desktopStop', {'id': id}));
-    }
+    unawaited(_link.stop());
     _text.dispose();
     _textFocus.dispose();
     _keyFocus.dispose();
@@ -354,14 +322,8 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   }
 
   void _send(Map<String, Object?> input) {
-    final id = _texture;
-    if (id == null || !_control) return;
-    unawaited(
-      LocalCore.channel.invokeMethod('desktopSend', {
-        'id': id,
-        'line': jsonEncode({'t': 'input', ...input}),
-      }),
-    );
+    if (_texture == null || !_control) return;
+    _link.send({'t': 'input', ...input});
   }
 
   int _n(double v) => (v.clamp(0.0, 1.0) * 65535).round();
@@ -884,3 +846,184 @@ const Map<int, int> hidToEvdev = {
   0xe0: 29, 0xe1: 42, 0xe2: 56, 0xe3: 125, 0xe4: 97, 0xe5: 54, 0xe6: 100,
   0xe7: 126,
 };
+
+/// One viewer session: a native decoder texture plus the attach process.
+abstract class _DesktopLink {
+  /// Starts `desktop attach` with [args] and returns the texture to show.
+  Future<int> start(LocalCore core, List<String> args);
+  void send(Map<String, Object?> line);
+  Stream<Map<String, dynamic>> get events;
+  Future<void> stop();
+
+  static _DesktopLink create() =>
+      Platform.isLinux ? _LinuxDesktopLink() : _AndroidDesktopLink();
+}
+
+/// Android: Kotlin runs the CLI and decodes with MediaCodec.
+class _AndroidDesktopLink implements _DesktopLink {
+  static const _channel = EventChannel('dev.devicebridge/desktop');
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  StreamSubscription<dynamic>? _sub;
+  int? _id;
+
+  @override
+  Stream<Map<String, dynamic>> get events => _events.stream;
+
+  @override
+  Future<int> start(LocalCore core, List<String> args) async {
+    _sub = _channel.receiveBroadcastStream().listen((raw) {
+      if (raw is Map && raw['session'] == _id) {
+        _events.add(Map<String, dynamic>.from(raw));
+      }
+    });
+    final full = await core.cliArguments(args);
+    final id = await LocalCore.channel.invokeMethod<int>('desktopStart', {
+      'args': full,
+    });
+    _id = id;
+    return id!;
+  }
+
+  @override
+  void send(Map<String, Object?> line) {
+    final id = _id;
+    if (id == null) return;
+    unawaited(
+      LocalCore.channel.invokeMethod('desktopSend', {
+        'id': id,
+        'line': jsonEncode(line),
+      }),
+    );
+  }
+
+  @override
+  Future<void> stop() async {
+    final id = _id;
+    _id = null;
+    await _sub?.cancel();
+    await _events.close();
+    if (id != null) {
+      await LocalCore.channel.invokeMethod('desktopStop', {'id': id});
+    }
+  }
+}
+
+/// Linux: the CLI decodes into shared memory that the runner's texture
+/// maps; Dart only relays small frame notifications and input lines.
+class _LinuxDesktopLink implements _DesktopLink {
+  static const _channel = MethodChannel('dev.devicebridge/linux_desktop');
+  static int _next = 0;
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  Process? _process;
+  int? _texture;
+  String? _path;
+  final _stderr = StringBuffer();
+  int _w = 0, _h = 0;
+  bool _stopping = false;
+
+  @override
+  Stream<Map<String, dynamic>> get events => _events.stream;
+
+  @override
+  Future<int> start(LocalCore core, List<String> args) async {
+    final dir =
+        Platform.environment['XDG_RUNTIME_DIR'] ?? Directory.systemTemp.path;
+    _path = '$dir/devicebridge-desktop-$pid-${_next++}.shm';
+    final texture = await _channel.invokeMethod<int>('open', {'path': _path});
+    _texture = texture;
+    final p = await core.startCliProcess([...args, '--render', 'shm:$_path']);
+    _process = p;
+    p.stderr
+        .transform(utf8.decoder)
+        .listen((t) => _stderr.write(t), onError: (_) {});
+    _read(p.stdout);
+    unawaited(
+      p.exitCode.then((_) {
+        if (_stopping || _events.isClosed) return;
+        final log = _stderr.toString().trim();
+        if (log.isNotEmpty) _events.add({'type': 'log', 'text': log});
+        _events.add({'type': 'closed', 'reason': 'The session ended.'});
+      }),
+    );
+    return texture!;
+  }
+
+  void _read(Stream<List<int>> out) {
+    // Only small messages arrive here (video stays in shared memory).
+    final pending = <int>[];
+    out.listen((chunk) {
+      pending.addAll(chunk);
+      var at = 0;
+      while (pending.length - at >= 5) {
+        final len =
+            (pending[at + 1] << 24) |
+            (pending[at + 2] << 16) |
+            (pending[at + 3] << 8) |
+            pending[at + 4];
+        if (pending.length - at < 5 + len) break;
+        _message(pending[at], pending.sublist(at + 5, at + 5 + len));
+        at += 5 + len;
+      }
+      pending.removeRange(0, at);
+    });
+  }
+
+  void _message(int kind, List<int> payload) {
+    if (_events.isClosed) return;
+    Map<String, dynamic> json() =>
+        Map<String, dynamic>.from(jsonDecode(utf8.decode(payload)) as Map);
+    switch (kind) {
+      case 1:
+        _events.add({'type': 'hello', ...json()});
+      case 2:
+        _events.add({'type': 'config', ...json()});
+      case 64:
+        _events.add({'type': 'status', ...json()});
+      case 65:
+        final f = json();
+        final w = f['width'] as int? ?? 0, h = f['height'] as int? ?? 0;
+        if (w != _w || h != _h) {
+          _w = w;
+          _h = h;
+          _events.add({'type': 'size', 'width': w, 'height': h});
+        }
+        unawaited(_channel.invokeMethod('frame', {'id': _texture}));
+      case 10:
+        _events.add({'type': 'closed', 'reason': json()['reason']});
+    }
+  }
+
+  @override
+  void send(Map<String, Object?> line) {
+    try {
+      _process?.stdin.writeln(jsonEncode(line));
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> stop() async {
+    _stopping = true;
+    send({'t': 'bye'});
+    final p = _process;
+    if (p != null) {
+      await p.exitCode.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {
+          p.kill();
+          return -1;
+        },
+      );
+    }
+    final texture = _texture;
+    if (texture != null) {
+      await _channel.invokeMethod('close', {'id': texture});
+    }
+    final path = _path;
+    if (path != null) {
+      try {
+        File(path).deleteSync();
+      } catch (_) {}
+    }
+    await _events.close();
+  }
+}

@@ -756,6 +756,41 @@ class _BridgeHomeState extends State<BridgeHome> {
     await refreshPeers();
   }
 
+  /// Desktop and tablet windows use a side rail instead of a bottom bar.
+  bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
+
+  void _selectTab(int v) {
+    const names = ['Home', 'Devices', 'Share'];
+    DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
+    setState(() => tab = v);
+    if (v == 1) unawaited(_refreshLanCandidates());
+  }
+
+  Widget _navigationRail() => NavigationRail(
+    key: const ValueKey('main-navigation-rail'),
+    selectedIndex: tab.clamp(0, 2),
+    onDestinationSelected: _selectTab,
+    labelType: NavigationRailLabelType.all,
+    groupAlignment: -0.85,
+    destinations: [
+      for (final (icon, selected, label) in const [
+        (Icons.home_outlined, Icons.home, 'Home'),
+        (Icons.devices_outlined, Icons.devices, 'Devices'),
+        (Icons.send_outlined, Icons.send, 'Share'),
+      ])
+        NavigationRailDestination(
+          icon: Icon(icon),
+          selectedIcon: amoledNavIcon(
+            context,
+            selected,
+            widget.appearance,
+            config: widget.amoledConfig,
+          ),
+          label: Text(label),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_terminalOpen,
@@ -991,115 +1026,121 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ),
               ],
       ),
-      body: SafeArea(
-        top: true,
-        bottom: _terminalOpen,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
-            child: Column(
-              children: [
-                if (busy) const LinearProgressIndicator(),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: MaterialBanner(
-                      content: SelectableText(error!),
-                      actions: [
-                        TextButton(
-                          onPressed: () => setState(() => error = null),
-                          child: const Text('Dismiss'),
-                        ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
+      body: Row(
+        children: [
+          if (_wideLayout && !_terminalOpen) ...[
+            _navigationRail(),
+            const VerticalDivider(width: 1),
+          ],
+          Expanded(
+            child: SafeArea(
+              top: true,
+              bottom: _terminalOpen,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  child: Column(
                     children: [
-                      if (!_terminalOpen)
-                        switch (tab) {
-                          0 => home(),
-                          1 => devices(),
-                          _ => QuickShare(
-                            core: widget.core,
-                            peers: peers,
-                            sharedDraft: _sharedDraft,
-                            onDraftAccepted: (draft) {
-                              if (mounted && identical(_sharedDraft, draft)) {
-                                setState(() => _sharedDraft = null);
-                              }
-                            },
-                          ),
-                        },
-                      if (_terminalVisited || _terminalOpen)
-                        Offstage(
-                          offstage: !_terminalOpen,
-                          child: TickerMode(
-                            enabled: _terminalOpen,
-                            child: LocalTerminalScreen(
-                              key: _terminalKey,
-                              core: widget.core,
-                              appearance: widget.appearance,
-                              amoledConfig: widget.amoledConfig,
-                              isActive: _terminalOpen,
-                              onSessionChanged: (name) {
-                                if (mounted && name != _terminalPeerName) {
-                                  setState(() => _terminalPeerName = name);
-                                }
-                              },
-                              onConfigChanged: (cfg) {
-                                if (mounted) {
-                                  setState(() => _terminalConfig = cfg);
-                                }
-                              },
-                              onStatsChanged: (stats) {
-                                if (mounted) {
-                                  setState(() => _terminalStats = stats);
-                                }
-                              },
-                              onOpenAppSettings: () async {
-                                await Navigator.push(
-                                  context,
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        SettingsScreen(core: widget.core),
-                                  ),
-                                );
-                                await _terminalKey.currentState
-                                    ?.refreshStatsNow();
-                              },
-                              onTerminalExited: () {
-                                if (!mounted) return;
-                                setState(() {
-                                  _terminalOpen = false;
-                                  _terminalVisited = false;
-                                });
-                              },
-                            ),
+                      if (busy) const LinearProgressIndicator(),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: MaterialBanner(
+                            content: SelectableText(error!),
+                            actions: [
+                              TextButton(
+                                onPressed: () => setState(() => error = null),
+                                child: const Text('Dismiss'),
+                              ),
+                            ],
                           ),
                         ),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (!_terminalOpen)
+                              switch (tab) {
+                                0 => home(),
+                                1 => devices(),
+                                _ => QuickShare(
+                                  core: widget.core,
+                                  peers: peers,
+                                  sharedDraft: _sharedDraft,
+                                  onDraftAccepted: (draft) {
+                                    if (mounted &&
+                                        identical(_sharedDraft, draft)) {
+                                      setState(() => _sharedDraft = null);
+                                    }
+                                  },
+                                ),
+                              },
+                            if (_terminalVisited || _terminalOpen)
+                              Offstage(
+                                offstage: !_terminalOpen,
+                                child: TickerMode(
+                                  enabled: _terminalOpen,
+                                  child: LocalTerminalScreen(
+                                    key: _terminalKey,
+                                    core: widget.core,
+                                    appearance: widget.appearance,
+                                    amoledConfig: widget.amoledConfig,
+                                    isActive: _terminalOpen,
+                                    onSessionChanged: (name) {
+                                      if (mounted &&
+                                          name != _terminalPeerName) {
+                                        setState(
+                                          () => _terminalPeerName = name,
+                                        );
+                                      }
+                                    },
+                                    onConfigChanged: (cfg) {
+                                      if (mounted) {
+                                        setState(() => _terminalConfig = cfg);
+                                      }
+                                    },
+                                    onStatsChanged: (stats) {
+                                      if (mounted) {
+                                        setState(() => _terminalStats = stats);
+                                      }
+                                    },
+                                    onOpenAppSettings: () async {
+                                      await Navigator.push(
+                                        context,
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              SettingsScreen(core: widget.core),
+                                        ),
+                                      );
+                                      await _terminalKey.currentState
+                                          ?.refreshStatsNow();
+                                    },
+                                    onTerminalExited: () {
+                                      if (!mounted) return;
+                                      setState(() {
+                                        _terminalOpen = false;
+                                        _terminalVisited = false;
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
-      bottomNavigationBar: _terminalOpen
+      bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
               selectedIndex: tab.clamp(0, 2),
-              onDestinationSelected: (v) {
-                const names = ['Home', 'Devices', 'Share'];
-                DebugTrace.logScreen(
-                  'Tab',
-                  names[v.clamp(0, names.length - 1)],
-                );
-                setState(() => tab = v);
-                if (v == 1) unawaited(_refreshLanCandidates());
-              },
+              onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
                   icon: const Icon(Icons.home_outlined),

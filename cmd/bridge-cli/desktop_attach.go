@@ -12,8 +12,20 @@ import (
 	"time"
 )
 
-// MsgStatus is written only on the attach stdout: viewer statistics.
-const msgStatus byte = 64
+// Messages written only on the attach stdout.
+const (
+	msgStatus byte = 64 // viewer statistics
+	msgFrame  byte = 65 // a decoded frame is ready in shared memory
+)
+
+// frameRenderer decodes video in this process (Linux desktop viewer), so
+// only small frame notifications reach the app.
+type frameRenderer interface {
+	Push([]byte) error
+	Frames() <-chan [3]uint32
+	Err() error
+	Close()
+}
 
 // attachLine is one JSON command from the app on stdin.
 type attachLine struct {
@@ -69,6 +81,21 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 	if err := c.ReadJSON(remotedesk.MsgHello, &hello); err != nil {
 		_ = out.WriteJSON(remotedesk.MsgBye, remotedesk.Bye{Reason: err.Error()})
 		return err
+	}
+	var render frameRenderer
+	if spec := opts["--render"]; spec != "" {
+		r, err := newFrameRenderer(spec)
+		if err != nil {
+			_ = out.WriteJSON(remotedesk.MsgBye, remotedesk.Bye{Reason: err.Error()})
+			return err
+		}
+		defer r.Close()
+		render = r
+		go func() {
+			for f := range r.Frames() {
+				_ = out.WriteJSON(msgFrame, map[string]uint32{"seq": f[0], "width": f[1], "height": f[2]})
+			}
+		}()
 	}
 	if err := c.ReadJSON(remotedesk.MsgConfig, &cfg); err != nil {
 		return err
@@ -173,6 +200,16 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 		case remotedesk.MsgVideo:
 			received.Add(int64(len(p) - 9))
 			frames.Add(1)
+			if render != nil {
+				f, err := remotedesk.DecodeVideo(p)
+				if err != nil {
+					return err
+				}
+				if err := render.Push(f.Data); err != nil {
+					_ = c.Write(remotedesk.MsgKeyframe, nil)
+				}
+				continue
+			}
 			if err := out.Write(remotedesk.MsgVideo, p); err != nil {
 				return err // the app went away
 			}

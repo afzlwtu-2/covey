@@ -415,3 +415,18 @@ func isKeyframe(au []byte) bool {
 		}
 	}
 }
+
+// dlopen loads an already-installed shared library (cached by the loader).
+func dlopen(name string) (uintptr, error) {
+	return purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+}
+
+// register binds fn to symbol name, failing instead of panicking when the
+// installed GStreamer lacks it.
+func register(fn any, lib uintptr, name string) error {
+	if _, err := purego.Dlsym(lib, name); err != nil {
+		return fmt.Errorf("GStreamer symbol %s is missing", name)
+	}
+	purego.RegisterLibFunc(fn, lib, name)
+	return nil
+}
