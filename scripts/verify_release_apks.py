@@ -61,9 +61,16 @@ def main():
     parser.add_argument("version")
     parser.add_argument("version_code")
     parser.add_argument("build_tools", type=Path)
+    parser.add_argument("--only", nargs="+", metavar="VARIANT",
+                        help="verify only these APK variants (for parallel builds)")
     args = parser.parse_args()
     variants = {name: {name} for name in ABIS}
     variants["universal"] = set(ABIS)
+    if args.only:
+        unknown = set(args.only) - set(variants)
+        if unknown:
+            parser.error(f"unknown variants: {sorted(unknown)}")
+        variants = {name: variants[name] for name in args.only}
     for name, abis in variants.items():
         apk = args.directory / f"devicebridge-android-{name}.apk"
         verify_apk(apk, abis, args.version, args.version_code, args.build_tools)

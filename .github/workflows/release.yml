@@ -186,14 +186,45 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Stage and upload Linux x86_64 SSH bootstrap assets
-        if: matrix.arch == 'amd64'
+
+  # Only the Linux binaries the APKs embed for SSH setup. Runs beside the
+  # Android cores so the APK builds need not wait for the Linux desktop app.
+  linux-ssh-assets:
+    needs: version
+    name: Linux SSH assets (x86_64)
+    runs-on: ubuntu-latest
+    env:
+      DEVICEBRIDGE_BUILD_TARGET: linux
+      DEVICEBRIDGE_SKIP_ANDROID_ASSETS: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spikes/tsnet/go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            spikes/tsnet/go.sum
+            spikes/wireguard/go.sum
+
+      - name: Install xxhash
+        run: sudo apt-get update && sudo apt-get install -y xxhash
+
+      - name: Build Linux agent, CLI and Syncthing engine
+        run: |
+          mkdir -p artifacts/linux
+          bash scripts/build_syncthing.sh
+          bash scripts/prepare_bundled_bins.sh
+
+      - name: Stage Linux x86_64 SSH bootstrap assets
         run: |
           mkdir -p overlay-linux/app/assets/bin
           cp app/assets/bin/linux-x86_64-*.gzbin overlay-linux/app/assets/bin/
+          ls -l overlay-linux/app/assets/bin
+          test -s overlay-linux/app/assets/bin/linux-x86_64-bridge-sync.gzbin
 
       - name: Upload Linux x86_64 SSH bootstrap assets
-        if: matrix.arch == 'amd64'
         uses: actions/upload-artifact@v4
         with:
           name: overlay-linux-x86_64
@@ -298,8 +329,26 @@ jobs:
           compression-level: 0
 
   build-android-apk:
-    name: Android APKs (all ABIs + universal)
-    needs: [version, build-android-native, build-linux]
+    name: Android APK (${{ matrix.variant }})
+    needs: [version, build-android-native, linux-ssh-assets]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # The arm64 split carries no second copy of the arm64 SSH binaries;
+          # the other APKs bundle them for setting up arm64 phones.
+          - variant: arm64
+            targets: android-arm64
+            split: true
+            outputs: arm64-v8a
+          - variant: arm-x86_64
+            targets: android-arm,android-x64
+            split: true
+            outputs: armeabi-v7a x86_64
+          - variant: universal
+            targets: ''
+            split: false
+            outputs: universal
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -308,13 +357,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            app/android/*.gradle*
+            app/android/app/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Install Android SDK components
         run: |
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           sdkm="$(find "$sdk_root/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           test -x "$sdkm"
           yes | "$sdkm" --licenses >/dev/null || true
@@ -332,6 +385,13 @@ jobs:
           pattern: overlay-*
           merge-multiple: true
           path: .
+
+      - name: Download ARM64 SSH assets for other Android devices
+        if: matrix.variant != 'arm64'
+        uses: actions/download-artifact@v4
+        with:
+          name: bootstrap-android-arm64
+          path: app/assets/bin
 
       - name: Include native dependency notices
         run: |
@@ -355,55 +415,47 @@ jobs:
           chmod 600 "$ks_path"
           echo "ANDROID_KEYSTORE_PATH=$ks_path" >> "$GITHUB_ENV"
 
-      - name: Build ARM64 release APK
+      - name: Build release APK
         working-directory: app
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SPLIT: ${{ matrix.split }}
+          TARGETS: ${{ matrix.targets }}
+          OUTPUTS: ${{ matrix.outputs }}
         run: |
-          # Let Flutter regenerate the plugin registrant in release mode.
-          flutter build apk --release --split-per-abi --target-platform android-arm64
+          # Flutter regenerates the plugin registrant in release mode.
           mkdir -p ../dist
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../dist/devicebridge-android-arm64-v8a.apk
-
-      - name: Download ARM64 SSH assets for other Android devices
-        uses: actions/download-artifact@v4
-        with:
-          name: bootstrap-android-arm64
-          path: app/assets/bin
-
-      - name: Build the remaining split APKs and the universal APK
-        working-directory: app
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-x64
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../dist/devicebridge-android-armeabi-v7a.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../dist/devicebridge-android-x86_64.apk
-          flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../dist/devicebridge-android-universal.apk
+          if [[ "$SPLIT" == "true" ]]; then
+            flutter build apk --release --split-per-abi --target-platform "$TARGETS"
+            for abi in $OUTPUTS; do
+              cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "../dist/devicebridge-android-$abi.apk"
+            done
+          else
+            flutter build apk --release
+            cp build/app/outputs/flutter-apk/app-release.apk ../dist/devicebridge-android-universal.apk
+          fi
 
       - name: Verify APK contents, version, and signer
         env:
           VERSION_NAME: ${{ needs.version.outputs.name }}
           VERSION_CODE: ${{ needs.version.outputs.code }}
+          OUTPUTS: ${{ matrix.outputs }}
         run: |
-          python3 scripts/verify_release_apks.py dist "$VERSION_NAME" "$VERSION_CODE" "$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          python3 scripts/verify_release_apks.py dist "$VERSION_NAME" "$VERSION_CODE" "$ANDROID_SDK_ROOT/build-tools/36.0.0" --only $OUTPUTS
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: dist-android-apks
+          name: dist-android-apk-${{ matrix.variant }}
           path: dist/*.apk
           if-no-files-found: error
           compression-level: 0
 
   release:
     name: Publish Release & Checksums
-    needs: [version, checks, build-linux, build-android-native, build-android-apk]
+    needs: [version, checks, build-linux, build-android-native, linux-ssh-assets, build-android-apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
