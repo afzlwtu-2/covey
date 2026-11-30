@@ -22,6 +22,7 @@ import 'features/amoled_editor.dart';
 import 'features/matte_editor.dart';
 import 'features/settings_screen.dart';
 import 'features/app_updates.dart';
+import 'features/changelog.dart';
 import 'features/acl_screen.dart';
 import 'features/phone_files.dart';
 import 'features/permission_wizard.dart';
@@ -161,7 +162,8 @@ class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
         matteItems: matteItems,
         amoledConfig: amoledConfig,
         child: TerminalWorkspaceScope(
-          openRemote: (target) => _homeKey.currentState?._openRemoteTerminal(target),
+          openRemote: (target) =>
+              _homeKey.currentState?._openRemoteTerminal(target),
           child: child ?? const SizedBox.shrink(),
         ),
       ),
@@ -270,11 +272,25 @@ class _BridgeHomeState extends State<BridgeHome> {
     }
     unawaited(initialize());
     if (widget.core case final LocalCore local) {
-      if (Platform.isAndroid) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(AppUpdates.check(context));
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        String? installed;
+        if (Platform.isAndroid) {
+          try {
+            installed = (await AppUpdates.version())?.split(' ').first;
+          } on PlatformException {
+            installed = null;
+          }
+        }
+        if (!mounted) return;
+        await WhatsNew.showIfUpdated(
+          context,
+          widget.core,
+          installedVersion: installed,
+        );
+        if (mounted && Platform.isAndroid) {
+          unawaited(AppUpdates.check(context));
+        }
+      });
       _sharedDraftEvents = local.sharedDraftEvents.listen(
         (_) async {
           final draft = await local.takeSharedDraft();
@@ -859,7 +875,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                         builder: (_) => SettingsScreen(core: widget.core),
                       ),
                     );
-                    if (mounted && Platform.isAndroid && widget.core is LocalCore) {
+                    if (mounted &&
+                        Platform.isAndroid &&
+                        widget.core is LocalCore) {
                       unawaited(_refreshPermissions(autoGrant: false));
                     }
                   },
@@ -1481,8 +1499,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             ),
           ],
           selected: {_devicesTab},
-          onSelectionChanged: (sel) =>
-              setState(() => _devicesTab = sel.first),
+          onSelectionChanged: (sel) => setState(() => _devicesTab = sel.first),
         ),
         const SizedBox(height: 20),
         if (_devicesTab == 0) ...[
@@ -1515,9 +1532,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ),
                 subtitle: Text('${entry.value['endpoint']} · Unpaired'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: busy
-                    ? null
-                    : () => _pairNearby(entry.key, entry.value),
+                onTap: busy ? null : () => _pairNearby(entry.key, entry.value),
               ),
           ],
           if (revokedPeers.isNotEmpty) ...[

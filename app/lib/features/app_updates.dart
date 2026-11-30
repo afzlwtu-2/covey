@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'changelog.dart';
 
 class AppUpdates {
   static bool _checking = false;
@@ -22,12 +23,15 @@ class AppUpdates {
       );
       if (!context.mounted) return null;
       if (release == null) return manual ? 'DeviceBridge is up to date.' : null;
+      final notes = await _notes(release);
+      if (!context.mounted) return null;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _UpdateDialog(
           version: release['version'] as String,
           bytes: release['bytes'] as int,
+          notes: notes,
         ),
       );
       return null;
@@ -38,13 +42,35 @@ class AppUpdates {
       _checking = false;
     }
   }
+
+  /// Changelog sections newer than the installed version, up to the offer.
+  static Future<List<ChangelogRelease>> _notes(Map release) async {
+    final text = release['changelog'];
+    if (text is! String) return const [];
+    String? installed;
+    try {
+      installed = (await version())?.split(' ').first;
+    } on PlatformException {
+      installed = null;
+    }
+    return Changelog.between(
+      Changelog.parse(text),
+      after: installed,
+      upTo: release['version'] as String,
+    );
+  }
 }
 
 class _UpdateDialog extends StatefulWidget {
-  const _UpdateDialog({required this.version, required this.bytes});
+  const _UpdateDialog({
+    required this.version,
+    required this.bytes,
+    this.notes = const [],
+  });
 
   final String version;
   final int bytes;
+  final List<ChangelogRelease> notes;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -95,7 +121,26 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   LinearProgressIndicator(),
                 ],
               )
-            : Text(_message ?? 'Download and install the $size MiB update?'),
+            : _message != null || widget.notes.isEmpty
+            ? Text(_message ?? 'Download and install the $size MiB update?')
+            : SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Download and install the $size MiB update?'),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      key: const ValueKey('update-release-notes'),
+                      child: ChangelogView(
+                        releases: widget.notes,
+                        shrink: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
         actions: [
           if (!_installing)
             TextButton(

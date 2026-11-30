@@ -7,6 +7,7 @@ import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import 'acl_screen.dart';
 import 'app_updates.dart';
+import 'changelog.dart';
 import 'debug_log_screen.dart';
 import 'permission_wizard.dart';
 import 'termux_backup_dialog.dart';
@@ -581,6 +582,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                         await load();
                       }
                     },
+                  ),
+                  ListTile(
+                    key: const ValueKey('whats-new'),
+                    leading: const Icon(Icons.new_releases_outlined),
+                    title: const Text('What’s new'),
+                    subtitle: const Text(
+                      'Changes in each DeviceBridge release',
+                    ),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ChangelogScreen(),
+                      ),
+                    ),
                   ),
                   ListTile(
                     key: const ValueKey('check-app-update'),

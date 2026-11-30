@@ -26,7 +26,7 @@ internal class AppUpdates(
     private val rootEnabled: () -> Boolean,
     private val checksum: (InputStream) -> String,
 ) {
-    private data class Release(val version: String, val apkName: String, val size: Long, val xxh64: String)
+    private data class Release(val version: String, val apkName: String, val size: Long, val xxh64: String, val changelog: String?)
 
     private data class Install(val apk: File, val reply: MethodChannel.Result)
 
@@ -50,7 +50,7 @@ internal class AppUpdates(
                 val release = latestRelease(installedPackage().versionName.orEmpty())
                 activity.runOnUiThread {
                     offered = release
-                    reply.success(release?.let { mapOf("version" to it.version, "bytes" to it.size) })
+                    reply.success(release?.let { mapOf("version" to it.version, "bytes" to it.size, "changelog" to it.changelog) })
                 }
             } catch (error: Exception) {
                 activity.runOnUiThread { reply.error("update_check_failed", error.message, null) }
@@ -124,8 +124,17 @@ internal class AppUpdates(
             ?: error("GitHub has no compatible APK for this release.")
         val size = fetchAsset(asset(version, apk), "HEAD") { it.contentLengthLong }
         check(size in 1L..MAX_APK_BYTES) { "GitHub returned an invalid APK size." }
-        return Release(version, apk, size, assets.getValue(apk))
+        return Release(version, apk, size, assets.getValue(apk), releaseNotes(version))
     }
+
+    // Notes are optional: an unreachable or missing changelog never blocks an update.
+    private fun releaseNotes(version: String): String? = runCatching {
+        fetchAsset(URI("https://raw.githubusercontent.com/$REPO/v$version/app/assets/CHANGELOG.md"), "GET") { connection ->
+            val data = ByteArrayOutputStream()
+            connection.inputStream.use { copyBounded(it, data, CHANGELOG_LIMIT) }
+            data.toString(Charsets.UTF_8.name())
+        }
+    }.getOrNull()
 
     private fun versionParts(value: String): List<Int>? {
         if (!STABLE_VERSION.matches(value)) return null
@@ -284,9 +293,10 @@ internal class AppUpdates(
         private const val INSTALL_PERMISSION = 410
         private const val INSTALL_APK = 411
         private const val CHECKSUM_LIMIT = 128L * 1024
+        private const val CHANGELOG_LIMIT = 256L * 1024
         private const val MAX_APK_BYTES = 1024L * 1024 * 1024
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
-        private val DOWNLOAD_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+        private val DOWNLOAD_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "raw.githubusercontent.com")
         private val STABLE_VERSION = Regex("(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})")
         private val CHECKSUM_LINE = Regex("([0-9a-fA-F]{16}) [ *](\\S+)")
     }

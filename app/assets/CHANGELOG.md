@@ -1,0 +1,49 @@
+# DeviceBridge changelog
+
+Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
+these notes after an update and when a newer release is offered.
+
+## 1.0.10
+
+- Share any file or folder with devices that are not paired, over a web link with a QR code or over FTP. Shares are read-only, can have a password and an expiry, and accept only local, private and Tailscale networks by default.
+- Encrypted vaults: create as many as you like, keep them in a cloud-synced folder and open them with Cryptomator-compatible apps. Add files from Files, preview, export, rename and delete inside a vault.
+- Gallery grid view in Files and vaults, with built-in photo, video, audio and PDF viewers. Vault videos play directly without decrypting the whole file first.
+- New matte app icon with an Android themed-icon layer.
+- See what changed after each update, and read the release notes before installing one.
+
+## 1.0.9
+
+- Pair Android agents through a saved SSH account and keep their identity.
+- Compact `db1-` invitation codes for QR and clipboard pairing.
+- Saved SSH devices open as named tmux tabs in the shared Terminal, which keeps running in the background.
+
+## 1.0.8
+
+- Simpler Add Device flow: scan or enter an invitation, show your invitation, or add an Agent, Agent via SSH or SSH-only device.
+- Tailscale device picker for SSH setup, and sudo or root-assisted Linux agent setup with an unprivileged service.
+- Terminal paths refresh after app or core updates.
+
+## 1.0.7
+
+- Nearby devices can pair over Tailscale after their DeviceBridge key and Tailscale tags are verified.
+
+## 1.0.6
+
+- Reinstall or uninstall a Linux agent from its saved SSH device.
+- Hardened device connections, Linux SSH deployment and Terminal setup.
+- Terminal backups keep hidden and `.env` files and skip generated build caches.
+
+## 1.0.5
+
+- Live progress while the Terminal sets itself up for the first time.
+- Portrait-friendly fastfetch and selective Terminal Home backups.
+
+## 1.0.4
+
+- Fixed a terminal resize race on 64-bit ARM.
+
+## 1.0.3
+
+- Devices split into Direct and SSH tabs, with an on-demand Tailscale SSH picker.
+- Upgrade a saved SSH device to a full DeviceBridge agent.
+- Permissions wizard and automatic Terminal setup on first install.
