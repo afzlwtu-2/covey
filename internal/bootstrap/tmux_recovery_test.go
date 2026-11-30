@@ -87,3 +87,45 @@ func TestRecoverUnresponsiveTmuxRestartsFrozenServer(t *testing.T) {
 		t.Fatal("fresh server unresponsive")
 	}
 }
+
+func TestStableTermuxAdapterSurvivesNativeDirChanges(t *testing.T) {
+	root := t.TempDir()
+	termRoot := filepath.Join(root, "terminal")
+	oldLib := filepath.Join(root, "app-old", "lib")
+	newLib := filepath.Join(root, "app-new", "lib")
+	for _, d := range []string{oldLib, newLib} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(oldLib, "libdb_termux_adapt.so"), []byte("v1"), 0o755)
+	stable := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libdb_termux_adapt.so"))
+	if stable != filepath.Join(termRoot, "lib", "libdb_termux_adapt.so") {
+		t.Fatalf("stable path %s", stable)
+	}
+	before, _ := os.Stat(stable)
+	if got := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libdb_termux_adapt.so")); got != stable {
+		t.Fatal(got)
+	}
+	if after, _ := os.Stat(stable); !os.SameFile(before, after) {
+		t.Fatal("unchanged adapter was rewritten")
+	}
+	// An app update moves the native directory and ships a new adapter.
+	os.RemoveAll(oldLib)
+	os.WriteFile(filepath.Join(newLib, "libdb_termux_adapt.so"), []byte("v2"), 0o755)
+	if got := stableTermuxAdapter(termRoot, filepath.Join(newLib, "libdb_termux_adapt.so")); got != stable {
+		t.Fatal(got)
+	}
+	if data, _ := os.ReadFile(stable); string(data) != "v2" {
+		t.Fatalf("adapter not refreshed: %q", data)
+	}
+	if info, _ := os.Stat(stable); info.Mode().Perm()&0o111 == 0 {
+		t.Fatal("adapter not executable")
+	}
+	if got := stableTermuxAdapter(termRoot, stable); got != stable {
+		t.Fatal("stable source not kept")
+	}
+	if got := stableTermuxAdapter(termRoot, filepath.Join(root, "missing.so")); got != filepath.Join(root, "missing.so") {
+		t.Fatal("missing source should fall back to itself")
+	}
+}

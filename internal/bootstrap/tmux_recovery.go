@@ -112,3 +112,25 @@ func envValue(env []string, key string) string {
 	}
 	return ""
 }
+
+// refreshTmuxServerEnvironment updates a running server's global environment
+// after an app update, so new windows and panes get the current adapter and
+// CLI paths. It does nothing when no server is running.
+func refreshTmuxServerEnvironment(tmuxBin string, tmuxArgs, env []string, dir string) {
+	for _, key := range []string{"LD_PRELOAD", "DB_TERMUX_ADAPT_SO", "LD_LIBRARY_PATH", "DEVICEBRIDGE_CLI", "PATH"} {
+		value := envValue(env, key)
+		if value == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), tmuxProbeTimeout)
+		cmd := exec.CommandContext(ctx, tmuxBin, append(append([]string{}, tmuxArgs...), "set-environment", "-g", key, value)...)
+		cmd.Env, cmd.Dir = env, dir
+		cmd.WaitDelay = time.Second
+		err := cmd.Run()
+		cancel()
+		if err != nil {
+			// No server (or it refused): nothing else to refresh.
+			return
+		}
+	}
+}

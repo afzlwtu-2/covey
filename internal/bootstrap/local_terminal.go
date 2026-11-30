@@ -182,6 +182,9 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 			break
 		}
 	}
+	if adaptSo != "" {
+		adaptSo = stableTermuxAdapter(termRoot, adaptSo)
+	}
 	return termuxAdaptContext{
 		AppRoot:  appRoot,
 		AppPkg:   appPkg,
@@ -191,6 +194,40 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 		CacheDir: cacheDir,
 		AdaptSo:  adaptSo,
 	}
+}
+
+// stableTermuxAdapter copies the LD_PRELOAD adapter from the APK's native
+// library directory, whose path changes on every app update, to a fixed path
+// in the app's files. Shells and tmux servers that outlive an update keep a
+// path that still exists. The copy is replaced atomically, so running
+// processes keep their mapped version. On failure the source path is used.
+func stableTermuxAdapter(termRoot, source string) string {
+	dir := filepath.Join(termRoot, "lib")
+	stable := filepath.Join(dir, "libdb_termux_adapt.so")
+	if filepath.Clean(source) == stable {
+		return stable
+	}
+	want, err := os.ReadFile(source)
+	if err != nil || len(want) == 0 {
+		return source
+	}
+	if have, err := os.ReadFile(stable); err == nil && bytes.Equal(have, want) {
+		return stable
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return source
+	}
+	tmp, err := os.CreateTemp(dir, ".libdb_termux_adapt-*.so")
+	if err != nil {
+		return source
+	}
+	defer os.Remove(tmp.Name())
+	_, werr := tmp.Write(want)
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o755) != nil || os.Rename(tmp.Name(), stable) != nil {
+		return source
+	}
+	return stable
 }
 
 func parseConfiguredSentinel(path string) (prefix, home, cacheDir, pkg, cli string, ok bool) {
@@ -1780,6 +1817,7 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 	recovered := false
 	if runtime.GOOS == "android" && request.Remote == nil && filepath.Base(shellPath) == "tmux" {
 		recovered = recoverUnresponsiveTmux(shellPath, shellArgs[:2], env, homeDir, envValue(env, "TMUX_TMPDIR"))
+		refreshTmuxServerEnvironment(shellPath, shellArgs[:2], env, homeDir)
 	}
 	if request.Remote != nil {
 		shellPath, shellArgs, err = remoteTerminalCommand(ctx, stateDir, homeDir, env, *request.Remote)
