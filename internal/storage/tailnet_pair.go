@@ -86,7 +86,7 @@ func evaluatePeerPolicy(policy ACLPolicy, peer string, tags []string, resource s
 		return evaluateRuleSet(policy, peer, tags, resource)
 	}
 	if policy.Enabled {
-		decision := evaluateRuleSet(policy, peer, append(tags, trustedTailnetTag), resource)
+		decision := evaluateRuleSet(policy, peer, slices.Concat(tags, []string{trustedTailnetTag}), resource)
 		if decision.MatchedRule != "" {
 			return decision
 		}

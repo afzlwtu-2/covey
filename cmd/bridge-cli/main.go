@@ -1058,6 +1058,8 @@ func run() error {
 		return peerTagsCommand(s, a)
 	case "acl-group":
 		return aclGroupCommand(s, a)
+	case "desktop-access":
+		return desktopAccessCommand(s, a)
 	case "ssh-probe":
 		var pos []string
 		probeTransport := ""

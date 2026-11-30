@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
@@ -39,6 +40,8 @@ var AllACLResources = []string{
 	"termux",
 	"actions",
 	"link",
+	"desktop:view",
+	"desktop:control",
 }
 
 type ACLRule struct {
@@ -169,7 +172,8 @@ func normalizeACLSource(raw string) (string, error) {
 func normalizeACLDest(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	switch d {
-	case "*", "files", "files:browse", "files:read", "ssh", "share", "share:text", "share:file", "sync", "termux", "actions", "link":
+	case "*", "files", "files:browse", "files:read", "ssh", "share", "share:text", "share:file", "sync", "termux", "actions", "link",
+		"desktop", "desktop:view", "desktop:control":
 		return d, nil
 	default:
 		return "", errors.New("invalid ACL resource scope: " + raw)
@@ -234,7 +238,11 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 		}
 		id := strings.TrimSpace(r.ID)
 		if id == "" {
-			id = "rule-" + string(rune('0'+idx%10))
+			// Number unnamed rules by position, skipping IDs already used.
+			id = fmt.Sprintf("rule-%d", idx+1)
+			for n := idx + 2; seenIDs[id] || slices.ContainsFunc(in.Rules, func(o ACLRule) bool { return strings.TrimSpace(o.ID) == id }); n++ {
+				id = fmt.Sprintf("rule-%d", n)
+			}
 		}
 		if !aclRuleIDRe.MatchString(id) {
 			return out, errors.New("invalid ACL rule id")
@@ -251,6 +259,12 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 			ns, err := normalizeACLSource(s)
 			if err != nil {
 				return out, err
+			}
+			// A rule naming a missing group would silently never match.
+			if strings.HasPrefix(ns, "group:") {
+				if _, ok := out.Groups[ns]; !ok {
+					return out, fmt.Errorf("rule %s uses %s, which is not defined", id, ns)
+				}
 			}
 			if !slices.Contains(cleanSrc, ns) {
 				cleanSrc = append(cleanSrc, ns)
@@ -389,6 +403,15 @@ func (s *Store) SetACLGroup(ctx context.Context, name string, members []string, 
 		return policy, err
 	}
 	if deleteGroup {
+		var users []string
+		for _, r := range policy.Rules {
+			if slices.Contains(r.Src, grp) {
+				users = append(users, r.ID)
+			}
+		}
+		if len(users) > 0 {
+			return policy, fmt.Errorf("%s is used by rule %s; remove it from those rules first", grp, strings.Join(users, ", "))
+		}
 		delete(policy.Groups, grp)
 	} else {
 		policy.Groups[grp] = members
@@ -406,7 +429,7 @@ func matchACLDest(ruleDst, resource string) bool {
 	if ruleDst == "share" && (resource == "share:text" || resource == "share:file") {
 		return true
 	}
-	return false
+	return ruleDst == "desktop" && strings.HasPrefix(resource, "desktop:")
 }
 
 func matchACLSource(src, peerID string, peerTags []string, groups map[string][]string) bool {
@@ -439,7 +462,10 @@ func evaluateRuleSet(policy ACLPolicy, peerID string, peerTags []string, resourc
 			continue
 		}
 		dstMatch := slices.ContainsFunc(r.Dst, func(dst string) bool {
-			return matchACLDest(dst, resource)
+			// Allowing control includes seeing the screen; denying control
+			// leaves viewing to the other rules.
+			return matchACLDest(dst, resource) ||
+				(r.Action == ACLActionAccept && dst == "desktop:control" && resource == "desktop:view")
 		})
 		if !dstMatch {
 			continue
@@ -524,4 +550,70 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 		Enabled:   policy.Enabled || trusted,
 		Decisions: decisions,
 	}, nil
+}
+
+const desktopAccessPrefix = "desktop-access-v1:"
+
+// Remote desktop access levels, from least to most.
+const (
+	DesktopNone    = "none"
+	DesktopView    = "view"
+	DesktopControl = "control"
+)
+
+// DesktopAccess returns how much of this device's screen a peer may use.
+// With ACL enforcement (or verified Tailscale trust) the policy decides;
+// otherwise remote desktop stays off unless the owner granted the peer a
+// level, because screen access must never follow from ACLs being disabled.
+func (s *Store) DesktopAccess(ctx context.Context, peer string) (string, error) {
+	p, err := s.Peer(peer)
+	if err != nil || p.Status != "paired" {
+		return DesktopNone, ErrDenied
+	}
+	enabled, view, err := s.CheckPeerACL(ctx, p.ID, "desktop:view")
+	if err != nil {
+		return DesktopNone, err
+	}
+	if enabled {
+		_, control, err := s.CheckPeerACL(ctx, p.ID, "desktop:control")
+		switch {
+		case err != nil:
+			return DesktopNone, err
+		case control:
+			return DesktopControl, nil
+		case view:
+			return DesktopView, nil
+		}
+		return DesktopNone, nil
+	}
+	var level string
+	err = s.DB.QueryRowContext(ctx, "SELECT value FROM preferences WHERE key=?", desktopAccessPrefix+p.ID).Scan(&level)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DesktopNone, nil
+	}
+	if err != nil {
+		return DesktopNone, err
+	}
+	if level != DesktopView && level != DesktopControl {
+		return DesktopNone, nil
+	}
+	return level, nil
+}
+
+// SetDesktopAccess stores the owner's per-device remote desktop grant, used
+// when ACL enforcement is off.
+func (s *Store) SetDesktopAccess(ctx context.Context, peer, level string) error {
+	p, err := s.Peer(peer)
+	if err != nil || p.Status != "paired" {
+		return ErrDenied
+	}
+	switch level {
+	case DesktopNone:
+		_, err = s.DB.ExecContext(ctx, "DELETE FROM preferences WHERE key=?", desktopAccessPrefix+p.ID)
+	case DesktopView, DesktopControl:
+		_, err = s.DB.ExecContext(ctx, "INSERT INTO preferences(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", desktopAccessPrefix+p.ID, level)
+	default:
+		err = errors.New("desktop access must be none, view or control")
+	}
+	return err
 }

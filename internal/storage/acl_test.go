@@ -133,3 +133,98 @@ func TestACLGroupsExplicitDenyOverridesAcceptAndRevokeCleans(t *testing.T) {
 		t.Fatalf("revoke did not remove peer from ACL groups: %+v", loaded.Groups)
 	}
 }
+
+func TestACLRuleIDsGroupsAndDesktopAccess(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	viewer := strings.Repeat("d", 64)
+	other := strings.Repeat("e", 64)
+	for _, id := range []string{viewer, other} {
+		if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?, 'paired', 0)`, id, id[:4]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Twelve unnamed rules get distinct IDs instead of colliding after ten.
+	var rules []ACLRule
+	for range 12 {
+		rules = append(rules, ACLRule{Src: []string{"*"}, Dst: []string{"share:text"}})
+	}
+	rules[3].ID = "rule-5"
+	saved, err := s.SaveACLPolicy(ctx, ACLPolicy{Rules: rules})
+	if err != nil {
+		t.Fatalf("unnamed rules rejected: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, r := range saved.Rules {
+		if seen[r.ID] {
+			t.Fatalf("duplicate generated rule id %s", r.ID)
+		}
+		seen[r.ID] = true
+	}
+
+	// Rules cannot name an undefined group, and a used group cannot be deleted.
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Rules: []ACLRule{{ID: "g", Src: []string{"group:missing"}, Dst: []string{"*"}}}}); err == nil {
+		t.Fatal("rule with an undefined group was accepted")
+	}
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Groups: map[string][]string{"group:admins": {viewer}}, Rules: []ACLRule{{ID: "admins", Src: []string{"group:admins"}, Dst: []string{"desktop:view"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetACLGroup(ctx, "admins", nil, true); err == nil {
+		t.Fatal("deleting a group used by a rule was allowed")
+	}
+
+	// With ACL off, remote desktop stays denied until the owner grants a level.
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Enabled: false}); err != nil {
+		t.Fatal(err)
+	}
+	if level, err := s.DesktopAccess(ctx, viewer); err != nil || level != DesktopNone {
+		t.Fatalf("desktop with ACL off and no grant = %q, %v", level, err)
+	}
+	if err := s.SetDesktopAccess(ctx, viewer, DesktopView); err != nil {
+		t.Fatal(err)
+	}
+	if level, _ := s.DesktopAccess(ctx, viewer); level != DesktopView {
+		t.Fatalf("granted view, got %q", level)
+	}
+	if err := s.SetDesktopAccess(ctx, viewer, "admin"); err == nil {
+		t.Fatal("invalid desktop level accepted")
+	}
+
+	// With ACL on, the policy decides; control implies view.
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Enabled: true, Rules: []ACLRule{
+		{ID: "control", Src: []string{"peer:" + viewer}, Dst: []string{"desktop:control"}},
+		{ID: "view", Src: []string{"peer:" + other}, Dst: []string{"desktop:view"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if level, _ := s.DesktopAccess(ctx, viewer); level != DesktopControl {
+		t.Fatalf("desktop:control rule gave %q", level)
+	}
+	if level, _ := s.DesktopAccess(ctx, other); level != DesktopView {
+		t.Fatalf("desktop:view rule gave %q", level)
+	}
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Enabled: true, Rules: []ACLRule{
+		{ID: "all", Src: []string{"*"}, Dst: []string{"desktop"}},
+		{ID: "no-control", Action: ACLActionDeny, Src: []string{"peer:" + other}, Dst: []string{"desktop:control"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if level, _ := s.DesktopAccess(ctx, other); level != DesktopView {
+		t.Fatalf("deny control should leave view, got %q", level)
+	}
+
+	// Removing the peer drops its grant.
+	if err := s.RemovePeer(viewer); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = s.DB.QueryRow("SELECT COUNT(*) FROM preferences WHERE key=?", desktopAccessPrefix+viewer).Scan(&n)
+	if n != 0 {
+		t.Fatal("desktop grant survived peer removal")
+	}
+}

@@ -22,3 +22,11 @@
 - Agent actions grant one named diagnostic to one authenticated peer within a short window. Guest SSH verifies the pinned host key and uses temporary file and terminal grants. See [Remote actions and guest access](GUEST_ACCESS.md).
 
 Implementation references checked: [Go os.Root](https://pkg.go.dev/os#Root), [Go TLS configuration](https://pkg.go.dev/crypto/tls#Config), [Android foreground-service types](https://developer.android.com/develop/background-work/services/fgs/service-types), [Android Storage Access Framework](https://developer.android.com/guide/topics/providers/document-provider).
+
+## Access control (ACL) semantics
+
+- **Off (default).** Each feature uses its own per-device consent: file grants per folder, the Quick Share, Sync, Termux and SSH toggles, and the remote desktop level (`none`, `view`, `control`; `bridge-cli desktop-access PEER LEVEL`). Remote desktop is never allowed merely because the ACL is off.
+- **On.** Rules are evaluated for each request. Any matching `deny` wins; otherwise any matching `accept` allows; otherwise the request is denied by default. Sources: `*`, `tag:NAME`, `group:NAME` (which must be defined) and `peer:ID`. Destinations: `*`, `files` (`files:browse`, `files:read`), `ssh`, `share` (`share:text`, `share:file`), `sync`, `termux`, `actions`, `link`, `desktop` (`desktop:view`, `desktop:control`). Accepting `desktop:control` includes viewing; denying it leaves viewing to the other rules.
+- **What an accept replaces.** For share, Sync, Termux and SSH, an accept replaces the per-device toggle. Files still need a folder grant, so the ACL limits which granted folders a device may use rather than exporting new ones. Remote or cellular bulk Sync keeps its separate per-device approval.
+- **Verified Tailscale trust.** A device whose Tailscale `tag:trusted` was verified at pairing gets full access unless a rule matches it, while the policy keeps `tag:trusted` in its Tailscale pairing tags.
+- **Integrity.** Unnamed rules are numbered uniquely, rules naming an undefined group are rejected, a group used by a rule cannot be deleted, and revoking or removing a device deletes its tags, trust, toggles and desktop level.

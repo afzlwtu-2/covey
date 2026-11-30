@@ -174,3 +174,23 @@ func aclGroupCommand(s *storage.Store, a []string) error {
 	}
 	return output(p)
 }
+
+// desktopAccessCommand reads or sets a peer's remote desktop level:
+// desktop-access PEER [none|view|control].
+func desktopAccessCommand(s *storage.Store, a []string) error {
+	if len(a) < 2 || len(a) > 3 {
+		return errors.New("usage: desktop-access PEER [none|view|control]")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if len(a) == 3 {
+		if err := s.SetDesktopAccess(ctx, a[1], a[2]); err != nil {
+			return err
+		}
+	}
+	level, err := s.DesktopAccess(ctx, a[1])
+	if err != nil {
+		return err
+	}
+	return output(map[string]string{"peer": a[1], "level": level})
+}

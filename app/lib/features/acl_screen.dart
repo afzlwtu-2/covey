@@ -18,6 +18,9 @@ const List<(String, String)> aclResourceChoices = [
   ('termux', 'Termux File Management'),
   ('actions', 'Agent Actions'),
   ('link', 'Direct Link Setup'),
+  ('desktop', 'Remote Desktop · View & Control'),
+  ('desktop:view', 'Remote Desktop · View only'),
+  ('desktop:control', 'Remote Desktop · Control (includes view)'),
 ];
 
 const List<String> commonDeviceTags = [

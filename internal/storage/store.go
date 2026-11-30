@@ -462,7 +462,7 @@ func (s *Store) Revoke(id string) error {
 	if _, err = tx.Exec("DELETE FROM preferences WHERE key GLOB ?", actionRequestKey(id, "*")); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?)", syncPermissionPrefix+id, syncRemotePermissionPrefix+id, termuxFilesPermissionPrefix+id); err != nil {
+	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?)", syncPermissionPrefix+id, syncRemotePermissionPrefix+id, termuxFilesPermissionPrefix+id, desktopAccessPrefix+id); err != nil {
 		return err
 	}
 	_, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, "revoked", "")
@@ -498,7 +498,7 @@ func (s *Store) RemovePeer(id string) error {
 		WHERE key GLOB 'ssh-host-v1:*' AND json_extract(value, '$.agent_peer_id')=?`, id); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?)", syncPermissionPrefix+id, syncRemotePermissionPrefix+id, termuxFilesPermissionPrefix+id); err != nil {
+	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?)", syncPermissionPrefix+id, syncRemotePermissionPrefix+id, termuxFilesPermissionPrefix+id, desktopAccessPrefix+id); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?) OR key GLOB ? OR key GLOB ?",
