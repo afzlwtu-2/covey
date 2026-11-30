@@ -41,6 +41,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
     companion object {
         private val trashLock = Any()
         private const val INTERNAL_TRASH_DIR = ".devicebridge-recycle-bin"
+        private const val MAX_TRANSFER_NODES = 500_000
     }
     private val resolver get() = context.contentResolver
     private val prefs = context.getSharedPreferences("devicebridge-targets", Activity.MODE_PRIVATE)
@@ -154,10 +155,10 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         var bytes = 0L
         fun scan(current: Ref, relative: String, depth: Int) {
             if (excluded.any { relative == it || relative.startsWith("$it/") }) return
-            check(depth < 128 && nodes.size < 20000) { "Folder exceeds transfer limits" }
+            check(depth < 256 && nodes.size < MAX_TRANSFER_NODES) { "Folder has more than $MAX_TRANSFER_NODES items; copy its subfolders separately" }
             val entry = stat(current); nodes.add(Node(relative, current, entry))
             if (entry["kind"] == "directory") for (child in list(current)) scan(Ref(current.kind, child["path"] as String), join(relative, child["name"] as String), depth + 1)
-            else { bytes += (entry["size"] as Number).toLong(); check(bytes <= (100L shl 30)) { "Transfer exceeds size limit" } }
+            else { bytes += (entry["size"] as Number).toLong(); check(bytes <= (1L shl 40)) { "Transfer exceeds the 1 TiB limit" } }
         }
         scan(source, "", 0)
         return nodes to bytes
@@ -219,11 +220,31 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         }
     }
 
+    // A move inside one volume (Termux Home to Termux Home, or within shared
+    // storage) is one rename, whatever its size. Other volumes return null so
+    // the caller performs the verified copy and removal.
+    private fun renameWithinVolume(source: Ref, target: Ref): Map<String, Any?>? {
+        if (!isPosix(source.kind) || !isPosix(target.kind)) return null
+        val from = internal(source)
+        val parent = internal(target)
+        val to = File(parent, from.name)
+        check(from.exists()) { "Source no longer exists" }
+        check(parent.isDirectory) { "Destination folder is unavailable" }
+        check(!to.exists()) { "Destination already exists; overwrite denied" }
+        return try {
+            android.system.Os.rename(from.path, to.path)
+            mapOf("files" to 0, "bytes" to 0L, "moved" to true, "renamed" to true, "source_remaining" to false)
+        } catch (e: android.system.ErrnoException) {
+            if (e.errno == android.system.OsConstants.EXDEV || e.errno == android.system.OsConstants.EPERM) null else throw e
+        }
+    }
+
     private fun copy(source: Ref, target: Ref, move: Boolean, exclusions: List<String>, requestedName: String? = null): Map<String, Any?> {
         check(!move || source.path.isNotEmpty()) { "A storage root cannot be moved" }
         val excluded = exclusions.map { clean(it).also { value -> check(value.isNotEmpty()) { "Cannot exclude the selected root" } } }
         check(excluded.size <= 256) { "Too many exclusions" }
         if (source.kind == target.kind) check(source.path.isNotEmpty() && target.path != source.path && !target.path.startsWith(source.path + "/")) { "Choose a target outside the source folder" }
+        if (move && excluded.isEmpty() && requestedName == null) renameWithinVolume(source, target)?.let { return it }
         val (nodes, bytes) = scanTree(source, excluded)
         val name = requestedName ?: nodes.first().entry["name"] as String
         clean(name)

@@ -209,3 +209,50 @@ func TestTrashKeepsSourceWhenIndexCannotBeRead(t *testing.T) {
 		t.Fatalf("source after rejected trash operation: %q, %v", got, err)
 	}
 }
+
+func TestLocalFilesMoveWithinFilesystemRenamesWithoutOverwrite(t *testing.T) {
+	root := t.TempDir()
+	big := filepath.Join(root, "project", ".gradle")
+	for i := range 50 {
+		dir := filepath.Join(big, "caches", string(rune('a'+i%26)))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "f"+string(rune('0'+i%10))), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "dest"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(big)
+	provider, err := filesproviders.NewNative("home", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provider.Close()
+	ctx := context.Background()
+	if err := copyLocalFile(ctx, provider, "project/.gradle", root, "dest", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(filepath.Join(root, "dest", ".gradle"))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("move was not a rename of the same inode: %v", err)
+	}
+	if _, err := os.Stat(big); !os.IsNotExist(err) {
+		t.Fatalf("source still present: %v", err)
+	}
+	// A second item with the same name must not replace the moved folder.
+	if err := os.MkdirAll(big, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyLocalFile(ctx, provider, "project/.gradle", root, "dest", true, nil); err == nil {
+		t.Fatal("move replaced an existing destination")
+	}
+	if _, err := os.Stat(filepath.Join(root, "dest", ".gradle", "caches")); err != nil {
+		t.Fatalf("existing destination damaged: %v", err)
+	}
+	if _, err := os.Stat(big); err != nil {
+		t.Fatalf("refused move lost its source: %v", err)
+	}
+}

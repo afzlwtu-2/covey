@@ -697,8 +697,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           'move': doMove,
           'excludes': excluded,
         }) as Map;
-        notice =
-            '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${result['source_remaining'] == true && doMove ? ' · excluded items remain at source' : ''}';
+        notice = result['renamed'] == true
+            ? 'Moved instantly · same storage, no copy needed'
+            : '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${result['source_remaining'] == true && doMove ? ' · excluded items remain at source' : ''}';
       } else {
         final staging = Platform.isAndroid
             ? '${widget.core.downloads}/${entry['name']}-${DateTime.now().microsecondsSinceEpoch}'

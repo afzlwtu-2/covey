@@ -214,6 +214,15 @@ func copyLocalFile(ctx context.Context, source *filesproviders.Native, sourcePat
 			return errors.New("choose a destination outside the selected source folder")
 		}
 	}
+	if move && len(excludes) == 0 {
+		moved, err := renameLocal(ctx, source, sourcePath, folder, targetName)
+		if err != nil {
+			return err
+		}
+		if moved {
+			return output(map[string]any{"files": 0, "bytes": 0, "moved": true, "renamed": true, "source_remaining": false})
+		}
+	}
 	allow := func(int64) error { return nil }
 	manifest, err := files.Manifest(ctx, source, sourcePath, allow, excludes...)
 	if err != nil {
@@ -248,6 +257,31 @@ func copyLocalFile(ctx context.Context, source *filesproviders.Native, sourcePat
 		"moved":            move,
 		"source_remaining": remaining,
 	})
+}
+
+// renameLocal moves within one filesystem with a single atomic rename that
+// never replaces an existing name. It reports false when the caller must fall
+// back to a verified copy (another filesystem, or no renameat2 support).
+func renameLocal(ctx context.Context, source *filesproviders.Native, sourcePath string, targetDir *os.File, name string) (bool, error) {
+	if sourcePath == "" || sourcePath == "." {
+		return false, errors.New("a storage root cannot be moved")
+	}
+	parent, err := source.OpenSyncDirectory(ctx, filepath.Dir(sourcePath))
+	if err != nil {
+		return false, nil
+	}
+	defer parent.Close()
+	err = unix.Renameat2(int(parent.Fd()), filepath.Base(sourcePath), int(targetDir.Fd()), name, unix.RENAME_NOREPLACE)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, unix.EEXIST):
+		return false, errors.New("destination already exists; overwrite denied")
+	case errors.Is(err, unix.EXDEV), errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EOPNOTSUPP), errors.Is(err, unix.EPERM):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func trashMetaPath(state string) string {
