@@ -6,6 +6,7 @@ import android.net.LocalSocketAddress
 import android.os.Process
 import android.os.SystemClock
 import android.system.Os
+import android.system.OsConstants
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -40,14 +41,30 @@ internal class DetachedTerminal(private val context: Context) {
     fun ids(): List<String> = directory.list().orEmpty()
         .filter { it.endsWith(".sock") }
         .map { it.removeSuffix(".sock") }
-        .filter { id -> validId.matches(id) && runCatching {
-            connect(id).use { socket ->
-                command(socket, "status")
-                val response = JSONObject(socket.inputStream.bufferedReader().readLine() ?: "{}")
-                response.optInt("version") == 1 && response.optString("state") == "available"
-            }
-        }.getOrDefault(false) }
+        .filter { id -> validId.matches(id) && healthy(id) }
         .sorted()
+
+    /**
+     * A supervisor that survived a soft reboot can stay frozen: the kernel still
+     * accepts connections, but nothing ever answers. Such a supervisor is killed
+     * (it runs as this app's UID) so a session never attaches to it and hangs.
+     */
+    private fun healthy(id: String): Boolean {
+        val socket = runCatching { connect(id) }.getOrNull() ?: return false
+        var peer = 0
+        val ok = runCatching {
+            peer = socket.peerCredentials.pid
+            command(socket, "status")
+            val response = JSONObject(socket.inputStream.bufferedReader().readLine() ?: "{}")
+            response.optInt("version") == 1 && response.optString("state") == "available"
+        }.getOrDefault(false)
+        socket.close()
+        if (!ok) {
+            if (peer > 1 && peer != Process.myPid()) runCatching { Os.kill(peer, OsConstants.SIGKILL) }
+            File(directory, "$id.sock").delete()
+        }
+        return ok
+    }
 
     fun stop(id: String) {
         runCatching { connect(id).use { command(it, "stop") } }
@@ -56,7 +73,7 @@ internal class DetachedTerminal(private val context: Context) {
     fun attach(id: String, initial: String, reattach: Boolean): LocalSocket {
         require(validId.matches(id)) { "Invalid terminal session ID." }
         val request = JSONObject(initial)
-        val existing = runCatching { connect(id) }.getOrNull()
+        val existing = if (healthy(id)) runCatching { connect(id) }.getOrNull() else null
         if (existing != null) return sendAttach(existing, request)
         check(!reattach) { "This background terminal session has ended." }
         launch(id)

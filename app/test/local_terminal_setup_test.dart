@@ -7,7 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _TestTerminalCore extends LocalCore {
-  final StreamController<String> frames = StreamController<String>();
+  StreamController<String> frames = StreamController<String>();
+  int opened = 0;
 
   @override
   Future<Map<String, dynamic>> appSettings({
@@ -18,8 +19,11 @@ class _TestTerminalCore extends LocalCore {
   Future<LocalTerminalLink> openLocalTerminal(
     Map<String, dynamic> request,
   ) async {
-    return LocalTerminalLink(frames.stream, (_) async {}, () async {
-      if (!frames.isClosed) await frames.close();
+    opened++;
+    if (frames.isClosed) frames = StreamController<String>();
+    final current = frames;
+    return LocalTerminalLink(current.stream, (_) async {}, () async {
+      if (!current.isClosed) await current.close();
     });
   }
 }
@@ -74,4 +78,43 @@ void main() {
       expect(find.byKey(const ValueKey('termux-setup-progress')), findsNothing);
     },
   );
+
+  testWidgets('a ready terminal that never prints offers a restart', (
+    tester,
+  ) async {
+    final core = _TestTerminalCore();
+    addTearDown(() async {
+      if (!core.frames.isClosed) await core.frames.close();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LocalTerminalScreen(core: core)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    core.frames.add(jsonEncode({'state': 'ready'}));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.byKey(const ValueKey('terminal-stalled-banner')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      find.byKey(const ValueKey('terminal-stalled-banner')),
+      findsOneWidget,
+    );
+    final before = core.opened;
+    await tester.tap(find.byKey(const ValueKey('terminal-stalled-restart')));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(core.opened, before + 1);
+    expect(find.byKey(const ValueKey('terminal-stalled-banner')), findsNothing);
+    core.frames.add(jsonEncode({'state': 'ready'}));
+    core.frames.add(jsonEncode({'data': base64Encode(utf8.encode('> '))}));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 12));
+    expect(find.byKey(const ValueKey('terminal-stalled-banner')), findsNothing);
+  });
 }

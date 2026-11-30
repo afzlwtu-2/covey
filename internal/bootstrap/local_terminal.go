@@ -1694,6 +1694,9 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 	if st, err := os.Stat(tmuxBin); err != nil || st.Mode()&0o111 == 0 {
 		return executable, commandArgs, nil
 	}
+	if runtime.GOOS == "android" {
+		recoverUnresponsiveTmux(tmuxBin, tmuxConfig, env, home, envValue(env, "TMUX_TMPDIR"))
+	}
 	tmux := func(args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, tmuxBin, append(append([]string{}, tmuxConfig...), args...)...)
 		cmd.Dir, cmd.Env = home, env
@@ -1774,6 +1777,10 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 	if err != nil {
 		return err
 	}
+	recovered := false
+	if runtime.GOOS == "android" && request.Remote == nil && filepath.Base(shellPath) == "tmux" {
+		recovered = recoverUnresponsiveTmux(shellPath, shellArgs[:2], env, homeDir, envValue(env, "TMUX_TMPDIR"))
+	}
 	if request.Remote != nil {
 		shellPath, shellArgs, err = remoteTerminalCommand(ctx, stateDir, homeDir, env, *request.Remote)
 		if err != nil {
@@ -1808,6 +1815,9 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 	if err := sink.emit(TerminalFrame{State: "ready"}); err != nil {
 		_ = cmd.Process.Kill()
 		return err
+	}
+	if recovered {
+		_ = sink.emit(TerminalFrame{Data: []byte(tmuxRecoveredNotice)})
 	}
 
 	readDone := make(chan error, 1)
@@ -1894,7 +1904,11 @@ func ManageAndroidTerminalWorkspace(ctx context.Context, stateDir string, stop b
 	if stop {
 		command = "kill-server"
 	}
+	// A frozen server must not leave this check (and its tmux client) hanging.
+	ctx, cancel := context.WithTimeout(ctx, tmuxProbeTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(prefix, "bin", "tmux"), command)
 	cmd.Env = []string{"TMUX_TMPDIR=" + tmp, "TMPDIR=" + tmp, "LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix)}
+	cmd.WaitDelay = time.Second
 	return cmd.Run()
 }

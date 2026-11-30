@@ -515,6 +515,11 @@ class _TerminalSessionEntry {
   StreamSubscription<String>? text;
   bool ready = false;
   bool closing = false;
+
+  /// Output watchdog: a session that is ready but never prints is stuck.
+  bool sawOutput = false;
+  bool stalled = false;
+  Timer? stallTimer;
   String? setupPhase;
   String? setupMessage;
   int? setupBytes;
@@ -522,6 +527,8 @@ class _TerminalSessionEntry {
 
   Future<void> close() async {
     closing = true;
+    stallTimer?.cancel();
+    stallTimer = null;
     await frames?.cancel();
     frames = null;
     await text?.cancel();
@@ -672,6 +679,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     WidgetsBinding.instance.removeObserver(this);
     for (final s in _workspace.sessions) {
       s.onBell = null;
+      s.stallTimer?.cancel();
+      s.stallTimer = null;
     }
     _statsTimer?.cancel();
     _statsTimer = null;
@@ -953,7 +962,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     await entry.close();
     if (!mounted) return;
     entry.closing = false;
+    entry.sawOutput = false;
     setState(() {
+      entry.stalled = false;
       entry.ready = false;
       if (!reattach && entry.remote == null && Platform.isAndroid) {
         entry.setupPhase = 'prepare';
@@ -1051,6 +1062,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       final frame = jsonDecode(event) as Map;
       if (frame['data'] case final String data) {
         entry.rawOutput?.add(base64Decode(data));
+        if (!entry.sawOutput) {
+          entry.sawOutput = true;
+          entry.stallTimer?.cancel();
+          if (entry.stalled) setState(() => entry.stalled = false);
+        }
       }
       if (frame['state'] == 'setup') {
         setState(() {
@@ -1061,6 +1077,14 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           entry.setupTotal = (frame['total'] as num?)?.toInt();
         });
       } else if (frame['state'] == 'ready') {
+        if (!entry.sawOutput) {
+          entry.stallTimer?.cancel();
+          entry.stallTimer = Timer(_stallTimeout, () {
+            if (mounted && !entry.sawOutput && !entry.closing) {
+              setState(() => entry.stalled = true);
+            }
+          });
+        }
         setState(() {
           entry.ready = true;
           entry.setupPhase = null;
@@ -1093,6 +1117,41 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     } on FormatException {
       // ignore malformed frame
     }
+  }
+
+  static const _stallTimeout = Duration(seconds: 10);
+
+  Widget _buildStalledBanner(
+    BuildContext context,
+    _TerminalSessionEntry entry,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('terminal-stalled-banner'),
+      color: scheme.errorContainer,
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      child: Row(
+        children: [
+          Icon(
+            Icons.hourglass_disabled,
+            size: 18,
+            color: scheme.onErrorContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'This terminal is not responding.',
+              style: TextStyle(color: scheme.onErrorContainer),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('terminal-stalled-restart'),
+            onPressed: () => _startSessionProcess(entry),
+            child: const Text('Restart session'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSetupBanner(BuildContext context, _TerminalSessionEntry entry) {
@@ -2429,6 +2488,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     children: [
                       if (!current.ready && current.setupMessage != null)
                         _buildSetupBanner(context, current),
+                      if (current.stalled)
+                        _buildStalledBanner(context, current),
                       Expanded(
                         child: TerminalView(
                           key: current.viewKey,
