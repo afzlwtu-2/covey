@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
     private val shareFiles by lazy { ShareFiles(applicationContext) }
     private var localTerminalSink: EventChannel.EventSink? = null
     private val termuxBackup by lazy { TermuxBackup(this, worker, ::bundledChecksum) }
+    private val pdfDocuments by lazy { PdfDocuments(this) }
     private val appUpdates by lazy {
         AppUpdates(this, worker, { deviceSettings.verifyRootEnabled(forceRefresh = true) }, ::bundledChecksum)
     }
@@ -841,6 +842,26 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success(appUpdates.version())
+                "playMedia" -> {
+                    startActivity(Intent(this, MediaPlayerActivity::class.java)
+                        .putExtra(MediaPlayerActivity.EXTRA_URL, call.argument<String>("url"))
+                        .putExtra(MediaPlayerActivity.EXTRA_TITLE, call.argument<String>("title"))
+                        .putExtra(MediaPlayerActivity.EXTRA_AUDIO, call.argument<Boolean>("audio") == true))
+                    result.success(true)
+                }
+                "pdfOpen", "pdfRender", "pdfClose" -> worker.execute {
+                    try {
+                        val value: Any? = when (call.method) {
+                            "pdfOpen" -> pdfDocuments.open(call.argument<String>("url").orEmpty())
+                            "pdfRender" -> pdfDocuments.render(call.argument<String>("handle").orEmpty(),
+                                call.argument<Int>("page") ?: 0, call.argument<Int>("width") ?: 1080)
+                            else -> { pdfDocuments.close(call.argument<String>("handle").orEmpty()); true }
+                        }
+                        runOnUiThread { result.success(value) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("pdf_failed", e.message, null) }
+                    }
+                }
                 "checkAppUpdate" -> appUpdates.check(call.argument<Boolean>("manual") == true, result)
                 "downloadAppUpdate" -> appUpdates.download(call.argument<String>("version"), result)
                 "listTermuxBackupEntries" -> termuxBackup.listEntries(call.argument<String>("path"), result)

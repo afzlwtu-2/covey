@@ -9,6 +9,14 @@ import 'widget_test.dart' show FakeCore;
 
 class _VaultCore extends FakeCore {
   final requests = <String, Map<String, dynamic>>{};
+  final mediaCommands = <Map<String, dynamic>>[];
+
+  @override
+  Future<String?> mediaBaseUrl() async => 'http://127.0.0.1:9/token';
+
+  @override
+  Future<void> mediaCommand(Map<String, dynamic> command) async =>
+      mediaCommands.add(command);
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
@@ -41,6 +49,12 @@ class _VaultCore extends FakeCore {
                 'path': '/Taxes',
                 'kind': 'directory',
                 'size': 0,
+              },
+              {
+                'name': 'beach.jpg',
+                'path': '/beach.jpg',
+                'kind': 'file',
+                'size': 4096,
               },
               {
                 'name': 'passport.pdf',
@@ -102,6 +116,22 @@ void main() {
     expect(find.text('passport.pdf'), findsOneWidget);
     expect(find.text('Taxes'), findsOneWidget);
     expect(core.requests['ls'], {'path': '/', 'id': 'v1', 'key': 'a2V5'});
+
+    await tester.tap(find.byKey(const ValueKey('vault-view-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vault-grid')), findsOneWidget);
+    await tester.tap(find.text('beach.jpg'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-viewer-pages')), findsOneWidget);
+    expect(core.mediaCommands.last, {
+      'op': 'unlock',
+      'id': 'v1',
+      'key': 'a2V5',
+    });
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('vault-view-toggle')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('vault-lock')));
     await tester.pumpAndSettle();

@@ -837,7 +837,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'files',
-                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud',
+                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -925,6 +925,21 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Instant moves',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Moving within one storage volume (for example Termux Home to Termux Home, or '
+                        'inside Internal storage) is a single rename, whatever the folder size.',
+                    rows: const [
+                      (
+                        'Across storages',
+                        'Moves between volumes copy, verify with XXH64 and then remove the source. '
+                            'Up to 500,000 items and 1 TiB per transfer. Existing names are never replaced.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'HTTP & FTP sharing (unpaired devices)',
                     badges: const [
                       ('Standard · Shizuku · Root', false),
@@ -956,6 +971,36 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Sharing Internal storage needs All files access; Termux Home needs no permission. '
                             'Ports below 1024 are not used, so Root is never required. On Linux, open the HTTP and '
                             'FTP ports (and an optional passive range) in a firewall such as UFW for your LAN only.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Gallery view and built-in viewers',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('No extra libraries', true),
+                    ],
+                    summary:
+                        'Switch any Files pane or vault folder between list and grid. Photos, videos, '
+                        'audio and PDFs open in DeviceBridge.',
+                    rows: const [
+                      (
+                        'How it streams',
+                        'A private loopback server (127.0.0.1, random token per app session) serves the file with '
+                            'HTTP ranges. Vault files decrypt only the 32 KiB chunks being read, so a video can be '
+                            'played or seeked without decrypting the whole file first. The server exits with the app.',
+                      ),
+                      (
+                        'Android',
+                        'Photos: pinch to zoom, swipe between photos. Video and audio use the platform player. '
+                            'PDF pages render with Android PdfRenderer in memory (a private cache file on Android 9 and 10). '
+                            'The app allows cleartext only to 127.0.0.1.',
+                      ),
+                      (
+                        'Linux and tiers',
+                        'Linux shows photos in the app and opens video, audio and PDF streams in the default app. '
+                            'Standard, Shizuku and Root use the same viewers with identical speed and battery use.',
                       ),
                     ],
                   ),

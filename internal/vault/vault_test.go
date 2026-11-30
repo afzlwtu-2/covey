@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,5 +277,40 @@ func TestCleartextSize(t *testing.T) {
 		if got, err := CleartextSize(cipher); err != nil || got != plain {
 			t.Errorf("%d -> %d %v", cipher, got, err)
 		}
+	}
+}
+
+func TestFileReaderRandomAccess(t *testing.T) {
+	_, v := newVault(t)
+	data := make([]byte, chunkPlain*3+777)
+	rand.Read(data)
+	if _, err := v.WriteFile("/movie.mp4", bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	r, err := v.OpenReader("/movie.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.Size() != int64(len(data)) {
+		t.Fatalf("size %d", r.Size())
+	}
+	for _, span := range [][2]int{{0, 10}, {chunkPlain - 5, 20}, {chunkPlain * 2, chunkPlain + 100}, {len(data) - 50, 50}, {12345, 1}} {
+		if _, err := r.Seek(int64(span[0]), io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, span[1])
+		if _, err := io.ReadFull(r, got); err != nil || !bytes.Equal(got, data[span[0]:span[0]+span[1]]) {
+			t.Fatalf("span %v: %v", span, err)
+		}
+	}
+	r.Seek(0, io.SeekEnd)
+	if n, err := r.Read(make([]byte, 10)); n != 0 || err != io.EOF {
+		t.Fatalf("read at end: %d %v", n, err)
+	}
+	r.Seek(0, io.SeekStart)
+	all, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(all, data) {
+		t.Fatalf("read all: %v", err)
 	}
 }

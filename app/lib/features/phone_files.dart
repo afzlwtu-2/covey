@@ -11,6 +11,7 @@ import 'registry.dart';
 import 'remote_files.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
+import 'media_viewer.dart';
 import 'public_shares.dart';
 import 'vaults.dart';
 
@@ -33,6 +34,7 @@ class FileManager extends StatefulWidget {
 }
 
 class _Pane {
+  bool grid = false;
   String device = 'local', root = 'internal', path = '';
   List<Map<String, dynamic>> roots = [], entries = [];
   String? error;
@@ -135,6 +137,45 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             .where((entry) => entry['source'] == native)
             .firstOrNull?['activity']
         as String?;
+  }
+
+  late final _media = MediaUrls(widget.core);
+  final _thumbs = <String, Future<String>>{};
+
+  Future<String>? thumbnailFor(_Pane pane, String path, String name) {
+    if (mediaKindOf(name) != MediaKind.image) return null;
+    final native = nativePathOf(pane, path);
+    if (native == null) return null;
+    return _thumbs.putIfAbsent(native, () => _media.local(native));
+  }
+
+  /// Media opens in the built-in viewers; other files show the text preview.
+  Future<void> openFile(_Pane pane, Map<String, dynamic> entry) async {
+    final kind = mediaKindOf('${entry['name']}');
+    if (kind == MediaKind.other ||
+        nativePathOf(pane, '${entry['path']}') == null) {
+      return preview(pane, entry);
+    }
+    final files = pane.entries
+        .where(
+          (e) =>
+              e['kind'] == 'file' &&
+              (showHidden || !'${e['name']}'.startsWith('.')),
+        )
+        .toList();
+    final items = [
+      for (final f in files)
+        MediaItem(
+          name: '${f['name']}',
+          url: () => _media.local(nativePathOf(pane, '${f['path']}')!),
+        ),
+    ];
+    final at = files.indexWhere((f) => f['path'] == entry['path']);
+    try {
+      await openMedia(context, items, at < 0 ? 0 : at);
+    } catch (e) {
+      if (mounted) setState(() => notice = '$e');
+    }
   }
 
   /// The absolute path of a local entry, when its root has one.
@@ -627,7 +668,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${deviceName(source)} · ${source.root}\n→ ${deviceName(target)} · ${target.root}/$destDisplay\n\n${move ? 'Source files are removed only after the completed copy passes XXH64 verification. Excluded items remain on the source.' : 'The completed copy is verified with XXH64. Existing files are never overwritten.'}',
+                  '${deviceName(source)} · ${source.root}\n→ ${deviceName(target)} · ${target.root}/$destDisplay\n\n${move ? 'On the same storage, the move is one instant rename. Across storages, source files are removed only after the copy passes XXH64 verification, and excluded items remain on the source.' : 'The completed copy is verified with XXH64. Existing files are never overwritten.'}',
                 ),
                 if (entry['kind'] == 'directory')
                   TextButton.icon(
@@ -958,7 +999,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 : SyncedFolderIcon(
                     activity: syncActivity(pane, '${entry['path']}'),
                   ))
-          : const Icon(Icons.insert_drive_file_outlined, size: 18),
+          : Icon(mediaIcon(mediaKindOf('${entry['name']}')), size: 18),
       title: Text(
         '${entry['name']}',
         maxLines: 1,
@@ -970,7 +1011,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           : Text(
               inTrash
                   ? '${entry['original_label'] ?? 'Deleted'}'
-                  : '${entry['size']} B',
+                  : humanBytes((entry['size'] as num? ?? 0).toInt()),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1011,7 +1052,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 pane.path = '${entry['path']}';
                 load(pane);
               } else {
-                preview(pane, entry);
+                openFile(pane, entry);
               }
             },
       trailing: PopupMenuButton<String>(
@@ -1022,7 +1063,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             case 'sync':
               syncFolder(pane, '${entry['path']}', '${entry['name']}');
             case 'open':
-              preview(pane, entry);
+              openFile(pane, entry);
             case 'vault':
               final native = nativePathOf(pane, '${entry['path']}');
               if (native != null) addToVault(context, widget.core, [native]);
@@ -1099,6 +1140,24 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               ],
       ),
     );
+    if (pane.grid) {
+      return MediaGridTile(
+        key: ValueKey('file-grid-$index-${entry['path']}'),
+        name: '${entry['name']}',
+        isDirectory: isDir,
+        subtitle: isDir || inTrash
+            ? null
+            : humanBytes((entry['size'] as num? ?? 0).toInt()),
+        thumbnail: !isDir && !inTrash
+            ? thumbnailFor(pane, '${entry['path']}', '${entry['name']}')
+            : null,
+        leadingBadge: isDir && !inTrash
+            ? SyncedFolderIcon(activity: syncActivity(pane, '${entry['path']}'))
+            : null,
+        onTap: rawTile.onTap,
+        menu: rawTile.trailing,
+      );
+    }
     final tile = isFolderHovered
         ? Material(
             color: cs.primary.withValues(alpha: 0.16),
@@ -1352,6 +1411,24 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                         ),
                       ),
                     )
+                  : pane.grid
+                  ? GridView.builder(
+                      key: ValueKey('file-pane-$index-grid'),
+                      padding: const EdgeInsets.all(4),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 132,
+                            childAspectRatio: 0.8,
+                          ),
+                      itemCount: entries.length,
+                      itemBuilder: (context, entryIndex) => _entryTile(
+                        index,
+                        pane,
+                        other,
+                        canSync,
+                        entries[entryIndex],
+                      ),
+                    )
                   : ListView.builder(
                       itemCount: entries.length,
                       itemBuilder: (context, entryIndex) => _entryTile(
@@ -1512,6 +1589,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               ),
             ),
           ),
+        ),
+        IconButton(
+          key: ValueKey('file-pane-$index-view'),
+          tooltip: pane.grid ? 'List view' : 'Grid view',
+          style: buttonStyle,
+          onPressed: () => setState(() => pane.grid = !pane.grid),
+          icon: Icon(pane.grid ? Icons.view_list : Icons.grid_view, size: 18),
         ),
         IconButton(
           tooltip: 'Refresh pane',

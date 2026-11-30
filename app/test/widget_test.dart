@@ -245,6 +245,10 @@ class FakeCore implements CoreBridge {
   Future<void> restartAgent() async {}
   @override
   Future<bool> startPublicShareServer() async => false;
+  @override
+  Future<String?> mediaBaseUrl() async => null;
+  @override
+  Future<void> mediaCommand(Map<String, dynamic> command) async {}
 
   @override
   Future<Map<String, dynamic>> runtimeStatus({
@@ -2271,6 +2275,8 @@ void mainAdditionalTests() {
 
       expect(find.textContaining('Go core v1.4.0'), findsWidgets);
       await tester.scrollUntilVisible(find.text('Root features'), 200);
+      await tester.ensureVisible(find.text('Root features'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Root features'));
       await tester.pumpAndSettle();
       expect(find.text('Root direct-link control'), findsOneWidget);
@@ -2278,6 +2284,8 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(find.text('Shizuku features'), 200);
+      await tester.ensureVisible(find.text('Shizuku features'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Shizuku features'));
       await tester.pumpAndSettle();
       expect(find.text('Shizuku automated Wi-Fi join'), findsOneWidget);

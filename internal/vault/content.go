@@ -96,27 +96,39 @@ func (k *Keys) EncryptContent(dst io.Writer, src io.Reader) (int64, error) {
 	}
 }
 
+// openHeader authenticates a file header and returns its content cipher and nonce.
+func (k *Keys) openHeader(header []byte) (cipher.AEAD, []byte, error) {
+	if len(header) != headerSize {
+		return nil, nil, errAuth
+	}
+	nonce := header[:headerNonce]
+	payload, err := k.gcm.Open(nil, nonce, header[headerNonce:], nil)
+	if err != nil || len(payload) != 40 {
+		return nil, nil, errAuth
+	}
+	defer clear(payload)
+	reserved := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+	if subtle.ConstantTimeCompare(payload[:8], reserved) != 1 {
+		return nil, nil, errAuth
+	}
+	block, err := aes.NewCipher(payload[8:])
+	if err != nil {
+		return nil, nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, err
+	}
+	return gcm, append([]byte(nil), nonce...), nil
+}
+
 // DecryptContent authenticates every chunk before writing its plaintext.
 func (k *Keys) DecryptContent(dst io.Writer, src io.Reader) (int64, error) {
 	header := make([]byte, headerSize)
 	if _, err := io.ReadFull(src, header); err != nil {
 		return 0, errAuth
 	}
-	nonce := header[:headerNonce]
-	payload, err := k.gcm.Open(nil, nonce, header[headerNonce:], nil)
-	if err != nil || len(payload) != 40 {
-		return 0, errAuth
-	}
-	defer clear(payload)
-	reserved := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
-	if subtle.ConstantTimeCompare(payload[:8], reserved) != 1 {
-		return 0, errAuth
-	}
-	block, err := aes.NewCipher(payload[8:])
-	if err != nil {
-		return 0, err
-	}
-	gcm, err := cipher.NewGCM(block)
+	gcm, nonce, err := k.openHeader(header)
 	if err != nil {
 		return 0, err
 	}

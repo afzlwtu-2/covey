@@ -92,6 +92,12 @@ abstract interface class CoreBridge {
   /// Starts a local HTTP/FTP share server when no agent serves this state.
   /// Returns whether a server process was started.
   Future<bool> startPublicShareServer() async => false;
+
+  /// Base URL (http://127.0.0.1:PORT/TOKEN) of the app's private media stream.
+  Future<String?> mediaBaseUrl() async => null;
+
+  /// Sends a control line (vault unlock/lock) to the media stream server.
+  Future<void> mediaCommand(Map<String, dynamic> command) async {}
   Future<void> shutdown();
 }
 
@@ -874,8 +880,106 @@ class LocalCore implements CoreBridge {
     return true;
   }
 
+  Process? _mediaServer;
+  Future<String>? _mediaBase;
+  final _mediaReplies = <Completer<Map<String, dynamic>>>[];
+
+  @override
+  Future<String?> mediaBaseUrl() => _mediaBase ??= _startMediaServer();
+
+  Future<String> _startMediaServer() async {
+    await prepare();
+    final process = await Process.start(_binary, [
+      '--state',
+      _state,
+      'media-serve',
+    ]);
+    _mediaServer = process;
+    final ready = Completer<String>();
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (ready.isCompleted) {
+              // Control replies arrive in command order.
+              if (_mediaReplies.isNotEmpty) {
+                final reply = _mediaReplies.removeAt(0);
+                try {
+                  reply.complete(
+                    Map<String, dynamic>.from(jsonDecode(line) as Map),
+                  );
+                } catch (e) {
+                  reply.completeError(StateError('Media server: $line'));
+                }
+              }
+              return;
+            }
+            try {
+              final info = jsonDecode(line) as Map;
+              ready.complete(
+                'http://127.0.0.1:${info['port']}/${info['token']}',
+              );
+            } catch (e) {
+              ready.completeError(StateError('Media server failed: $line'));
+            }
+          },
+          onDone: () {
+            for (final reply in _mediaReplies) {
+              reply.completeError(StateError('Media server stopped'));
+            }
+            _mediaReplies.clear();
+          },
+        );
+    unawaited(process.stderr.drain<void>());
+    unawaited(
+      process.exitCode.then((code) {
+        if (identical(_mediaServer, process)) {
+          _mediaServer = null;
+          _mediaBase = null;
+        }
+        if (!ready.isCompleted) {
+          ready.completeError(StateError('Media server exited ($code)'));
+        }
+      }),
+    );
+    try {
+      return await ready.future.timeout(const Duration(seconds: 15));
+    } catch (_) {
+      _mediaBase = null;
+      process.kill();
+      rethrow;
+    }
+  }
+
+  /// Waits until the server applied the command, so a stream request made
+  /// right after an unlock never races it.
+  /// Commands run one at a time: stdin rejects a write during a flush.
+  @override
+  Future<void> mediaCommand(Map<String, dynamic> command) {
+    final run = _mediaQueue.then((_) => _sendMediaCommand(command));
+    _mediaQueue = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _mediaQueue = Future.value();
+
+  Future<void> _sendMediaCommand(Map<String, dynamic> command) async {
+    final process = _mediaServer;
+    if (process == null) return;
+    final reply = Completer<Map<String, dynamic>>();
+    _mediaReplies.add(reply);
+    process.stdin.writeln(jsonEncode(command));
+    await process.stdin.flush();
+    final result = await reply.future.timeout(const Duration(seconds: 15));
+    if (result['ok'] != true) {
+      throw StateError('${result['error'] ?? 'Media server refused'}');
+    }
+  }
+
   @override
   Future<void> shutdown() async {
+    _mediaServer?.kill(ProcessSignal.sigterm);
     _publicShareServer?.kill(ProcessSignal.sigterm);
     _tailnetProcess?.kill(ProcessSignal.sigterm);
     _wgProcess?.kill(ProcessSignal.sigterm);

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'folder_name_dialog.dart';
+import 'media_viewer.dart';
 
 /// Unlocked vault keys stay in this process only and are dropped after
 /// [idleLock] without vault activity, on Lock, or when the app exits.
@@ -35,12 +36,14 @@ class VaultSession {
 
   static void lock(String id) {
     _keys.remove(id);
+    MediaUrls.onVaultLock?.call(id);
     if (_keys.isEmpty) _timer?.cancel();
     changes.value++;
   }
 
   static void lockAll() {
     _keys.clear();
+    MediaUrls.onVaultLock?.call(null);
     _timer?.cancel();
     changes.value++;
   }
@@ -77,23 +80,11 @@ String _summary(Map result) {
   final parts = <String>[
     '${result['files']} file${result['files'] == 1 ? '' : 's'}',
     if ((result['folders'] as int? ?? 0) > 0) '${result['folders']} folders',
-    _bytes(result['bytes'] as int? ?? 0),
+    humanBytes(result['bytes'] as int? ?? 0),
     if ((result['skipped'] as int? ?? 0) > 0)
       '${result['skipped']} links or special files skipped',
   ];
   return parts.join(' · ');
-}
-
-String _bytes(int n) {
-  if (n < 1024) return '$n B';
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  var v = n / 1024;
-  var i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return '${v.toStringAsFixed(1)} ${units[i]}';
 }
 
 /// Asks for the passphrase and stores the unlocked key. Returns success.
@@ -544,6 +535,12 @@ class _VaultsScreenState extends State<VaultsScreen> {
               'passphrase': passphrase,
             }) as Map,
           );
+          // Open the new vault without asking for the passphrase again.
+          final unlocked = await api.call('unlock', {
+            'id': created!['id'],
+            'passphrase': passphrase,
+          }) as Map;
+          VaultSession.store('${created!['id']}', unlocked['key'] as String);
         },
       ),
     );
@@ -847,7 +844,10 @@ class VaultBrowser extends StatefulWidget {
 }
 
 class _VaultBrowserState extends State<VaultBrowser> {
+  static bool grid = false;
   late final api = VaultApi(widget.core);
+  late final media = MediaUrls(widget.core);
+  final thumbs = <String, Future<String>>{};
   String get id => '${widget.vault['id']}';
   String path = '/';
   List<Map<String, dynamic>> entries = [];
@@ -1045,6 +1045,59 @@ class _VaultBrowserState extends State<VaultBrowser> {
     }
   }
 
+  Future<String> mediaUrl(String itemPath) {
+    final key = VaultSession.key(id);
+    if (key == null) return Future.error(StateError('The vault is locked.'));
+    return media.vault(id, key, itemPath);
+  }
+
+  void openEntry(Map<String, dynamic> e) {
+    if (e['kind'] == 'directory') {
+      path = child('${e['name']}');
+      thumbs.clear();
+      load();
+      return;
+    }
+    if (mediaKindOf('${e['name']}') == MediaKind.other) {
+      preview(e);
+      return;
+    }
+    final files = entries.where((x) => x['kind'] == 'file').toList();
+    final items = [
+      for (final f in files)
+        MediaItem(name: '${f['name']}', url: () => mediaUrl('${f['path']}')),
+    ];
+    openMedia(context, items, files.indexOf(e)).catchError((Object error) {
+      if (mounted) setState(() => notice = '$error');
+    });
+  }
+
+  Widget entryMenu(
+    Map<String, dynamic> e, {
+    bool compact = false,
+  }) => PopupMenuButton<String>(
+    iconSize: compact ? 18 : 24,
+    onSelected: (value) {
+      switch (value) {
+        case 'open':
+          openEntry(e);
+        case 'export':
+          exportItems(['${e['path']}']);
+        case 'rename':
+          rename(e);
+        case 'delete':
+          delete(e);
+      }
+    },
+    itemBuilder: (_) => [
+      if (e['kind'] == 'file' && mediaKindOf('${e['name']}') != MediaKind.other)
+        const PopupMenuItem(value: 'open', child: Text('Open')),
+      const PopupMenuItem(value: 'export', child: Text('Export (decrypt) to…')),
+      const PopupMenuItem(value: 'rename', child: Text('Rename')),
+      const PopupMenuItem(value: 'delete', child: Text('Delete')),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final parts = path.split('/').where((p) => p.isNotEmpty).toList();
@@ -1062,6 +1115,12 @@ class _VaultBrowserState extends State<VaultBrowser> {
         appBar: AppBar(
           title: Text('${widget.vault['name']}'),
           actions: [
+            IconButton(
+              key: const ValueKey('vault-view-toggle'),
+              tooltip: grid ? 'List view' : 'Grid view',
+              icon: Icon(grid ? Icons.view_list : Icons.grid_view),
+              onPressed: () => setState(() => grid = !grid),
+            ),
             IconButton(
               tooltip: 'New folder',
               icon: const Icon(Icons.create_new_folder_outlined),
@@ -1128,64 +1187,73 @@ class _VaultBrowserState extends State<VaultBrowser> {
             Expanded(
               child: RefreshIndicator(
                 onRefresh: load,
-                child: ListView(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  children: [
-                    if (!busy && entries.isEmpty && error == null)
-                      const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text(
-                          'This folder is empty. Use “Add files” to encrypt files into it.',
-                          textAlign: TextAlign.center,
-                        ),
+                child: !busy && entries.isEmpty && error == null
+                    ? ListView(
+                        children: const [
+                          Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Text(
+                              'This folder is empty. Use “Add files” to encrypt files into it.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ],
+                      )
+                    : grid
+                    ? GridView.builder(
+                        key: const ValueKey('vault-grid'),
+                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 96),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 150,
+                              childAspectRatio: 0.82,
+                            ),
+                        itemCount: entries.length,
+                        itemBuilder: (context, i) {
+                          final e = entries[i];
+                          final isDir = e['kind'] == 'directory';
+                          return MediaGridTile(
+                            key: ValueKey('vault-entry-${e['name']}'),
+                            name: '${e['name']}',
+                            isDirectory: isDir,
+                            subtitle: isDir
+                                ? null
+                                : humanBytes(e['size'] as int? ?? 0),
+                            thumbnail:
+                                !isDir &&
+                                    mediaKindOf('${e['name']}') ==
+                                        MediaKind.image
+                                ? thumbs.putIfAbsent(
+                                    '${e['path']}',
+                                    () => mediaUrl('${e['path']}'),
+                                  )
+                                : null,
+                            onTap: () => openEntry(e),
+                            menu: entryMenu(e, compact: true),
+                          );
+                        },
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.only(bottom: 96),
+                        children: [
+                          for (final e in entries)
+                            ListTile(
+                              key: ValueKey('vault-entry-${e['name']}'),
+                              leading: Icon(
+                                mediaIcon(
+                                  mediaKindOf('${e['name']}'),
+                                  directory: e['kind'] == 'directory',
+                                ),
+                              ),
+                              title: Text('${e['name']}'),
+                              subtitle: e['kind'] == 'directory'
+                                  ? null
+                                  : Text(humanBytes(e['size'] as int? ?? 0)),
+                              onTap: () => openEntry(e),
+                              trailing: entryMenu(e),
+                            ),
+                        ],
                       ),
-                    for (final e in entries)
-                      ListTile(
-                        key: ValueKey('vault-entry-${e['name']}'),
-                        leading: Icon(
-                          e['kind'] == 'directory'
-                              ? Icons.folder_outlined
-                              : Icons.insert_drive_file_outlined,
-                        ),
-                        title: Text('${e['name']}'),
-                        subtitle: e['kind'] == 'directory'
-                            ? null
-                            : Text(_bytes(e['size'] as int? ?? 0)),
-                        onTap: e['kind'] == 'directory'
-                            ? () {
-                                path = child('${e['name']}');
-                                load();
-                              }
-                            : () => preview(e),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'export':
-                                exportItems(['${e['path']}']);
-                              case 'rename':
-                                rename(e);
-                              case 'delete':
-                                delete(e);
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'export',
-                              child: Text('Export (decrypt) to…'),
-                            ),
-                            PopupMenuItem(
-                              value: 'rename',
-                              child: Text('Rename'),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
               ),
             ),
           ],

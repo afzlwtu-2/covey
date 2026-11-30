@@ -601,6 +601,8 @@ func run() error {
 		return publicShareCommand(*state, a)
 	case "vault":
 		return vaultCommand(*state, a)
+	case "media-serve":
+		return mediaServeCommand(*state)
 	case "local-files":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
