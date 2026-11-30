@@ -40,5 +40,6 @@ func (testPattern) Open(ctx context.Context, cfg Config) (Source, error) {
 		w, h = cfg.Width, cfg.Width*9/16&^1
 	}
 	capture := fmt.Sprintf("videotestsrc is-live=true pattern=ball ! video/x-raw,width=%d,height=%d,framerate=%d/1", w, h, cfg.FPS)
-	return startGst(ctx, capture, cfg, SourceInfo{Width: w, Height: h})
+	// Nominal inputs let tests exercise control; injection is a no-op.
+	return startGst(ctx, capture, cfg, SourceInfo{Width: w, Height: h, Inputs: []string{"pointer", "keyboard"}})
 }

@@ -852,6 +852,9 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = speechTyping.observe(events)
             override fun onCancel(arguments: Any?) = speechTyping.observe(null)
         })
+        if (getSharedPreferences("devicebridge-settings", MODE_PRIVATE).getBoolean("desktop_host_enabled", false)) {
+            DesktopHost.start(applicationContext)
+        }
         desktopViewer = DesktopViewer(applicationContext, engine.renderer) { event ->
             runOnUiThread { desktopEvents?.success(event) }
         }
@@ -885,6 +888,30 @@ class MainActivity : FlutterActivity() {
                             result.error("desktop_start_failed", e.message, null)
                         }
                     }
+                }
+                "desktopHost" -> {
+                    val prefs = getSharedPreferences("devicebridge-settings", MODE_PRIVATE)
+                    call.argument<Boolean>("enable")?.let { on ->
+                        prefs.edit().putBoolean("desktop_host_enabled", on).apply()
+                        if (on) DesktopHost.start(applicationContext) else DesktopHost.stop()
+                    }
+                    worker.execute {
+                        val on = prefs.getBoolean("desktop_host_enabled", false)
+                        // Root/Shizuku: let screen capture start without the
+                        // consent dialog, and from the background.
+                        val privileged = on && permissionManager.runPrivileged(
+                            "appops set $packageName PROJECT_MEDIA allow; appops set $packageName SYSTEM_ALERT_WINDOW allow")
+                        val status = mapOf(
+                            "enabled" to on,
+                            "privileged" to privileged,
+                            "accessibility" to (DesktopAccessibilityService.instance != null),
+                        )
+                        runOnUiThread { result.success(status) }
+                    }
+                }
+                "desktopAccessibilitySettings" -> {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    result.success(true)
                 }
                 "desktopSend" -> {
                     desktopViewer?.send(call.argument<Number>("id")?.toLong() ?: -1, call.argument<String>("line").orEmpty())

@@ -210,9 +210,14 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	defer src.Close()
 	info := src.Info()
 	cfg.Encoder = info.Encoder
+	// Control needs at least one working input path on this host.
+	control := opts.Control && cfg.InputMode != "view" && len(info.Inputs) > 0
+	if !control {
+		cfg.InputMode = "view"
+	}
 	if err := conn.WriteJSON(MsgHello, Hello{
 		Version: Version, Role: "host", OS: runtime.GOOS, Backend: opts.Backend.ID(), Codecs: []string{"h264"},
-		ScreenWidth: info.Width, ScreenHeight: info.Height, Control: opts.Control && cfg.InputMode != "view",
+		ScreenWidth: info.Width, ScreenHeight: info.Height, Control: control,
 		Inputs: info.Inputs,
 	}); err != nil {
 		return err
@@ -223,7 +228,7 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	src.SetBitrate(cfg.Kbps)
 	logf("remote desktop: %s %dx%d via %s, %d kbps", opts.Backend.ID(), info.Width, info.Height, info.Encoder, cfg.Kbps)
 
-	s := &hostSession{conn: conn, src: src, cfg: cfg, logf: logf, control: opts.Control && cfg.InputMode != "view"}
+	s := &hostSession{conn: conn, src: src, cfg: cfg, logf: logf, control: control}
 	s.cond = sync.NewCond(&s.mu)
 	errs := make(chan error, 3)
 	go func() { errs <- s.pump(ctx) }()

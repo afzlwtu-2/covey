@@ -1027,3 +1027,105 @@ class _LinuxDesktopLink implements _DesktopLink {
     await _events.close();
   }
 }
+
+/// Settings: let paired devices view or control this device's screen.
+class DesktopHostSettings extends StatefulWidget {
+  const DesktopHostSettings({super.key});
+  @override
+  State<DesktopHostSettings> createState() => _DesktopHostSettingsState();
+}
+
+class _DesktopHostSettingsState extends State<DesktopHostSettings>
+    with WidgetsBindingObserver {
+  Map<String, dynamic> status = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (Platform.isAndroid) unawaited(_call());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from Android's accessibility settings.
+    if (state == AppLifecycleState.resumed && Platform.isAndroid) {
+      unawaited(_call());
+    }
+  }
+
+  Future<void> _call([bool? enable]) async {
+    try {
+      final r = await LocalCore.channel.invokeMapMethod<String, dynamic>(
+        'desktopHost',
+        {'enable': ?enable},
+      );
+      if (mounted && r != null) setState(() => status = r);
+    } on PlatformException catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isAndroid) {
+      return const ListTile(
+        key: ValueKey('settings-desktop-host'),
+        leading: Icon(Icons.screen_share_outlined),
+        title: Text('Remote desktop'),
+        subtitle: Text(
+          'Paired devices you allow (Devices → device → Remote desktop access) '
+          'can view or control this screen. The first session asks for '
+          'approval on this computer; later sessions start without asking.',
+        ),
+      );
+    }
+    final on = status['enabled'] == true;
+    final privileged = status['privileged'] == true;
+    final a11y = status['accessibility'] == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('settings-desktop-host'),
+          secondary: const Icon(Icons.screen_share_outlined),
+          title: const Text('Share this phone\'s screen'),
+          subtitle: Text(
+            !on
+                ? 'Off. Turn on to let devices you allow see or control this phone.'
+                : privileged
+                ? 'On. Root/Shizuku: sessions start without a prompt and control is fully available.'
+                : 'On. Each session asks for permission on this phone.',
+          ),
+          value: on,
+          onChanged: (v) => _call(v),
+        ),
+        if (on && !privileged)
+          ListTile(
+            key: const ValueKey('settings-desktop-accessibility'),
+            leading: Icon(
+              a11y ? Icons.check_circle_outline : Icons.touch_app_outlined,
+            ),
+            title: const Text('Remote control'),
+            subtitle: Text(
+              a11y
+                  ? 'Enabled: allowed devices can tap, swipe and use Back, Home and Recents.'
+                  : 'View only until you enable "DeviceBridge remote control" in Accessibility.',
+            ),
+            trailing: a11y
+                ? null
+                : TextButton(
+                    onPressed: () => LocalCore.channel.invokeMethod(
+                      'desktopAccessibilitySettings',
+                    ),
+                    child: const Text('Enable'),
+                  ),
+          ),
+      ],
+    );
+  }
+}
