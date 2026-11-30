@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
 
 import '../core/bridge.dart';
+import 'folder_name_dialog.dart';
+import 'terminal_voice.dart';
 import 'appearance.dart';
 
 class _TerminalVisualPalette {
@@ -330,10 +332,24 @@ class TerminalKeyboardConfig {
     this.configKeyAction = 'terminal_settings',
     this.spaceNorthAction = 'command_palette',
     this.spaceSouthAction = 'switch_backward',
-    this.enterNorthAction = 'command_palette',
+    this.enterNorthAction = 'voice_typing',
+    this.fontPresets = const [11.0, 13.5, 17.0],
+    this.voiceLanguage = '',
+    this.voicePreferOffline = true,
+    this.voiceAutoRun = false,
   });
 
   final double fontSize;
+
+  /// Font sizes the Aa toggle and the font preset action cycle through.
+  final List<double> fontPresets;
+
+  /// BCP-47 language for voice typing, or empty for the device language.
+  final String voiceLanguage;
+  final bool voicePreferOffline;
+
+  /// Whether the dictation panel's primary button also presses Enter.
+  final bool voiceAutoRun;
   final double rowHeight;
   final bool showNumberRow;
   final bool showSubLabels;
@@ -356,6 +372,10 @@ class TerminalKeyboardConfig {
 
   TerminalKeyboardConfig copyWith({
     double? fontSize,
+    List<double>? fontPresets,
+    String? voiceLanguage,
+    bool? voicePreferOffline,
+    bool? voiceAutoRun,
     double? rowHeight,
     bool? showNumberRow,
     bool? showSubLabels,
@@ -396,6 +416,10 @@ class TerminalKeyboardConfig {
     spaceNorthAction: spaceNorthAction ?? this.spaceNorthAction,
     spaceSouthAction: spaceSouthAction ?? this.spaceSouthAction,
     enterNorthAction: enterNorthAction ?? this.enterNorthAction,
+    fontPresets: fontPresets ?? this.fontPresets,
+    voiceLanguage: voiceLanguage ?? this.voiceLanguage,
+    voicePreferOffline: voicePreferOffline ?? this.voicePreferOffline,
+    voiceAutoRun: voiceAutoRun ?? this.voiceAutoRun,
   );
 
   Map<String, dynamic> toJson() => {
@@ -419,6 +443,11 @@ class TerminalKeyboardConfig {
     'space_north_action': spaceNorthAction,
     'space_south_action': spaceSouthAction,
     'enter_north_action': enterNorthAction,
+    'font_presets': fontPresets,
+    'voice_language': voiceLanguage,
+    'voice_prefer_offline': voicePreferOffline,
+    'voice_auto_run': voiceAutoRun,
+    'config_version': 2,
   };
 
   factory TerminalKeyboardConfig.fromJson(Map<String, dynamic> map) {
@@ -463,9 +492,37 @@ class TerminalKeyboardConfig {
           (map['space_north_action'] as String?) ?? base.spaceNorthAction,
       spaceSouthAction:
           (map['space_south_action'] as String?) ?? base.spaceSouthAction,
+      // Version 1 stored the old Enter-up default; it becomes voice typing.
       enterNorthAction:
-          (map['enter_north_action'] as String?) ?? base.enterNorthAction,
+          ((map['config_version'] as num?) ?? 1) < 2 &&
+              (map['enter_north_action'] == null ||
+                  map['enter_north_action'] == 'command_palette')
+          ? base.enterNorthAction
+          : (map['enter_north_action'] as String?) ?? base.enterNorthAction,
+      fontPresets: parseFontPresets(map['font_presets']) ?? base.fontPresets,
+      voiceLanguage: (map['voice_language'] as String?)?.trim() ?? '',
+      voicePreferOffline: map['voice_prefer_offline'] != false,
+      voiceAutoRun: map['voice_auto_run'] == true,
     );
+  }
+
+  /// Accepts a list or "11, 13.5, 17"; keeps 2–6 distinct sizes in 8–28 pt.
+  static List<double>? parseFontPresets(Object? raw) {
+    final values = switch (raw) {
+      final List<dynamic> list => list.map((v) => (v as num?)?.toDouble()),
+      final String text =>
+        text
+            .split(RegExp(r'[,\s]+'))
+            .where((v) => v.isNotEmpty)
+            .map(double.tryParse),
+      _ => null,
+    };
+    if (values == null) return null;
+    final sizes = <double>{
+      for (final v in values)
+        if (v != null && v >= 8 && v <= 28) (v * 2).round() / 2,
+    }.toList()..sort();
+    return sizes.length < 2 ? null : sizes.take(6).toList();
   }
 }
 
@@ -1346,7 +1403,81 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       case 'ctrl_c':
         _sendRawText('\x03');
         return;
+      case 'voice_typing':
+        unawaited(openVoiceTyping());
+        return;
+      case 'font_preset':
+        cycleFontPreset();
+        return;
     }
+  }
+
+  /// Opens the dictation panel and types its text into the current session.
+  Future<void> openVoiceTyping() async {
+    final result = await VoiceTypingSheet.show(
+      context,
+      widget.core,
+      language: _config.voiceLanguage,
+      preferOffline: _config.voicePreferOffline,
+      autoRun: _config.voiceAutoRun,
+    );
+    if (result == null || !mounted) return;
+    _sendRawText(result.run ? '${result.text}\r' : result.text);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
+  }
+
+  /// Moves to the next larger preset, wrapping to the smallest.
+  void cycleFontPreset() {
+    final presets = _config.fontPresets;
+    final current = _config.fontSize;
+    final next = presets.firstWhere(
+      (p) => p > current + 0.01,
+      orElse: () => presets.first,
+    );
+    _applyFontSize(next);
+  }
+
+  Future<void> chooseFontPreset() async {
+    final chosen = await showDialog<double>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Terminal font size'),
+        children: [
+          for (final p in _config.fontPresets)
+            SimpleDialogOption(
+              key: ValueKey('font-preset-${p.toStringAsFixed(1)}'),
+              onPressed: () => Navigator.pop(ctx, p),
+              child: Row(
+                children: [
+                  Icon(
+                    (p - _config.fontSize).abs() < 0.01
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 12),
+                  Text('${p.toStringAsFixed(p % 1 == 0 ? 0 : 1)} pt'),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) _applyFontSize(chosen);
+  }
+
+  void _applyFontSize(double size) {
+    unawaited(_saveConfig(_config.copyWith(fontSize: size)));
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Font ${size.toStringAsFixed(size % 1 == 0 ? 0 : 1)} pt',
+          ),
+          duration: const Duration(milliseconds: 900),
+        ),
+      );
   }
 
   void _handleUnexpectedKey(String token, {bool isRepeat = false}) {
@@ -1762,6 +1893,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             'esc': 'Send Esc',
             'ctrl_c': 'Send Ctrl+C',
             'app_settings': 'DeviceBridge App Settings',
+            'voice_typing': 'Voice Typing (speech to text)',
+            'font_preset': 'Cycle Font Size Preset',
           };
 
           Widget mappingTile({
@@ -2236,6 +2369,115 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     ),
                   ),
                   const Divider(height: 28),
+                  Text(
+                    'Font size presets',
+                    style: Theme.of(ctx).textTheme.titleSmall,
+                  ),
+                  ListTile(
+                    key: const ValueKey('terminal-font-presets'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      _config.fontPresets
+                          .map((p) => p.toStringAsFixed(p % 1 == 0 ? 0 : 1))
+                          .join(' · '),
+                    ),
+                    subtitle: const Text(
+                      'Tap Aa in the Termux bar to cycle, long-press to pick. '
+                      'Also available as a key or swipe action.',
+                    ),
+                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    onTap: () async {
+                      final edited = await showDialog<String>(
+                        context: ctx,
+                        builder: (_) => TextPromptDialog(
+                          title: 'Font size presets',
+                          label: 'Sizes in pt, e.g. 11, 13.5, 17',
+                          initial: _config.fontPresets
+                              .map((p) => p.toStringAsFixed(p % 1 == 0 ? 0 : 1))
+                              .join(', '),
+                          action: 'Save',
+                        ),
+                      );
+                      if (edited == null) return;
+                      final parsed = TerminalKeyboardConfig.parseFontPresets(
+                        edited,
+                      );
+                      if (parsed == null) {
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Enter 2 to 6 sizes between 8 and 28 pt.',
+                              ),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+                      await updateCfg(_config.copyWith(fontPresets: parsed));
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Voice typing',
+                    style: Theme.of(ctx).textTheme.titleSmall,
+                  ),
+                  ListTile(
+                    key: const ValueKey('terminal-voice-language'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Language'),
+                    subtitle: Text(
+                      _config.voiceLanguage.isEmpty
+                          ? 'Device language'
+                          : _config.voiceLanguage,
+                    ),
+                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    onTap: () async {
+                      final edited = await showDialog<String>(
+                        context: ctx,
+                        builder: (_) => TextPromptDialog(
+                          title: 'Voice typing language',
+                          label: 'BCP-47 tag such as en-US or ur-PK; empty = device',
+                          initial: _config.voiceLanguage,
+                          action: 'Save',
+                          allowEmpty: true,
+                        ),
+                      );
+                      if (edited != null) {
+                        await updateCfg(
+                          _config.copyWith(voiceLanguage: edited),
+                        );
+                      }
+                    },
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('terminal-voice-offline'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Prefer on-device recognition'),
+                    subtitle: const Text(
+                      'Keeps speech on the phone when an offline speech model is installed '
+                      '(Android 12+). Off allows the speech service to use the network.',
+                    ),
+                    value: _config.voicePreferOffline,
+                    onChanged: (v) =>
+                        updateCfg(_config.copyWith(voicePreferOffline: v)),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('terminal-voice-autorun'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Make Insert & Run the main button'),
+                    subtitle: const Text(
+                      'Off: dictated text is inserted for review and Enter is yours to press.',
+                    ),
+                    value: _config.voiceAutoRun,
+                    onChanged: (v) =>
+                        updateCfg(_config.copyWith(voiceAutoRun: v)),
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     'Key & Gesture Mappings',
                     style: Theme.of(ctx).textTheme.titleSmall,

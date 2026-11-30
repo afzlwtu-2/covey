@@ -808,6 +808,29 @@ class _BridgeHomeState extends State<BridgeHome> {
               ),
         actions: _terminalOpen
             ? [
+                Tooltip(
+                  message: 'Font size preset (long-press to choose)',
+                  child: InkWell(
+                    key: const ValueKey('terminal-font-preset'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _terminalKey.currentState?.cycleFontPreset(),
+                    onLongPress: () =>
+                        _terminalKey.currentState?.chooseFontPreset(),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        'Aa ${_terminalConfig.fontSize.toStringAsFixed(_terminalConfig.fontSize % 1 == 0 ? 0 : 1)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 if ((_terminalConfig.showCpuUsage &&
                         _terminalStats.cpuAvailable) ||
                     (_terminalConfig.showRamUsage &&

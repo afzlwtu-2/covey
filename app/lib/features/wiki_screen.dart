@@ -905,6 +905,38 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Voice typing and font presets',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('On-device when available', true),
+                    ],
+                    summary:
+                        'Swipe up on the keyboard Enter key to dictate. The text appears in a panel for '
+                        'review; Insert types it, Insert & Run also presses Enter. Tap Aa in the Termux bar to '
+                        'cycle font size presets, or long-press it to pick one.',
+                    rows: const [
+                      (
+                        'Speech engine',
+                        'Uses the Android speech service. On Android 12+ with an offline speech language '
+                            'installed, recognition stays on the phone; otherwise the service may use the network '
+                            'unless Prefer on-device recognition is on.',
+                      ),
+                      (
+                        'Settings',
+                        'Termux & Keyboard Settings → Font size presets (2–6 sizes, 8–28 pt), Voice typing '
+                            'language, Prefer on-device recognition, and Make Insert & Run the main button. '
+                            'Enter ↑ and the other gestures can be remapped to Voice Typing or Cycle Font Size Preset.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard asks for the microphone permission the first time. Root and Shizuku grant it '
+                            'automatically with the other runtime permissions. Speed, accuracy and battery use are the '
+                            'same in every tier.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Terminal setup and backups',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary: 'The built-in Terminal uses DeviceBridge’s app-private Home. It can be set up from Terminal or Networks and does not require the standalone Termux app.',

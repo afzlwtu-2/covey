@@ -1,0 +1,98 @@
+import 'dart:async';
+
+import 'package:devicebridge/core/bridge.dart';
+import 'package:devicebridge/features/local_terminal.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Core extends LocalCore {
+  final frames = StreamController<String>();
+  @override
+  Future<Map<String, dynamic>> appSettings({
+    Map<String, dynamic>? update,
+  }) async => const {};
+  @override
+  Future<LocalTerminalLink> openLocalTerminal(
+    Map<String, dynamic> request,
+  ) async => LocalTerminalLink(frames.stream, (_) async {}, () async {});
+}
+
+void main() {
+  test('Enter-up migrates to voice typing only from the old default', () {
+    final legacy = TerminalKeyboardConfig.fromJson({
+      'enter_north_action': 'command_palette',
+    });
+    expect(legacy.enterNorthAction, 'voice_typing');
+    final custom = TerminalKeyboardConfig.fromJson({
+      'enter_north_action': 'paste',
+    });
+    expect(custom.enterNorthAction, 'paste');
+    final chosenLater = TerminalKeyboardConfig.fromJson({
+      'config_version': 2,
+      'enter_north_action': 'command_palette',
+    });
+    expect(chosenLater.enterNorthAction, 'command_palette');
+    final roundTrip = TerminalKeyboardConfig.fromJson(
+      const TerminalKeyboardConfig(
+        fontPresets: [10, 20],
+        voiceLanguage: 'ur-PK',
+        voiceAutoRun: true,
+      ).toJson(),
+    );
+    expect(roundTrip.fontPresets, [10, 20]);
+    expect(roundTrip.voiceLanguage, 'ur-PK');
+    expect(roundTrip.voiceAutoRun, isTrue);
+    expect(roundTrip.voicePreferOffline, isTrue);
+  });
+
+  test('font presets parse, sort, dedupe and reject bad input', () {
+    expect(TerminalKeyboardConfig.parseFontPresets('17, 11 13.5 11'), [
+      11.0,
+      13.5,
+      17.0,
+    ]);
+    expect(TerminalKeyboardConfig.parseFontPresets('12'), isNull);
+    expect(TerminalKeyboardConfig.parseFontPresets('4, 40'), isNull);
+    expect(TerminalKeyboardConfig.parseFontPresets([9, 14.26]), [9.0, 14.5]);
+  });
+
+  testWidgets('Aa cycles presets and voice typing opens its panel', (
+    tester,
+  ) async {
+    final core = _Core();
+    addTearDown(core.frames.close);
+    final key = GlobalKey<LocalTerminalScreenState>();
+    final sizes = <double>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LocalTerminalScreen(
+            key: key,
+            core: core,
+            onConfigChanged: (c) => sizes.add(c.fontSize),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    key.currentState!.cycleFontPreset();
+    await tester.pump();
+    key.currentState!.cycleFontPreset();
+    await tester.pump();
+    key.currentState!.cycleFontPreset();
+    await tester.pump();
+    expect(sizes.where((s) => s != 13.5).take(2), [17.0, 11.0]);
+    expect(sizes.last, 13.5);
+    await tester.pump(const Duration(seconds: 2));
+
+    unawaited(key.currentState!.openVoiceTyping());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('voice-typing-sheet')), findsOneWidget);
+    // Off Android the panel explains why and offers nothing to insert.
+    expect(find.text('Voice typing unavailable'), findsOneWidget);
+    final insert = tester.widget<ButtonStyleButton>(
+      find.byKey(const ValueKey('voice-typing-insert')),
+    );
+    expect(insert.onPressed, isNull);
+  });
+}

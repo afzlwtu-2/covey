@@ -47,6 +47,9 @@ internal class PermissionManager(
         return enabled
     }
 
+    private fun hasMicrophonePermission(): Boolean =
+        activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     private fun hasCameraPermission(): Boolean =
         activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -119,6 +122,14 @@ internal class PermissionManager(
                 "kind" to "runtime",
             ),
             mapOf(
+                "id" to "microphone",
+                "title" to "Microphone (voice typing)",
+                "description" to "Dictate Terminal commands by swiping up on Enter. Speech stays on the phone when an offline speech model is installed.",
+                "granted" to hasMicrophonePermission(),
+                "required" to false,
+                "kind" to "runtime",
+            ),
+            mapOf(
                 "id" to "install_packages",
                 "title" to "Install app updates",
                 "description" to "Optional for installing verified DeviceBridge releases in Standard mode.",
@@ -172,6 +183,7 @@ internal class PermissionManager(
         if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             missing.add(Manifest.permission.CAMERA)
         }
+        if (!hasMicrophonePermission()) missing.add(Manifest.permission.RECORD_AUDIO)
         return missing.distinct()
     }
 
@@ -258,6 +270,9 @@ internal class PermissionManager(
             }
             "camera" -> {
                 requestRuntimeList(listOf(Manifest.permission.CAMERA), reply, ::openAppDetailsSettings)
+            }
+            "microphone" -> {
+                requestRuntimeList(listOf(Manifest.permission.RECORD_AUDIO), reply, ::openAppDetailsSettings)
             }
             "install_packages" -> {
                 if (!hasInstallPackagesPermission()) openInstallPackagesSettings()

@@ -58,11 +58,15 @@ class TextPromptDialog extends StatefulWidget {
     this.initial = '',
     this.action = 'OK',
     this.selectStem = false,
+    this.allowEmpty = false,
   });
   final String title, label, initial, action;
 
   /// Preselect the name before its extension, as file managers do.
   final bool selectStem;
+
+  /// Pop an empty string for an empty field; Cancel still pops null.
+  final bool allowEmpty;
 
   @override
   State<TextPromptDialog> createState() => _TextPromptDialogState();
@@ -89,7 +93,7 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
 
   void submit() {
     final value = controller.text.trim();
-    Navigator.pop(context, value.isEmpty ? null : value);
+    Navigator.pop(context, value.isEmpty && !widget.allowEmpty ? null : value);
   }
 
   @override

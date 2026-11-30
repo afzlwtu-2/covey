@@ -82,6 +82,7 @@ class MainActivity : FlutterActivity() {
     private var localTerminalSink: EventChannel.EventSink? = null
     private val termuxBackup by lazy { TermuxBackup(this, worker, ::bundledChecksum) }
     private val pdfDocuments by lazy { PdfDocuments(this) }
+    private val speechTyping by lazy { SpeechTyping(this) }
     private val appUpdates by lazy {
         AppUpdates(this, worker, { deviceSettings.verifyRootEnabled(forceRefresh = true) }, ::bundledChecksum)
     }
@@ -835,6 +836,10 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { localTerminalSink = events }
             override fun onCancel(arguments: Any?) { localTerminalSink = null }
         })
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/speech").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) = speechTyping.observe(events)
+            override fun onCancel(arguments: Any?) = speechTyping.observe(null)
+        })
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/termux_backup").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = termuxBackup.observeProgress(events)
             override fun onCancel(arguments: Any?) = termuxBackup.observeProgress(null)
@@ -842,6 +847,13 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success(appUpdates.version())
+                "speechCapabilities" -> result.success(speechTyping.capabilities())
+                "speechStart" -> result.success(speechTyping.start(
+                    call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false))
+                "speechStop" -> {
+                    speechTyping.stop(call.argument<Boolean>("cancel") == true)
+                    result.success(true)
+                }
                 "playMedia" -> {
                     startActivity(Intent(this, MediaPlayerActivity::class.java)
                         .putExtra(MediaPlayerActivity.EXTRA_URL, call.argument<String>("url"))

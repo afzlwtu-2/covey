@@ -14,6 +14,8 @@ these notes after an update and when a newer release is offered.
 - Rename files and folders, compress to ZIP, TAR.GZ or TAR, and extract .zip, .tar, .tar.gz, .tar.bz2 and .gz archives safely into a new folder.
 - Moving within the same storage, such as inside Termux Home, is now instant, and large folders such as .gradle no longer hit the item limit.
 - Fixed Terminal opening to a blank screen with only a cursor after a soft reboot: a frozen workspace is detected and restarted.
+- Voice typing in Terminal: swipe up on Enter, review the recognized text, then Insert or Insert & Run. Uses on-device recognition when available.
+- Font size presets: tap Aa in the Termux bar to cycle sizes, long-press to choose; presets are editable in Termux & Keyboard Settings.
 
 ## 1.0.9
 
