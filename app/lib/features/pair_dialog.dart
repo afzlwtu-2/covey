@@ -9,9 +9,27 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../core/bridge.dart';
 import 'tailnet_device_picker.dart';
 
-Map<String, dynamic>? decodePairInvitation(String text) {
+class PairInvitationDetails {
+  const PairInvitationDetails({
+    required this.fingerprint,
+    required this.expires,
+    this.name,
+    this.tailnetEndpoint,
+  });
+
+  final String fingerprint;
+  final DateTime expires;
+  final String? name;
+  final String? tailnetEndpoint;
+}
+
+PairInvitationDetails? decodePairInvitation(String text) {
+  text = text.trim();
   if (utf8.encode(text).length > 4096) return null;
   try {
+    if (text.startsWith('db1-')) {
+      return _decodeCompactInvitation(text.substring(4));
+    }
     final value = jsonDecode(text);
     if (value is! Map<String, dynamic> ||
         value['version'] != 1 ||
@@ -21,14 +39,59 @@ Map<String, dynamic>? decodePairInvitation(String text) {
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(value['id'] as String) ||
         value['token'] is! String ||
         !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(value['token'] as String) ||
-        value['expires'] is! String ||
-        DateTime.tryParse(value['expires'] as String) == null) {
+        value['expires'] is! String) {
       return null;
     }
-    return value;
+    final expires = DateTime.tryParse(value['expires'] as String);
+    if (expires == null) return null;
+    return PairInvitationDetails(
+      fingerprint: value['id'] as String,
+      expires: expires,
+      name: value['name'] as String,
+      tailnetEndpoint: switch (value['tailnet_endpoint']) {
+        final String endpoint => endpoint,
+        _ => null,
+      },
+    );
   } on FormatException {
     return null;
   }
+}
+
+PairInvitationDetails? _decodeCompactInvitation(String encoded) {
+  if (encoded.length > 104) return null;
+  final payload = base64Url.decode(base64Url.normalize(encoded));
+  if (base64Url.encode(payload).split('=').first != encoded) return null;
+  const coreBytes = 68; // 32-byte fingerprint, 32-byte secret, 4-byte expiry.
+  final footerLength = payload.length - coreBytes;
+  if (!const {0, 4, 6, 10}.contains(footerLength)) return null;
+
+  final data = ByteData.sublistView(payload);
+  final seconds = data.getUint32(64);
+  if (seconds == 0) return null;
+  final hasLan = footerLength >= 6;
+  if (hasLan) {
+    final a = payload[coreBytes];
+    final b = payload[coreBytes + 1];
+    final privateLan =
+        a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+    if (!privateLan || data.getUint16(coreBytes + 4) == 0) return null;
+  }
+  final tailnetOffset = coreBytes + (hasLan ? 6 : 0);
+  String? tailnetEndpoint;
+  if (payload.length == tailnetOffset + 4) {
+    final ip = payload.sublist(tailnetOffset);
+    if (ip.first != 100 || ip[1] < 64 || ip[1] > 127) return null;
+    tailnetEndpoint = '${ip.join('.')}:8731';
+  }
+  return PairInvitationDetails(
+    fingerprint: payload
+        .take(32)
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join(),
+    expires: DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
+    tailnetEndpoint: tailnetEndpoint,
+  );
 }
 
 class SharePairInvitationDialog extends StatelessWidget {
@@ -116,9 +179,20 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
   String? error;
 
   void _review(String invitation) {
-    final address = InternetAddress.tryParse(endpoint.text.trim());
+    final hint = decodePairInvitation(invitation)?.tailnetEndpoint;
+    final advertised = hint != null && hint.endsWith(':8731')
+        ? hint.substring(0, hint.length - ':8731'.length)
+        : '';
+    final entered = endpoint.text.trim();
+    final address = InternetAddress.tryParse(
+      entered.isEmpty ? advertised : entered,
+    );
     if (useTailnet &&
-        (address == null || address.type != InternetAddressType.IPv4)) {
+        (address == null ||
+            address.type != InternetAddressType.IPv4 ||
+            address.rawAddress[0] != 100 ||
+            address.rawAddress[1] < 64 ||
+            address.rawAddress[1] > 127)) {
       setState(() => error = 'Enter the receiver’s Tailscale IPv4 address.');
       return;
     }
@@ -197,6 +271,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
                   keyboardType: TextInputType.url,
                   decoration: InputDecoration(
                     labelText: 'Tailscale IPv4 address',
+                    helperText: 'Optional when included in the invitation',
                     errorText: error,
                   ),
                 ),

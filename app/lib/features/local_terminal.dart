@@ -510,7 +510,7 @@ class _TerminalSessionEntry {
   }
 
   StreamController<List<int>>? rawOutput;
-  GuestTerminalLink? link;
+  LocalTerminalLink? link;
   StreamSubscription<String>? frames;
   StreamSubscription<String>? text;
   bool ready = false;

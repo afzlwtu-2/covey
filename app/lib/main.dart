@@ -525,7 +525,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     Map<String, dynamic>? response;
     await task(() async {
       response = Map<String, dynamic>.from(
-        await widget.core.run(['invite']) as Map,
+        await widget.core.run(['invite', '--code']) as Map,
       );
     });
     final invitation = response;
@@ -570,7 +570,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     await showDialog<void>(
       context: context,
       builder: (_) => SharePairInvitationDialog(
-        invitation: jsonEncode(invitation),
+        invitation: invitation['code'] as String? ?? jsonEncode(invitation),
         fingerprint: invitation['id'] as String,
       ),
     );
@@ -663,14 +663,14 @@ class _BridgeHomeState extends State<BridgeHome> {
       setState(() => error = 'Enter a valid DeviceBridge invitation code.');
       return;
     }
-    if (!DateTime.now().isBefore(DateTime.parse(value['expires'] as String))) {
+    if (!DateTime.now().isBefore(value.expires)) {
       setState(
         () => error =
             'This invitation expired. Create a fresh one on the other device.',
       );
       return;
     }
-    final id = value['id'] as String;
+    final id = value.fingerprint;
     if (peerId != null && peerId != id) {
       setState(() => error = 'This invitation belongs to a different device.');
       return;
@@ -682,7 +682,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     final authorized = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('Pair with ${value['name']}?'),
+        title: Text('Pair with ${value.name ?? 'this device'}?'),
         content: SelectableText(
           [
             'Verify this fingerprint on the inviting device.',
@@ -1366,7 +1366,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             'add-device-ssh-agent',
             Icons.dns_outlined,
             'Agent via SSH',
-            'Install on Linux and pair automatically',
+            'Pair an Android app or install a Linux agent',
           ),
           ('add-device-ssh-only', Icons.terminal, 'SSH Only Device', null),
         ]);

@@ -14,6 +14,7 @@ import 'package:devicebridge/core/bridge.dart';
 import 'package:devicebridge/core/debug_trace.dart';
 import 'package:devicebridge/features/ssh_bootstrap.dart';
 import 'package:devicebridge/features/ssh_hosts.dart';
+import 'package:devicebridge/features/pair_dialog.dart';
 import 'package:devicebridge/features/appearance.dart';
 import 'package:devicebridge/features/amoled_editor.dart';
 import 'package:devicebridge/features/phone_files.dart';
@@ -28,6 +29,9 @@ import 'package:devicebridge/features/sync_screen.dart';
 import 'package:devicebridge/features/tailnet_panel.dart';
 import 'package:devicebridge/features/traffic_details.dart';
 import 'package:devicebridge/features/local_terminal.dart';
+
+const _compactInvitation =
+    'db1-qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u3pDK4DAqDIJqMpkQAAH';
 
 class FakeCore implements CoreBridge {
   @override
@@ -300,20 +304,6 @@ class FakeCore implements CoreBridge {
     'wireguard_status': await run(['wireguard', 'status']),
     'capabilities': {'all_files_access': true, 'termux_installed': true},
   };
-
-  @override
-  Future<GuestTerminalLink> openAgentTerminal(
-    Map<String, dynamic> request,
-  ) async {
-    calls.add(['agent-terminal', jsonEncode(request)]);
-    return GuestTerminalLink(
-      Stream<String>.fromIterable([
-        jsonEncode({'state': 'ready'}),
-      ]),
-      (_) async {},
-      () async {},
-    );
-  }
 
   @override
   Future<void> shutdown() async {
@@ -1333,7 +1323,7 @@ void main() {
   });
 
   testWidgets(
-    'Devices lists nearby DeviceBridge peers automatically and invites show QR and JSON copy',
+    'Devices lists nearby DeviceBridge peers automatically and invites show the compact QR and copy control',
     (tester) async {
       final core = _NearbyPairingCore();
       await tester.pumpWidget(DeviceBridgeApp(core: core));
@@ -1358,6 +1348,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('pair-invitation-qr')), findsOneWidget);
       expect(find.byType(QrImageView), findsOneWidget);
+      expect(
+        tester
+            .widget<SharePairInvitationDialog>(
+              find.byType(SharePairInvitationDialog),
+            )
+            .invitation,
+        _compactInvitation,
+      );
       expect(find.text('Copy code'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
@@ -2027,6 +2025,39 @@ void main() {
       expect(pulls.first[4], pulls.last[4]);
     },
   );
+  testWidgets('Tailscale invitation supplies its endpoint', (tester) async {
+    PairInvitationResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                result = await showDialog<PairInvitationResult>(
+                  context: context,
+                  builder: (_) => PairInvitationDialog(
+                    core: FakeCore(),
+                    directAllowed: false,
+                  ),
+                );
+              },
+              child: const Text('Open invitation'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open invitation'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).last,
+      _compactInvitation,
+    );
+    await tester.ensureVisible(find.text('Review'));
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(result?.tailnetEndpoint, '100.64.0.7:8731');
+  });
   registerMultiPathAndSshTests();
   mainAdditionalTests();
 }
@@ -2084,15 +2115,12 @@ class _NearbyPairingCore extends FakeCore {
     }
     if (arguments.first == 'invite') {
       return {
-        'version': 1,
+        'code': _compactInvitation,
         'id': List.filled(64, 'a').join(),
-        'name': 'This phone',
-        'token': List.filled(43, 'd').join(),
         'expires': DateTime.now()
             .add(const Duration(minutes: 5))
             .toUtc()
             .toIso8601String(),
-        'lan_endpoint': '192.168.50.9:43210',
       };
     }
     return super.run(arguments, input: input);

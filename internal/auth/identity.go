@@ -119,6 +119,6 @@ func (i *Identity) Invite(s *storage.Store) (protocol.Invitation, error) {
 	if _, err := rand.Read(b); err != nil {
 		return protocol.Invitation{}, err
 	}
-	v := protocol.Invitation{Version: protocol.Version, ID: i.ID, Name: i.Name, Token: base64.RawURLEncoding.EncodeToString(b), Expires: time.Now().Add(5 * time.Minute)}
+	v := protocol.Invitation{Version: protocol.Version, ID: i.ID, Name: i.Name, Token: base64.RawURLEncoding.EncodeToString(b), Expires: time.Now().UTC().Add(5 * time.Minute)}
 	return v, s.NewInvite(v.Token, v.Expires)
 }

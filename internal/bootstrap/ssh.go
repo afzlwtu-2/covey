@@ -841,6 +841,9 @@ OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 case "$(uname -o 2>/dev/null || true)" in
   *Android*) OS_NAME="Android" ;;
 esac
+if [ -x /system/bin/getprop ] && [ -n "$(/system/bin/getprop ro.build.version.sdk)" ]; then
+  OS_NAME="Android"
+fi
 echo "TARGET_PLATFORM=${OS_NAME}/$(uname -m 2>/dev/null || echo x86_64)"
 if [ "$OS_NAME" = Linux ] && [ -e /etc/systemd/system/devicebridge-agent.service ] &&
    (systemctl is-active --quiet devicebridge-agent.service || systemctl is-enabled --quiet devicebridge-agent.service); then
@@ -856,6 +859,14 @@ echo "HAS_AGENT=$( [ -n "$AGENT_BIN" ] && [ -x "$AGENT_BIN" ] && echo 1 || echo 
 echo "HAS_CLI=$( [ -n "$CLI_BIN" ] && [ -x "$CLI_BIN" ] && echo 1 || echo 0 )"
 if [ "$OS_NAME" = Android ]; then
   echo "ANDROID_MODEL=$(getprop ro.product.model 2>/dev/null || true)"
+  if [ -n "${DEVICEBRIDGE_STATE:-}" ] && [ -x "${DEVICEBRIDGE_CLI:-}" ] &&
+     [ -d "$DEVICEBRIDGE_STATE" ] &&
+     [ "${DEVICEBRIDGE_STATE%/devicebridge}/terminal/files/home" = "$HOME" ]; then
+    echo "APP_STATE=$DEVICEBRIDGE_STATE"
+    echo "APP_CLI=$DEVICEBRIDGE_CLI"
+    (unset LD_LIBRARY_PATH LD_PRELOAD; "$DEVICEBRIDGE_CLI" --state "$DEVICEBRIDGE_STATE" tailnet status) 2>/dev/null |
+      sed 's/^/APP_TAILNET=/'
+  fi
   companion="${HOME%/home}/usr/var/lib/devicebridge-companion/bin"
   [ ! -x "$companion/bridge-agent" ] || echo 'COMPANION_AGENT=1'
   [ ! -x "$companion/bridge-cli" ] || echo 'COMPANION_CLI=1'
@@ -869,6 +880,8 @@ fi
 	remoteUser := strings.TrimSpace(req.User)
 	remoteHome := ""
 	targetPlatform, sshLocal, androidModel := "", "", ""
+	var appState, appCLI string
+	var appTailnet tailnetipc.Response
 	sshUID := -1
 	agentBin, cliBin := "", ""
 	hasAgent, hasCLI := false, false
@@ -906,6 +919,12 @@ fi
 			if uid, err := strconv.Atoi(strings.TrimPrefix(line, "SSH_UID=")); err == nil {
 				sshUID = uid
 			}
+		case strings.HasPrefix(line, "APP_STATE="):
+			appState = strings.TrimPrefix(line, "APP_STATE=")
+		case strings.HasPrefix(line, "APP_CLI="):
+			appCLI = strings.TrimPrefix(line, "APP_CLI=")
+		case strings.HasPrefix(line, "APP_TAILNET="):
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "APP_TAILNET=")), &appTailnet)
 		case strings.HasPrefix(line, "ANDROID_MODEL="):
 			androidModel = strings.TrimSpace(strings.TrimPrefix(line, "ANDROID_MODEL="))
 		case line == "COMPANION_AGENT=1":
@@ -940,6 +959,27 @@ fi
 	}
 	if res.LanCIDR == "" {
 		res.LanCIDR = "127.0.0.1/8"
+	}
+	if strings.HasPrefix(strings.ToLower(targetPlatform), "android/") && appState != "" && appCLI != "" {
+		if sshUID < 10000 || req.Reinstall || req.TermuxCompanion || !req.AutoPair {
+			return res, errors.New("use the unprivileged Android app SSH account and enable automatic pairing")
+		}
+		if androidModel != "" {
+			res.RemoteHostname = androidModel
+		}
+		if ip := preferredTailnetIP(appTailnet.IPs); ip != "" && strings.HasPrefix(appTailnet.State, "Running") {
+			res.TailscaleIP = ip
+		}
+		if s == nil || id == nil {
+			return res, errors.New("local DeviceBridge identity is required to pair the Android app")
+		}
+		req.PrivilegedSetup = false
+		res.AgentInstalled = true
+		res.Steps = append(res.Steps, "Verified the existing Android app agent over SSH")
+		// The APK owns this agent. SSH only uses the existing app identity.
+		remoteCommand := fmt.Sprintf("/system/bin/sh -c %s devicebridge %s --state %s ",
+			shellQuote(androidNativeShellCommand), shellQuote(appCLI), shellQuote(appState))
+		return pairSSHAgent(ctx, s, id, req, res, cl, runUser, remoteCommand, "termux_home", false)
 	}
 	remoteState := remoteHome + "/.local/share/devicebridge"
 	isTermux := strings.EqualFold(targetPlatform, "android/aarch64")
@@ -1179,245 +1219,268 @@ ufw allow in on %s from %s to any port %d proto tcp comment 'DeviceBridge agent'
 	}
 
 	if req.AutoPair && s != nil && id != nil {
-		remoteCommand := fmt.Sprintf("%s --state %s ", shellQuote(remoteCLI), shellQuote(remoteState))
-		identityRaw, details, err := runUser(remoteCommand+"identity", "")
+		roots := "all"
+		if isTermux {
+			roots = "home"
+		}
+		return pairSSHAgent(ctx, s, id, req, res, cl, runUser, cliCommand, roots, isTermux)
+	}
+	return res, nil
+}
+
+func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req Request, res Result, cl *ssh.Client, runUser func(string, string) (string, string, error), remoteCommand, roots string, isTermux bool) (Result, error) {
+	identityRaw, details, err := runUser(remoteCommand+"identity", "")
+	if err != nil {
+		return res, fmt.Errorf("remote identity failed: %w (%s)", err, details)
+	}
+	var remote protocol.Device
+	if json.Unmarshal([]byte(identityRaw), &remote) != nil || remote.Version != 1 || len(remote.ID) != 64 {
+		return res, errors.New("invalid DeviceBridge identity returned by target")
+	}
+	peer, err := s.Peer(remote.ID)
+	existing := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, err
+	}
+	if existing && peer.Status != "paired" && peer.Status != "outbound" {
+		return res, fmt.Errorf("the existing DeviceBridge relationship is %s; review it in Devices", peer.Status)
+	}
+	var inv protocol.Invitation
+	if !existing {
+		invRaw, details, err := runUser(remoteCommand+"invite", "")
 		if err != nil {
-			return res, fmt.Errorf("remote identity failed: %w (%s)", err, details)
+			return res, fmt.Errorf("remote invite failed: %w (%s)", err, details)
 		}
-		var remote protocol.Device
-		if json.Unmarshal([]byte(identityRaw), &remote) != nil || remote.Version != 1 || len(remote.ID) != 64 {
-			return res, errors.New("invalid DeviceBridge identity returned by target")
+		if json.Unmarshal([]byte(invRaw), &inv) != nil || inv.ID != remote.ID {
+			return res, errors.New("the invitation does not match the SSH-verified DeviceBridge identity")
 		}
-		peer, err := s.Peer(remote.ID)
-		existing := err == nil
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return res, err
+	}
+	type pairTarget struct {
+		route    string
+		endpoint string
+		provider interface {
+			ID() string
+			Dial(context.Context, transport.Candidate) (net.Conn, error)
 		}
-		if existing && peer.Status != "paired" && peer.Status != "outbound" {
-			return res, fmt.Errorf("the existing DeviceBridge relationship is %s; review it in Devices", peer.Status)
+		iface  string
+		direct bool
+	}
+	var targets []pairTarget
+	lanEp := ""
+	if res.LanIP != "" {
+		lanEp = net.JoinHostPort(res.LanIP, strconv.Itoa(req.BridgePort))
+	}
+	if inv.LANEndpoint != "" {
+		lanEp = inv.LANEndpoint
+	} else if existing {
+		if saved, err := s.Connection(remote.ID, nil); err == nil && saved.LanEndpoint != "" {
+			lanEp = saved.LanEndpoint
 		}
-		type pairTarget struct {
-			route    string
-			endpoint string
-			provider interface {
-				ID() string
-				Dial(context.Context, transport.Candidate) (net.Conn, error)
-			}
-			iface  string
-			direct bool
+	}
+	tsEp := ""
+	if res.TailscaleIP != "" {
+		tsEp = net.JoinHostPort(res.TailscaleIP, strconv.Itoa(req.BridgePort))
+	}
+	addLAN := func() {
+		if lanEp == "" || !req.Tailnet.allows("direct") {
+			return
 		}
-		var targets []pairTarget
-		lanEp := ""
-		if res.LanIP != "" {
-			lanEp = net.JoinHostPort(res.LanIP, strconv.Itoa(req.BridgePort))
+		iface := req.LocalIface
+		cidr := req.LocalCIDR
+		if iface == "" {
+			iface = "lo"
 		}
-		tsEp := ""
-		if res.TailscaleIP != "" {
-			tsEp = net.JoinHostPort(res.TailscaleIP, strconv.Itoa(req.BridgePort))
+		if cidr == "" {
+			cidr = "127.0.0.1/8"
 		}
-		addLAN := func() {
-			if lanEp == "" || !req.Tailnet.allows("direct") {
-				return
-			}
-			iface := req.LocalIface
-			cidr := req.LocalCIDR
-			if iface == "" {
-				iface = "lo"
-			}
-			if cidr == "" {
-				cidr = "127.0.0.1/8"
-			}
-			if dp, de := direct.NewCIDR(iface, cidr); de == nil && dp.Check(lanEp) == nil {
-				targets = append(targets, pairTarget{
-					route:    "lan",
-					endpoint: lanEp,
-					provider: dp,
-					iface:    dp.Interface,
-					direct:   true,
-				})
-			}
-		}
-		addTailnet := func() {
-			if tsEp == "" || !req.RemoteApproved || !req.Tailnet.allows("tailnet") {
-				return
-			}
-			_, sys, sock, ok, _ := queryTailnetStatus(ctx, req.Tailnet)
-			if !ok {
-				return
-			}
-			var prov transport.Provider
-			if sys {
-				prov = &tailscaled.Provider{RemoteApproved: true}
-			} else if sock != "" {
-				prov = &tailnet.Provider{Control: tailnetipc.Client{Socket: sock}, RemoteApproved: true}
-			}
-			if prov != nil {
-				targets = append(targets, pairTarget{
-					route:    "tailnet",
-					endpoint: tsEp,
-					provider: prov,
-					direct:   false,
-				})
-			}
-		}
-		addWireGuard := func() {
-			if !req.RemoteApproved || !req.Tailnet.allows("wireguard") {
-				return
-			}
-			wgIP := res.WireGuardIP
-			if wgIP == "" && req.Transport == "wireguard" {
-				if resolvedHost != "" {
-					wgIP = resolvedHost
-				} else {
-					wgIP = req.Host
-				}
-			}
-			if wgIP == "" {
-				return
-			}
-			wp := &wireguard.Provider{
-				StateDir:       req.Tailnet.StateDir,
-				Control:        tailnetipc.Client{Socket: filepath.Join(req.Tailnet.StateDir, "wireguard", "control.sock")},
-				RemoteApproved: req.RemoteApproved || viaTailnet,
-			}
+		if dp, de := direct.NewCIDR(iface, cidr); de == nil && dp.Check(lanEp) == nil {
 			targets = append(targets, pairTarget{
-				route:    "wireguard",
-				endpoint: net.JoinHostPort(wgIP, strconv.Itoa(req.BridgePort)),
-				provider: wp,
+				route:    "lan",
+				endpoint: lanEp,
+				provider: dp,
+				iface:    dp.Interface,
+				direct:   true,
+			})
+		}
+	}
+	addTailnet := func() {
+		if tsEp == "" || !req.RemoteApproved || !req.Tailnet.allows("tailnet") {
+			return
+		}
+		_, sys, sock, ok, _ := queryTailnetStatus(ctx, req.Tailnet)
+		if !ok {
+			return
+		}
+		var prov transport.Provider
+		if sys {
+			prov = &tailscaled.Provider{RemoteApproved: true}
+		} else if sock != "" {
+			prov = &tailnet.Provider{Control: tailnetipc.Client{Socket: sock}, RemoteApproved: true}
+		}
+		if prov != nil {
+			targets = append(targets, pairTarget{
+				route:    "tailnet",
+				endpoint: tsEp,
+				provider: prov,
 				direct:   false,
 			})
 		}
-		switch req.Transport {
-		case "direct", "adb":
-			addLAN()
-		case "tailnet":
-			addTailnet()
-		case "wireguard":
-			addWireGuard()
-		default:
-			preferTailnet := req.PreferredRoute == "tailnet" || (req.PreferredRoute == "" && viaTailnet)
-			if preferTailnet {
-				addTailnet()
-				addWireGuard()
-				addLAN()
+	}
+	addWireGuard := func() {
+		if !req.RemoteApproved || !req.Tailnet.allows("wireguard") {
+			return
+		}
+		wgIP := res.WireGuardIP
+		if wgIP == "" && req.Transport == "wireguard" {
+			if res.ResolvedHost != "" {
+				wgIP = res.ResolvedHost
 			} else {
-				addLAN()
-				addWireGuard()
-				addTailnet()
+				wgIP = req.Host
 			}
 		}
-		if req.PrivilegedSetup {
-			targets = append(targets, pairTarget{
-				route: "ssh-setup", endpoint: net.JoinHostPort("127.0.0.1", strconv.Itoa(req.BridgePort)),
-				provider: sshPairRoute{connection: cl},
+		if wgIP == "" {
+			return
+		}
+		wp := &wireguard.Provider{
+			StateDir:       req.Tailnet.StateDir,
+			Control:        tailnetipc.Client{Socket: filepath.Join(req.Tailnet.StateDir, "wireguard", "control.sock")},
+			RemoteApproved: req.RemoteApproved || res.ViaTailnet,
+		}
+		targets = append(targets, pairTarget{
+			route:    "wireguard",
+			endpoint: net.JoinHostPort(wgIP, strconv.Itoa(req.BridgePort)),
+			provider: wp,
+			direct:   false,
+		})
+	}
+	switch req.Transport {
+	case "direct", "adb":
+		addLAN()
+	case "tailnet":
+		addTailnet()
+	case "wireguard":
+		addWireGuard()
+	default:
+		preferTailnet := req.PreferredRoute == "tailnet" || (req.PreferredRoute == "" && res.ViaTailnet)
+		if preferTailnet {
+			addTailnet()
+			addWireGuard()
+			addLAN()
+		} else {
+			addLAN()
+			addWireGuard()
+			addTailnet()
+		}
+	}
+	if req.PrivilegedSetup {
+		targets = append(targets, pairTarget{
+			route: "ssh-setup", endpoint: net.JoinHostPort("127.0.0.1", strconv.Itoa(req.BridgePort)),
+			provider: sshPairRoute{connection: cl},
+		})
+	}
+	if len(targets) == 0 {
+		return res, errors.New("cannot determine reachable DeviceBridge endpoint (LAN, Tailscale, or WireGuard) for auto-pairing")
+	}
+	var lastPairErr error
+	for _, t := range targets {
+		cand := transport.Candidate{DeviceID: remote.ID, Endpoint: t.endpoint, Interface: t.iface, Transport: t.provider.ID(), Direct: t.direct}
+		pc := client.New(id, s, t.provider, cand)
+		approve := func() error {
+			cmd := remoteCommand + fmt.Sprintf("approve %s %s 8760h 1099511627776", shellQuote(id.ID), roots)
+			if _, details, err := runUser(cmd, ""); err != nil {
+				return fmt.Errorf("remote approve failed: %w (%s)", err, details)
+			}
+			return nil
+		}
+		if !existing {
+			if pe := requestPairWithRetry(ctx, pc, inv, id.Name); pe != nil {
+				pc.Close()
+				lastPairErr = fmt.Errorf("auto-pair request to %s (%s) failed: %w", t.endpoint, t.route, pe)
+				continue
+			}
+			if err := approve(); err != nil {
+				pc.Close()
+				return res, err
+			}
+		}
+		finishErr := pc.FinishPair(ctx)
+		if peer.Status == "outbound" && errors.Is(finishErr, client.ErrPairApprovalPending) {
+			if err := approve(); err != nil {
+				pc.Close()
+				return res, err
+			}
+			finishErr = pc.FinishPair(ctx)
+		}
+		pc.Close()
+		if finishErr != nil {
+			lastPairErr = fmt.Errorf("could not verify the pairing over %s: %w", t.route, finishErr)
+			if existing {
+				continue
+			}
+			return res, lastPairErr
+		}
+		if isTermux && req.AllowTermuxFiles {
+			command := remoteCommand + "termux-files-access " + shellQuote(id.ID) + " allow"
+			if _, details, e := runUser(command, ""); e != nil {
+				return res, fmt.Errorf("Termux file management approval failed: %w (%s)", e, details)
+			}
+		}
+
+		if req.AllowSyncControl {
+			command := remoteCommand + "sync-control-access " + shellQuote(id.ID) + " allow"
+			if _, details, e := runUser(command, ""); e != nil {
+				return res, fmt.Errorf("sync control approval failed: %w (%s)", e, details)
+			}
+			if req.AllowSyncRemote {
+				command = remoteCommand + "sync-remote-access " + shellQuote(id.ID) + " allow"
+				if _, details, e := runUser(command, ""); e != nil {
+					return res, fmt.Errorf("remote sync route approval failed: %w (%s)", e, details)
+				}
+			}
+		}
+		wgEp := ""
+		if res.WireGuardIP != "" {
+			wgEp = net.JoinHostPort(res.WireGuardIP, strconv.Itoa(req.BridgePort))
+		}
+		fallbacks := []string{"lan"}
+		if tsEp != "" {
+			fallbacks = append(fallbacks, "tailnet")
+		}
+		if wgEp != "" {
+			fallbacks = append(fallbacks, "wireguard")
+		}
+		if existing {
+			if err := s.RecordVerifiedEndpoint(remote.ID, t.route, t.endpoint); err != nil {
+				return res, err
+			}
+		} else {
+			activeRoute, activeEndpoint := t.route, t.endpoint
+			if activeRoute == "ssh-setup" {
+				activeRoute, activeEndpoint = "lan", ""
+			}
+			_, _ = s.Connection(remote.ID, &storage.Connection{
+				Transport:          activeRoute,
+				PreferredTransport: "auto",
+				Endpoint:           activeEndpoint,
+				LanEndpoint:        lanEp,
+				TailnetEndpoint:    tsEp,
+				WireGuardEndpoint:  wgEp,
+				RemoteApproved:     false,
+				FallbackApproved:   true,
+				FallbackTransports: fallbacks,
 			})
 		}
-		if len(targets) == 0 {
-			return res, errors.New("cannot determine reachable DeviceBridge endpoint (LAN, Tailscale, or WireGuard) for auto-pairing")
+		res.PairedPeerID = remote.ID
+		res.PairedRoute = t.route
+		res.PairedEndpoint = t.endpoint
+		action := "Auto-paired"
+		if existing {
+			action = "Verified existing pairing"
 		}
-		var inv protocol.Invitation
-		if !existing {
-			invRaw, details, err := runUser(remoteCommand+"invite", "")
-			if err != nil {
-				return res, fmt.Errorf("remote invite failed: %w (%s)", err, details)
-			}
-			if json.Unmarshal([]byte(invRaw), &inv) != nil || inv.ID != remote.ID {
-				return res, errors.New("the invitation does not match the SSH-verified DeviceBridge identity")
-			}
-		}
-		var lastPairErr error
-		for _, t := range targets {
-			cand := transport.Candidate{DeviceID: remote.ID, Endpoint: t.endpoint, Interface: t.iface, Transport: t.provider.ID(), Direct: t.direct}
-			pc := client.New(id, s, t.provider, cand)
-			if !existing {
-				if pe := requestPairWithRetry(ctx, pc, inv, id.Name); pe != nil {
-					pc.Close()
-					lastPairErr = fmt.Errorf("auto-pair request to %s (%s) failed: %w", t.endpoint, t.route, pe)
-					continue
-				}
-				roots := "all"
-				if isTermux {
-					roots = "home"
-				}
-				appCmd := remoteCommand + fmt.Sprintf("approve %s %s 8760h 1099511627776", shellQuote(id.ID), roots)
-				if _, details, err = runUser(appCmd, ""); err != nil {
-					pc.Close()
-					return res, fmt.Errorf("remote approve failed: %w (%s)", err, details)
-				}
-			}
-			finishErr := pc.FinishPair(ctx)
-			pc.Close()
-			if finishErr != nil {
-				lastPairErr = fmt.Errorf("could not verify the pairing over %s: %w", t.route, finishErr)
-				if existing {
-					continue
-				}
-				return res, lastPairErr
-			}
-			if isTermux && req.AllowTermuxFiles {
-				command := remoteCommand + "termux-files-access " + shellQuote(id.ID) + " allow"
-				if _, details, e := runUser(command, ""); e != nil {
-					return res, fmt.Errorf("Termux file management approval failed: %w (%s)", e, details)
-				}
-			}
-
-			if req.AllowSyncControl {
-				command := remoteCommand + "sync-control-access " + shellQuote(id.ID) + " allow"
-				if _, details, e := runUser(command, ""); e != nil {
-					return res, fmt.Errorf("sync control approval failed: %w (%s)", e, details)
-				}
-				if req.AllowSyncRemote {
-					command = remoteCommand + "sync-remote-access " + shellQuote(id.ID) + " allow"
-					if _, details, e := runUser(command, ""); e != nil {
-						return res, fmt.Errorf("remote sync route approval failed: %w (%s)", e, details)
-					}
-				}
-			}
-			wgEp := ""
-			if res.WireGuardIP != "" {
-				wgEp = net.JoinHostPort(res.WireGuardIP, strconv.Itoa(req.BridgePort))
-			}
-			fallbacks := []string{"lan"}
-			if tsEp != "" {
-				fallbacks = append(fallbacks, "tailnet")
-			}
-			if wgEp != "" {
-				fallbacks = append(fallbacks, "wireguard")
-			}
-			if existing {
-				if err := s.RecordVerifiedEndpoint(remote.ID, t.route, t.endpoint); err != nil {
-					return res, err
-				}
-			} else {
-				activeRoute, activeEndpoint := t.route, t.endpoint
-				if activeRoute == "ssh-setup" {
-					activeRoute, activeEndpoint = "lan", ""
-				}
-				_, _ = s.Connection(remote.ID, &storage.Connection{
-					Transport:          activeRoute,
-					PreferredTransport: "auto",
-					Endpoint:           activeEndpoint,
-					LanEndpoint:        lanEp,
-					TailnetEndpoint:    tsEp,
-					WireGuardEndpoint:  wgEp,
-					RemoteApproved:     false,
-					FallbackApproved:   true,
-					FallbackTransports: fallbacks,
-				})
-			}
-			res.PairedPeerID = remote.ID
-			res.PairedRoute = t.route
-			res.PairedEndpoint = t.endpoint
-			action := "Auto-paired"
-			if existing {
-				action = "Verified existing pairing"
-			}
-			res.Steps = append(res.Steps, action+" via "+t.route+" with "+remote.Name+" ("+t.endpoint+")")
-			return res, nil
-		}
-		return res, lastPairErr
+		res.Steps = append(res.Steps, action+" via "+t.route+" with "+remote.Name+" ("+t.endpoint+")")
+		return res, nil
 	}
-	return res, nil
+	return res, lastPairErr
 }
 
 func requestPairWithRetry(ctx context.Context, pc *client.Client, inv protocol.Invitation, name string) error {

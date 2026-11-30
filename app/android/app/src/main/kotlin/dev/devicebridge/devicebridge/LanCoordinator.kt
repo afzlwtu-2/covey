@@ -17,7 +17,7 @@ import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Foreground-only discovery/listener. Owns no system configuration or VPN. */
+/** Keeps the approved listener available while the app or Terminal service is active. */
 class LanCoordinator(
     private val context: Context,
     private val documentsEnvironment: () -> Map<String, String> = { emptyMap() },
@@ -30,6 +30,7 @@ class LanCoordinator(
     private val prefs = context.getSharedPreferences("devicebridge-lan", Context.MODE_PRIVATE)
     private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("DeviceBridge visible discovery").apply { setReferenceCounted(false) }
     private var visible = false
+    private var terminalActive = false
     private var initialized = false
     private var watching = false
     private var signature = ""
@@ -334,10 +335,20 @@ class LanCoordinator(
 
     fun visible(value: Boolean) {
         visible = value
-        if (value && !watching) {
+        updateWatch()
+    }
+
+    fun terminalActive(value: Boolean) {
+        terminalActive = value
+        updateWatch()
+    }
+
+    private fun updateWatch() {
+        val needed = visible || terminalActive
+        if (needed && !watching) {
             cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
             watching = true
-        } else if (!value && watching) { cm.unregisterNetworkCallback(callback); watching = false }
+        } else if (!needed && watching) { cm.unregisterNetworkCallback(callback); watching = false }
         refresh()
         updateDiscoveryLock()
     }
@@ -442,7 +453,7 @@ class LanCoordinator(
             emitState("disabled", mapOf("state" to "disabled"))
             return
         }
-        if (!visible || !initialized) { stopReceiver(); return }
+        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); return }
         var policy = prefs.getString("policy", null)?.let { JSONObject(it) }
         val options = networks()
         var selected = matchPolicy(policy, options)

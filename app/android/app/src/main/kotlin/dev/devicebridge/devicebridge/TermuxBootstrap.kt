@@ -43,7 +43,10 @@ internal object TermuxBootstrap {
         File(prefix(context), "bin/db-ssh-shell").canExecute() &&
         File(prefix(context), ".devicebridge-configured-v4").isFile
 
-    fun hasSshClient(context: Context) = isReady(context) && File(prefix(context), "bin/ssh").canExecute()
+    fun hasTools(context: Context) = isReady(context) && hasOpenSsh(context) &&
+        listOf("fish", "tmux", "ssh", "starship", "fastfetch", "zoxide").all {
+            File(prefix(context), "bin/$it").canExecute()
+        }
 
     fun hasOpenSsh(context: Context) = isReady(context) &&
         File(prefix(context), "bin/sshd").canExecute() &&
@@ -53,12 +56,13 @@ internal object TermuxBootstrap {
         context: Context,
         emitLine: (String) -> Unit,
         onProgress: (phase: String, message: String, bytes: Long?, total: Long?) -> Unit = { _, _, _, _ -> },
-        mode: String = "base",
+        mode: String = "tools",
         active: () -> Boolean = { true },
     ) {
-        if (mode == "base" && isReady(context) || mode == "ssh-client" && hasSshClient(context)) return
+        fun ready() = if (mode == "openssh") hasOpenSsh(context) else hasTools(context)
+        if (ready()) return
         synchronized(setupLock) {
-            if (mode == "base" && isReady(context) || mode == "ssh-client" && hasSshClient(context)) return
+            if (ready()) return
             val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(10)
             fun inTime() = active() && android.os.SystemClock.elapsedRealtime() < deadline
             fun checkActive() = check(inTime()) { if (active()) "Terminal setup timed out." else "Terminal setup cancelled." }
@@ -108,9 +112,7 @@ internal object TermuxBootstrap {
                     check(proc.waitFor(5, TimeUnit.SECONDS)) { "Terminal setup did not exit." }
                     checkActive()
                     check(proc.exitValue() == 0) { "Terminal setup exited with code ${proc.exitValue()}." }
-                    check(isReady(context)) { "Terminal base setup is incomplete." }
-                    if (mode == "ssh-client") check(hasSshClient(context)) { "OpenSSH client setup is incomplete." }
-                    if (mode == "openssh") check(hasOpenSsh(context)) { "OpenSSH setup is incomplete." }
+                    check(ready()) { "Terminal tool setup is incomplete." }
                 } finally {
                     if (proc.isAlive) proc.destroyForcibly()
                     watchdog.shutdownNow()

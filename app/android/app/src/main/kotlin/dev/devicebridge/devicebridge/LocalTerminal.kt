@@ -40,7 +40,7 @@ internal class LocalTerminal(
                 sessions.remove(sessionId)?.closeTransport?.invoke()
                 val request = JSONObject(initial)
                 val reattach = request.optBoolean("reattach")
-                val needsSshClient = request.optJSONObject("remote") != null
+                val remote = request.optJSONObject("remote") != null
                 val detachedAllowed = allowDetached()
                 check(!reattach || detachedAllowed) { "Background terminal persistence is unavailable." }
                 if (!reattach) {
@@ -48,8 +48,7 @@ internal class LocalTerminal(
                     activity.runOnUiThread { finished(null) }
                 }
                 val context = activity.applicationContext
-                val setupNeeded = if (needsSshClient) !TermuxBootstrap.hasSshClient(context)
-                    else !TermuxBootstrap.isReady(context)
+                val setupNeeded = !TermuxBootstrap.hasTools(context)
                 if (!reattach && setupNeeded) {
                     val emitLine: (String) -> Unit = { line ->
                         val payload = "$line\r\n"
@@ -71,14 +70,13 @@ internal class LocalTerminal(
                     }
                     try {
                         TermuxBootstrap.ensureReady(context, emitLine, emitProgress,
-                            mode = if (needsSshClient) "ssh-client" else "base",
                             active = { !closed && !cancelled.get() })
                         emitLine("")
                     } catch (setupError: Exception) {
                         if (closed || cancelled.get()) return@execute
-                        if (needsSshClient) throw setupError
+                        if (remote) throw setupError
                         emitLine("\r\n\u001b[33mTermux setup could not finish: ${setupError.message ?: setupError}\u001b[0m")
-                        emitLine("Opening the Android shell. Reopen Terminal to retry setup.\r\n")
+                        emitLine("Opening the available shell. Reopen Termux to retry tool setup.\r\n")
                     }
                     val launchingFrame = JSONObject()
                         .put("session_id", sessionId)
@@ -88,6 +86,11 @@ internal class LocalTerminal(
                     activity.runOnUiThread { if (!closed) emit(launchingFrame.toString()) }
                 }
                 if (closed || cancelled.get()) return@execute
+                if (TermuxBootstrap.hasTools(context)) {
+                    activity.runOnUiThread {
+                        if (!closed && !cancelled.get()) TerminalService.keepWorkspace(context)
+                    }
+                }
                 val background = if (detachedAllowed) {
                     try {
                         val socket = detached.attach(sessionId, initial, reattach)
@@ -204,7 +207,7 @@ internal class LocalTerminal(
 
     fun hasSessions(result: (Boolean) -> Unit) {
         requests.execute {
-            val active = sessions.isNotEmpty() || detached.ids().isNotEmpty()
+            val active = TerminalService.keepingWorkspace || sessions.isNotEmpty() || detached.ids().isNotEmpty()
             activity.runOnUiThread { result(active) }
         }
     }

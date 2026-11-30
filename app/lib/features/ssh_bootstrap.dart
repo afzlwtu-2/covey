@@ -513,7 +513,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           result = parsed;
           if (parsed['setup_error'] case final String message) {
             error =
-                'Agent binaries are present. Setup could not finish. $message';
+                'The agent is available. Pairing or setup could not finish. $message';
           } else if (parsed['association_error'] case final String message) {
             error = 'Agent paired. Could not link the SSH account. $message';
           }
@@ -704,7 +704,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 ),
               const SizedBox(height: 10),
               const Text(
-                'Uses sudo or root to enable the Linux user service, then pairs automatically.',
+                'Pairs the existing DeviceBridge app on Android. Linux setup uses sudo or a root login to enable the user service.',
               ),
               if (hostFingerprint case final String fingerprint) ...[
                 const SizedBox(height: 8),

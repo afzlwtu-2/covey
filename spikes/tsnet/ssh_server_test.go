@@ -38,7 +38,7 @@ func TestEvalSSHPolicyRules(t *testing.T) {
 		},
 	}
 
-	action, localUser, acceptEnv, rule, res := evalSSHPolicy(pol, now, src, node, uprof, "afzl")
+	action, localUser, acceptEnv, rule, res := evalSSHPolicy(pol, now, src, node, uprof, "afzl", "")
 	if res != policyAccepted || action == nil || !action.Accept || localUser != "afzl" || rule == nil {
 		t.Fatalf("expected accepted for afzl, got res=%v action=%+v localUser=%q", res, action, localUser)
 	}
@@ -47,13 +47,13 @@ func TestEvalSSHPolicyRules(t *testing.T) {
 	}
 
 	// autogroup:nonroot ("*": "=") must not permit root.
-	_, _, _, _, rootRes := evalSSHPolicy(pol, now, src, node, uprof, "root")
+	_, _, _, _, rootRes := evalSSHPolicy(pol, now, src, node, uprof, "root", "")
 	if rootRes != policyRejectedUser {
 		t.Fatalf("expected policyRejectedUser for root under = rule, got %v", rootRes)
 	}
 
 	// Non-matching userLogin must be rejected.
-	_, _, _, _, bobRes := evalSSHPolicy(pol, now, src, node, tailcfg.UserProfile{LoginName: "bob@example.com"}, "afzl")
+	_, _, _, _, bobRes := evalSSHPolicy(pol, now, src, node, tailcfg.UserProfile{LoginName: "bob@example.com"}, "afzl", "")
 	if bobRes != policyRejected {
 		t.Fatalf("expected policyRejected for bob, got %v", bobRes)
 	}
@@ -69,5 +69,24 @@ func TestTailscaleSSHHostKeysAndShellResolution(t *testing.T) {
 	shell, _ := resolveTailscaleSSHShell(varRoot)
 	if shell == "" {
 		t.Fatal("expected non-empty fallback shell")
+	}
+}
+
+func TestAndroidTermuxAliasUsesAppAccountPolicy(t *testing.T) {
+	const app = "u0_a350"
+	for _, tc := range []struct {
+		users map[string]string
+		want  string
+	}{
+		{map[string]string{app: "="}, app},
+		{map[string]string{"*": "="}, app},
+		{map[string]string{"termux": "="}, app},
+		{map[string]string{app: "", "*": "="}, ""},
+		{map[string]string{"termux": "", app: "="}, ""},
+		{map[string]string{"unrelated": "="}, ""},
+	} {
+		if got := mapAppSSHUser(tc.users, app); got != tc.want {
+			t.Errorf("users %v: got %q, want %q", tc.users, got, tc.want)
+		}
 	}
 }

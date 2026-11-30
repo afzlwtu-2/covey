@@ -37,18 +37,18 @@ internal fun requireSafFolder(uri: Uri): Uri {
 }
 
 /** Native phone directories and Termux Home with Recycle Bin support. */
-class LocalFiles(private val activity: Activity, private val checksum: (InputStream) -> String) {
+class LocalFiles(private val context: Context, private val checksum: (InputStream) -> String) {
     companion object {
         private val trashLock = Any()
         private const val INTERNAL_TRASH_DIR = ".devicebridge-recycle-bin"
     }
-    private val resolver get() = activity.contentResolver
-    private val prefs = activity.getSharedPreferences("devicebridge-targets", Activity.MODE_PRIVATE)
+    private val resolver get() = context.contentResolver
+    private val prefs = context.getSharedPreferences("devicebridge-targets", Activity.MODE_PRIVATE)
     data class Ref(val kind: String, val path: String)
     data class Node(val relative: String, val ref: Ref, val entry: Map<String, Any?>)
     private fun isPosix(kind: String) = kind == "internal" || kind == "termux_home" || kind == "downloads"
-    private fun termuxHomeDir(): File = File(activity.filesDir, "terminal/files/home").apply { mkdirs() }.canonicalFile
-    private fun recycleMetaFile(): File = File(activity.filesDir, "devicebridge/recycle-bin/metadata.json").apply { parentFile?.mkdirs() }
+    private fun termuxHomeDir(): File = File(context.filesDir, "terminal/files/home").apply { mkdirs() }.canonicalFile
+    private fun recycleMetaFile(): File = File(context.filesDir, "devicebridge/recycle-bin/metadata.json").apply { parentFile?.mkdirs() }
     private fun clean(value: String): String {
         if (value == "." || value.isEmpty()) return ""
         check(!value.startsWith('/') && !value.contains('\\') && !value.contains('\u0000') && value.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "Unsafe relative path" }
@@ -61,10 +61,10 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
     }
     private fun join(a: String, b: String) = if (a.isEmpty()) b else "$a/$b"
     private fun internal(ref: Ref): File {
-        if (ref.kind == "internal") check(hasAllFilesAccess(activity)) { "Grant phone storage access first" }
+        if (ref.kind == "internal") check(hasAllFilesAccess(context)) { "Grant phone storage access first" }
         val root = when (ref.kind) {
             "termux_home" -> termuxHomeDir()
-            "downloads" -> File(activity.filesDir, "devicebridge/downloads").apply { mkdirs() }.canonicalFile
+            "downloads" -> File(context.filesDir, "devicebridge/downloads").apply { mkdirs() }.canonicalFile
             "internal" -> Environment.getExternalStorageDirectory().canonicalFile
             else -> error("Not a native directory")
         }
@@ -107,7 +107,7 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
     }
 
     fun roots(): List<Map<String, Any?>> = listOf(
-        mapOf("id" to "internal", "name" to "Internal storage", "available" to hasAllFilesAccess(activity), "native_path" to Environment.getExternalStorageDirectory().canonicalPath),
+        mapOf("id" to "internal", "name" to "Internal storage", "available" to hasAllFilesAccess(context), "native_path" to Environment.getExternalStorageDirectory().canonicalPath),
         mapOf("id" to "termux_home", "name" to "Termux Home", "available" to true, "native_path" to termuxHomeDir().canonicalPath),
         mapOf("id" to "recycle_bin", "name" to "Recycle Bin", "available" to true),
     )
@@ -139,8 +139,8 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
         else check(DC.deleteDocument(resolver, document(ref))) { "Cannot remove verified source document" }
     }
     private fun runCore(arguments: List<String>): String {
-        val binary = GoBinaryManager.resolve(activity, "cli")
-        val child = ProcessBuilder(listOf(binary.path, "--state", File(activity.filesDir, "devicebridge").path) + arguments).start()
+        val binary = GoBinaryManager.resolve(context, "cli")
+        val child = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path) + arguments).start()
         try {
             child.outputStream.close()
             val output = child.inputStream.bufferedReader().use { it.readText() }
@@ -369,7 +369,7 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
         val wrapper = if (source.kind == "internal") {
             File(Environment.getExternalStorageDirectory().canonicalFile, "$INTERNAL_TRASH_DIR/$id")
         } else {
-            File(activity.filesDir.canonicalFile, "devicebridge/recycle-bin/items/$id")
+            File(context.filesDir.canonicalFile, "devicebridge/recycle-bin/items/$id")
         }
         synchronized(trashLock) {
             val entries = readTrashEntries()
@@ -491,7 +491,7 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
         )
         "import" -> {
             val source = File(args["source_path"] as String).canonicalFile
-            val root = File(activity.filesDir, "devicebridge/downloads").canonicalFile
+            val root = File(context.filesDir, "devicebridge/downloads").canonicalFile
             check(source.path.startsWith(root.path + File.separator)) { "Only verified private downloads may be imported" }
             copy(Ref("downloads", source.relativeTo(root).path), ref(args["target"] as Map<*, *>), args["evict_staging"] == true, emptyList(), args["name"] as? String)
         }
@@ -513,10 +513,11 @@ class LocalFiles(private val activity: Activity, private val checksum: (InputStr
         }
         "open" -> {
             val ref = ref(args); val entry = stat(ref)
-            val uri = if (isPosix(ref.kind)) FileProvider.getUriForFile(activity, "${activity.packageName}.files", internal(ref)) else document(ref)
+            val uri = if (isPosix(ref.kind)) FileProvider.getUriForFile(context, "${context.packageName}.files", internal(ref)) else document(ref)
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension((entry["name"] as String).substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             intent.clipData = ClipData.newRawUri("DeviceBridge file", uri)
+            val activity = context as? Activity ?: error("Open files from DeviceBridge.")
             activity.runOnUiThread { activity.startActivity(Intent.createChooser(intent, "Open with")) }
             true
         }

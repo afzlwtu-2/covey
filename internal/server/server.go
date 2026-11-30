@@ -280,7 +280,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "pairing_denied")
 		return
 	}
-	send(w, 202, protocol.PairStatus{ID: id, Status: "pending"})
+	send(w, 202, protocol.PairStatus{ID: id, Status: "pending", Name: s.Identity.Name})
 }
 func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {
 	id := peerID(r)

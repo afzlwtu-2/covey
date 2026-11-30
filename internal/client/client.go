@@ -226,11 +226,21 @@ func (c *Client) RequestPair(ctx context.Context, inv protocol.Invitation, name 
 	if err != nil {
 		return status, err
 	}
-	if err = c.Store.TrustOutbound(inv.ID, inv.Name, "outbound"); err != nil {
+	peerName := status.Name
+	if peerName == "" {
+		peerName = inv.Name
+	}
+	if peerName == "" {
+		peerName = "DeviceBridge device"
+	}
+	if err = c.Store.TrustOutbound(inv.ID, peerName, "outbound"); err != nil {
 		return status, err
 	}
 	return status, nil
 }
+
+var ErrPairApprovalPending = errors.New("remote approval still pending")
+
 func (c *Client) FinishPair(ctx context.Context) error {
 	res, err := c.request(ctx, "GET", "/v1/pair", nil, nil)
 	if err != nil {
@@ -242,7 +252,7 @@ func (c *Client) FinishPair(ctx context.Context) error {
 		return err
 	}
 	if v.Status != "paired" {
-		return errors.New("remote approval still pending")
+		return ErrPairApprovalPending
 	}
 	p, err := c.Store.Peer(c.PeerID)
 	if err != nil {

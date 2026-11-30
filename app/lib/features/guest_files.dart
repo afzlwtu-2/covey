@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'ssh_key_picker.dart';
-import 'guest_terminal.dart';
+import 'local_terminal.dart';
 
 class GuestFilesScreen extends StatefulWidget {
   const GuestFilesScreen({
@@ -154,16 +154,13 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
     }
   });
 
-  Future<void> _openTerminal(
-    LocalCore core,
-    Map<String, dynamic> session,
-  ) async {
+  Future<void> _openTerminal(Map<String, dynamic> session) async {
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Open SSH shell'),
         content: const Text(
-          'The shell uses the SSH account’s permissions. Closing it revokes the session.',
+          'The shell uses the SSH account’s permissions. Close the tmux tab to end shell access.',
         ),
         actions: [
           TextButton(
@@ -178,17 +175,14 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
       ),
     );
     if (approved == true && mounted) {
-      await Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => GuestTerminalScreen(
-            core: core,
-            sessionId: session['id'] as String,
-            host: session['host'] as String,
-            credentials: _credentials,
-          ),
-        ),
-      );
+      final workspace = TerminalWorkspaceScope.of(context);
+      if (workspace == null) return;
+      _session = null; // The terminal owns expiry and cleanup once handed off.
+      workspace.openRemote({
+        'guest_session': session['id'],
+        'name': session['host'],
+        ..._credentials,
+      });
     }
   }
 
@@ -339,11 +333,11 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
             Text(
               _path == '.' ? '${session['root']}' : '${session['root']}/$_path',
             ),
-            if (widget.core case final LocalCore local)
+            if (widget.core is LocalCore)
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _openTerminal(local, session),
+                  onPressed: _busy ? null : () => _openTerminal(session),
                   icon: const Icon(Icons.terminal),
                   label: const Text('Open SSH shell'),
                 ),

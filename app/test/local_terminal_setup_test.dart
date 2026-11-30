@@ -15,10 +15,10 @@ class _TestTerminalCore extends LocalCore {
   }) async => const {};
 
   @override
-  Future<GuestTerminalLink> openLocalTerminal(
+  Future<LocalTerminalLink> openLocalTerminal(
     Map<String, dynamic> request,
   ) async {
-    return GuestTerminalLink(frames.stream, (_) async {}, () async {
+    return LocalTerminalLink(frames.stream, (_) async {}, () async {
       if (!frames.isClosed) await frames.close();
     });
   }

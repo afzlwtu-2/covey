@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"devicebridge/internal/storage"
 )
 
@@ -56,6 +58,12 @@ func terminalSize(columns, rows int) (int, int) {
 }
 
 func RunGuestTerminal(ctx context.Context, opts TailnetOptions, store *storage.Store, request TerminalRequest, input *bufio.Scanner, output io.Writer) error {
+	return withGuestSSH(ctx, opts, store, request, func(ctx context.Context, client *ssh.Client, check func() error) error {
+		return StreamSSHClientTerminal(ctx, client, request.Columns, request.Rows, input, output, check)
+	})
+}
+
+func withGuestSSH(ctx context.Context, opts TailnetOptions, store *storage.Store, request TerminalRequest, run func(context.Context, *ssh.Client, func() error) error) error {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
@@ -85,7 +93,7 @@ func RunGuestTerminal(ctx context.Context, opts TailnetOptions, store *storage.S
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
-	return StreamSSHClientTerminal(ctx, client, request.Columns, request.Rows, input, output, func() error {
+	return run(ctx, client, func() error {
 		active, err := store.Guest(ctx, request.ID)
 		if err != nil || active.Terminal != "active" || active.TerminalLease != lease {
 			return storage.ErrDenied

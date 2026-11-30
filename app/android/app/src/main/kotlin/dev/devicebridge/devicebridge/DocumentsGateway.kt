@@ -1,6 +1,6 @@
 package dev.devicebridge.devicebridge
 
-import android.app.Activity
+import android.content.Context
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.ServerSocket
@@ -14,11 +14,11 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Authenticated, read-only loopback adapter for the packaged Go file provider. */
-class DocumentsGateway(private val activity: Activity) {
+class DocumentsGateway(context: Context) {
     private val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
     private val workers = ThreadPoolExecutor(2, 4, 15, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(16))
-    private val local = LocalFiles(activity) { error("Gateway never performs writes") }
+    private val local = LocalFiles(context) { error("Gateway never performs writes") }
     @Volatile private var closed = false
     init {
         Thread({

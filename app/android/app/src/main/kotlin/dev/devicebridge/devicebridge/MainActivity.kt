@@ -54,7 +54,6 @@ class MainActivity : FlutterActivity() {
     @Volatile private var wifiPermGranted: Boolean = false
     private val openSshLock = Any()
     @Volatile private var openSshError: String? = null
-    private lateinit var documentsGateway: DocumentsGateway
     private lateinit var directLink: DirectLinkController
     private lateinit var deviceSettings: DeviceSettings
     private lateinit var permissionManager: PermissionManager
@@ -66,6 +65,13 @@ class MainActivity : FlutterActivity() {
     private lateinit var wireguard: WireguardCoordinator
     private var networkSink: EventChannel.EventSink? = null
     private var networkStatus: Map<String, Any?>? = null
+    private val lanScreenChanged: (Map<String, Any?>) -> Unit = { value ->
+        runOnUiThread {
+            networkStatus = value
+            networkSink?.success(value)
+        }
+        if (deviceSettings.tsnetConfig()["openssh_enabled"] == true) reconcileTermuxOpenSsh()
+    }
     private var usbStateReceiver: BroadcastReceiver? = null
     private var transferSink: EventChannel.EventSink? = null
     private var pendingTransfers = 0
@@ -73,8 +79,6 @@ class MainActivity : FlutterActivity() {
     private var sharedDraft: Map<String, Any?>? = null
     private var sharedDraftVersion = 0
     private val shareFiles by lazy { ShareFiles(applicationContext) }
-    private var guestTerminalSink: EventChannel.EventSink? = null
-    private val guestTerminal by lazy { GuestTerminal(this) { guestTerminalSink?.success(it) } }
     private var localTerminalSink: EventChannel.EventSink? = null
     private val termuxBackup by lazy { TermuxBackup(this, worker, ::bundledChecksum) }
     private val appUpdates by lazy {
@@ -653,7 +657,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        guestTerminal.stop()
         super.onPause()
     }
 
@@ -677,7 +680,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         closeStatsRootSession()
-        guestTerminal.close()
         localTerminal.close()
         try { bellSoundPool?.release() } catch (_: Exception) {}
         bellSoundPool = null
@@ -689,7 +691,11 @@ class MainActivity : FlutterActivity() {
             AndroidTailnet.screenChanged = null
             tailnet.detachScreen()
         }
-        if (::documentsGateway.isInitialized) documentsGateway.close()
+        if (AndroidAgent.screenChanged === lanScreenChanged) {
+            AndroidAgent.screenChanged = null
+            AndroidAgent.directEnvironment = null
+            CoreRuntime.directNetworkProvider = null
+        }
         if (::directLink.isInitialized) directLink.close()
         if (::permissionManager.isInitialized) permissionManager.close()
         if (::deviceSettings.isInitialized) deviceSettings.close()
@@ -764,52 +770,19 @@ class MainActivity : FlutterActivity() {
         tailnet = AndroidTailnet.coordinator(applicationContext)
         AndroidTailnet.screenChanged = tailnetScreenChanged
         tailnet.syncPrefs(deviceSettings.tsnetConfig())
-        wireguard = WireguardCoordinator(applicationContext)
-        documentsGateway = DocumentsGateway(this)
-        lateinit var lanRef: LanCoordinator
+        val runtime = AndroidAgent.get(applicationContext)
+        wireguard = runtime.wireguard
+        lan = runtime.lan
         directLink = DirectLinkController(
             applicationContext,
-            startDirectAgent = { iface, cidr, port -> lanRef.startDirectListener(iface, cidr, port) },
-            stopDirectAgent = { lanRef.stopDirectListener(); lanRef.restorePreviousPolicy() },
+            startDirectAgent = { iface, cidr, port -> lan.startDirectListener(iface, cidr, port) },
+            stopDirectAgent = { lan.stopDirectListener(); lan.restorePreviousPolicy() },
             ensureWifiPermissions = ::requestWifiDirectPermissionsSync
         )
         CoreRuntime.directNetworkProvider = { directLink.joinedNetworkBinding() }
-        lan = LanCoordinator(
-            applicationContext,
-            { documentsGateway.environment() + directLink.environment() + mapOf("DEVICEBRIDGE_SYNCTHING_BINARY" to GoBinaryManager.resolve(applicationContext, "sync").absolutePath, "TMPDIR" to cacheDir.absolutePath) },
-            { tailnet.enabled() || wireguard.enabled() }
-        ) { value ->
-            runOnUiThread {
-                networkStatus = value
-                networkSink?.success(value)
-            }
-            @Suppress("UNCHECKED_CAST")
-            val network = value["network"] as? Map<String, Any?>
-            val netIface = network?.get("interface") as? String ?: ""
-            val netKind = network?.get("kind") as? String ?: ""
-            val isDirectSub = netKind == "hotspot" || netKind == "wifi_direct" ||
-                netIface.startsWith("ap") || netIface.startsWith("swlan") || netIface.startsWith("p2p")
-            val overlayNet = if (isDirectSub) {
-                lanRef.networks().firstOrNull { it["kind"] == "wifi" } ?: network
-            } else {
-                network
-            }
-            val extraDirect = if (isDirectSub) {
-                network
-            } else {
-                lanRef.networks().firstOrNull {
-                    val ni = it["interface"] as? String ?: ""
-                    val nk = it["kind"] as? String ?: ""
-                    nk == "hotspot" || nk == "wifi_direct" ||
-                        ni.startsWith("ap") || ni.startsWith("swlan") || ni.startsWith("p2p")
-                }
-            }
-            val receiver = value["endpoint"] as? String ?: "127.0.0.1:8731"
-            tailnet.network(overlayNet, receiver, extraDirect)
-            wireguard.network(overlayNet, receiver)
-            if (deviceSettings.tsnetConfig()["openssh_enabled"] == true) reconcileTermuxOpenSsh()
-        }
-        lanRef = lan
+        AndroidAgent.directEnvironment = { directLink.environment() }
+        AndroidAgent.screenChanged = lanScreenChanged
+        networkStatus = lan.statusSnapshot()
         worker.execute {
             try {
                 permissionManager.status(autoGrantIfPrivileged = true)
@@ -856,10 +829,6 @@ class MainActivity : FlutterActivity() {
                 if (sharedDraft != null) events.success(true)
             }
             override fun onCancel(arguments: Any?) { sharedDraftSink = null }
-        })
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/guest_terminal").setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink) { guestTerminalSink = events }
-            override fun onCancel(arguments: Any?) { guestTerminalSink = null; guestTerminal.stop() }
         })
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/local_terminal").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { localTerminalSink = events }
@@ -931,25 +900,6 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(stats) }
                     }
                 }
-                "guestTerminalStart", "guestTerminalWrite" -> {
-                    val frame = call.argument<String>("frame")
-                    if (frame == null) {
-                        result.error("invalid_terminal_frame", "A terminal frame is required.", null)
-                    } else {
-                        val reply: (Exception?) -> Unit = { error ->
-                            if (error == null) result.success(null)
-                            else result.error("guest_terminal_failed", error.message, null)
-                        }
-                        if (call.method == "guestTerminalStart") {
-                            val subcommand = call.argument<String>("subcommand") ?: "guest-terminal"
-                            val extraArgs = call.argument<List<String>>("args") ?: emptyList()
-                            guestTerminal.start(frame, subcommand, extraArgs, reply)
-                        } else {
-                            guestTerminal.write(frame, reply)
-                        }
-                    }
-                }
-                "guestTerminalStop" -> { guestTerminal.stop(); result.success(null) }
                 "takeSharedDraft" -> {
                     val received = sharedDraft
                     sharedDraft = null
@@ -1317,15 +1267,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "connectionSetup" -> {
                     val kind = call.argument<String>("kind")
-                    if (kind in setOf("terminal-setup", "terminal-tools", "terminal-openssh")) {
+                    if (kind in setOf("terminal-setup", "terminal-openssh")) {
                         if (termuxBackup.restoring) {
                             result.error("termux_busy", "Terminal Home is being restored.", null)
                             return@setMethodCallHandler
                         }
                         val mode = when (kind) {
-                            "terminal-tools" -> "tools"
                             "terminal-openssh" -> "openssh"
-                            else -> "base"
+                            else -> "tools"
                         }
                         worker.execute {
                             try {

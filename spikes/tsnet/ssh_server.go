@@ -11,6 +11,10 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"os/user"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -178,6 +182,7 @@ func evalSSHPolicy(
 	node tailcfg.NodeView,
 	uprof tailcfg.UserProfile,
 	reqUser string,
+	appUser string,
 ) (*tailcfg.SSHAction, string, []string, *tailcfg.SSHRule, policyEvalResult) {
 	if pol == nil {
 		return nil, "", nil, nil, policyNoPolicy
@@ -197,6 +202,9 @@ func evalSSHPolicy(
 			return r.Action, "", nil, r, policyAccepted
 		}
 		localUser := mapSSHLocalUser(r.SSHUsers, reqUser)
+		if reqUser == "termux" && appUser != "" {
+			localUser = mapAppSSHUser(r.SSHUsers, appUser)
+		}
 		if localUser == "" {
 			failedOnUser = true
 			continue
@@ -251,6 +259,30 @@ func mapSSHLocalUser(ruleSSHUsers map[string]string, reqUser string) string {
 		return reqUser
 	}
 	return v
+}
+
+// mapAppSSHUser preserves explicit alias policy and otherwise evaluates the
+// actual app account. Both spellings run under the same Android UID.
+func mapAppSSHUser(users map[string]string, appUser string) string {
+	if value, explicit := users["termux"]; explicit {
+		if value == "" {
+			return ""
+		}
+		return appUser
+	}
+	if mapSSHLocalUser(users, appUser) != "" {
+		return appUser
+	}
+	return ""
+}
+
+func androidAppSSHUser() string {
+	if runtime.GOOS == "android" && os.Getuid() >= 10000 {
+		if account, err := user.LookupId(strconv.Itoa(os.Getuid())); err == nil {
+			return account.Username
+		}
+	}
+	return ""
 }
 
 func expandDelegateURL(actionURL string, dstNodeID string, src netip.AddrPort, dst netip.AddrPort, node tailcfg.NodeView, sshUser, localUser string) string {
@@ -388,7 +420,7 @@ func (c *tailscaleSSHConn) authenticate(cm ssh.ConnMetadata) (*ssh.Permissions, 
 	if nm == nil {
 		return nil, c.deny("tailscale: tailnet map unavailable\r\n")
 	}
-	action, localUser, acceptEnv, rule, res := evalSSHPolicy(nm.SSHPolicy, c.srv.lb.ControlNow(time.Now()), c.src, node, uprof, c.sshUser)
+	action, localUser, acceptEnv, rule, res := evalSSHPolicy(nm.SSHPolicy, c.srv.lb.ControlNow(time.Now()), c.src, node, uprof, c.sshUser, androidAppSSHUser())
 	switch res {
 	case policyAccepted:
 	case policyRejectedUser:
@@ -442,7 +474,7 @@ func (c *tailscaleSSHConn) recheckPolicy() {
 		c.close()
 		return
 	}
-	action, _, _, _, res := evalSSHPolicy(nm.SSHPolicy, c.srv.lb.ControlNow(time.Now()), c.src, c.node, c.uprof, c.sshUser)
+	action, _, _, _, res := evalSSHPolicy(nm.SSHPolicy, c.srv.lb.ControlNow(time.Now()), c.src, c.node, c.uprof, c.sshUser, androidAppSSHUser())
 	if res != policyAccepted || action == nil || !action.Accept {
 		c.close()
 	}

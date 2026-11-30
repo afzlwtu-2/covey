@@ -76,17 +76,8 @@ func ResolveShell(varRoot string) (string, string) {
 	return "/bin/sh", home
 }
 
-// LoadOrCreateHostKeys loads an existing Ed25519 SSH host key or generates one under varRoot/ssh.
+// LoadOrCreateHostKeys retains the first selected key across Termux setup.
 func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
-	if runtime.GOOS == "android" && varRoot != "" {
-		appFilesDir := ResolveAppFilesDir(varRoot)
-		termKey := filepath.Join(appFilesDir, "terminal", "files", "usr", "etc", "ssh", "ssh_host_ed25519_key")
-		if raw, err := os.ReadFile(termKey); err == nil {
-			if signer, pErr := ssh.ParsePrivateKey(raw); pErr == nil {
-				return []ssh.Signer{signer}, nil
-			}
-		}
-	}
 	if varRoot == "" {
 		_, priv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
@@ -99,32 +90,72 @@ func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
 		return []ssh.Signer{signer}, nil
 	}
 	keyDir := filepath.Join(varRoot, "ssh")
-	if err := os.MkdirAll(keyDir, 0o700); err != nil {
+	keyPath := filepath.Join(keyDir, "ssh_host_ed25519_key")
+	var previous []string
+	if runtime.GOOS == "android" {
+		home := ResolveAppFilesDir(varRoot)
+		previous = []string{filepath.Join(home, "terminal", "files", "usr", "etc", "ssh", "ssh_host_ed25519_key"), keyPath}
+		keyPath = filepath.Join(keyDir, "devicebridge_host_ed25519_key")
+	}
+	key, err := persistedHostKey(keyPath, previous...)
+	if err != nil {
 		return nil, err
 	}
-	keyPath := filepath.Join(keyDir, "ssh_host_ed25519_key")
-	if raw, err := os.ReadFile(keyPath); err == nil {
-		if signer, pErr := ssh.ParsePrivateKey(raw); pErr == nil {
-			return []ssh.Signer{signer}, nil
+	return []ssh.Signer{key}, nil
+}
+
+func persistedHostKey(path string, previous ...string) (ssh.Signer, error) {
+	raw, err := os.ReadFile(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return ssh.ParsePrivateKey(raw)
+	}
+	// Preserve the key presented by an existing installation.
+	for _, candidate := range previous {
+		raw, err = os.ReadFile(candidate)
+		if err != nil {
+			continue
+		}
+		if _, err = ssh.ParsePrivateKey(raw); err == nil {
+			break
 		}
 	}
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if len(raw) == 0 || err != nil {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		block, err := ssh.MarshalPrivateKey(priv, "")
+		if err != nil {
+			return nil, err
+		}
+		raw = pem.EncodeToMemory(block)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	temporary, err := os.CreateTemp(dir, ".ssh-host-key-")
 	if err != nil {
 		return nil, err
 	}
-	block, err := ssh.MarshalPrivateKey(priv, "")
-	if err != nil {
+	defer os.Remove(temporary.Name())
+	_, writeErr := temporary.Write(raw)
+	if err := errors.Join(writeErr, temporary.Close()); err != nil {
 		return nil, err
 	}
-	pemBytes := pem.EncodeToMemory(block)
-	if err := os.WriteFile(keyPath, pemBytes, 0o600); err != nil {
-		return nil, err
+	if err := os.Link(temporary.Name(), path); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
 	}
-	signer, err := ssh.NewSignerFromKey(priv)
-	if err != nil {
-		return nil, err
-	}
-	return []ssh.Signer{signer}, nil
+	return ssh.ParsePrivateKey(raw)
 }
 
 // AllowEnvKey returns true if key matches acceptEnv patterns or is a standard safe locale/terminal variable.

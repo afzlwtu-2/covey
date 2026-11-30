@@ -22,6 +22,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val prefs = context.getSharedPreferences("devicebridge-tailnet", Context.MODE_PRIVATE)
     private var visible = false
+    private var terminalActive = false
     private var transferring = false
     private var awaitingLogin = false
     private var proxyServiceActive = false
@@ -52,7 +53,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
         reconcile()
     }
     private val proxyRetry = Runnable {
-        if (proxyServiceActive) reconcile()
+        if (proxyServiceActive || terminalActive) reconcile()
     }
 
     fun enable(value: Boolean) {
@@ -80,6 +81,11 @@ class TailnetCoordinator(private val context: Context, private val networkChange
         if (value) {
             main.removeCallbacks(delayedStop)
         }
+        reconcile()
+    }
+
+    fun terminalActive(value: Boolean) {
+        terminalActive = value
         reconcile()
     }
 
@@ -130,9 +136,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
 
     fun detachScreen() {
         visible = false
-        network = null
-        extraNetwork = null
-        if (!proxyServiceActive && !transferring && !awaitingLogin) {
+        if (!terminalActive && !proxyServiceActive && !transferring && !awaitingLogin) {
             main.removeCallbacks(delayedStop)
             reconcileNow()
         } else {
@@ -208,14 +212,14 @@ class TailnetCoordinator(private val context: Context, private val networkChange
         if (owner != generation) return
         signature = ""
         networkChanged()
-        if (!proxyServiceActive || !enabled()) return
+        if ((!proxyServiceActive && !terminalActive) || !enabled()) return
         if (SystemClock.elapsedRealtime() - startedAt >= 30_000L) proxyRetryDelay = 1_000L
         main.postDelayed(proxyRetry, proxyRetryDelay)
         proxyRetryDelay = (2 * proxyRetryDelay).coerceAtMost(60_000L)
     }
 
     private fun reconcile() {
-        val needed = visible || transferring || awaitingLogin || proxyServiceActive
+        val needed = visible || terminalActive || transferring || awaitingLogin || proxyServiceActive
         val shouldWatch = enabled() && (needed || signature.isNotEmpty())
         if (shouldWatch != watching) {
             if (shouldWatch) connectivity.registerDefaultNetworkCallback(defaultNetwork, main)
@@ -239,7 +243,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
 
     private fun reconcileNow() {
         val selected = internetNetwork() ?: network
-        val needed = visible || transferring || awaitingLogin || proxyServiceActive
+        val needed = visible || terminalActive || transferring || awaitingLogin || proxyServiceActive
         if (!enabled() || !needed || selected == null) {
             if (lastNetwork.isNotEmpty()) {
                 lastNetwork = ""

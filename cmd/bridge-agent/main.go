@@ -453,7 +453,7 @@ func run() error {
 		return srv
 	}
 
-	if runtime.GOOS == "linux" || (runtime.GOOS == "android" && p.Address.IsLoopback()) {
+	if runtime.GOOS == "linux" || (runtime.GOOS == "android" && (p.Address.IsLoopback() || *loopbackPort > 0)) {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	refreshRoutes()

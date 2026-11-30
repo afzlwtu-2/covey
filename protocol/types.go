@@ -99,12 +99,13 @@ type Device struct {
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 }
 type Invitation struct {
-	Version     int       `json:"version"`
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Token       string    `json:"token"`
-	Expires     time.Time `json:"expires"`
-	LANEndpoint string    `json:"lan_endpoint,omitempty"`
+	Version         int       `json:"version"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Token           string    `json:"token"`
+	Expires         time.Time `json:"expires"`
+	LANEndpoint     string    `json:"lan_endpoint,omitempty"`
+	TailnetEndpoint string    `json:"tailnet_endpoint,omitempty"`
 }
 type PairRequest struct {
 	Token string `json:"token"`
@@ -113,6 +114,7 @@ type PairRequest struct {
 type PairStatus struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
+	Name   string `json:"name,omitempty"`
 }
 
 const TermuxFilesFeature = "termux-files-v1"

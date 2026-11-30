@@ -134,7 +134,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	sshCfg := string(sshCfgRaw)
-	if !strings.Contains(sshCfg, "DEVICEBRIDGE_TSNET_SSH_V4") || !strings.Contains(sshCfg, "agent-ssh-proxy") || !strings.Contains(sshCfg, "agent-ssh-match") || !strings.Contains(sshCfg, "*,!*.*,!*:*,!localhost") || !strings.Contains(sshCfg, "match-host %h") || !strings.Contains(sshCfg, "Host custombox") {
+	if !strings.Contains(sshCfg, "DEVICEBRIDGE_TSNET_SSH_V5") || !strings.Contains(sshCfg, "agent-ssh-proxy") || !strings.Contains(sshCfg, "agent-ssh-match") || !strings.Contains(sshCfg, "*,!*.*,!*:*,!localhost") || !strings.Contains(sshCfg, "match-host %h") || !strings.Contains(sshCfg, "Host custombox") {
 		t.Fatalf("unexpected ssh config upgrade: %s", sshCfg)
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "etc", "ssh", "sshd_config")); !os.IsNotExist(err) {
@@ -467,8 +467,7 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 	}
 	for _, pair := range [][2]string{
 		{filepath.Join(home, ".tmux.conf"), "libdb_termux_adapt.so"},
-		{filepath.Join(home, ".ssh", "config"), "libbridge_cli.so"},
-		{filepath.Join(prefix, "etc", "ssh", "ssh_config"), "libbridge_cli.so"},
+		{filepath.Join(prefix, "bin", "tsnet"), "libbridge_cli.so"},
 	} {
 		config, err := os.ReadFile(pair[0])
 		if err != nil {
@@ -477,5 +476,10 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 		if strings.Contains(string(config), "old-apk") || !strings.Contains(string(config), filepath.Join(root, "new-apk", pair[1])) {
 			t.Fatalf("%s did not refresh its APK path", pair[0])
 		}
+	}
+	global, err := os.ReadFile(filepath.Join(prefix, "etc", "ssh", "ssh_config"))
+	if err != nil || strings.Contains(string(global), "ProxyCommand") ||
+		!strings.Contains(string(global), filepath.Join(home, ".ssh", "config")) {
+		t.Fatalf("system SSH config should include the managed user rules once: %v", err)
 	}
 }

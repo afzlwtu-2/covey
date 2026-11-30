@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-11-30T07:45:06Z — Android SSH, shared Termux, and compact invitations**
+
+- Android invitation QR codes and clipboard copies use the versioned `db1-` format. A code is 95–108 characters and carries the fingerprint, one-time secret, expiry and available route hints. The receiving device learns the name over authenticated TLS. Earlier JSON invitations still import. The CLI keeps its existing JSON output and supports `invite --code`.
+- Android-to-Android Agent via SSH uses the SSH-pinned account to approve pairing through the installed app agent. The pairing preserves its identity and binaries and associates the saved SSH account. The app-only Tailscale listener reaches the same agent while LAN listeners change. Linux keeps its managed user-service setup. Both Android SSH listeners accept `termux` under the app UID and existing authentication policy.
+- Saved and paired SSH open named tmux windows in Termux with the main keyboard and font. Termux installs Fish, tmux, OpenSSH, Starship, Fastfetch and zoxide on opening. Open tmux tabs keep the enabled backends available through Android's foreground service in Standard, Shizuku and Root. The Root supervisor can also retain its terminal client and output. These paths use the app UID and request no wake lock.
+- On two disposable Standard Waydroid instances, both apps installed the tools on first Termux open. The apps completed legacy JSON and compact invitation pairing through isolated app Tailscale nodes. A saved SSH account auto-paired the existing Android agent and retained its matching identity. The SSH button opened a named window in the main tmux session and ran a remote command. Both the Tailscale SSH hostname and key-only LAN OpenSSH accepted `termux`. Removing the Android app task from Recents preserved the live SSH, tmux, Go agent and Tailscale processes, and reopening Termux attached to the same tmux server.
+- The Go check gate and tsnet race suite passed. Flutter analysis was clean and 82 tests passed. Offline Kotlin compilation and Android arm64 core and sidecar builds succeeded. Physical Android and a signed-in production tailnet remain unverified.
+
 **2026-11-28T11:58:17Z — Add Device and Android Terminal upgrade fixes.**
 
 - Add Device opens **Scan or enter invitation**, **Show my invitation**, and **Add Device**. The latter offers **Agent**, **Agent via SSH**, and **SSH Only Device**. Invitation and SSH forms offer Direct or Tailscale. Tailscale shows online peers and accepts a manual address. Direct SSH requires a username and password or private key. Tailnet SSH can use username-only authentication through the target's Tailscale SSH policy. SSH keys must be verified before saving or installing, and credentials stay in the session.

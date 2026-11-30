@@ -87,14 +87,11 @@ abstract interface class CoreBridge {
     bool includeResources = false,
   }) async => {};
   Future<void> restartAgent() async {}
-  Future<GuestTerminalLink> openAgentTerminal(
-    Map<String, dynamic> request,
-  ) async => throw UnsupportedError('Agent terminal unavailable');
   Future<void> shutdown();
 }
 
-class GuestTerminalLink {
-  const GuestTerminalLink(this.frames, this.send, this.close);
+class LocalTerminalLink {
+  const LocalTerminalLink(this.frames, this.send, this.close);
 
   final Stream<String> frames;
   final Future<void> Function(Map<String, dynamic> frame) send;
@@ -104,9 +101,6 @@ class GuestTerminalLink {
 /// The Go core implements the network protocols and verifies remote identity.
 class LocalCore implements CoreBridge {
   static const channel = MethodChannel('dev.devicebridge/core');
-  static const _guestTerminalChannel = EventChannel(
-    'dev.devicebridge/guest_terminal',
-  );
   static const _localTerminalChannel = EventChannel(
     'dev.devicebridge/local_terminal',
   );
@@ -125,7 +119,7 @@ class LocalCore implements CoreBridge {
         const [];
   }
 
-  Future<GuestTerminalLink> openLocalTerminal(
+  Future<LocalTerminalLink> openLocalTerminal(
     Map<String, dynamic> request,
   ) async {
     final controller = StreamController<String>();
@@ -154,7 +148,7 @@ class LocalCore implements CoreBridge {
         unawaited(controller.close());
         rethrow;
       }
-      return GuestTerminalLink(
+      return LocalTerminalLink(
         controller.stream,
         (frame) => channel.invokeMethod<void>('localTerminalWrite', {
           'session_id': sessionId,
@@ -202,120 +196,7 @@ class LocalCore implements CoreBridge {
     child.stdin.writeln(jsonEncode(request));
     await child.stdin.flush();
     var pending = Future<void>.value();
-    return GuestTerminalLink(
-      controller.stream,
-      (frame) {
-        pending = pending.then((_) async {
-          child.stdin.writeln(jsonEncode(frame));
-          await child.stdin.flush();
-        });
-        return pending;
-      },
-      () async {
-        child.kill(ProcessSignal.sigterm);
-        await child.stdin.close();
-      },
-    );
-  }
-
-  Future<GuestTerminalLink> openGuestTerminal(Map<String, dynamic> request) =>
-      _openChannelTerminal('guest-terminal', request);
-
-  @override
-  Future<GuestTerminalLink> openAgentTerminal(Map<String, dynamic> request) {
-    final extraArgs = <String>[
-      if (const {
-        'hotspot',
-        'wifi_direct',
-        'wifi_join',
-      }.contains(_network?['kind']))
-        '--manual-lan-context',
-      if (_network != null) ...[
-        '--interface',
-        _network!['interface'] as String,
-        '--lan-cidr',
-        _network!['cidr'] as String,
-      ],
-    ];
-    return _openChannelTerminal(
-      'agent-terminal',
-      request,
-      extraArgs: extraArgs,
-    );
-  }
-
-  Future<GuestTerminalLink> _openChannelTerminal(
-    String subcommand,
-    Map<String, dynamic> request, {
-    List<String> extraArgs = const [],
-  }) async {
-    final controller = StreamController<String>();
-    if (Platform.isAndroid) {
-      final source = _guestTerminalChannel
-          .receiveBroadcastStream()
-          .cast<String>();
-      final subscription = source.listen(
-        controller.add,
-        onError: controller.addError,
-      );
-      try {
-        await channel.invokeMethod<void>('guestTerminalStart', {
-          'subcommand': subcommand,
-          'args': extraArgs,
-          'frame': jsonEncode(request),
-        });
-      } catch (_) {
-        await subscription.cancel();
-        unawaited(controller.close());
-        rethrow;
-      }
-      return GuestTerminalLink(
-        controller.stream,
-        (frame) => channel.invokeMethod<void>('guestTerminalWrite', {
-          'frame': jsonEncode(frame),
-        }),
-        () async {
-          await channel.invokeMethod<void>('guestTerminalStop');
-          await subscription.cancel();
-          unawaited(controller.close());
-        },
-      );
-    }
-    final child = await Process.start(_binary, [
-      '--state',
-      _state,
-      ...extraArgs,
-      subcommand,
-      '-',
-    ]);
-    final err = child.stderr.transform(utf8.decoder).join();
-    final output = child.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(controller.add, onError: controller.addError)
-        .asFuture<void>();
-    unawaited(
-      () async {
-        final code = await child.exitCode;
-        await output;
-        final diagnostic = await err;
-        if (!controller.isClosed) {
-          controller.add(
-            jsonEncode({
-              'state': 'closed',
-              if (code != 0) 'error': diagnostic.trim(),
-            }),
-          );
-          unawaited(controller.close());
-        }
-      }().catchError((Object error) {
-        if (!controller.isClosed) controller.addError(error);
-      }),
-    );
-    child.stdin.writeln(jsonEncode(request));
-    await child.stdin.flush();
-    var pending = Future<void>.value();
-    return GuestTerminalLink(
+    return LocalTerminalLink(
       controller.stream,
       (frame) {
         pending = pending.then((_) async {

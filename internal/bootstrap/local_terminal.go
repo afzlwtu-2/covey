@@ -26,6 +26,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const androidNativeShellCommand = `unset LD_LIBRARY_PATH LD_PRELOAD; exec "$@"`
+
 type LocalTerminalRequest struct {
 	Columns int                   `json:"columns"`
 	Rows    int                   `json:"rows"`
@@ -34,12 +36,15 @@ type LocalTerminalRequest struct {
 }
 
 type RemoteTerminalTarget struct {
-	Peer      string `json:"peer"`
-	Name      string `json:"name"`
-	Transport string `json:"transport,omitempty"`
-	Endpoint  string `json:"endpoint,omitempty"`
-	Interface string `json:"interface,omitempty"`
-	CIDR      string `json:"cidr,omitempty"`
+	Peer         string `json:"peer"`
+	Name         string `json:"name"`
+	Transport    string `json:"transport,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	Interface    string `json:"interface,omitempty"`
+	CIDR         string `json:"cidr,omitempty"`
+	SSHHost      string `json:"ssh_host,omitempty"`
+	GuestSession string `json:"guest_session,omitempty"`
+	GuestCredentials
 }
 
 func extractTermuxBootstrap(ctx context.Context, zr *zip.Reader, prefix, installedPrefix string) error {
@@ -314,6 +319,10 @@ case "$CMD" in
   match-host|match)
     shift
     exec "$CLI" --state "$STATE" --tailnet-socket "$SOCK" tsnet-match "$@"
+    ;;
+  agent-ssh-match|agent-ssh-proxy)
+    shift
+    exec "$CLI" --state "$STATE" --tailnet-socket "$SOCK" "$CMD" "$@"
     ;;
   ping|probe)
     shift
@@ -1075,7 +1084,7 @@ func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin strin
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "run"), 0o755)
 
 	sshClientCfg := filepath.Join(home, ".ssh", "config")
-	if existingSSH, err := os.ReadFile(sshClientCfg); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingSSH), "DEVICEBRIDGE_TSNET_SSH_V4") {
+	if existingSSH, err := os.ReadFile(sshClientCfg); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingSSH), "DEVICEBRIDGE_TSNET_SSH_V5") {
 		var preserved []string
 		inManaged := false
 		bounded := strings.Contains(string(existingSSH), "# END DEVICEBRIDGE_TSNET_SSH")
@@ -1099,13 +1108,13 @@ func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin strin
 			}
 			preserved = append(preserved, line)
 		}
-		block := fmt.Sprintf(`# DEVICEBRIDGE_TSNET_SSH_V4 — Shared DeviceBridge agent & tsnet ProxyCommand
+		block := fmt.Sprintf(`# DEVICEBRIDGE_TSNET_SSH_V5 — Shared DeviceBridge agent & tsnet ProxyCommand
 Host db.*
-    ProxyCommand %q --state %q agent-ssh-proxy %%h
+    ProxyCommand %q agent-ssh-proxy %%h
     StrictHostKeyChecking accept-new
 
-Match host *,!*.*,!*:*,!localhost exec "%s --state %s agent-ssh-match %%h"
-    ProxyCommand %q --state %q agent-ssh-proxy %%h
+Match host *,!*.*,!*:*,!localhost exec "%s agent-ssh-match %%h"
+    ProxyCommand %q agent-ssh-proxy %%h
     StrictHostKeyChecking accept-new
 
 Host 100.* *.ts.net fd7a:115c:a1e0:*
@@ -1119,7 +1128,7 @@ Host *
     IdentityFile %s/.ssh/id_rsa
     UserKnownHostsFile %s/.ssh/known_hosts
 # END DEVICEBRIDGE_TSNET_SSH
-`, cliBin, stateDir, cliBin, stateDir, cliBin, stateDir, tsnetBin, tsnetBin, tsnetBin, home, home, home)
+`, tsnetBin, tsnetBin, tsnetBin, tsnetBin, tsnetBin, tsnetBin, home, home, home)
 		tail := strings.TrimSpace(strings.Join(preserved, "\n"))
 		if tail != "" {
 			block += "\n" + tail + "\n"
@@ -1128,29 +1137,8 @@ Host *
 	}
 
 	globalSSHConfig := filepath.Join(prefix, "etc", "ssh", "ssh_config")
-	if existingGlobal, err := os.ReadFile(globalSSHConfig); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingGlobal), "DEVICEBRIDGE_TSNET_SSH_V4") {
-		globalCfg := fmt.Sprintf(`# DEVICEBRIDGE_TSNET_SSH_V4 — DeviceBridge system OpenSSH config (Android ignores $HOME for pw_dir)
-Include %s
-
-Host db.*
-    ProxyCommand %q --state %q agent-ssh-proxy %%h
-    StrictHostKeyChecking accept-new
-
-Match host *,!*.*,!*:*,!localhost exec "%s --state %s agent-ssh-match %%h"
-    ProxyCommand %q --state %q agent-ssh-proxy %%h
-    StrictHostKeyChecking accept-new
-
-Host 100.* *.ts.net fd7a:115c:a1e0:*
-    ProxyCommand %q proxy %%h %%p
-
-Match host *,!*.*,!*:*,!localhost exec "%s match-host %%h"
-    ProxyCommand %q proxy %%h %%p
-
-Host *
-    IdentityFile %s/.ssh/id_ed25519
-    IdentityFile %s/.ssh/id_rsa
-    UserKnownHostsFile %s/.ssh/known_hosts
-`, sshClientCfg, cliBin, stateDir, cliBin, stateDir, cliBin, stateDir, tsnetBin, tsnetBin, tsnetBin, home, home, home)
+	if existingGlobal, err := os.ReadFile(globalSSHConfig); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingGlobal), "DEVICEBRIDGE_TSNET_SSH_V5") {
+		globalCfg := fmt.Sprintf("# DEVICEBRIDGE_TSNET_SSH_V5\nInclude %q\n", sshClientCfg)
 		_ = os.WriteFile(globalSSHConfig, []byte(globalCfg), 0o644)
 	}
 
@@ -1200,7 +1188,7 @@ if [ -n "$SSH_ORIGINAL_COMMAND" ]; then
       exec "%s/libexec/sftp-server"
       ;;
   esac
-  exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
+  exec "$PREFIX/bin/bash" -c "$SSH_ORIGINAL_COMMAND"
 fi
 exec "$SHELL" -l
 `, prefix, home, prefix, prefix, prefix, termuxLDLibraryPath(prefix), dbShellPreload,
@@ -1419,6 +1407,7 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 		"TMPDIR=" + filepath.Join(prefix, "tmp"),
 		"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 		"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin",
+		"DB_TERMUX_SSH_ALIAS=1",
 	}
 	if adapt.AdaptSo != "" {
 		cmd.Env = append(cmd.Env, "LD_PRELOAD="+adapt.AdaptSo, "DB_TERMUX_ADAPT_SO="+adapt.AdaptSo)
@@ -1649,6 +1638,9 @@ func (s *localTerminalSink) emit(frame TerminalFrame) error {
 }
 
 func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []string, target RemoteTerminalTarget) (string, []string, error) {
+	if target.SSHHost != "" || target.GuestSession != "" {
+		return savedTerminalCommand(ctx, stateDir, home, env, target)
+	}
 	if len(target.Peer) != 64 || strings.IndexFunc(target.Peer, func(r rune) bool {
 		return !strings.ContainsRune("0123456789abcdef", r)
 	}) >= 0 {
@@ -1658,17 +1650,9 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if err != nil {
 		return "", nil, err
 	}
-	var sshBin, tmuxBin string
-	var tmuxConfig []string
+	sshBin, _ := exec.LookPath("ssh")
 	if runtime.GOOS == "android" {
-		prefix := filepath.Join(filepath.Dir(home), "usr")
-		sshBin = filepath.Join(prefix, "bin", "ssh")
-		tmuxBin = filepath.Join(prefix, "bin", "tmux")
-		tmuxConfig = []string{"-f", filepath.Join(home, ".tmux.conf")}
-	} else {
-		sshBin, _ = exec.LookPath("ssh")
-		tmuxBin, _ = exec.LookPath("tmux")
-		tmuxConfig = []string{"-L", "devicebridge"}
+		sshBin = filepath.Join(filepath.Dir(home), "usr", "bin", "ssh")
 	}
 	proxy := []string{cli, "--state", stateDir}
 	for _, arg := range [][2]string{
@@ -1683,7 +1667,7 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if runtime.GOOS == "android" {
 		// Bionic must load the native Go executable with Android libraries.
 		// The surrounding OpenSSH and tmux processes still need Termux libraries.
-		proxy = append([]string{"/system/bin/sh", "-c", `unset LD_LIBRARY_PATH LD_PRELOAD; exec "$@"`, "devicebridge"}, proxy...)
+		proxy = append([]string{"/system/bin/sh", "-c", androidNativeShellCommand, "devicebridge"}, proxy...)
 	}
 	for i := range proxy {
 		proxy[i] = shellQuote(strings.ReplaceAll(proxy[i], "%", "%%"))
@@ -1697,8 +1681,18 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 		"-o", "HostKeyAlias=db." + target.Peer, "-o", "StrictHostKeyChecking=accept-new",
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "db." + target.Peer,
 	}
+	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs)
+}
+
+func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, executable string, commandArgs []string) (string, []string, error) {
+	tmuxBin, _ := exec.LookPath("tmux")
+	tmuxConfig := []string{"-L", "devicebridge"}
+	if runtime.GOOS == "android" {
+		tmuxBin = filepath.Join(filepath.Dir(home), "usr", "bin", "tmux")
+		tmuxConfig = []string{"-f", filepath.Join(home, ".tmux.conf")}
+	}
 	if st, err := os.Stat(tmuxBin); err != nil || st.Mode()&0o111 == 0 {
-		return sshBin, sshArgs, nil
+		return executable, commandArgs, nil
 	}
 	tmux := func(args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, tmuxBin, append(append([]string{}, tmuxConfig...), args...)...)
@@ -1711,12 +1705,12 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 			return "", nil, fmt.Errorf("start terminal workspace: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	}
-	name := strings.Map(func(r rune) rune {
+	name = strings.Map(func(r rune) rune {
 		if r < 32 || r == 127 || r == ';' {
 			return -1
 		}
 		return r
-	}, target.Name)
+	}, name)
 	if name == "" {
 		name = "SSH"
 	}
@@ -1735,8 +1729,8 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 		}
 	}
 	args := append([]string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=main:", "-n", name}, paneEnv...)
-	args = append(args, "--", shell, "-c", runSSH, "devicebridge", shell, sshBin)
-	args = append(args, sshArgs...)
+	args = append(args, "--", shell, "-c", runSSH, "devicebridge", shell, executable)
+	args = append(args, commandArgs...)
 	output, err := tmux(args...).CombinedOutput()
 	if err != nil {
 		return "", nil, fmt.Errorf("open SSH window: %w: %s", err, strings.TrimSpace(string(output)))
@@ -1890,4 +1884,17 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 		}
 		return nil
 	}
+}
+
+// ManageAndroidTerminalWorkspace only addresses DeviceBridge's app-private tmux socket.
+func ManageAndroidTerminalWorkspace(ctx context.Context, stateDir string, stop bool) error {
+	prefix := filepath.Join(filepath.Dir(stateDir), "terminal", "files", "usr")
+	tmp := filepath.Join(prefix, "tmp")
+	command := "has-session"
+	if stop {
+		command = "kill-server"
+	}
+	cmd := exec.CommandContext(ctx, filepath.Join(prefix, "bin", "tmux"), command)
+	cmd.Env = []string{"TMUX_TMPDIR=" + tmp, "TMPDIR=" + tmp, "LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix)}
+	return cmd.Run()
 }

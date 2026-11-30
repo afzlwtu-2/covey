@@ -16,6 +16,7 @@ class WireguardCoordinator(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = context.getSharedPreferences("devicebridge-wireguard", Context.MODE_PRIVATE)
     private var visible = false
+    private var terminalActive = false
     private var transferring = false
     private var network: Map<String, Any?>? = null
     private var endpoint = ""
@@ -41,6 +42,11 @@ class WireguardCoordinator(private val context: Context) {
         if (value) {
             main.removeCallbacks(delayedStop)
         }
+        reconcile()
+    }
+
+    fun terminalActive(value: Boolean) {
+        terminalActive = value
         reconcile()
     }
 
@@ -99,7 +105,7 @@ class WireguardCoordinator(private val context: Context) {
             if (signature.isNotEmpty()) stop()
             return
         }
-        if (!visible && !transferring) {
+        if (!visible && !terminalActive && !transferring) {
             main.removeCallbacks(delayedStop)
             main.postDelayed(delayedStop, 60_000L)
             return
@@ -110,7 +116,7 @@ class WireguardCoordinator(private val context: Context) {
 
     private fun reconcileNow() {
         val selected = network
-        if (!enabled() || (!visible && !transferring) || selected == null) {
+        if (!enabled() || (!visible && !terminalActive && !transferring) || selected == null) {
             if (signature.isNotEmpty()) stop()
             return
         }

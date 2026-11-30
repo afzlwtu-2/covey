@@ -12,7 +12,6 @@ import 'registry.dart';
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
-import 'guest_terminal.dart';
 import 'local_terminal.dart';
 import 'ssh_hosts.dart';
 import 'phone_files.dart';
@@ -4600,21 +4599,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         });
         return;
       }
-      await Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => GuestTerminalScreen(
-            core: widget.core,
-            sessionId: 'agent-${widget.peer['id']}',
-            host: _deviceName,
-            credentials: const {},
-            agentMode: true,
-            peerId: '${widget.peer['id']}',
-            endpoint: endpoint,
-            transport: transport,
-          ),
-        ),
-      );
+      if (mounted) setState(() => offlineNote = 'Termux workspace unavailable.');
     }
   }
 

@@ -3,6 +3,7 @@ package sshserver
 import (
 	"context"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -61,5 +62,25 @@ func TestHandleMTLSConnExecAndPTY(t *testing.T) {
 	_ = client.Close()
 	if err := <-srvErr; err != nil {
 		t.Fatalf("HandleMTLSConn error: %v", err)
+	}
+}
+
+func TestPersistedSSHHostKeySurvivesLateTermuxSetup(t *testing.T) {
+	dir := t.TempDir()
+	stateKey := filepath.Join(dir, "devicebridge", "key")
+	termuxKey := filepath.Join(dir, "termux", "key")
+	original, err := persistedHostKey(stateKey, termuxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := persistedHostKey(termuxKey); err != nil {
+		t.Fatal(err)
+	}
+	afterSetup, err := persistedHostKey(stateKey, termuxKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ssh.FingerprintSHA256(original.PublicKey()) != ssh.FingerprintSHA256(afterSetup.PublicKey()) {
+		t.Fatal("Termux setup changed the pinned SSH host key")
 	}
 }

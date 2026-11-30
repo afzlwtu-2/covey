@@ -749,11 +749,24 @@ func run() error {
 		}
 		return output(map[string]string{"status": "export_registered", "root": a[1]})
 	case "invite":
+		if len(a) > 2 || (len(a) == 2 && a[1] != "--code") {
+			return errors.New("invite [--code]")
+		}
 		inv, e := id.Invite(s)
 		if e != nil {
 			return e
 		}
 		inv.LANEndpoint = invitationLANEndpoint(*state, *iface, *cidr)
+		if runtime.GOOS == "android" {
+			inv.TailnetEndpoint = invitationTailnetEndpoint(*state)
+		}
+		if len(a) == 2 {
+			code, err := protocol.InvitationCode(inv)
+			if err != nil {
+				return err
+			}
+			return output(map[string]any{"code": code, "id": inv.ID, "expires": inv.Expires})
+		}
 		return output(inv)
 	case "rename-peer":
 		if len(a) != 3 {
@@ -838,6 +851,24 @@ func run() error {
 		return localSyncPairs(s, a)
 	case "action-inbox", "action-approve", "action-revoke":
 		return localAction(s, a)
+	case "terminal-workspace":
+		if runtime.GOOS != "android" || len(a) != 2 || (a[1] != "running" && a[1] != "stop") {
+			return errors.New("terminal-workspace running|stop")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return bootstrap.ManageAndroidTerminalWorkspace(ctx, *state, a[1] == "stop")
+	case "ssh-tab":
+		if len(a) != 2 {
+			return errors.New("ssh-tab SOCKET")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		opts, err := sshOptions(ctx, s, bootstrap.TailnetOptions{StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode})
+		if err != nil {
+			return err
+		}
+		return bootstrap.RunSSHTab(ctx, opts, s, a[1])
 	case "guest-open", "guest-list", "guest-pull", "guest-close", "guest-terminal",
 		"guest-terminal-approve", "guest-terminal-revoke", "local-terminal":
 		policy, pe := s.NetworkPolicy(context.Background(), nil)
@@ -1618,7 +1649,7 @@ func run() error {
 	}
 	if a[0] == "pair" {
 		if len(a) != 2 {
-			return errors.New("pair INVITATION_JSON_FILE (or - for stdin)")
+			return errors.New("pair INVITATION_FILE (or - for stdin)")
 		}
 		var data []byte
 		if a[1] == "-" {
@@ -1629,9 +1660,12 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		var inv protocol.Invitation
-		if err = json.Unmarshal(data, &inv); err != nil {
+		inv, err := protocol.ParseInvitation(data)
+		if err != nil {
 			return err
+		}
+		if *transportID == "tailnet" && c.endpoint == "" {
+			c.endpoint = inv.TailnetEndpoint
 		}
 		var status protocol.PairStatus
 		err = c.withPairingRoute(inv.ID, inv.LANEndpoint, func(ctx context.Context, cl *client.Client, v transport.Candidate) error {

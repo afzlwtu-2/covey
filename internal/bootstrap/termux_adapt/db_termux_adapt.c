@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pwd.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -47,6 +48,17 @@ static const char *safe_getenv(const char *name) {
 }
 
 #ifndef DB_TERMUX_ADAPT_TESTING
+
+#ifdef __ANDROID__
+struct passwd *getpwnam(const char *name) {
+    struct passwd *(*lookup)(const char *) = dlsym(RTLD_NEXT, "getpwnam");
+    if (getuid() >= 10000 && name && strcmp(name, "termux") == 0 &&
+        safe_getenv("DB_TERMUX_SSH_ALIAS")) {
+        return getpwuid(getuid());
+    }
+    return lookup ? lookup(name) : NULL;
+}
+#endif
 
 static volatile int g_ctor_done = 0;
 

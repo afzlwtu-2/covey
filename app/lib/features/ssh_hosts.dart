@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'guest_files.dart';
-import 'guest_terminal.dart';
+import 'local_terminal.dart';
 import 'ssh_bootstrap.dart';
 import 'ssh_key_picker.dart';
 import 'ssh_transport_picker.dart';
@@ -213,27 +213,13 @@ class _SshHostScreenState extends State<SshHostScreen> {
     }
   });
   Future<void> _terminal() => _perform(() async {
-    final session = await widget.core.run([
-      'ssh-hosts',
-      'open',
-      '-',
-    ], input: jsonEncode({'id': _saved!['id'], ..._credentials})) as Map;
-    try {
-      if (!mounted) return;
-      await Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => GuestTerminalScreen(
-            core: widget.core,
-            sessionId: session['id'] as String,
-            host: '${_saved!['name']}',
-            credentials: _credentials,
-          ),
-        ),
-      );
-    } finally {
-      await widget.core.run(['guest-close', '${session['id']}']);
-    }
+    final workspace = TerminalWorkspaceScope.of(context);
+    if (workspace == null) throw StateError('Termux workspace unavailable.');
+    workspace.openRemote({
+      'ssh_host': _saved!['id'],
+      'name': _saved!['name'],
+      ..._credentials,
+    });
   });
   Future<void> _associate() => _perform(() async {
     final peers = (await widget.core.run(['peers']) as List)
