@@ -837,7 +837,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'files',
-                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64',
+                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -920,6 +920,73 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Permissions',
                         'Standard, Shizuku and Root use the same setup, archive and SSH paths with identical speed and battery characteristics. Extra permissions are unnecessary.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'HTTP & FTP sharing (unpaired devices)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Read-only', true),
+                    ],
+                    summary:
+                        'Share one file or folder with a browser, TV, or FTP client without pairing. '
+                        'In Files, open an item menu and choose Share via HTTP / FTP…. '
+                        'Manage links, passwords, expiry and ports in HTTP & FTP shares.',
+                    rows: const [
+                      (
+                        'How it works',
+                        'The running DeviceBridge agent serves every active share: HTTP on port 8780 '
+                            '(an unguessable /s/<token>/ link with a QR code, folder ZIP and resumable downloads) '
+                            'and passive FTP on port 2121 (the share user name logs in to that item only). '
+                            'Only one agent serves a device, even when several run. On Linux the app serves '
+                            'while it is open if the agent service has not been updated yet.',
+                      ),
+                      (
+                        'Safety',
+                        'Nothing else on the device is reachable. Symbolic links and special files are hidden, '
+                            'uploads, renames and deletions are refused, and repeated wrong passwords are blocked '
+                            'for a minute. By default only private LAN, link-local, loopback and Tailscale '
+                            'addresses can connect. FTP sends its password unencrypted, so use it on trusted networks.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root serve shares the same way with identical speed and battery use. '
+                            'Sharing Internal storage needs All files access; Termux Home needs no permission. '
+                            'Ports below 1024 are not used, so Root is never required. On Linux, open the HTTP and '
+                            'FTP ports (and an optional passive range) in a firewall such as UFW for your LAN only.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Vaults (encrypted folders)',
+                    badges: const [
+                      ('Cryptomator vault format 8', true),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'Create as many encrypted vaults as you like. Files → Vaults, or Home → Vaults. '
+                        'Put a vault in a cloud-synced folder to keep an encrypted copy off the device.',
+                    rows: const [
+                      (
+                        'Encryption',
+                        'Names use AES-SIV and contents use AES-256-GCM in 32 KiB chunks. The passphrase '
+                            'protects the master keys with scrypt. Vaults use the Cryptomator format, '
+                            'so Cryptomator-compatible apps can open them. There is no passphrase recovery.',
+                      ),
+                      (
+                        'Using a vault',
+                        'Unlock to browse, add files or folders (Add to vault… in Files), preview text, '
+                            'export (decrypt) to a folder, rename and delete. Each encrypted file is read back and '
+                            'checked with XXH64, exports are verified on the target, and nothing is overwritten. '
+                            'Unlocked keys stay in app memory only and lock after 10 idle minutes.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root use the same encryption with identical speed and battery use. '
+                            'Vaults in Internal storage need All files access; vaults in Termux Home need no permission.',
                       ),
                     ],
                   ),

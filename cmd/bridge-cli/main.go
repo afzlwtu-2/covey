@@ -599,6 +599,8 @@ func run() error {
 		return output(res)
 	case "public-share":
 		return publicShareCommand(*state, a)
+	case "vault":
+		return vaultCommand(*state, a)
 	case "local-files":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()

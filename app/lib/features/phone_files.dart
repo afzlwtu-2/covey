@@ -12,6 +12,7 @@ import 'remote_files.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'public_shares.dart';
+import 'vaults.dart';
 
 class FileManager extends StatefulWidget {
   const FileManager({
@@ -1021,6 +1022,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               syncFolder(pane, '${entry['path']}', '${entry['name']}');
             case 'open':
               preview(pane, entry);
+            case 'vault':
+              final native = nativePathOf(pane, '${entry['path']}');
+              if (native != null) addToVault(context, widget.core, [native]);
             case 'public':
               shareViaServer(
                 pane,
@@ -1074,6 +1078,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   const PopupMenuItem(
                     value: 'public',
                     child: Text('Share via HTTP / FTP…'),
+                  ),
+                if (pane.device == 'local' &&
+                    nativePathOf(pane, '${entry['path']}') != null)
+                  const PopupMenuItem(
+                    value: 'vault',
+                    child: Text('Add to vault…'),
                   ),
                 if (pane.device == 'local') ...[
                   const PopupMenuItem(
@@ -1554,6 +1564,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       value: 'public-list',
                       child: Text('HTTP & FTP shares'),
                     ),
+                  if (pane.device == 'local')
+                    const PopupMenuItem(value: 'vaults', child: Text('Vaults')),
                 ],
               ],
               onSelected: (action) {
@@ -1564,6 +1576,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     emptyRecycleBin(pane);
                   case 'public':
                     shareViaServer(pane, pane.path, isDirectory: true);
+                  case 'vaults':
+                    Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => VaultsScreen(core: widget.core),
+                      ),
+                    );
                   case 'public-list':
                     Navigator.push<void>(
                       context,

@@ -7,6 +7,7 @@ import '../core/bridge.dart';
 import 'tailnet_panel.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
+import 'vaults.dart';
 import 'wiki_screen.dart';
 
 class _HomeAlert {
@@ -546,6 +547,17 @@ class _HomeDashboardState extends State<HomeDashboard>
                   onPressed: widget.onOpenFiles,
                   icon: const Icon(Icons.folder_outlined, size: 18),
                   label: const Text('Files'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('home-open-vaults'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => VaultsScreen(core: widget.core),
+                    ),
+                  ),
+                  icon: const Icon(Icons.shield_outlined, size: 18),
+                  label: const Text('Vaults'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => Navigator.push(

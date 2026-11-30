@@ -159,6 +159,7 @@ class _CreatePublicShareDialogState extends State<_CreatePublicShareDialog> {
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: const ValueKey('public-share-password-mode'),
+                isExpanded: true,
                 initialValue: passwordMode,
                 decoration: const InputDecoration(labelText: 'Password'),
                 items: const [
@@ -189,6 +190,7 @@ class _CreatePublicShareDialogState extends State<_CreatePublicShareDialog> {
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
                 key: const ValueKey('public-share-expiry'),
+                isExpanded: true,
                 initialValue: expiresInHours,
                 decoration: const InputDecoration(labelText: 'Stop sharing'),
                 items: const [
