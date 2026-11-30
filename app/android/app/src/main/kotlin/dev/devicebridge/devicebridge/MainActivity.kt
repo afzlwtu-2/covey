@@ -876,12 +876,13 @@ class MainActivity : FlutterActivity() {
                     val viewer = desktopViewer
                     if (viewer == null || args.isEmpty()) {
                         result.error("desktop_unavailable", "The remote desktop viewer is not ready.", null)
-                    } else worker.execute {
+                    } else {
+                        // Flutter textures must be created on the main thread;
+                        // starting the CLI process is quick.
                         try {
-                            val id = viewer.start(args)
-                            runOnUiThread { result.success(id) }
+                            result.success(viewer.start(args))
                         } catch (e: Exception) {
-                            runOnUiThread { result.error("desktop_start_failed", e.message, null) }
+                            result.error("desktop_start_failed", e.message, null)
                         }
                     }
                 }

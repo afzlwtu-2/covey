@@ -30,9 +30,14 @@ type testPattern struct{}
 func (testPattern) ID() string { return "test-pattern-v1" }
 
 func (testPattern) Open(ctx context.Context, cfg Config) (Source, error) {
-	w, h := cfg.Width, cfg.Height
-	if w == 0 || h == 0 {
-		w, h = 1280, 720
+	w, h := 1280, 720
+	switch {
+	case cfg.Width > 0 && cfg.Height > 0:
+		w, h = cfg.Width, cfg.Height
+	case cfg.Height > 0:
+		w, h = cfg.Height*16/9&^1, cfg.Height
+	case cfg.Width > 0:
+		w, h = cfg.Width, cfg.Width*9/16&^1
 	}
 	capture := fmt.Sprintf("videotestsrc is-live=true pattern=ball ! video/x-raw,width=%d,height=%d,framerate=%d/1", w, h, cfg.FPS)
 	return startGst(ctx, capture, cfg, SourceInfo{Width: w, Height: h})

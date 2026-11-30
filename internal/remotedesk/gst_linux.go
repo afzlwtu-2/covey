@@ -182,11 +182,14 @@ type h264Encoder struct {
 }
 
 var h264Encoders = []h264Encoder{
+	// VBR with the bitrate as a ceiling: simple or static content costs far
+	// less than the cap (measured 211 kbps against 4.8 Mbps for CBR on a
+	// moving 720p60 test pattern), while busy screens may use the full cap.
 	{"vah264lpenc", func(k, fps int) string {
-		return fmt.Sprintf("rate-control=cbr bitrate=%d cpb-size=%d key-int-max=%d b-frames=0 ref-frames=1 target-usage=7", k, max(k/8, 64), fps*10)
+		return fmt.Sprintf("rate-control=vbr target-percentage=50 bitrate=%d cpb-size=%d key-int-max=%d b-frames=0 ref-frames=1 target-usage=7", k, max(k/8, 64), fps*10)
 	}, 1},
 	{"vah264enc", func(k, fps int) string {
-		return fmt.Sprintf("rate-control=cbr bitrate=%d cpb-size=%d key-int-max=%d b-frames=0 ref-frames=1 target-usage=7", k, max(k/8, 64), fps*10)
+		return fmt.Sprintf("rate-control=vbr target-percentage=50 bitrate=%d cpb-size=%d key-int-max=%d b-frames=0 ref-frames=1 target-usage=7", k, max(k/8, 64), fps*10)
 	}, 1},
 	{"x264enc", func(k, fps int) string {
 		return fmt.Sprintf("tune=zerolatency speed-preset=ultrafast bitrate=%d vbv-buf-capacity=150 key-int-max=%d bframes=0", k, fps*10)
@@ -237,9 +240,13 @@ func startGst(ctx context.Context, capture string, cfg Config, info SourceInfo) 
 	if err != nil {
 		return nil, err
 	}
+	// A single dimension keeps the screen's aspect ratio.
 	scale := ""
-	if cfg.Width > 0 && cfg.Height > 0 {
-		scale = fmt.Sprintf(",width=%d,height=%d", cfg.Width, cfg.Height)
+	if cfg.Width > 0 {
+		scale += fmt.Sprintf(",width=%d", cfg.Width)
+	}
+	if cfg.Height > 0 {
+		scale += fmt.Sprintf(",height=%d", cfg.Height)
 	}
 	convert := "videoconvert ! videoscale"
 	caps := "video/x-raw,format=NV12" + scale + ",pixel-aspect-ratio=1/1"

@@ -69,11 +69,14 @@ class DesktopViewer(
             width = w
             height = h
             entry.surfaceTexture().setDefaultBufferSize(w, h)
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            format.setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
+            fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                if (lowLatency) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                    setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
+                }
+            }
             val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            c.setCallback(object : MediaCodec.Callback() {
+            val callback = object : MediaCodec.Callback() {
                 override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
                     inputs.add(index)
                 }
@@ -98,8 +101,19 @@ class DesktopViewer(
                     val fh = format.getInteger(MediaFormat.KEY_HEIGHT)
                     event("size", mapOf("width" to fw, "height" to fh))
                 }
-            }, android.os.Handler(codecThread.looper))
-            c.configure(format, surface, null, 0)
+            }
+            c.setCallback(callback, android.os.Handler(codecThread.looper))
+            try {
+                c.configure(format(true), surface, null, 0)
+            } catch (e: Exception) {
+                // Some decoders (software, emulators) reject the low-latency
+                // keys; they still render immediately because we release each
+                // frame as soon as it is decoded.
+                Log.i(TAG, "decoder rejected low-latency mode: ${e.message}")
+                c.reset()
+                c.setCallback(callback, android.os.Handler(codecThread.looper))
+                c.configure(format(false), surface, null, 0)
+            }
             c.start()
             codec = c
         }
@@ -136,13 +150,17 @@ class DesktopViewer(
             stopDecoder()
             runCatching { process.outputStream.close() }
             runCatching { process.destroy() }
-            surface.release()
-            entry.release()
             codecThread.quitSafely()
+            // Flutter textures must be released on the main thread.
+            mainHandler.post {
+                surface.release()
+                entry.release()
+            }
         }
     }
 
     private val sessions = ConcurrentHashMap<Long, Session>()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Starts a session and returns its texture ID. */
     fun start(arguments: List<String>): Long {
@@ -158,7 +176,10 @@ class DesktopViewer(
         Thread({ readLoop(session) }, "DeviceBridge desktop ${session.id}").apply { isDaemon = true }.start()
         Thread({
             val err = runCatching { process.errorStream.bufferedReader().readText() }.getOrDefault("")
-            if (err.isNotBlank()) session.event("log", mapOf("text" to err.takeLast(2000)))
+            if (err.isNotBlank()) {
+                Log.w(TAG, "attach: ${err.takeLast(1000)}")
+                session.event("log", mapOf("text" to err.takeLast(2000)))
+            }
         }, "DeviceBridge desktop log").apply { isDaemon = true }.start()
         return session.id
     }
@@ -221,6 +242,7 @@ class DesktopViewer(
         } catch (e: Exception) {
             if (!s.closed) reason = e.message
         }
+        Log.i(TAG, "session ${s.id} ended: ${reason ?: "stream closed"}")
         if (!s.closed) {
             s.event("closed", mapOf("reason" to (reason ?: "The remote desktop session ended.")))
             sessions.remove(s.id)
