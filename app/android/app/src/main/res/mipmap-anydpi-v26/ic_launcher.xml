@@ -2,4 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/devicebridge_icon_background" />
     <foreground android:drawable="@drawable/devicebridge_mark" />
+    <monochrome android:drawable="@drawable/devicebridge_mark_monochrome" />
 </adaptive-icon>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launch_background">#F5EEE1</color>
-    <color name="launch_edge">#E5CFB9</color>
+    <color name="launch_background">#F3EFD6</color>
+    <color name="launch_edge">#E2E0BE</color>
 </resources>
