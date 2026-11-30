@@ -72,15 +72,16 @@ class FakeCore implements CoreBridge {
   @override
   Future<void> openConnectionSetup(String kind) async {}
   @override
-  Future<Map<String, dynamic>> permissionsStatus({bool autoGrant = true}) async =>
-      const {
-        'execution_mode': 'standard',
-        'wizard_completed': true,
-        'all_essential_granted': true,
-        'all_granted': true,
-        'has_missing_runtime': false,
-        'permissions': <Map<String, dynamic>>[],
-      };
+  Future<Map<String, dynamic>> permissionsStatus({
+    bool autoGrant = true,
+  }) async => const {
+    'execution_mode': 'standard',
+    'wizard_completed': true,
+    'all_essential_granted': true,
+    'all_granted': true,
+    'has_missing_runtime': false,
+    'permissions': <Map<String, dynamic>>[],
+  };
   @override
   Future<Map<String, dynamic>> requestAppPermission(String id) async =>
       permissionsStatus(autoGrant: false);
@@ -242,6 +243,9 @@ class FakeCore implements CoreBridge {
 
   @override
   Future<void> restartAgent() async {}
+  @override
+  Future<bool> startPublicShareServer() async => false;
+
   @override
   Future<Map<String, dynamic>> runtimeStatus({
     bool includeResources = false,
@@ -1010,13 +1014,19 @@ void main() {
       expect(find.text('Pair device'), findsNothing);
       expect(find.text('Create invitation'), findsNothing);
       expect(find.text('Add SSH device'), findsNothing);
-      expect(find.byKey(const ValueKey('devices-add-device-button')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('devices-add-device-button')),
+        findsOneWidget,
+      );
       expect(find.text('Add Device'), findsOneWidget);
       expect(find.text('Direct'), findsOneWidget);
       expect(find.text('SSH'), findsOneWidget);
       // Tailscale SSH peers must not spam Direct or saved SSH devices automatically.
       expect(find.text('Tailscale SSH devices'), findsNothing);
-      expect(find.byKey(const ValueKey('tailscale-ssh-device-probook')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('tailscale-ssh-device-probook')),
+        findsNothing,
+      );
       expect(find.text('probook'), findsNothing);
       expect(find.text('arch-box'), findsNothing);
 
@@ -1102,7 +1112,6 @@ void main() {
         find.textContaining('Paired: tailnet (probook:8731)'),
         findsOneWidget,
       );
-
     },
   );
 
@@ -2049,10 +2058,7 @@ void main() {
     );
     await tester.tap(find.text('Open invitation'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextField).last,
-      _compactInvitation,
-    );
+    await tester.enterText(find.byType(TextField).last, _compactInvitation);
     await tester.ensureVisible(find.text('Review'));
     await tester.tap(find.text('Review'));
     await tester.pumpAndSettle();
@@ -5479,8 +5485,10 @@ void registerNetworkRefactorTests() {
     );
     await tester.tap(find.text('Uninstall agent').last);
     await tester.pumpAndSettle();
-    expect(core.calls.where((args) => args.first == 'ssh-uninstall-host').single,
-        ['ssh-uninstall-host', 'saved-lab', '-']);
+    expect(
+      core.calls.where((args) => args.first == 'ssh-uninstall-host').single,
+      ['ssh-uninstall-host', 'saved-lab', '-'],
+    );
     expect(core.hosts.single['id'], 'saved-lab');
   });
 
@@ -5567,7 +5575,13 @@ void registerNetworkRefactorTests() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Agent via SSH'), findsOneWidget);
-      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('192.168.50.10')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('192.168.50.10'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('guest'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -5665,9 +5679,7 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       expect(find.text('termux-notes.txt'), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('file-pane-1-grant-storage')),
-      );
+      await tester.tap(find.byKey(const ValueKey('file-pane-1-grant-storage')));
       await tester.pumpAndSettle();
       expect(core.requestedPermissions, contains('storage'));
       expect(find.text('DCIM'), findsOneWidget);
@@ -5701,7 +5713,9 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       expect(core.wizardSettings['shizuku_enabled'], isTrue);
       expect(
-        find.text('Shizuku verified and all permissions granted automatically.'),
+        find.text(
+          'Shizuku verified and all permissions granted automatically.',
+        ),
         findsOneWidget,
       );
 
@@ -5732,7 +5746,10 @@ void registerNetworkRefactorTests() {
       await tester.tap(find.text('Pick key'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('ssh-key-item-id_ed25519')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ssh-key-item-id_ed25519')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('ssh-key-item-id_ed25519')));
       await tester.pumpAndSettle();
       expect(picked, 'TERMUX_ED25519_KEY');
@@ -5781,8 +5798,7 @@ class _PermFileCore extends FakeCore {
           'id': 'termux_home',
           'name': 'Termux Home',
           'available': true,
-          'native_path':
-              '/data/user/0/dev.devicebridge.devicebridge/files/terminal/files/home',
+          'native_path': '/data/user/0/dev.devicebridge.devicebridge/files/terminal/files/home',
         },
         {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
       ];
@@ -5898,8 +5914,9 @@ class _PermWizardCore extends FakeCore {
   }
 
   @override
-  Future<Map<String, dynamic>> permissionsStatus({bool autoGrant = true}) async =>
-      _snapshot();
+  Future<Map<String, dynamic>> permissionsStatus({
+    bool autoGrant = true,
+  }) async => _snapshot();
 
   @override
   Future<Map<String, dynamic>> autoGrantPermissions() async {

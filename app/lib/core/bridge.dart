@@ -35,15 +35,16 @@ abstract interface class CoreBridge {
   Future<String?> pickSshKeyText();
   Future<void> openLogin(String url);
   Future<void> openConnectionSetup(String kind);
-  Future<Map<String, dynamic>> permissionsStatus({bool autoGrant = true}) async =>
-      const {
-        'execution_mode': 'standard',
-        'wizard_completed': true,
-        'all_essential_granted': true,
-        'all_granted': true,
-        'has_missing_runtime': false,
-        'permissions': <Map<String, dynamic>>[],
-      };
+  Future<Map<String, dynamic>> permissionsStatus({
+    bool autoGrant = true,
+  }) async => const {
+    'execution_mode': 'standard',
+    'wizard_completed': true,
+    'all_essential_granted': true,
+    'all_granted': true,
+    'has_missing_runtime': false,
+    'permissions': <Map<String, dynamic>>[],
+  };
   Future<Map<String, dynamic>> requestAppPermission(String id) async =>
       permissionsStatus(autoGrant: false);
   Future<Map<String, dynamic>> autoGrantPermissions() async =>
@@ -87,6 +88,10 @@ abstract interface class CoreBridge {
     bool includeResources = false,
   }) async => {};
   Future<void> restartAgent() async {}
+
+  /// Starts a local HTTP/FTP share server when no agent serves this state.
+  /// Returns whether a server process was started.
+  Future<bool> startPublicShareServer() async => false;
   Future<void> shutdown();
 }
 
@@ -482,9 +487,7 @@ class LocalCore implements CoreBridge {
       final raw = await channel.invokeMethod<List>('listSshKeys') ?? const [];
       return raw
           .whereType<Map>()
-          .map(
-            (e) => e.map((k, v) => MapEntry('$k', '$v')),
-          )
+          .map((e) => e.map((k, v) => MapEntry('$k', '$v')))
           .toList();
     }
     final home = Platform.environment['HOME'];
@@ -589,7 +592,9 @@ class LocalCore implements CoreBridge {
   }
 
   @override
-  Future<Map<String, dynamic>> permissionsStatus({bool autoGrant = true}) async {
+  Future<Map<String, dynamic>> permissionsStatus({
+    bool autoGrant = true,
+  }) async {
     if (!Platform.isAndroid) {
       return const {
         'execution_mode': 'desktop',
@@ -844,8 +849,34 @@ class LocalCore implements CoreBridge {
     });
   }
 
+  Process? _publicShareServer;
+
+  @override
+  Future<bool> startPublicShareServer() async {
+    // Android agents always run the share server. On desktop the agent service
+    // may predate it, so the app serves while open; the state lock elects one.
+    if (Platform.isAndroid || _publicShareServer != null) return false;
+    await prepare();
+    final process = await Process.start(_binary, [
+      '--state',
+      _state,
+      'public-share',
+      'serve',
+    ]);
+    _publicShareServer = process;
+    unawaited(process.stdout.drain<void>());
+    unawaited(process.stderr.drain<void>());
+    unawaited(
+      process.exitCode.then((_) {
+        if (identical(_publicShareServer, process)) _publicShareServer = null;
+      }),
+    );
+    return true;
+  }
+
   @override
   Future<void> shutdown() async {
+    _publicShareServer?.kill(ProcessSignal.sigterm);
     _tailnetProcess?.kill(ProcessSignal.sigterm);
     _wgProcess?.kill(ProcessSignal.sigterm);
     await _nativeEvents?.cancel();
@@ -1048,7 +1079,12 @@ class LocalCore implements CoreBridge {
           'stop',
         }.contains((jsonDecode(input) as Map)['operation']);
     final parallelProbe =
-        const {'sync-control', 'local-files'}.contains(op) ||
+        const {
+          'sync-control',
+          'local-files',
+          'public-share',
+          'vault',
+        }.contains(op) ||
         localSyncControl ||
         (input == null &&
             (const {

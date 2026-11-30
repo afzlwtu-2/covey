@@ -11,6 +11,7 @@ import 'registry.dart';
 import 'remote_files.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
+import 'public_shares.dart';
 
 class FileManager extends StatefulWidget {
   const FileManager({
@@ -133,6 +134,36 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             .where((entry) => entry['source'] == native)
             .firstOrNull?['activity']
         as String?;
+  }
+
+  /// The absolute path of a local entry, when its root has one.
+  String? nativePathOf(_Pane pane, String path) {
+    if (pane.device != 'local' || isRecycleBin(pane)) return null;
+    final root = pane.roots.where((r) => r['id'] == pane.root).firstOrNull;
+    final base = root?['native_path'] as String?;
+    if (base == null || base.isEmpty) return null;
+    final rel = path == '.' ? '' : path;
+    if (rel.isEmpty) return base;
+    return base.endsWith('/') ? '$base$rel' : '$base/$rel';
+  }
+
+  Future<void> shareViaServer(
+    _Pane pane,
+    String path, {
+    required bool isDirectory,
+    String? name,
+  }) async {
+    final native = nativePathOf(pane, path);
+    if (native == null) return;
+    await sharePublicly(
+      context,
+      widget.core,
+      nativePath: native,
+      name:
+          name ??
+          (native.split('/').where((p) => p.isNotEmpty).lastOrNull ?? 'Share'),
+      isDirectory: isDirectory,
+    );
   }
 
   bool isRecycleBin(_Pane pane) =>
@@ -338,8 +369,14 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           localRoots = (await widget.core.localFiles('roots', {}) as List)
               .map((e) => Map<String, dynamic>.from(e as Map))
               .toList();
-          if (localRoots.any((r) => r['id'] == 'internal' && r['available'] == true)) {
-            unawaited(widget.core.platformCapabilities().catchError((_) => <String, dynamic>{}));
+          if (localRoots.any(
+            (r) => r['id'] == 'internal' && r['available'] == true,
+          )) {
+            unawaited(
+              widget.core.platformCapabilities().catchError(
+                (_) => <String, dynamic>{},
+              ),
+            );
           }
         } catch (e) {
           if (mounted) {
@@ -984,6 +1021,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               syncFolder(pane, '${entry['path']}', '${entry['name']}');
             case 'open':
               preview(pane, entry);
+            case 'public':
+              shareViaServer(
+                pane,
+                '${entry['path']}',
+                isDirectory: isDir,
+                name: '${entry['name']}',
+              );
             case 'copy':
               transfer(index, entry, move: false);
             case 'move':
@@ -1024,6 +1068,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   const PopupMenuItem(
                     value: 'open',
                     child: Text('Open / live preview'),
+                  ),
+                if (pane.device == 'local' &&
+                    nativePathOf(pane, '${entry['path']}') != null)
+                  const PopupMenuItem(
+                    value: 'public',
+                    child: Text('Share via HTTP / FTP…'),
                   ),
                 if (pane.device == 'local') ...[
                   const PopupMenuItem(
@@ -1148,7 +1198,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     final other = panes[1 - index];
     final canSync = supportsFolderSync(pane);
     final inTrash = isRecycleBin(pane);
-    final missingStorageAccess = pane.device == 'local' &&
+    final missingStorageAccess =
+        pane.device == 'local' &&
         pane.roots.any((r) => r['id'] == pane.root && r['available'] != true);
     final entries = pane.entries
         .where(
@@ -1492,6 +1543,17 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       value: 'sync',
                       child: Text('Sync this folder'),
                     ),
+                  if (pane.device == 'local' &&
+                      nativePathOf(pane, pane.path) != null)
+                    const PopupMenuItem(
+                      value: 'public',
+                      child: Text('Share this folder via HTTP / FTP…'),
+                    ),
+                  if (pane.device == 'local')
+                    const PopupMenuItem(
+                      value: 'public-list',
+                      child: Text('HTTP & FTP shares'),
+                    ),
                 ],
               ],
               onSelected: (action) {
@@ -1500,6 +1562,15 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     newFolder(pane);
                   case 'empty':
                     emptyRecycleBin(pane);
+                  case 'public':
+                    shareViaServer(pane, pane.path, isDirectory: true);
+                  case 'public-list':
+                    Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PublicSharesScreen(core: widget.core),
+                      ),
+                    );
                   case 'sync':
                     syncFolder(
                       pane,

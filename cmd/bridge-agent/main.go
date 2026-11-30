@@ -7,6 +7,7 @@ import (
 	"devicebridge/internal/filesproviders"
 	"devicebridge/internal/linkctl"
 	"devicebridge/internal/platform"
+	"devicebridge/internal/publicshare"
 	"devicebridge/internal/server"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/synccontrol"
@@ -18,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -93,6 +95,7 @@ func run() error {
 	termuxFiles := flag.Bool("termux-home-files", false, "enable authorized file management in an unprivileged Termux Home")
 	disableActions := flag.Bool("no-remote-actions", false, "disable approved agent diagnostics")
 	disableAgentSSH := flag.Bool("no-agent-ssh", false, "disable mTLS agent SSH stream endpoint")
+	disablePublicShares := flag.Bool("no-public-shares", false, "do not serve owner-selected HTTP/FTP public shares")
 	flag.Parse()
 	if *showVersion {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -205,6 +208,17 @@ func run() error {
 		dynMu.Unlock()
 	}
 	defer stopDynamic()
+	if !*disablePublicShares {
+		// One agent per state directory serves the owner's explicit HTTP/FTP shares.
+		go publicshare.Run(ctx, *state, func() []netip.Addr {
+			primaryMu.Lock()
+			defer primaryMu.Unlock()
+			if currentPrimaryP == nil {
+				return nil
+			}
+			return []netip.Addr{currentPrimaryP.Address}
+		})
+	}
 
 	var overlays *overlayListeners
 	if runtime.GOOS == "linux" && *port > 0 {
