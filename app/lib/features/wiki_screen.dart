@@ -837,7 +837,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'files',
-                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename',
+                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename select multiselect zip tar archive extract compress',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -920,6 +920,35 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Permissions',
                         'Standard, Shizuku and Root use the same setup, archive and SSH paths with identical speed and battery characteristics. Extra permissions are unnecessary.',
+                      ),
+                      (
+                        'After a reboot',
+                        'Android can leave the previous workspace frozen after a soft reboot. Terminal detects a tmux '
+                            'workspace or Root background session that no longer answers, ends it and starts a fresh one. '
+                            'A terminal that shows nothing for 10 seconds offers Restart session.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Selection, rename and archives',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Tap Select in a pane (or Select in an item menu) to pick several items, then copy or move '
+                        'them to the other pane, compress them, add them to a vault, recycle or delete them with one '
+                        'confirmation. Vault folders have the same selection for export and delete.',
+                    rows: const [
+                      (
+                        'Archives',
+                        'Compress creates ZIP (photos and videos are stored, not recompressed), TAR.GZ or TAR. '
+                            'Extract opens .zip, .jar, .apk, .tar, .tar.gz/.tgz, .tar.bz2 and .gz into a new folder '
+                            'next to the archive or in the other pane. .7z, .rar and .tar.xz are not supported yet.',
+                      ),
+                      (
+                        'Safety',
+                        'Extraction cannot write outside its new folder (zip-slip and link escapes are blocked), never '
+                            'creates device files or setuid programs, stops before the storage is full, and never '
+                            'overwrites: names get a (2) suffix instead. Rename refuses an existing name.',
                       ),
                     ],
                   ),

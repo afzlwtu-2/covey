@@ -603,6 +603,10 @@ func run() error {
 		return vaultCommand(*state, a)
 	case "media-serve":
 		return mediaServeCommand(*state)
+	case "archive":
+		return archiveCommand(a)
+	case "fs":
+		return fsCommand(a)
 	case "local-files":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()

@@ -848,6 +848,52 @@ class _VaultBrowserState extends State<VaultBrowser> {
   late final api = VaultApi(widget.core);
   late final media = MediaUrls(widget.core);
   final thumbs = <String, Future<String>>{};
+  final selected = <String>{};
+  bool selecting = false;
+
+  void toggle(Map<String, dynamic> e) => setState(() {
+    if (!selected.remove('${e['path']}')) selected.add('${e['path']}');
+  });
+
+  void tap(Map<String, dynamic> e) => selecting ? toggle(e) : openEntry(e);
+
+  Future<void> deleteSelected() async {
+    final items = entries
+        .where((e) => selected.contains('${e['path']}'))
+        .toList();
+    if (items.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${items.length} items?'),
+        content: const Text(
+          'They are deleted from the vault, including folder contents. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      selecting = false;
+      selected.clear();
+    });
+    await run('Deleting…', () async {
+      await api.unlocked(id, 'remove', {
+        'paths': [for (final e in items) e['path']],
+      });
+      return 'Deleted ${items.length} items';
+    });
+  }
+
   String get id => '${widget.vault['id']}';
   String path = '/';
   List<Map<String, dynamic>> entries = [];
@@ -947,25 +993,16 @@ class _VaultBrowserState extends State<VaultBrowser> {
   }
 
   Future<void> rename(Map<String, dynamic> entry) async {
-    final controller = TextEditingController(text: '${entry['name']}');
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename'),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Rename'),
-          ),
-        ],
+      builder: (_) => TextPromptDialog(
+        title: 'Rename',
+        label: 'New name',
+        initial: '${entry['name']}',
+        action: 'Rename',
+        selectStem: true,
       ),
     );
-    controller.dispose();
     if (name == null || name.isEmpty || name == entry['name']) return;
     await run('Renaming…', () async {
       await api.unlocked(id, 'move', {
@@ -1116,6 +1153,17 @@ class _VaultBrowserState extends State<VaultBrowser> {
           title: Text('${widget.vault['name']}'),
           actions: [
             IconButton(
+              key: const ValueKey('vault-select'),
+              tooltip: selecting ? 'Done selecting' : 'Select',
+              icon: Icon(
+                selecting ? Icons.check_box : Icons.check_box_outline_blank,
+              ),
+              onPressed: () => setState(() {
+                selecting = !selecting;
+                selected.clear();
+              }),
+            ),
+            IconButton(
               key: const ValueKey('vault-view-toggle'),
               tooltip: grid ? 'List view' : 'Grid view',
               icon: Icon(grid ? Icons.view_list : Icons.grid_view),
@@ -1134,14 +1182,56 @@ class _VaultBrowserState extends State<VaultBrowser> {
             ),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          key: const ValueKey('vault-import'),
-          onPressed: busy ? null : importItems,
-          icon: const Icon(Icons.add),
-          label: const Text('Add files'),
-        ),
+        floatingActionButton: selecting
+            ? null
+            : FloatingActionButton.extended(
+                key: const ValueKey('vault-import'),
+                onPressed: busy ? null : importItems,
+                icon: const Icon(Icons.add),
+                label: const Text('Add files'),
+              ),
         body: Column(
           children: [
+            if (selecting)
+              Material(
+                key: const ValueKey('vault-selection-bar'),
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    Expanded(child: Text('${selected.length} selected')),
+                    IconButton(
+                      tooltip: 'Select all',
+                      icon: const Icon(Icons.select_all),
+                      onPressed: () => setState(
+                        () =>
+                            selected.addAll(entries.map((e) => '${e['path']}')),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('vault-export-selected'),
+                      tooltip: 'Export (decrypt) selected',
+                      icon: const Icon(Icons.file_download_outlined),
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () {
+                              final items = selected.toList();
+                              setState(() {
+                                selecting = false;
+                                selected.clear();
+                              });
+                              exportItems(items);
+                            },
+                    ),
+                    IconButton(
+                      key: const ValueKey('vault-delete-selected'),
+                      tooltip: 'Delete selected',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: selected.isEmpty ? null : deleteSelected,
+                    ),
+                  ],
+                ),
+              ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1228,8 +1318,13 @@ class _VaultBrowserState extends State<VaultBrowser> {
                                     () => mediaUrl('${e['path']}'),
                                   )
                                 : null,
-                            onTap: () => openEntry(e),
-                            menu: entryMenu(e, compact: true),
+                            onTap: () => tap(e),
+                            menu: selecting
+                                ? null
+                                : entryMenu(e, compact: true),
+                            selected: selecting
+                                ? selected.contains('${e['path']}')
+                                : null,
                           );
                         },
                       )
@@ -1239,18 +1334,23 @@ class _VaultBrowserState extends State<VaultBrowser> {
                           for (final e in entries)
                             ListTile(
                               key: ValueKey('vault-entry-${e['name']}'),
-                              leading: Icon(
-                                mediaIcon(
-                                  mediaKindOf('${e['name']}'),
-                                  directory: e['kind'] == 'directory',
-                                ),
-                              ),
+                              leading: selecting
+                                  ? Checkbox(
+                                      value: selected.contains('${e['path']}'),
+                                      onChanged: (_) => toggle(e),
+                                    )
+                                  : Icon(
+                                      mediaIcon(
+                                        mediaKindOf('${e['name']}'),
+                                        directory: e['kind'] == 'directory',
+                                      ),
+                                    ),
                               title: Text('${e['name']}'),
                               subtitle: e['kind'] == 'directory'
                                   ? null
                                   : Text(humanBytes(e['size'] as int? ?? 0)),
-                              onTap: () => openEntry(e),
-                              trailing: entryMenu(e),
+                              onTap: () => tap(e),
+                              trailing: selecting ? null : entryMenu(e),
                             ),
                         ],
                       ),

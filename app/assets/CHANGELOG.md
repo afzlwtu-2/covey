@@ -10,6 +10,10 @@ these notes after an update and when a newer release is offered.
 - Gallery grid view in Files and vaults, with built-in photo, video, audio and PDF viewers. Vault videos play directly without decrypting the whole file first.
 - New matte app icon with an Android themed-icon layer.
 - See what changed after each update, and read the release notes before installing one.
+- Select several files or folders to copy, move, compress, add to a vault, recycle or delete them at once. Vaults can export and delete selections too.
+- Rename files and folders, compress to ZIP, TAR.GZ or TAR, and extract .zip, .tar, .tar.gz, .tar.bz2 and .gz archives safely into a new folder.
+- Moving within the same storage, such as inside Termux Home, is now instant, and large folders such as .gradle no longer hit the item limit.
+- Fixed Terminal opening to a blank screen with only a cursor after a soft reboot: a frozen workspace is detected and restarted.
 
 ## 1.0.9
 

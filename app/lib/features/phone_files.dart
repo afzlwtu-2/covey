@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -35,6 +36,8 @@ class FileManager extends StatefulWidget {
 
 class _Pane {
   bool grid = false;
+  bool selecting = false;
+  final Set<String> selected = {};
   String device = 'local', root = 'internal', path = '';
   List<Map<String, dynamic>> roots = [], entries = [];
   String? error;
@@ -176,6 +179,343 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) setState(() => notice = '$e');
     }
+  }
+
+  /// Archive formats the core can extract, or null.
+  String? archiveKind(String name) {
+    final lower = name.toLowerCase();
+    if (RegExp(r'\.(zip|jar|apk)$').hasMatch(lower)) return 'zip';
+    if (RegExp(r'\.(tar\.gz|tgz|tar\.bz2|tbz2|tar)$').hasMatch(lower)) {
+      return 'tar';
+    }
+    if (lower.endsWith('.gz')) return 'gz';
+    return null;
+  }
+
+  String _message(Object e) => e is PlatformException
+      ? e.message ?? e.code
+      : '$e'.replaceFirst('Bad state: ', '');
+
+  Future<void> _reloadLocalPanes() async {
+    for (final p in panes) {
+      if (p.device == 'local') await load(p);
+    }
+  }
+
+  Future<void> _runFileOp(String working, Future<String> Function() op) async {
+    setState(() {
+      transferring = true;
+      notice = working;
+    });
+    try {
+      notice = await op();
+    } catch (e) {
+      notice = _message(e);
+    }
+    await _reloadLocalPanes();
+    if (mounted) setState(() => transferring = false);
+  }
+
+  Future<String?> _askText(
+    String title,
+    String label,
+    String initial, {
+    String action = 'OK',
+  }) => showDialog<String>(
+    context: context,
+    builder: (_) => TextPromptDialog(
+      title: title,
+      label: label,
+      initial: initial,
+      action: action,
+      selectStem: true,
+    ),
+  );
+
+  Future<void> renameEntry(_Pane pane, Map<String, dynamic> entry) async {
+    final native = nativePathOf(pane, '${entry['path']}');
+    if (native == null) return;
+    final name = await _askText(
+      'Rename',
+      'New name',
+      '${entry['name']}',
+      action: 'Rename',
+    );
+    if (name == null || name == entry['name'] || !mounted) return;
+    await _runFileOp('Renaming…', () async {
+      await widget.core.run([
+        'fs',
+        'rename',
+      ], input: jsonEncode({'path': native, 'name': name}));
+      return 'Renamed to $name';
+    });
+  }
+
+  Future<void> compressEntries(
+    _Pane pane,
+    List<Map<String, dynamic>> entries,
+  ) async {
+    final sources = [
+      for (final e in entries) nativePathOf(pane, '${e['path']}'),
+    ].whereType<String>().toList();
+    final target = nativePathOf(pane, pane.path);
+    if (sources.isEmpty || target == null) return;
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _CompressDialog(
+        initialName: entries.length == 1
+            ? '${entries.first['name']}'
+            : 'Archive',
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _runFileOp('Compressing ${sources.length} item(s)…', () async {
+      final sum = await widget.core.run(
+        ['archive', 'create'],
+        input: jsonEncode({
+          'sources': sources,
+          'target_dir': target,
+          'name': result['name'],
+          'format': result['format'],
+        }),
+      ) as Map;
+      return 'Created ${'${sum['path']}'.split('/').last} · ${sum['files']} files · ${humanBytes((sum['bytes'] as num? ?? 0).toInt())}';
+    });
+    setState(() {
+      pane.selecting = false;
+      pane.selected.clear();
+    });
+  }
+
+  Future<void> extractArchive(
+    _Pane pane,
+    Map<String, dynamic> entry, {
+    required bool intoOther,
+  }) async {
+    final archive = nativePathOf(pane, '${entry['path']}');
+    final destPane = intoOther ? panes[1 - panes.indexOf(pane)] : pane;
+    final target = nativePathOf(destPane, destPane.path);
+    if (archive == null || target == null) return;
+    await _runFileOp('Extracting ${entry['name']}…', () async {
+      final sum = await widget.core.run([
+        'archive',
+        'extract',
+      ], input: jsonEncode({'archive': archive, 'target_dir': target})) as Map;
+      final skipped = (sum['skipped'] as num? ?? 0).toInt();
+      return 'Extracted to ${'${sum['path']}'.split('/').last} · ${sum['files']} files${skipped > 0 ? ' · $skipped special or unsafe entries skipped' : ''}';
+    });
+  }
+
+  List<Map<String, dynamic>> selectedEntries(_Pane pane) => pane.entries
+      .where((e) => pane.selected.contains('${e['path']}'))
+      .toList();
+
+  Future<bool> _confirm(String title, String body, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('file-batch-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  void _endSelection(_Pane pane) => setState(() {
+    pane.selecting = false;
+    pane.selected.clear();
+  });
+
+  /// Copies or moves every selected item, continuing past individual failures.
+  Future<void> batchTransfer(int from, {required bool move}) async {
+    final source = panes[from], target = panes[1 - from];
+    final items = selectedEntries(source);
+    if (items.isEmpty) return;
+    final where =
+        '${deviceName(target)} · ${target.root}/${target.path.isEmpty ? '' : target.path}';
+    if (!await _confirm(
+      '${move ? 'Move' : 'Copy'} ${items.length} items?',
+      'To $where\n\nEach item is verified with XXH64 (moves on the same storage are instant renames). Existing items are never overwritten.',
+      move ? 'Move' : 'Copy',
+    )) {
+      return;
+    }
+    _endSelection(source);
+    var done = 0;
+    final failures = <String>[];
+    await _runFileOp('${move ? 'Moving' : 'Copying'} ${items.length} items…', () async {
+      for (final e in items) {
+        try {
+          await _performTransfer(
+            source,
+            target,
+            e,
+            target.path,
+            move,
+            const [],
+          );
+          done++;
+        } catch (err) {
+          failures.add('${e['name']}: ${_message(err)}');
+        }
+      }
+      return '${move ? 'Moved' : 'Copied'} $done of ${items.length}${failures.isEmpty ? ' · verified' : ' · ${failures.join('; ')}'}';
+    });
+    if (target.device != 'local') await load(target);
+    if (source.device != 'local') await load(source);
+  }
+
+  Future<void> batchRemove(_Pane pane, {required bool permanent}) async {
+    final items = selectedEntries(pane);
+    if (items.isEmpty) return;
+    if (!await _confirm(
+      permanent
+          ? 'Delete ${items.length} items permanently?'
+          : 'Move ${items.length} items to Recycle Bin?',
+      permanent
+          ? 'This cannot be undone.'
+          : 'You can restore them later from the Recycle Bin.',
+      permanent ? 'Delete' : 'Move to Recycle Bin',
+    )) {
+      return;
+    }
+    _endSelection(pane);
+    var done = 0;
+    final failures = <String>[];
+    await _runFileOp(
+      '${permanent ? 'Deleting' : 'Recycling'} ${items.length} items…',
+      () async {
+        for (final e in items) {
+          try {
+            await widget.core.localFiles(permanent ? 'delete' : 'trash', {
+              'kind': pane.root,
+              'path': e['path'],
+            });
+            done++;
+          } catch (err) {
+            failures.add('${e['name']}: ${_message(err)}');
+          }
+        }
+        return '${permanent ? 'Deleted' : 'Moved to Recycle Bin'} $done of ${items.length}${failures.isEmpty ? '' : ' · ${failures.join('; ')}'}';
+      },
+    );
+  }
+
+  Widget _selectionBar(
+    int index,
+    _Pane pane,
+    List<Map<String, dynamic>> visible,
+  ) {
+    final other = panes[1 - index];
+    final count = pane.selected.length;
+    final local = pane.device == 'local';
+    final allSelected = count > 0 && count == visible.length;
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: ValueKey('file-pane-$index-selection-bar'),
+      color: cs.secondaryContainer.withValues(alpha: 0.6),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Cancel selection',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => _endSelection(pane),
+          ),
+          Expanded(
+            child: Text(
+              '$count selected',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          IconButton(
+            key: ValueKey('file-pane-$index-select-all'),
+            tooltip: allSelected ? 'Select none' : 'Select all',
+            icon: Icon(
+              allSelected ? Icons.deselect : Icons.select_all,
+              size: 18,
+            ),
+            onPressed: () => setState(() {
+              if (allSelected) {
+                pane.selected.clear();
+              } else {
+                pane.selected.addAll(visible.map((e) => '${e['path']}'));
+              }
+            }),
+          ),
+          PopupMenuButton<String>(
+            key: ValueKey('file-pane-$index-selection-actions'),
+            tooltip: 'Actions for selected items',
+            enabled: count > 0 && !transferring,
+            icon: const Icon(Icons.more_vert, size: 18),
+            onSelected: (action) {
+              final items = selectedEntries(pane);
+              switch (action) {
+                case 'copy':
+                  batchTransfer(index, move: false);
+                case 'move':
+                  batchTransfer(index, move: true);
+                case 'compress':
+                  compressEntries(pane, items);
+                case 'vault':
+                  final natives = [
+                    for (final e in items) nativePathOf(pane, '${e['path']}'),
+                  ].whereType<String>().toList();
+                  _endSelection(pane);
+                  addToVault(context, widget.core, natives);
+                case 'trash':
+                  batchRemove(pane, permanent: false);
+                case 'delete':
+                  batchRemove(pane, permanent: true);
+              }
+            },
+            itemBuilder: (_) => [
+              if (canCopy(pane, other))
+                const PopupMenuItem(
+                  value: 'copy',
+                  child: Text('Copy to other pane'),
+                ),
+              if (canMove(pane, other))
+                const PopupMenuItem(
+                  value: 'move',
+                  child: Text('Move to other pane'),
+                ),
+              if (local && nativePathOf(pane, pane.path) != null) ...[
+                const PopupMenuItem(
+                  value: 'compress',
+                  child: Text('Compress…'),
+                ),
+                const PopupMenuItem(
+                  value: 'vault',
+                  child: Text('Add to vault…'),
+                ),
+              ],
+              if (local) ...[
+                const PopupMenuItem(
+                  value: 'trash',
+                  child: Text('Move to Recycle Bin'),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete permanently'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   /// The absolute path of a local entry, when its root has one.
@@ -385,6 +725,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         pane.error = null;
       } else {
         pane.entries = pane.root.isEmpty ? [] : await listAt(pane, pane.path);
+        final visible = {for (final e in pane.entries) '${e['path']}'};
+        pane.selected.retainWhere(visible.contains);
       }
     } catch (e) {
       pane.error = '$e';
@@ -720,68 +1062,14 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       notice = null;
     });
     try {
-      if (target.device != 'local') {
-        final result = await uploadToTermux(
-          source,
-          target,
-          entry['path'] as String,
-          destPath,
-          doMove,
-          excluded,
-        );
-        notice =
-            '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${doMove && result['source_remaining'] == true ? ' · some items remain at source' : ''}';
-      } else if (source.device == 'local') {
-        final result = await widget.core.localFiles('transfer', {
-          'source': {'kind': source.root, 'path': entry['path']},
-          'target': {'kind': target.root, 'path': destPath},
-          'move': doMove,
-          'excludes': excluded,
-        }) as Map;
-        notice = result['renamed'] == true
-            ? 'Moved instantly · same storage, no copy needed'
-            : '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${result['source_remaining'] == true && doMove ? ' · excluded items remain at source' : ''}';
-      } else {
-        final staging = Platform.isAndroid
-            ? '${widget.core.downloads}/${entry['name']}-${DateTime.now().microsecondsSinceEpoch}'
-            : '${(await widget.core.localFiles('sync-location', {'kind': target.root, 'path': destPath}) as Map)['path']}/${entry['name']}';
-        final receipt = await widget.core.run([
-          'pull',
-          source.device,
-          source.root,
-          '${entry['path']}',
-          staging,
-          ...excluded,
-        ]) as Map;
-        if (Platform.isAndroid) {
-          await widget.core.localFiles('import', {
-            'source_path': staging,
-            'target': {'kind': target.root, 'path': destPath},
-            'name': entry['name'],
-            if (termuxWritable(source)) 'evict_staging': true,
-          });
-        }
-        if (doMove) {
-          final digest = receipt['source_xxh64'];
-          if (digest is! String) {
-            throw StateError(
-              'Copy verified. A source receipt is required to move files.',
-            );
-          }
-          final result = await widget.core.run([
-            'file-remove',
-            source.device,
-            source.root,
-            '${entry['path']}',
-            digest,
-            ...excluded,
-          ]) as Map;
-          notice =
-              'Move verified · XXH64${result['source_remaining'] == true ? ' · some items remain at source' : ''}';
-        } else {
-          notice = 'Copy verified · XXH64';
-        }
-      }
+      notice = await _performTransfer(
+        source,
+        target,
+        entry,
+        destPath,
+        doMove,
+        excluded,
+      );
       await load(source);
       if (!identical(source, target)) {
         await load(target);
@@ -791,6 +1079,77 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     }
     if (mounted) {
       setState(() => transferring = false);
+    }
+  }
+
+  /// Runs one verified copy or move and returns its status line.
+  Future<String> _performTransfer(
+    _Pane source,
+    _Pane target,
+    Map<String, dynamic> entry,
+    String destPath,
+    bool doMove,
+    List<String> excluded,
+  ) async {
+    if (target.device != 'local') {
+      final result = await uploadToTermux(
+        source,
+        target,
+        entry['path'] as String,
+        destPath,
+        doMove,
+        excluded,
+      );
+      return '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${doMove && result['source_remaining'] == true ? ' · some items remain at source' : ''}';
+    } else if (source.device == 'local') {
+      final result = await widget.core.localFiles('transfer', {
+        'source': {'kind': source.root, 'path': entry['path']},
+        'target': {'kind': target.root, 'path': destPath},
+        'move': doMove,
+        'excludes': excluded,
+      }) as Map;
+      return result['renamed'] == true
+          ? 'Moved instantly · same storage, no copy needed'
+          : '${doMove ? 'Move' : 'Copy'} verified · XXH64 · ${result['files']} files${result['source_remaining'] == true && doMove ? ' · excluded items remain at source' : ''}';
+    } else {
+      final staging = Platform.isAndroid
+          ? '${widget.core.downloads}/${entry['name']}-${DateTime.now().microsecondsSinceEpoch}'
+          : '${(await widget.core.localFiles('sync-location', {'kind': target.root, 'path': destPath}) as Map)['path']}/${entry['name']}';
+      final receipt = await widget.core.run([
+        'pull',
+        source.device,
+        source.root,
+        '${entry['path']}',
+        staging,
+        ...excluded,
+      ]) as Map;
+      if (Platform.isAndroid) {
+        await widget.core.localFiles('import', {
+          'source_path': staging,
+          'target': {'kind': target.root, 'path': destPath},
+          'name': entry['name'],
+          if (termuxWritable(source)) 'evict_staging': true,
+        });
+      }
+      if (doMove) {
+        final digest = receipt['source_xxh64'];
+        if (digest is! String) {
+          throw StateError(
+            'Copy verified. A source receipt is required to move files.',
+          );
+        }
+        final result = await widget.core.run([
+          'file-remove',
+          source.device,
+          source.root,
+          '${entry['path']}',
+          digest,
+          ...excluded,
+        ]) as Map;
+        return 'Move verified · XXH64${result['source_remaining'] == true ? ' · some items remain at source' : ''}';
+      } else {
+        return 'Copy verified · XXH64';
+      }
     }
   }
 
@@ -987,13 +1346,23 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     final folderKey = '$index:${entry['path']}';
     final isFolderHovered = hoverFolderKey == folderKey;
     final cs = Theme.of(context).colorScheme;
+    final selecting = pane.selecting && !inTrash;
+    final isSelected = pane.selected.contains('${entry['path']}');
+    void toggle() => setState(() {
+      if (!pane.selected.remove('${entry['path']}')) {
+        pane.selected.add('${entry['path']}');
+      }
+    });
     final rawTile = ListTile(
+      selected: selecting && isSelected,
       dense: true,
       contentPadding: const EdgeInsets.only(left: 8),
       minLeadingWidth: 18,
       horizontalTitleGap: 7,
       minTileHeight: 44,
-      leading: isDir
+      leading: selecting
+          ? Checkbox(value: isSelected, onChanged: (_) => toggle())
+          : isDir
           ? (inTrash
                 ? const Icon(Icons.folder_outlined, size: 18)
                 : SyncedFolderIcon(
@@ -1017,6 +1386,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             ),
       onTap: transferring
           ? null
+          : selecting
+          ? toggle
           : () {
               if (inTrash) {
                 showDialog<void>(
@@ -1064,6 +1435,19 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               syncFolder(pane, '${entry['path']}', '${entry['name']}');
             case 'open':
               openFile(pane, entry);
+            case 'select':
+              setState(() {
+                pane.selecting = true;
+                pane.selected.add('${entry['path']}');
+              });
+            case 'rename':
+              renameEntry(pane, entry);
+            case 'compress':
+              compressEntries(pane, [entry]);
+            case 'extract':
+              extractArchive(pane, entry, intoOther: false);
+            case 'extract-other':
+              extractArchive(pane, entry, intoOther: true);
             case 'vault':
               final native = nativePathOf(pane, '${entry['path']}');
               if (native != null) addToVault(context, widget.core, [native]);
@@ -1095,6 +1479,25 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 ),
               ]
             : [
+                const PopupMenuItem(value: 'select', child: Text('Select')),
+                if (nativePathOf(pane, '${entry['path']}') != null) ...[
+                  const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                  const PopupMenuItem(
+                    value: 'compress',
+                    child: Text('Compress…'),
+                  ),
+                  if (!isDir && archiveKind('${entry['name']}') != null) ...[
+                    const PopupMenuItem(
+                      value: 'extract',
+                      child: Text('Extract here'),
+                    ),
+                    if (nativePathOf(other, other.path) != null)
+                      const PopupMenuItem(
+                        value: 'extract-other',
+                        child: Text('Extract to other pane'),
+                      ),
+                  ],
+                ],
                 if (isDir && canSync)
                   const PopupMenuItem(
                     value: 'sync',
@@ -1155,7 +1558,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             ? SyncedFolderIcon(activity: syncActivity(pane, '${entry['path']}'))
             : null,
         onTap: rawTile.onTap,
-        menu: rawTile.trailing,
+        menu: selecting ? null : rawTile.trailing,
+        selected: selecting ? isSelected : null,
       );
     }
     final tile = isFolderHovered
@@ -1168,7 +1572,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             child: rawTile,
           )
         : rawTile;
-    if (inTrash) {
+    if (inTrash || selecting) {
       return tile;
     }
     Widget targetTile = tile;
@@ -1324,6 +1728,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           children: [
             _paneLocation(index, pane),
             _paneToolbar(index, pane, inTrash: inTrash, canSync: canSync),
+            if (pane.selecting) _selectionBar(index, pane, entries),
             if (pane.busy) const LinearProgressIndicator(),
             if (pane.error != null)
               Padding(
@@ -1590,6 +1995,22 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             ),
           ),
         ),
+        if (!inTrash)
+          IconButton(
+            key: ValueKey('file-pane-$index-select'),
+            tooltip: pane.selecting ? 'Done selecting' : 'Select',
+            style: buttonStyle,
+            onPressed: transferring
+                ? null
+                : () => setState(() {
+                    pane.selecting = !pane.selecting;
+                    pane.selected.clear();
+                  }),
+            icon: Icon(
+              pane.selecting ? Icons.check_box : Icons.check_box_outline_blank,
+              size: 18,
+            ),
+          ),
         IconButton(
           key: ValueKey('file-pane-$index-view'),
           tooltip: pane.grid ? 'List view' : 'Grid view',
@@ -1742,4 +2163,74 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       body: _content(),
     );
   }
+}
+
+class _CompressDialog extends StatefulWidget {
+  const _CompressDialog({required this.initialName});
+  final String initialName;
+  @override
+  State<_CompressDialog> createState() => _CompressDialogState();
+}
+
+class _CompressDialogState extends State<_CompressDialog> {
+  late final name = TextEditingController(text: widget.initialName);
+  String format = 'zip';
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const ValueKey('compress-dialog'),
+    title: const Text('Compress'),
+    content: SizedBox(
+      width: 340,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('compress-name'),
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Archive name'),
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            key: const ValueKey('compress-format'),
+            segments: const [
+              ButtonSegment(value: 'zip', label: Text('ZIP')),
+              ButtonSegment(value: 'tar.gz', label: Text('TAR.GZ')),
+              ButtonSegment(value: 'tar', label: Text('TAR')),
+            ],
+            selected: {format},
+            onSelectionChanged: (v) => setState(() => format = v.first),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            format == 'zip'
+                ? 'Opens everywhere. Photos and videos are stored without recompressing.'
+                : 'Keeps permissions and links; best for Linux and Termux.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const ValueKey('compress-create'),
+        onPressed: () {
+          final value = name.text.trim();
+          if (value.isEmpty || value.contains('/')) return;
+          Navigator.pop(context, {'name': value, 'format': format});
+        },
+        child: const Text('Create'),
+      ),
+    ],
+  );
 }

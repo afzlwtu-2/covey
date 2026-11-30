@@ -363,6 +363,7 @@ class MediaGridTile extends StatelessWidget {
     this.onTap,
     this.menu,
     this.leadingBadge,
+    this.selected,
   });
   final String name;
   final bool isDirectory;
@@ -371,6 +372,9 @@ class MediaGridTile extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? menu;
   final Widget? leadingBadge;
+
+  /// Null outside selection mode; otherwise whether this card is selected.
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -406,6 +410,12 @@ class MediaGridTile extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.all(4),
+      shape: selected == true
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: cs.primary, width: 2.5),
+            )
+          : null,
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -428,6 +438,18 @@ class MediaGridTile extends StatelessWidget {
                       ),
                     ),
                   if (menu != null) Positioned(top: 0, right: 0, child: menu!),
+                  if (selected != null)
+                    Positioned(
+                      top: 4,
+                      left: 4,
+                      child: Icon(
+                        selected!
+                            ? Icons.check_circle
+                            : Icons.radio_button_unchecked,
+                        color: selected! ? cs.primary : Colors.white70,
+                        size: 22,
+                      ),
+                    ),
                 ],
               ),
             ),

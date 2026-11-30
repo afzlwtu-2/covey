@@ -441,81 +441,10 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
   Future<void> editSettings() async {
     final current = data;
     if (current == null) return;
-    final httpPort = TextEditingController(text: '${current['http_port']}');
-    final ftpPort = TextEditingController(text: '${current['ftp_port']}');
-    final passive = TextEditingController(
-      text: (current['ftp_passive_min'] as int? ?? 0) == 0
-          ? ''
-          : '${current['ftp_passive_min']}-${current['ftp_passive_max']}',
-    );
-    var allowPublic = current['allow_public'] == true;
     final saved = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Sharing server'),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: httpPort,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'HTTP port'),
-                ),
-                TextField(
-                  controller: ftpPort,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'FTP port'),
-                ),
-                TextField(
-                  controller: passive,
-                  decoration: const InputDecoration(
-                    labelText: 'FTP passive ports (optional, e.g. 2122-2130)',
-                  ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow public addresses'),
-                  subtitle: const Text(
-                    'Off: only local, private and Tailscale networks can connect.',
-                  ),
-                  value: allowPublic,
-                  onChanged: (v) => setLocal(() => allowPublic = v),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final range = passive.text.trim().split('-');
-                Navigator.pop(context, {
-                  'http_port': int.tryParse(httpPort.text.trim()) ?? 0,
-                  'ftp_port': int.tryParse(ftpPort.text.trim()) ?? 0,
-                  'ftp_passive_min': range.length == 2
-                      ? int.tryParse(range[0].trim()) ?? -1
-                      : 0,
-                  'ftp_passive_max': range.length == 2
-                      ? int.tryParse(range[1].trim()) ?? -1
-                      : 0,
-                  'allow_public': allowPublic,
-                });
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _ShareSettingsDialog(current: current),
     );
-    httpPort.dispose();
-    ftpPort.dispose();
-    passive.dispose();
     if (saved != null) await act(() => api.settings(saved));
   }
 
@@ -675,4 +604,96 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
             ),
     );
   }
+}
+
+/// Owns its text controllers so they outlive the dialog's closing animation.
+class _ShareSettingsDialog extends StatefulWidget {
+  const _ShareSettingsDialog({required this.current});
+  final Map<String, dynamic> current;
+  @override
+  State<_ShareSettingsDialog> createState() => _ShareSettingsDialogState();
+}
+
+class _ShareSettingsDialogState extends State<_ShareSettingsDialog> {
+  late final httpPort = TextEditingController(
+    text: '${widget.current['http_port']}',
+  );
+  late final ftpPort = TextEditingController(
+    text: '${widget.current['ftp_port']}',
+  );
+  late final passive = TextEditingController(
+    text: (widget.current['ftp_passive_min'] as int? ?? 0) == 0
+        ? ''
+        : '${widget.current['ftp_passive_min']}-${widget.current['ftp_passive_max']}',
+  );
+  late bool allowPublic = widget.current['allow_public'] == true;
+
+  @override
+  void dispose() {
+    httpPort.dispose();
+    ftpPort.dispose();
+    passive.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Sharing server'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: httpPort,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'HTTP port'),
+          ),
+          TextField(
+            controller: ftpPort,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'FTP port'),
+          ),
+          TextField(
+            controller: passive,
+            decoration: const InputDecoration(
+              labelText: 'FTP passive ports (optional, e.g. 2122-2130)',
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Allow public addresses'),
+            subtitle: const Text(
+              'Off: only local, private and Tailscale networks can connect.',
+            ),
+            value: allowPublic,
+            onChanged: (v) => setState(() => allowPublic = v),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final range = passive.text.trim().split('-');
+          Navigator.pop(context, {
+            'http_port': int.tryParse(httpPort.text.trim()) ?? 0,
+            'ftp_port': int.tryParse(ftpPort.text.trim()) ?? 0,
+            'ftp_passive_min': range.length == 2
+                ? int.tryParse(range[0].trim()) ?? -1
+                : 0,
+            'ftp_passive_max': range.length == 2
+                ? int.tryParse(range[1].trim()) ?? -1
+                : 0,
+            'allow_public': allowPublic,
+          });
+        },
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }
