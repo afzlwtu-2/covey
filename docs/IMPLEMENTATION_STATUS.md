@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-11-30T17:27:29Z — Terminal voice typing, font presets and update-safe adapter path.**
+
+- **Voice typing.** Enter ↑ opens a dictation panel. The Android SpeechRecognizer prefers on-device recognition, and the result is editable before Insert or Insert & Run. On Waydroid, the flick opened the panel and requested RECORD_AUDIO. The advertised on-device service failed to bind without reporting an error, so the engine now falls back to the regular service after 3.5 s and the panel has watchdogs. The fallback then reported "The microphone could not be read", which is correct for headless Waydroid. Actual recognition quality is **unverified** and needs a physical phone with a microphone.
+- **Font presets.** Aa in the Termux bar cycles presets and long-press picks one. On Waydroid, the size went 13.5 → 17 → 11.
+- **Adapter path.** An app update changes the native library directory, so a surviving tmux workspace broke starship (`CANNOT LINK EXECUTABLE … libdb_termux_adapt.so not found`, reproduced on Waydroid). The adapter now lives at the stable `files/terminal/lib/libdb_termux_adapt.so`. A new shell's environment showed that path. Shells started before this build keep the old path until reopened.
+- **Not implemented.** termux-launcher's on-device Parakeet TDT 0.6B v3 engine needs the LiteRT AAR (absent from the offline Gradle cache) and a 614 MB model. It awaits a user decision.
+- **Checks.** `scripts/check.sh` passed, 91/91 Flutter tests passed, and offline Kotlin compiled.
+
 **2026-11-30T16:50:48Z — Frozen Terminal recovery, multi-select, rename and archives.**
 
 - **Terminal after a soft reboot.** A framework restart can leave the old app's tmux server frozen, accepting connections without answering, so the next session showed only a cursor. Android now probes the app-private tmux server with a 3 s timeout before attaching. An unresponsive server is SIGKILLed with the same-UID processes in its stale `uid_N/pid_M` cgroup, the socket is removed, and a fresh workspace starts. A Root-tier supervisor that stops answering is killed through its socket peer PID. As a fallback, a ready session with no output for 10 s offers Restart session. A host test froze a copied tmux binary (leaving the real host tmux untouched). On Waydroid (Standard tier), the app froze its own tmux server with SIGSTOP, and the next Terminal session killed it (PID 8789 gone) and ran a fresh server with fish. The exact soft-reboot cgroup-freezer path still needs a rooted physical phone.
