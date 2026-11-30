@@ -4526,11 +4526,16 @@ void _syncModeTests() {
         findsOneWidget,
       );
       await tester.scrollUntilVisible(
-        find.text('Key & Gesture Mappings'),
+        find.text(r"Bell (printf '\a')"),
         160,
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text(r"Bell (printf '\a')"), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Key & Gesture Mappings'),
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Key & Gesture Mappings'), findsOneWidget);
       Navigator.of(tester.element(find.text('Key & Gesture Mappings'))).pop();
       await tester.pumpAndSettle();

@@ -849,7 +849,23 @@ class MainActivity : FlutterActivity() {
                 "appVersion" -> result.success(appUpdates.version())
                 "speechCapabilities" -> result.success(speechTyping.capabilities())
                 "speechStart" -> result.success(speechTyping.start(
-                    call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false))
+                    call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
+                    call.argument<String>("engine") ?: "system"))
+                "speechModel" -> result.success(speechTyping.model(call.argument<String>("action") ?: "status"))
+                "speechTranscribeWav" -> {
+                    // Verification hook for debug builds; release builds refuse it.
+                    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                        result.error("unavailable", "Debug builds only", null)
+                    } else worker.execute {
+                        val reply = runCatching { speechTyping.transcribeWavForDebug(call.argument<String>("path").orEmpty()) }
+                        runOnUiThread {
+                            reply.fold({ result.success(it) }, {
+                                val trace = it.stackTrace.take(6).joinToString(" | ") { f -> "${f.fileName}:${f.lineNumber}" }
+                                result.error("transcribe_failed", "$it at $trace", null)
+                            })
+                        }
+                    }
+                }
                 "speechStop" -> {
                     speechTyping.stop(call.argument<Boolean>("cancel") == true)
                     result.success(true)

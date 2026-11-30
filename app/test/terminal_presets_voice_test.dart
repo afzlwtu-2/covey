@@ -43,6 +43,17 @@ void main() {
     expect(roundTrip.voiceLanguage, 'ur-PK');
     expect(roundTrip.voiceAutoRun, isTrue);
     expect(roundTrip.voicePreferOffline, isTrue);
+    expect(roundTrip.voiceEngine, 'system');
+    expect(
+      TerminalKeyboardConfig.fromJson(
+        const TerminalKeyboardConfig(voiceEngine: 'parakeet').toJson(),
+      ).voiceEngine,
+      'parakeet',
+    );
+    expect(
+      TerminalKeyboardConfig.fromJson({'voice_engine': 'cloud'}).voiceEngine,
+      'system',
+    );
   });
 
   test('font presets parse, sort, dedupe and reject bad input', () {

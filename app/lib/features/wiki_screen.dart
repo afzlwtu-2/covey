@@ -916,10 +916,13 @@ class _WikiScreenState extends State<WikiScreen> {
                         'cycle font size presets, or long-press it to pick one.',
                     rows: const [
                       (
-                        'Speech engine',
-                        'Uses the Android speech service. On Android 12+ with an offline speech language '
-                            'installed, recognition stays on the phone; otherwise the service may use the network '
-                            'unless Prefer on-device recognition is on.',
+                        'Speech engines',
+                        'Android speech service (default): no download, live text while you speak; on Android 12+ with '
+                            'an offline language installed it stays on the phone, falling back to the regular service if '
+                            'the on-device one does not start. Parakeet on-device AI (NVIDIA Parakeet TDT 0.6B v3, '
+                            'CC-BY-4.0): fully offline, 25 European languages detected automatically, a one-time 586 MiB '
+                            'download verified with XXH64, about 1.2 GB of memory while transcribing; the text appears '
+                            'after you tap Done and the model unloads after 5 idle minutes.',
                       ),
                       (
                         'Settings',

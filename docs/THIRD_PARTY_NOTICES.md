@@ -8,6 +8,8 @@ Resolved Go modules and Dart packages used by this development build. SQLite eng
 | --- | --- | --- |
 | Syncthing external sync engine | v2.1.7 | [MPL-2.0 license](licenses/syncthing-v2.1.7.txt); unmodified upstream [source](https://github.com/syncthing/syncthing/tree/v2.1.7), reproducible wrapper `scripts/build_syncthing.sh` |
 | Shizuku API/provider/aidl/shared | 13.1.5 | [MIT license](licenses/shizuku-api-v13.1.5.txt) (license URL from the published Maven POM) |
+| LiteRT (Google AI Edge, `com.google.ai.edge.litert:litert`) | 1.4.2 | [Apache-2.0 license](licenses/litert-1.4.2.txt) (license from the published Maven POM) |
+| NVIDIA Parakeet TDT 0.6B v3 weights (downloaded on request, not bundled) | LiteRT int8 conversion `50dae0cb` | [CC-BY-4.0 attribution](licenses/parakeet-tdt-0.6b-v3.txt) |
 | github.com/cespare/xxhash/v2 | v2.3.0 | [license](licenses/github.com_cespare_xxhash-v2.3.0.txt) |
 | github.com/mattn/go-sqlite3 | v1.14.32 | [license](licenses/github.com_mattn_go-sqlite3-v1.14.32.txt) |
 | github.com/miekg/dns | v1.1.73 | [license](licenses/github.com_miekg_dns-v1.1.73.txt) |

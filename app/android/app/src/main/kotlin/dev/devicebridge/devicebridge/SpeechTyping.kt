@@ -25,6 +25,8 @@ internal class SpeechTyping(private val activity: Activity) {
     private var sink: EventChannel.EventSink? = null
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
+    private val parakeet by lazy { ParakeetDictation(activity.applicationContext) { event -> emit(*event.map { it.key to it.value }.toTypedArray()) } }
+    private var parakeetActive = false
 
     fun observe(events: EventChannel.EventSink?) {
         sink = events
@@ -35,6 +37,7 @@ internal class SpeechTyping(private val activity: Activity) {
     }
 
     fun capabilities(): Map<String, Any?> = mapOf(
+        "parakeet" to ParakeetModel.status(activity) + ("downloading" to parakeet.downloading),
         "available" to SpeechRecognizer.isRecognitionAvailable(activity),
         "on_device" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)),
@@ -42,8 +45,28 @@ internal class SpeechTyping(private val activity: Activity) {
     )
 
     /** Must run on the main thread, as SpeechRecognizer requires. */
-    fun start(language: String?, preferOffline: Boolean): Map<String, Any?> =
-        start(language, preferOffline, allowOnDevice = true)
+    fun start(language: String?, preferOffline: Boolean, engine: String = "system"): Map<String, Any?> {
+        if (engine == "parakeet") {
+            stop(cancel = true)
+            if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                return mapOf("ok" to false, "error" to "microphone")
+            }
+            parakeetActive = true
+            return parakeet.start()
+        }
+        return start(language, preferOffline, allowOnDevice = true)
+    }
+
+    fun transcribeWavForDebug(path: String): Map<String, Any?> = parakeet.transcribeWav(path)
+
+    fun model(action: String): Map<String, Any?> {
+        when (action) {
+            "download" -> parakeet.download()
+            "cancel" -> parakeet.cancelDownload()
+            "delete" -> parakeet.delete()
+        }
+        return ParakeetModel.status(activity) + ("downloading" to parakeet.downloading)
+    }
 
     private fun start(language: String?, preferOffline: Boolean, allowOnDevice: Boolean): Map<String, Any?> {
         stop(cancel = true)
@@ -109,6 +132,10 @@ internal class SpeechTyping(private val activity: Activity) {
 
     /** Stop finishes with the text heard so far; cancel discards it. */
     fun stop(cancel: Boolean) {
+        if (parakeetActive) {
+            parakeet.stop(cancel)
+            if (cancel) parakeetActive = false
+        }
         val engine = recognizer ?: return
         if (cancel) {
             runCatching { engine.cancel() }

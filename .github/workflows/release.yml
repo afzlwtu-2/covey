@@ -395,7 +395,7 @@ jobs:
 
       - name: Include native dependency notices
         run: |
-          cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5}.txt app/android/app/src/main/assets/devicebridge-notices/
+          cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt app/android/app/src/main/assets/devicebridge-notices/
 
       - name: Configure persistent Android release signing
         env:

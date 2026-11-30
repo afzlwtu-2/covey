@@ -23,9 +23,10 @@ class VoiceTypingSheet extends StatefulWidget {
     this.language = '',
     this.preferOffline = true,
     this.autoRun = false,
+    this.engine = 'system',
   });
   final CoreBridge core;
-  final String language;
+  final String language, engine;
   final bool preferOffline, autoRun;
 
   static const events = EventChannel('dev.devicebridge/speech');
@@ -36,6 +37,7 @@ class VoiceTypingSheet extends StatefulWidget {
     String language = '',
     bool preferOffline = true,
     bool autoRun = false,
+    String engine = 'system',
   }) => showModalBottomSheet<VoiceTypingResult>(
     context: context,
     isScrollControlled: true,
@@ -46,6 +48,7 @@ class VoiceTypingSheet extends StatefulWidget {
         language: language,
         preferOffline: preferOffline,
         autoRun: autoRun,
+        engine: engine,
       ),
     ),
   );
@@ -54,7 +57,7 @@ class VoiceTypingSheet extends StatefulWidget {
   State<VoiceTypingSheet> createState() => _VoiceTypingSheetState();
 }
 
-enum _Phase { starting, listening, processing, done, failed }
+enum _Phase { starting, listening, processing, done, failed, needsModel }
 
 class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
   final text = TextEditingController();
@@ -120,10 +123,19 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         await LocalCore.channel.invokeMethod('speechStart', {
           'language': widget.language,
           'prefer_offline': widget.preferOffline,
+          'engine': widget.engine,
         }) as Map,
       );
+      if (started['error'] == 'model') {
+        if (mounted) setState(() => phase = _Phase.needsModel);
+        return;
+      }
       if (started['ok'] != true) {
-        return _fail('Voice typing could not start (${started['error']}).');
+        return _fail(
+          started['error'] == 'audio'
+              ? 'The microphone could not be opened.'
+              : 'Voice typing could not start (${started['error']}).',
+        );
       }
       if (mounted) setState(() => onDevice = started['on_device'] == true);
       // Includes the engine's own on-device fallback (3.5 s).
@@ -189,6 +201,10 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         });
       case 'fallback':
         setState(() => onDevice = false);
+      case 'model':
+        if (raw['state'] == 'installed' && phase == _Phase.needsModel) {
+          unawaited(_listen());
+        }
       case 'level':
         final db = (raw['level'] as num?)?.toDouble() ?? 0;
         setState(() => level = ((db + 2) / 12).clamp(0.0, 1.0));
@@ -242,6 +258,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
       _Phase.processing => 'Recognizing…',
       _Phase.done => 'Review, then insert',
       _Phase.failed => 'Voice typing unavailable',
+      _Phase.needsModel => 'Download the on-device model',
     };
     final canInsert = text.text.trim().isNotEmpty && !listening;
     return SafeArea(
@@ -297,6 +314,10 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
                   ),
               ],
             ),
+            if (phase == _Phase.needsModel) ...[
+              const SizedBox(height: 8),
+              const ParakeetModelTile(),
+            ],
             const SizedBox(height: 12),
             TextField(
               key: const ValueKey('voice-typing-text'),
@@ -354,6 +375,138 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Parakeet model status with Download, Cancel and Delete, fed by the speech
+/// event stream ('model' events carry download progress).
+class ParakeetModelTile extends StatefulWidget {
+  const ParakeetModelTile({super.key});
+  @override
+  State<ParakeetModelTile> createState() => _ParakeetModelTileState();
+}
+
+class _ParakeetModelTileState extends State<ParakeetModelTile> {
+  Map<String, dynamic>? status;
+  StreamSubscription<dynamic>? events;
+  int bytes = 0, total = 0;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isAndroid) {
+      events = VoiceTypingSheet.events.receiveBroadcastStream().listen((raw) {
+        if (!mounted || raw is! Map || raw['type'] != 'model') return;
+        setState(() {
+          switch (raw['state']) {
+            case 'downloading':
+              bytes = (raw['bytes'] as num?)?.toInt() ?? bytes;
+              total = (raw['total'] as num?)?.toInt() ?? total;
+              status = {...?status, 'downloading': true};
+            case 'installed':
+              status = {...?status, 'installed': true, 'downloading': false};
+            case 'failed':
+              error = '${raw['message'] ?? 'Download failed.'}';
+              status = {...?status, 'downloading': false};
+          }
+        });
+      });
+      unawaited(_call('status'));
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(events?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _call(String action) async {
+    try {
+      final next = await LocalCore.channel.invokeMapMethod<String, dynamic>(
+        'speechModel',
+        {'action': action},
+      );
+      if (mounted && next != null) {
+        setState(() {
+          status = next;
+          if (action == 'download') error = null;
+          final partial = (next['partial'] as num?)?.toInt() ?? 0;
+          if (partial > 0 && bytes == 0) {
+            bytes = partial;
+            total = (next['size'] as num?)?.toInt() ?? 0;
+          }
+        });
+      }
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => error = e.message ?? e.code);
+    }
+  }
+
+  String _mib(int n) => '${(n / (1024 * 1024)).toStringAsFixed(0)} MiB';
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isAndroid) {
+      return const ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text('Parakeet runs on Android only.'),
+      );
+    }
+    final installed = status?['installed'] == true;
+    final downloading = status?['downloading'] == true;
+    final size = (status?['size'] as num?)?.toInt() ?? 614261072;
+    return Column(
+      key: const ValueKey('parakeet-model-tile'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            installed
+                ? Icons.check_circle
+                : Icons.download_for_offline_outlined,
+          ),
+          title: Text(
+            installed
+                ? 'Parakeet model installed'
+                : downloading
+                ? 'Downloading Parakeet… ${_mib(bytes)} / ${_mib(total > 0 ? total : size)}'
+                : 'Parakeet model not installed (${_mib(size)})',
+          ),
+          subtitle: Text(
+            error ??
+                (installed
+                    ? 'Stored privately in the app and verified with XXH64.'
+                    : 'Downloaded once from Hugging Face and verified with XXH64. '
+                          'Weights by NVIDIA, CC-BY-4.0.'),
+          ),
+          trailing: installed
+              ? TextButton(
+                  key: const ValueKey('parakeet-model-delete'),
+                  onPressed: () => _call('delete').then((_) => _call('status')),
+                  child: const Text('Delete'),
+                )
+              : downloading
+              ? TextButton(
+                  onPressed: () => _call('cancel'),
+                  child: const Text('Cancel'),
+                )
+              : FilledButton(
+                  key: const ValueKey('parakeet-model-download'),
+                  onPressed: () => _call('download'),
+                  child: Text(bytes > 0 ? 'Resume' : 'Download'),
+                ),
+        ),
+        if (downloading)
+          LinearProgressIndicator(
+            value: total > 0 ? (bytes / total).clamp(0.0, 1.0) : null,
+          ),
+      ],
     );
   }
 }

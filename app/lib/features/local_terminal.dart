@@ -337,6 +337,7 @@ class TerminalKeyboardConfig {
     this.voiceLanguage = '',
     this.voicePreferOffline = true,
     this.voiceAutoRun = false,
+    this.voiceEngine = 'system',
   });
 
   final double fontSize;
@@ -350,6 +351,9 @@ class TerminalKeyboardConfig {
 
   /// Whether the dictation panel's primary button also presses Enter.
   final bool voiceAutoRun;
+
+  /// 'system' (Android speech service) or 'parakeet' (on-device Parakeet TDT).
+  final String voiceEngine;
   final double rowHeight;
   final bool showNumberRow;
   final bool showSubLabels;
@@ -376,6 +380,7 @@ class TerminalKeyboardConfig {
     String? voiceLanguage,
     bool? voicePreferOffline,
     bool? voiceAutoRun,
+    String? voiceEngine,
     double? rowHeight,
     bool? showNumberRow,
     bool? showSubLabels,
@@ -420,6 +425,7 @@ class TerminalKeyboardConfig {
     voiceLanguage: voiceLanguage ?? this.voiceLanguage,
     voicePreferOffline: voicePreferOffline ?? this.voicePreferOffline,
     voiceAutoRun: voiceAutoRun ?? this.voiceAutoRun,
+    voiceEngine: voiceEngine ?? this.voiceEngine,
   );
 
   Map<String, dynamic> toJson() => {
@@ -447,6 +453,7 @@ class TerminalKeyboardConfig {
     'voice_language': voiceLanguage,
     'voice_prefer_offline': voicePreferOffline,
     'voice_auto_run': voiceAutoRun,
+    'voice_engine': voiceEngine,
     'config_version': 2,
   };
 
@@ -503,6 +510,7 @@ class TerminalKeyboardConfig {
       voiceLanguage: (map['voice_language'] as String?)?.trim() ?? '',
       voicePreferOffline: map['voice_prefer_offline'] != false,
       voiceAutoRun: map['voice_auto_run'] == true,
+      voiceEngine: map['voice_engine'] == 'parakeet' ? 'parakeet' : 'system',
     );
   }
 
@@ -1420,6 +1428,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       language: _config.voiceLanguage,
       preferOffline: _config.voicePreferOffline,
       autoRun: _config.voiceAutoRun,
+      engine: _config.voiceEngine,
     );
     if (result == null || !mounted) return;
     _sendRawText(result.run ? '${result.text}\r' : result.text);
@@ -2423,6 +2432,39 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     'Voice typing',
                     style: Theme.of(ctx).textTheme.titleSmall,
                   ),
+                  RadioGroup<String>(
+                    groupValue: _config.voiceEngine,
+                    onChanged: (v) =>
+                        updateCfg(_config.copyWith(voiceEngine: v ?? 'system')),
+                    child: const Column(
+                      children: [
+                        RadioListTile<String>(
+                          key: ValueKey('terminal-voice-engine-system'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: 'system',
+                          title: Text('Android speech service'),
+                          subtitle: Text(
+                            'No download. Live text while you speak; on-device when the phone has an offline language.',
+                          ),
+                        ),
+                        RadioListTile<String>(
+                          key: ValueKey('terminal-voice-engine-parakeet'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: 'parakeet',
+                          title: Text('Parakeet on-device AI'),
+                          subtitle: Text(
+                            'NVIDIA Parakeet TDT 0.6B v3, fully offline, 25 European languages detected '
+                            'automatically. Text appears after you tap Done. Needs a 586 MiB download '
+                            'and about 1.2 GB of free memory while it runs.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_config.voiceEngine == 'parakeet')
+                    const ParakeetModelTile(),
                   ListTile(
                     key: const ValueKey('terminal-voice-language'),
                     dense: true,

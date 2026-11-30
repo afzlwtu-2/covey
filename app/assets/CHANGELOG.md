@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.11
+
+- Parakeet on-device AI for Terminal voice typing: choose NVIDIA Parakeet TDT 0.6B v3 in Termux & Keyboard Settings. It runs fully offline after a one-time 586 MiB download (verified before use) and recognizes 25 European languages automatically.
+- Faster releases: the build pipeline now builds APKs in parallel and caches Gradle.
+
 ## 1.0.10
 
 - Share any file or folder with devices that are not paired, over a web link with a QR code or over FTP. Shares are read-only, can have a password and an expiry, and accept only local, private and Tailscale networks by default.

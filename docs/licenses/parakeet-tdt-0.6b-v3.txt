@@ -1,0 +1,12 @@
+NVIDIA Parakeet TDT 0.6B v3 — speech recognition model weights
+
+Model: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 (tokenizer.json, revision 541d1f99c6b0c3cd0b11a95167540bb8edefd82b)
+LiteRT conversion: https://huggingface.co/litert-community/parakeet-tdt-0.6b-v3
+  (parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite, revision 50dae0cb8c7b39dda477966eff7150cd7fe206ae)
+Copyright NVIDIA Corporation. Licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+DeviceBridge does not bundle these weights. The app downloads them only when the user
+chooses the Parakeet voice-typing engine, unmodified, and verifies them before use.
+The greedy token-and-duration decoding follows the Apache-2.0 TDT decoder sample of
+Google AI Edge LiteRT; DeviceBridge's Kotlin implementation is its own.
