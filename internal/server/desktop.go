@@ -1,0 +1,126 @@
+package server
+
+import (
+	"context"
+	"devicebridge/internal/remotedesk"
+	"devicebridge/internal/storage"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const desktopEndpoint = "/v1/desktop"
+
+var (
+	desktopBusy  atomic.Bool
+	desktopAvail struct {
+		sync.Mutex
+		at time.Time
+		ok bool
+	}
+)
+
+// desktopAvailable caches whether any capture backend works; /v1/device is
+// polled, and probing the portal and GStreamer each time would be wasteful.
+func desktopAvailable() bool {
+	desktopAvail.Lock()
+	defer desktopAvail.Unlock()
+	if time.Since(desktopAvail.at) < 30*time.Second {
+		return desktopAvail.ok
+	}
+	desktopAvail.ok = false
+	for _, b := range remotedesk.Backends() {
+		if b.Available && b.ID != "test-pattern-v1" {
+			desktopAvail.ok = true
+			break
+		}
+	}
+	desktopAvail.at = time.Now()
+	return desktopAvail.ok
+}
+
+func desktopRank(level string) int {
+	switch level {
+	case storage.DesktopControl:
+		return 2
+	case storage.DesktopView:
+		return 1
+	}
+	return 0
+}
+
+func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
+	if !s.paired(r) {
+		fail(w, http.StatusForbidden, "unpaired_device")
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), remotedesk.Upgrade) {
+		fail(w, http.StatusUpgradeRequired, "upgrade_required")
+		return
+	}
+	peer := peerID(r)
+	level, err := s.Store.DesktopAccess(r.Context(), peer)
+	if err != nil || level == storage.DesktopNone {
+		fail(w, http.StatusForbidden, "desktop_access_required")
+		return
+	}
+	remotedesk.StateDir = s.StateDir
+	backend, err := remotedesk.Pick(r.Header.Get("X-DeviceBridge-Desktop-Backend"))
+	if err != nil {
+		failMessage(w, http.StatusServiceUnavailable, "desktop_unavailable", err.Error())
+		return
+	}
+	// One session at a time: each one may raise an approval dialog on the
+	// host, and two encoders would compete for the GPU and the uplink.
+	if !desktopBusy.CompareAndSwap(false, true) {
+		fail(w, http.StatusConflict, "desktop_busy")
+		return
+	}
+	defer desktopBusy.Store(false)
+	conn, rw, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "hijack_failed")
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Time{})
+	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+remotedesk.Upgrade+"\r\nX-DeviceBridge-Version: 1\r\n\r\n"); err != nil {
+		return
+	}
+	if err := rw.Flush(); err != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	// Revoking the device or lowering its level ends the session.
+	granted := desktopRank(level)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				now, err := s.Store.DesktopAccess(ctx, peer)
+				if err != nil || desktopRank(now) < granted {
+					cancel()
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
+	var rx, tx *atomic.Int64
+	if s.Stats != nil {
+		rx, tx = &s.Stats.BytesReceived, &s.Stats.BytesSent
+	}
+	wrapped := &hijackedSSHConn{Conn: conn, r: rw.Reader, rx: rx, tx: tx}
+	_ = remotedesk.Serve(ctx, remotedesk.NewConn(wrapped), remotedesk.HostOptions{
+		Backend: backend,
+		Control: level == storage.DesktopControl,
+	})
+}

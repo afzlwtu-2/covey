@@ -8,6 +8,7 @@ import (
 	"devicebridge/internal/features"
 	"devicebridge/internal/files"
 	"devicebridge/internal/filesproviders"
+	"devicebridge/internal/remotedesk"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/synccontrol"
 	"devicebridge/internal/transfer"
@@ -128,6 +129,9 @@ func send(w http.ResponseWriter, status int, v any) {
 func fail(w http.ResponseWriter, status int, code string) {
 	send(w, status, protocol.Error{Code: code, Message: code})
 }
+func failMessage(w http.ResponseWriter, status int, code, message string) {
+	send(w, status, protocol.Error{Code: code, Message: message})
+}
 func peerID(r *http.Request) string { return auth.Fingerprint(r.TLS.PeerCertificates[0]) }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -141,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/connections/restore", s.restoreConnection)
 	mux.HandleFunc("POST /v1/connections/commit", s.commitConnection)
 	mux.HandleFunc("POST /v1/ssh", s.agentSSH)
+	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -166,7 +171,7 @@ func (s *Server) Handler() http.Handler {
 			fail(w, 426, "unsupported_protocol_version")
 			return
 		}
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/ssh" {
+		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)
 			return
@@ -319,6 +324,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.SharedFiles != nil {
 		available = append(available, "quick-share-file-v1", transfer.SharedFolderFeature)
+	}
+	if desktopAvailable() {
+		available = append(available, remotedesk.Feature)
 	}
 	if s.agentSSHEnabled(r.Context()) {
 		if s.agentSSHShellReady() {

@@ -26,8 +26,10 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
         raise ValueError(f"{apk.name} lacks the permission for the system update installer.")
 
     signing = subprocess.check_output([tools / "apksigner", "verify", "--print-certs", apk], text=True)
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", signing, re.M)
-    if [signer.lower() for signer in signers] != [RELEASE_SIGNER]:
+    # Older apksigner prints "Signer #1 certificate ...", build-tools 37+
+    # prints one line per scheme ("V2 Signer: certificate ...").
+    signers = re.findall(r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([0-9a-fA-F]+)$", signing, re.M)
+    if not signers or {signer.lower() for signer in signers} != {RELEASE_SIGNER}:
         raise ValueError(f"{apk.name} does not match the published Android release signer.")
 
     with zipfile.ZipFile(apk) as archive:

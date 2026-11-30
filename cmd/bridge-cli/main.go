@@ -1060,6 +1060,11 @@ func run() error {
 		return aclGroupCommand(s, a)
 	case "desktop-access":
 		return desktopAccessCommand(s, a)
+	case "desktop":
+		return desktopCommand(s, id, desktopDialArgs{
+			state: *state, iface: *iface, cidr: *cidr, controlSocket: *controlSocket, tailnetMode: *tailnetMode,
+			wgBackend: *wgBackend, wgTunnelOnly: *wgTunnelOnly, transport: *transportID, endpoint: *endpoint,
+		}, a)
 	case "ssh-probe":
 		var pos []string
 		probeTransport := ""

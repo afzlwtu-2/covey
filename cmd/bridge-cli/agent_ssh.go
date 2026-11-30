@@ -99,8 +99,26 @@ func normalizeAgentSSHTransport(raw string) string {
 	}
 }
 
+type agentStreamDialer func(context.Context, *auth.Identity, *storage.Store, transport.Provider, transport.Candidate) (net.Conn, error)
+
 func dialAgentSSHStream(
 	ctx context.Context,
+	store *storage.Store,
+	id *auth.Identity,
+	peerID string,
+	stateDir, ifaceName, cidrVal, controlSock, tailnetModeVal, wgBackendVal string,
+	wgTunnelOnly bool,
+	preferredTransport, preferredEndpoint string,
+) (net.Conn, string, error) {
+	return dialAgentStream(ctx, client.DialAgentSSH, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
+}
+
+// dialAgentStream tries the peer's known endpoints over each transport,
+// then LAN discovery, and upgrades the first reachable one with dial.
+func dialAgentStream(
+	ctx context.Context,
+	dial agentStreamDialer,
 	store *storage.Store,
 	id *auth.Identity,
 	peerID string,
@@ -254,7 +272,7 @@ func dialAgentSSHStream(
 				cand.Interface = lanProv.Interface
 			}
 			dctx, dcancel := context.WithTimeout(ctx, 6*time.Second)
-			conn, err := client.DialAgentSSH(dctx, id, store, prov, cand)
+			conn, err := dial(dctx, id, store, prov, cand)
 			dcancel()
 			if err == nil {
 				return conn, a.ep, true
@@ -284,7 +302,7 @@ func dialAgentSSHStream(
 		return nil, "", errors.New("no reachable DeviceBridge endpoint for paired peer; open Devices or pass --endpoint")
 	}
 	if lastErr == nil {
-		lastErr = errors.New("unable to connect to peer agent SSH")
+		lastErr = errors.New("unable to connect to the peer's agent")
 	}
 	return nil, "", lastErr
 }

@@ -43,8 +43,23 @@ func (b *bufferedConn) Read(p []byte) (int, error) {
 
 // DialAgentSSH opens an mTLS-authenticated bidirectional SSH stream to a paired peer's agent.
 func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
+	return dialUpgrade(ctx, id, s, p, c, "/v1/ssh", "devicebridge-ssh", nil)
+}
+
+// DialDesktop opens a remote desktop stream (db-rd/1) to a paired peer.
+// backend optionally names a capture backend, such as test-pattern-v1.
+func DialDesktop(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, backend string) (net.Conn, error) {
+	headers := map[string]string{}
+	if backend != "" {
+		headers["X-DeviceBridge-Desktop-Backend"] = backend
+	}
+	return dialUpgrade(ctx, id, s, p, c, "/v1/desktop", "devicebridge-desktop", headers)
+}
+
+// dialUpgrade performs an mTLS HTTP/1.1 upgrade to a long-lived stream.
+func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, path, upgrade string, headers map[string]string) (net.Conn, error) {
 	if s == nil || id == nil || p == nil {
-		return nil, errors.New("agent ssh client requires identity, store, and transport")
+		return nil, errors.New("agent stream client requires identity, store, and transport")
 	}
 	peer, err := s.Peer(c.DeviceID)
 	if err != nil || peer.Status != "paired" {
@@ -62,7 +77,7 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 	stop := context.AfterFunc(ctx, func() { _ = tlsConn.Close() })
 	defer stop()
 
-	target := url.URL{Scheme: "https", Host: c.Endpoint, Path: "/v1/ssh"}
+	target := url.URL{Scheme: "https", Host: c.Endpoint, Path: path}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), http.NoBody)
 	if err != nil {
 		_ = tlsConn.Close()
@@ -71,7 +86,10 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 	req.Host = c.Endpoint
 	req.Header.Set("X-DeviceBridge-Version", "1")
 	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "devicebridge-ssh")
+	req.Header.Set("Upgrade", upgrade)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	if err := req.Write(tlsConn); err != nil {
 		_ = tlsConn.Close()
 		return nil, err
@@ -90,10 +108,10 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 		return nil, &AgentSSHError{Status: res.StatusCode, Code: e.Code, Message: e.Message}
 	}
 	if res.Header.Get("X-DeviceBridge-Version") != "1" ||
-		!strings.EqualFold(strings.TrimSpace(res.Header.Get("Upgrade")), "devicebridge-ssh") {
+		!strings.EqualFold(strings.TrimSpace(res.Header.Get("Upgrade")), upgrade) {
 		_ = res.Body.Close()
 		_ = tlsConn.Close()
-		return nil, errors.New("unsupported agent ssh upgrade response")
+		return nil, errors.New("unsupported agent upgrade response")
 	}
 	return &bufferedConn{Conn: tlsConn, r: br}, nil
 }

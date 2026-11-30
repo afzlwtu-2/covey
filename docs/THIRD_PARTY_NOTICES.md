@@ -11,6 +11,8 @@ Resolved Go modules and Dart packages used by this development build. SQLite eng
 | LiteRT (Google AI Edge, `com.google.ai.edge.litert:litert`) | 1.4.2 | [Apache-2.0 license](licenses/litert-1.4.2.txt) (license from the published Maven POM) |
 | NVIDIA Parakeet TDT 0.6B v3 weights (downloaded on request, not bundled) | LiteRT int8 conversion `50dae0cb` | [CC-BY-4.0 attribution](licenses/parakeet-tdt-0.6b-v3.txt) |
 | github.com/cespare/xxhash/v2 | v2.3.0 | [license](licenses/github.com_cespare_xxhash-v2.3.0.txt) |
+| github.com/ebitengine/purego (loads GStreamer at runtime for remote desktop) | v0.9.1 | [Apache-2.0 license](licenses/github.com_ebitengine_purego-v0.9.1.txt) |
+| github.com/godbus/dbus/v5 (xdg-desktop-portal client) | v5.2.2 | [BSD-2-Clause license](licenses/github.com_godbus_dbus_v5-v5.2.2.txt) |
 | github.com/mattn/go-sqlite3 | v1.14.32 | [license](licenses/github.com_mattn_go-sqlite3-v1.14.32.txt) |
 | github.com/miekg/dns | v1.1.73 | [license](licenses/github.com_miekg_dns-v1.1.73.txt) |
 | golang.org/x/net | v0.63.0 | [license](licenses/golang.org_x_net-v0.63.0.txt) |
