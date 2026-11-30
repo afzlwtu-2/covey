@@ -115,9 +115,12 @@ class VoiceInputService : InputMethodService() {
 
     private fun sendEnter() {
         val ic = currentInputConnection ?: return
-        val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-        if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) ic.performEditorAction(action)
-        else ic.commitText("\n", 1)
+        val options = currentInputEditorInfo?.imeOptions ?: 0
+        val action = options and EditorInfo.IME_MASK_ACTION
+        // Multi-line fields set NO_ENTER_ACTION: Enter must add a line there.
+        val runsAction = (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
+            action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+        if (runsAction) ic.performEditorAction(action) else ic.commitText("\n", 1)
     }
 
     private fun restart() {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 
 import 'debug_trace.dart';
@@ -382,7 +383,8 @@ class LocalCore implements CoreBridge {
     final values = <String, dynamic>{
       'android': false,
       'show_hidden': false,
-      'verbose_logging': true,
+      // Detailed logs only in debug builds unless the user turns them on.
+      'verbose_logging': kDebugMode,
       'debug_mode': true,
       'matte_items': '',
       'amoled_config': '',
@@ -400,7 +402,7 @@ class LocalCore implements CoreBridge {
           'debug_mode' => entry.value is bool,
           'matte_items' =>
             entry.value is String && (entry.value as String).length <= 32768,
-          'amoled_config' =>
+          'amoled_config' || 'terminal_keyboard_config' =>
             entry.value is String && (entry.value as String).length <= 8192,
           _ => false,
         };
@@ -1600,19 +1602,29 @@ class LocalCore implements CoreBridge {
     }
     Map<String, dynamic>? ts;
     Map<String, dynamic>? wg;
+    // Android reports whether each transport is on; skip spawning the CLI for
+    // ones that are off, since dashboards poll this every few seconds.
+    bool active(String key) {
+      final section = base[key];
+      if (!Platform.isAndroid || section is! Map) return true;
+      return section['enabled'] == true || section['process_running'] == true;
+    }
+
     await Future.wait([
-      () async {
-        try {
-          final raw = await run(['tailnet', 'status']);
-          if (raw is Map) ts = Map<String, dynamic>.from(raw);
-        } catch (_) {}
-      }(),
-      () async {
-        try {
-          final raw = await run(['wireguard', 'status']);
-          if (raw is Map) wg = Map<String, dynamic>.from(raw);
-        } catch (_) {}
-      }(),
+      if (active('tailnet'))
+        () async {
+          try {
+            final raw = await run(['tailnet', 'status']);
+            if (raw is Map) ts = Map<String, dynamic>.from(raw);
+          } catch (_) {}
+        }(),
+      if (active('wireguard'))
+        () async {
+          try {
+            final raw = await run(['wireguard', 'status']);
+            if (raw is Map) wg = Map<String, dynamic>.from(raw);
+          } catch (_) {}
+        }(),
     ]);
     final proxy = ts?['proxy_stats'];
     if (Platform.isAndroid && proxy is Map) {

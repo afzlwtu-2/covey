@@ -99,7 +99,7 @@ class DirectLinkController(
     }
 
     private fun logVerbose(msg: String) {
-        if (settingsPrefs.getBoolean("verbose_logging", true)) {
+        if (settingsPrefs.getBoolean("verbose_logging", verboseDefault(context))) {
             Log.d(tag, msg)
         }
     }

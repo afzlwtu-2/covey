@@ -156,7 +156,7 @@ func TestServerACLEnforcesTrustedTagVsNonTrustedPeer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("trusted agent ssh failed: %v", err)
 	}
-	// Removing tag:trusted closes the active mTLS SSH stream via the 500ms policy watcher.
+	// Removing tag:trusted closes the active mTLS SSH stream via the 1 s policy watcher.
 	if _, err := srvStore.SetPeerTags(ctx, trustedID.ID, nil); err != nil {
 		t.Fatal(err)
 	}

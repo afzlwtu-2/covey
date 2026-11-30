@@ -1,5 +1,19 @@
 # Implementation status
 
+**2026-11-30T18:44:17Z — Audit fixes before 1.0.11.**
+
+- **Checks run.** `flutter analyze` with extra lints enabled (cancel_subscriptions, close_sinks, unawaited_futures and others) flagged only intentional fire-and-forget calls. `go vet` passed for linux/amd64, linux/arm64 and android/arm64 (NDK cgo). `scripts/check.sh` passed. Android lint could not run offline because Flutter plugin test models need uncached Mockito and kotlin-test; Kotlin was reviewed by hand instead.
+- **Fixed.**
+  - `publicshare` `byToken` and `byUser` re-read the live config on every iteration, so a concurrent edit could panic or return the wrong share. Covered by a race test.
+  - Token and user comparisons are now constant-time.
+  - Passwordless FTP shares get an 8-hex random user suffix, so the user name is no longer guessable from the file name.
+  - The desktop settings validator rejected `terminal_keyboard_config`, so Linux terminal settings were silently lost.
+  - Verbose logging defaulted to on in release builds; it now defaults to debuggable builds only.
+  - `runtimeStatus` spawned `tailnet status` and `wireguard status` every 3 s while Home was visible even when both were off. The Home inbox CLI poll dropped from 3 s to 15 s.
+  - The agent SSH revocation watcher went from 500 ms to 1 s.
+  - The Voice keyboard ↵ now honours `IME_FLAG_NO_ENTER_ACTION`.
+- **Reviewed and sound.** Manifest exports and cleartext scope; root and Shizuku commands use no user-controlled interpolation; the update path checks host allowlist, XXH64, package, version and signer; archive extraction uses `os.Root`, `O_EXCL`, a free-space budget and an entry cap; hashes outside XXH64 are identity, auth or format requirements (Cryptomator SHA-1, upstream Termux SHA-256).
+
 **2026-11-30T18:22:34Z — Urdu speech to Roman Urdu, DeviceBridge Voice keyboard, device keyboard in Termux, dialog text-field fix.**
 
 - **Roman Urdu.** `RomanUrdu.kt` converts Urdu script offline: about 270 dictionary words and phrases with chat spellings, phonetic rules for other words, and pass-through for Latin text and digits. JUnit `RomanUrduTest` passed 2/2, for example 'آپ کیسے ہیں؟' → 'aap kaise hain?'. Terminal voice language "Urdu → Roman Urdu" (`ur-PK-x-roman`) uses the Android service with `ur-PK` and converts partial and final results natively. Real Urdu recognition quality is **unverified**; it needs a physical phone with an Urdu speech service.

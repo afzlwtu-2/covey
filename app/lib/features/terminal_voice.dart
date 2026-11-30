@@ -610,16 +610,17 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const ValueKey('settings-use-system-keyboard'),
-          secondary: const Icon(Icons.keyboard_outlined),
-          title: const Text('Use device keyboard in Termux'),
-          subtitle: const Text(
-            'Type in Termux with your phone keyboard instead of the built-in one.',
+        if (Platform.isAndroid)
+          SwitchListTile(
+            key: const ValueKey('settings-use-system-keyboard'),
+            secondary: const Icon(Icons.keyboard_outlined),
+            title: const Text('Use device keyboard in Termux'),
+            subtitle: const Text(
+              'Type in Termux with your phone keyboard instead of the built-in one.',
+            ),
+            value: terminal['use_system_keyboard'] == true,
+            onChanged: setSystemKeyboard,
           ),
-          value: terminal['use_system_keyboard'] == true,
-          onChanged: setSystemKeyboard,
-        ),
         if (Platform.isAndroid)
           ListTile(
             key: const ValueKey('settings-voice-keyboard'),

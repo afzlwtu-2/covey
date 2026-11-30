@@ -196,10 +196,23 @@ func NewShare(config *Config, path, name, password string, http, ftp bool, expir
 	if _, err := rand.Read(token); err != nil {
 		return Share{}, err
 	}
+	user := uniqueUser(config, name)
+	if ftp && password == "" {
+		// Without a password the FTP user name is the only secret, so make it
+		// as hard to guess as an HTTP link instead of the readable file name.
+		suffix, err := randomHex(4)
+		if err != nil {
+			return Share{}, err
+		}
+		if len(user) > 23 {
+			user = strings.Trim(user[:23], "-_")
+		}
+		user += "-" + suffix
+	}
 	share := Share{
 		ID: id, Name: name, Path: path, Kind: kind,
 		Token: base64.RawURLEncoding.EncodeToString(token),
-		User:  uniqueUser(config, name), Password: password,
+		User:  user, Password: password,
 		HTTP: http, FTP: ftp, CreatedAt: time.Now().UnixMilli(), ExpiresAt: expiresAt,
 	}
 	return share, nil

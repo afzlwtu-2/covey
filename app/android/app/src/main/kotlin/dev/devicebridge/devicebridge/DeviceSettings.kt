@@ -134,7 +134,7 @@ class DeviceSettings(
             "android" to true,
             "keep_awake" to prefs.getBoolean("keep_awake", false),
             "show_hidden" to prefs.getBoolean("show_hidden", false),
-            "verbose_logging" to prefs.getBoolean("verbose_logging", true),
+            "verbose_logging" to prefs.getBoolean("verbose_logging", verboseDefault(context)),
             "permissions_wizard_done" to prefs.getBoolean("permissions_wizard_done", false),
             "execution_mode" to executionMode,
             "root_enabled" to rootVerified,

@@ -378,3 +378,44 @@ func TestRunElectsOneServer(t *testing.T) {
 	<-done
 	<-done
 }
+
+func TestPasswordlessFTPUserIsNotGuessable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Photos")
+	must(t, os.Mkdir(path, 0o755))
+	config := DefaultConfig()
+	open, err := NewShare(config, path, "Photos", "", false, true, 0)
+	must(t, err)
+	if !strings.HasPrefix(open.User, "photos-") || len(open.User) != len("photos-")+8 || !validUser(open.User) {
+		t.Fatalf("passwordless FTP user %q should carry a random suffix", open.User)
+	}
+	locked, err := NewShare(config, path, "Photos", "secret", false, true, 0)
+	must(t, err)
+	if locked.User != "photos" {
+		t.Fatalf("password-protected FTP user = %q, want the readable name", locked.User)
+	}
+	long, err := NewShare(config, path, strings.Repeat("abcdefghij", 4), "", true, true, 0)
+	must(t, err)
+	if !validUser(long.User) {
+		t.Fatalf("long passwordless FTP user %q is invalid", long.User)
+	}
+}
+
+func TestLookupsSurviveConcurrentConfigSwap(t *testing.T) {
+	f := newFixture(t)
+	small := *f.config
+	small.Shares = small.Shares[:1]
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 2000; i++ {
+			f.server.SetConfig(&small)
+			f.server.SetConfig(f.config)
+		}
+	}()
+	for i := 0; i < 2000; i++ {
+		_ = f.server.byToken(f.file.Token)
+		_ = f.server.byUser(f.file.User)
+	}
+	<-done
+}

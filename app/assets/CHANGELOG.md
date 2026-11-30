@@ -9,6 +9,11 @@ these notes after an update and when a newer release is offered.
 - Faster releases: the build pipeline now builds APKs in parallel and caches Gradle.
 - Speak Urdu, type Roman Urdu: choose Urdu → Roman Urdu as the Terminal voice language, or enable the new DeviceBridge Voice keyboard to dictate Roman Urdu (or English) in any app. Conversion runs on the phone.
 - Use your phone's own keyboard in Termux: a new switch in Settings and in Termux & Keyboard Settings, with mic and keyboard buttons on screen.
+- Better battery life: Home no longer starts Tailscale or WireGuard status checks while they are off, checks the inbox every 15 seconds instead of every 3, and open SSH sessions check access less often.
+- FTP shares without a password now get a hard-to-guess user name, so nearby devices cannot open them by guessing the file name.
+- Desktop: Terminal keyboard and font size settings are now saved.
+- Verbose logging is now off by default in release builds.
+- DeviceBridge Voice keyboard: ↵ adds a new line in multi-line fields instead of sending.
 - Fixed text boxes in several dialogs (new vault, SSH host, access rules) that could stop responding after closing, and the Terminal no longer takes focus from a text box opened over it.
 
 ## 1.0.10

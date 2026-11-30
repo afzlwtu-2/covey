@@ -1,6 +1,7 @@
 package publicshare
 
 import (
+	"crypto/subtle"
 	"net"
 	"net/netip"
 	"sync"
@@ -101,11 +102,15 @@ func (s *Server) admit(addr netip.Addr) bool {
 	return addr.IsValid() && (s.Config().AllowPublic || PrivatePeer(addr))
 }
 
+// byToken and byUser read the configuration once: SetConfig may swap it
+// concurrently, and indexing a newer, shorter share list would panic.
 func (s *Server) byToken(token string) *Share {
 	now := s.now()
-	for i := range s.Config().Shares {
-		share := &s.Config().Shares[i]
-		if share.HTTP && share.Active(now) && len(token) == len(share.Token) && share.Token == token {
+	shares := s.Config().Shares
+	for i := range shares {
+		share := &shares[i]
+		if share.HTTP && share.Active(now) &&
+			subtle.ConstantTimeCompare([]byte(share.Token), []byte(token)) == 1 {
 			return share
 		}
 	}
@@ -114,9 +119,11 @@ func (s *Server) byToken(token string) *Share {
 
 func (s *Server) byUser(user string) *Share {
 	now := s.now()
-	for i := range s.Config().Shares {
-		share := &s.Config().Shares[i]
-		if share.FTP && share.Active(now) && share.User == user {
+	shares := s.Config().Shares
+	for i := range shares {
+		share := &shares[i]
+		if share.FTP && share.Active(now) &&
+			subtle.ConstantTimeCompare([]byte(share.User), []byte(user)) == 1 {
 			return share
 		}
 	}

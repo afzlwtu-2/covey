@@ -17,6 +17,10 @@ import java.util.zip.GZIPInputStream
  * Resolves, hot-swaps, verifies (XXH64 + version probe), and cleans up superseded
  * Go core binaries on Android so debug builds can swap Go binaries cleanly.
  */
+/** Verbose logging defaults to on only in debuggable (development) builds. */
+fun verboseDefault(context: Context): Boolean =
+    (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
 object GoBinaryManager {
     private const val TAG = "DeviceBridge.GoBin"
     private const val PREFS = "devicebridge-gobin"
@@ -37,7 +41,7 @@ object GoBinaryManager {
 
     fun verboseEnabled(context: Context): Boolean =
         context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
-            .getBoolean("verbose_logging", true)
+            .getBoolean("verbose_logging", verboseDefault(context))
 
     fun bundled(context: Context, role: String): File =
         File(context.applicationInfo.nativeLibraryDir, specFor(role).bundledSoName)

@@ -118,6 +118,8 @@ class _HomeDashboardState extends State<HomeDashboard>
     _syncMonitoring();
   }
 
+  DateTime? _inboxCheckedAt;
+
   void _syncMonitoring() {
     final visible =
         _routeVisible &&
@@ -127,6 +129,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _monitoring = visible;
     _pollTimer?.cancel();
     _prevTsMs = null;
+    _inboxCheckedAt = null;
     if (!visible) return;
     unawaited(_refresh());
     _pollTimer = Timer.periodic(
@@ -148,12 +151,22 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (!_monitoring || _refreshing) return;
     _refreshing = true;
     try {
+      // The inbox needs a CLI process, so it refreshes every 15 s rather than
+      // with every 3 s traffic sample.
+      final now = DateTime.now();
+      final inboxDue =
+          _inboxCheckedAt == null ||
+          now.difference(_inboxCheckedAt!) >= const Duration(seconds: 15);
+      if (inboxDue) _inboxCheckedAt = now;
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
-        widget.core
-            .run(['share-inbox'])
-            .then((v) => (v as List).length)
-            .catchError((_) => 0),
+        if (inboxDue)
+          widget.core
+              .run(['share-inbox'])
+              .then((v) => (v as List).length)
+              .catchError((_) => _shareInboxCount)
+        else
+          Future.value(_shareInboxCount),
       ]);
       if (!mounted || !_monitoring) return;
       final snap = results[0] as Map<String, dynamic>;
