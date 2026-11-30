@@ -32,6 +32,11 @@ type desktopDialArgs struct {
 //	desktop connect PEER [--backend ID]
 //	                                 stdio proxy for the app's viewer: after the
 //	                                 upgrade, db-rd/1 frames pass through unchanged
+//	desktop attach PEER [--width W] [--height H] [--fps F] [--kbps K] [--mode mouse|touch|view]
+//	                                 app viewer: this process runs the protocol; stdout
+//	                                 carries db-rd/1 frames (Hello, Config, Video,
+//	                                 Status, Bye) for the native decoder and stdin
+//	                                 takes JSON lines (input, keyframe, decode_ms, bye)
 //	desktop view PEER [--backend ID] [--width W] [--height H] [--fps F] [--kbps K]
 //	                                 test viewer that decodes with GStreamer
 func desktopCommand(s *storage.Store, id *auth.Identity, d desktopDialArgs, a []string) error {
@@ -41,8 +46,8 @@ func desktopCommand(s *storage.Store, id *auth.Identity, d desktopDialArgs, a []
 	if a[1] == "backends" {
 		return output(remotedesk.Backends())
 	}
-	if len(a) < 3 || (a[1] != "connect" && a[1] != "view") {
-		return errors.New("usage: desktop connect|view PEER [--backend ID]")
+	if len(a) < 3 || (a[1] != "connect" && a[1] != "view" && a[1] != "attach") {
+		return errors.New("usage: desktop connect|attach|view PEER [--backend ID]")
 	}
 	opts := map[string]string{}
 	for i := 3; i+1 < len(a); i += 2 {
@@ -69,6 +74,9 @@ func desktopCommand(s *storage.Store, id *auth.Identity, d desktopDialArgs, a []
 		return err
 	}
 	defer conn.Close()
+	if a[1] == "attach" {
+		return desktopAttach(conn, opts, os.Stdin, os.Stdout)
+	}
 	if a[1] == "connect" {
 		done := make(chan struct{}, 2)
 		go func() { _, _ = io.Copy(conn, os.Stdin); done <- struct{}{} }()

@@ -12,7 +12,9 @@ import (
 	"devicebridge/internal/storage"
 	"devicebridge/internal/transport"
 	"devicebridge/internal/transport/direct"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"path/filepath"
 	"testing"
@@ -22,18 +24,28 @@ import (
 // TestRemoteDesktopEndToEnd pairs two identities, serves the agent over
 // mTLS on loopback and streams the GStreamer test pattern through
 // /v1/desktop, checking the access level gate and the db-rd/1 session.
-func TestRemoteDesktopEndToEnd(t *testing.T) {
+type desktopFixture struct {
+	ctx  context.Context
+	ss   *storage.Store
+	cs   *storage.Store
+	cid  *auth.Identity
+	prov transport.Provider
+	cand transport.Candidate
+}
+
+func newDesktopFixture(t *testing.T) desktopFixture {
+	t.Helper()
 	if _, err := remotedesk.Pick("test-pattern-v1"); err != nil {
 		t.Skip(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	dir := filepath.Join(t.TempDir(), "server")
 	ss, err := storage.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ss.Close()
+	t.Cleanup(func() { ss.Close() })
 	sid, err := auth.Load(ss, "server")
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +55,7 @@ func TestRemoteDesktopEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cs.Close()
+	t.Cleanup(func() { cs.Close() })
 	cid, err := auth.Load(cs, "client")
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +72,7 @@ func TestRemoteDesktopEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	t.Cleanup(func() { ln.Close() })
 	srv := server.New(ss, sid, &filesproviders.Registry{})
 	srv.StateDir = dir
 	go srv.Serve(ctx, ln)
@@ -70,8 +82,14 @@ func TestRemoteDesktopEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return desktopFixture{ctx: ctx, ss: ss, cs: cs, cid: cid, prov: prov, cand: cand}
+}
+
+func TestRemoteDesktopEndToEnd(t *testing.T) {
+	fx := newDesktopFixture(t)
+	ctx, ss, cs, cid, prov, cand := fx.ctx, fx.ss, fx.cs, fx.cid, fx.prov, fx.cand
 	// No grant: the host refuses before starting any capture.
-	_, err = client.DialDesktop(ctx, cid, cs, prov, cand, "test-pattern-v1")
+	_, err := client.DialDesktop(ctx, cid, cs, prov, cand, "test-pattern-v1")
 	var rej *client.AgentSSHError
 	if !errors.As(err, &rej) || rej.Code != "desktop_access_required" {
 		t.Fatalf("expected desktop_access_required, got %v", err)
@@ -131,5 +149,65 @@ func TestRemoteDesktopEndToEnd(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("session survived revocation")
 		}
+	}
+}
+
+// TestRemoteDesktopAttach runs the app-facing attach mode: frames and
+// status on stdout, JSON input lines on stdin.
+func TestRemoteDesktopAttach(t *testing.T) {
+	fx := newDesktopFixture(t)
+	if err := fx.ss.SetDesktopAccess(fx.ctx, fx.cid.ID, storage.DesktopControl); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.DialDesktop(fx.ctx, fx.cid, fx.cs, fx.prov, fx.cand, "test-pattern-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- desktopAttach(conn, map[string]string{"--width": "640", "--height": "360", "--fps": "30", "--mode": "touch"}, inR, outW)
+		outW.Close()
+	}()
+	out := remotedesk.NewSplitConn(outR, nil)
+	var hello remotedesk.Hello
+	var cfg remotedesk.Config
+	if err := out.ReadJSON(remotedesk.MsgHello, &hello); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.ReadJSON(remotedesk.MsgConfig, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !hello.Control || cfg.InputMode != "touch" || cfg.Width != 640 {
+		t.Fatalf("hello=%+v cfg=%+v", hello, cfg)
+	}
+	_, _ = io.WriteString(inW, `{"t":"input","kind":"touch","id":1,"action":0,"x":100,"y":200}`+"\n"+`{"t":"decode_ms","decode_ms":12}`+"\n")
+	var video, status int
+	deadline := time.Now().Add(10 * time.Second)
+	for status == 0 || video < 10 {
+		if time.Now().After(deadline) {
+			t.Fatalf("video=%d status=%d", video, status)
+		}
+		kind, p, err := out.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch kind {
+		case remotedesk.MsgVideo:
+			video++
+		case msgStatus:
+			var st attachStatus
+			if json.Unmarshal(p, &st) != nil || st.Frames == 0 {
+				t.Fatalf("bad status %s", p)
+			}
+			status++
+		}
+	}
+	_, _ = io.WriteString(inW, `{"t":"bye"}`+"\n")
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("attach did not end after bye")
 	}
 }
