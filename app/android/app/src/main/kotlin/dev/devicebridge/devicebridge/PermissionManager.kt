@@ -208,7 +208,13 @@ internal class PermissionManager(
         }
         if (commands.isEmpty()) return true
 
-        val script = commands.joinToString("; ")
+        return runPrivileged(commands.joinToString("; "), rootOk)
+    }
+
+    /** Runs a shell script with Root, or Shizuku, when either is enabled and verified. */
+    fun runPrivileged(script: String, preferRoot: Boolean? = null): Boolean {
+        val rootOk = preferRoot ?: deviceSettings.verifyRootEnabled(forceRefresh = false)
+        if (!rootOk && !deviceSettings.isShizukuEnabledAndGranted()) return false
         return try {
             val proc: Process = if (rootOk) {
                 ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()

@@ -7,6 +7,9 @@ these notes after an update and when a newer release is offered.
 
 - Parakeet on-device AI for Terminal voice typing: choose NVIDIA Parakeet TDT 0.6B v3 in Termux & Keyboard Settings. It runs fully offline after a one-time 586 MiB download (verified before use) and recognizes 25 European languages automatically.
 - Faster releases: the build pipeline now builds APKs in parallel and caches Gradle.
+- Speak Urdu, type Roman Urdu: choose Urdu → Roman Urdu as the Terminal voice language, or enable the new DeviceBridge Voice keyboard to dictate Roman Urdu (or English) in any app. Conversion runs on the phone.
+- Use your phone's own keyboard in Termux: a new switch in Settings and in Termux & Keyboard Settings, with mic and keyboard buttons on screen.
+- Fixed text boxes in several dialogs (new vault, SSH host, access rules) that could stop responding after closing, and the Terminal no longer takes focus from a text box opened over it.
 
 ## 1.0.10
 

@@ -517,7 +517,8 @@ class _VaultsScreenState extends State<VaultsScreen> {
       context: context,
       builder: (context) => _CreateVaultDialog(core: widget.core, name: name),
     );
-    name.dispose();
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     if (folder == null || !mounted) return;
     Map<String, dynamic>? created;
     final ok = await showDialog<bool>(

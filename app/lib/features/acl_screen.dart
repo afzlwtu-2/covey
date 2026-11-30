@@ -241,7 +241,8 @@ class _AclScreenState extends State<AclScreen> {
         ],
       ),
     );
-    ctrl.dispose();
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     if (selected == null) return;
     final tag = normalizeTagInput(selected);
     if (tag.isEmpty || current.contains(tag)) return;
@@ -309,7 +310,8 @@ class _AclScreenState extends State<AclScreen> {
       ),
     );
     final rawName = nameCtrl.text;
-    nameCtrl.dispose();
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     if (confirmed != true) return;
     final grp = normalizeGroupInput(rawName);
     if (grp.isEmpty) return;
@@ -425,8 +427,8 @@ class _AclScreenState extends State<AclScreen> {
     );
     final srcText = srcCtrl.text.trim();
     final descText = descCtrl.text.trim();
-    srcCtrl.dispose();
-    descCtrl.dispose();
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     if (ok != true || srcText.isEmpty || dst.isEmpty) return;
 
     final currentRules = List<Map<String, dynamic>>.from(
@@ -507,7 +509,8 @@ class _AclScreenState extends State<AclScreen> {
         ],
       ),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     if (!mounted || input == null) return;
     final tags = input
         .split(',')

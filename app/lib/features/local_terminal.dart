@@ -338,7 +338,11 @@ class TerminalKeyboardConfig {
     this.voicePreferOffline = true,
     this.voiceAutoRun = false,
     this.voiceEngine = 'system',
+    this.useSystemKeyboard = false,
   });
+
+  /// BCP-47-style private tag for Urdu speech written as Roman Urdu.
+  static const romanUrdu = 'ur-PK-x-roman';
 
   final double fontSize;
 
@@ -354,6 +358,9 @@ class TerminalKeyboardConfig {
 
   /// 'system' (Android speech service) or 'parakeet' (on-device Parakeet TDT).
   final String voiceEngine;
+
+  /// Use the phone's keyboard (IME) instead of the built-in Termux keyboard.
+  final bool useSystemKeyboard;
   final double rowHeight;
   final bool showNumberRow;
   final bool showSubLabels;
@@ -381,6 +388,7 @@ class TerminalKeyboardConfig {
     bool? voicePreferOffline,
     bool? voiceAutoRun,
     String? voiceEngine,
+    bool? useSystemKeyboard,
     double? rowHeight,
     bool? showNumberRow,
     bool? showSubLabels,
@@ -426,6 +434,7 @@ class TerminalKeyboardConfig {
     voicePreferOffline: voicePreferOffline ?? this.voicePreferOffline,
     voiceAutoRun: voiceAutoRun ?? this.voiceAutoRun,
     voiceEngine: voiceEngine ?? this.voiceEngine,
+    useSystemKeyboard: useSystemKeyboard ?? this.useSystemKeyboard,
   );
 
   Map<String, dynamic> toJson() => {
@@ -454,6 +463,7 @@ class TerminalKeyboardConfig {
     'voice_prefer_offline': voicePreferOffline,
     'voice_auto_run': voiceAutoRun,
     'voice_engine': voiceEngine,
+    'use_system_keyboard': useSystemKeyboard,
     'config_version': 2,
   };
 
@@ -511,6 +521,7 @@ class TerminalKeyboardConfig {
       voicePreferOffline: map['voice_prefer_offline'] != false,
       voiceAutoRun: map['voice_auto_run'] == true,
       voiceEngine: map['voice_engine'] == 'parakeet' ? 'parakeet' : 'system',
+      useSystemKeyboard: map['use_system_keyboard'] == true,
     );
   }
 
@@ -620,6 +631,17 @@ class _TerminalWorkspaceCache {
   final List<String> clipboardHistory = [];
 }
 
+/// Voice typing language choices; the key is passed to the recognizer.
+const voiceLanguages = <String, String>{
+  '': 'Device language',
+  'en-US': 'English (US)',
+  'en-PK': 'English (Pakistan)',
+  'ur-PK': 'Urdu (Urdu script)',
+  TerminalKeyboardConfig.romanUrdu: 'Urdu → Roman Urdu',
+};
+
+String voiceLanguageLabel(String code) => voiceLanguages[code] ?? code;
+
 class LocalTerminalScreen extends StatefulWidget {
   const LocalTerminalScreen({
     super.key,
@@ -723,6 +745,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       }
       _syncStatsPolling();
       if (widget.isActive) {
+        unawaited(_loadSavedConfig());
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _ensureTerminalFocus(),
         );
@@ -734,8 +757,19 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     if (!mounted || !widget.isActive || _workspace.sessions.isEmpty) return;
     widget.onSessionChanged?.call(_currentSession.remote?['name'] as String?);
     final node = _currentSession.focusNode;
+    // Never take focus from a text field in a dialog or sheet: that closes
+    // its keyboard and leaves the field unusable.
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null &&
+        primary != node &&
+        primary.context?.findAncestorStateOfType<EditableTextState>() != null) {
+      return;
+    }
     if (!node.hasFocus) {
       node.requestFocus();
+    }
+    if (_config.useSystemKeyboard) {
+      _currentSession.viewKey.currentState?.requestKeyboard();
     }
   }
 
@@ -1422,13 +1456,17 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   /// Opens the dictation panel and types its text into the current session.
   Future<void> openVoiceTyping() async {
+    final roman = _config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
     final result = await VoiceTypingSheet.show(
       context,
       widget.core,
-      language: _config.voiceLanguage,
+      // Roman Urdu: Urdu recognition (the Android service; Parakeet has no
+      // Urdu), then offline transliteration in the panel.
+      language: roman ? 'ur-PK' : _config.voiceLanguage,
       preferOffline: _config.voicePreferOffline,
       autoRun: _config.voiceAutoRun,
-      engine: _config.voiceEngine,
+      engine: roman ? 'system' : _config.voiceEngine,
+      romanUrdu: roman,
     );
     if (result == null || !mounted) return;
     _sendRawText(result.run ? '${result.text}\r' : result.text);
@@ -2378,6 +2416,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     ),
                   ),
                   const Divider(height: 28),
+                  SwitchListTile(
+                    key: const ValueKey('terminal-use-system-keyboard'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Use device keyboard'),
+                    subtitle: const Text(
+                      'Type with your phone keyboard (Gboard, SwiftKey, …) instead of the '
+                      'built-in Termux keyboard. Gestures such as Enter ↑ are built-in only; '
+                      'a mic button keeps voice typing available.',
+                    ),
+                    value: _config.useSystemKeyboard,
+                    onChanged: (v) =>
+                        updateCfg(_config.copyWith(useSystemKeyboard: v)),
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     'Font size presets',
                     style: Theme.of(ctx).textTheme.titleSmall,
@@ -2470,28 +2523,52 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Language'),
-                    subtitle: Text(
-                      _config.voiceLanguage.isEmpty
-                          ? 'Device language'
-                          : _config.voiceLanguage,
-                    ),
-                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    subtitle: Text(voiceLanguageLabel(_config.voiceLanguage)),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
                     onTap: () async {
-                      final edited = await showDialog<String>(
+                      final chosen = await showDialog<String>(
                         context: ctx,
-                        builder: (_) => TextPromptDialog(
-                          title: 'Voice typing language',
-                          label: 'BCP-47 tag such as en-US or ur-PK; empty = device',
-                          initial: _config.voiceLanguage,
-                          action: 'Save',
-                          allowEmpty: true,
+                        builder: (dCtx) => SimpleDialog(
+                          title: const Text('Voice typing language'),
+                          children: [
+                            for (final entry in voiceLanguages.entries)
+                              SimpleDialogOption(
+                                key: ValueKey('voice-language-${entry.key}'),
+                                onPressed: () => Navigator.pop(dCtx, entry.key),
+                                child: Text(entry.value),
+                              ),
+                            SimpleDialogOption(
+                              onPressed: () =>
+                                  Navigator.pop(dCtx, '\u0000custom'),
+                              child: const Text('Other language…'),
+                            ),
+                          ],
                         ),
                       );
-                      if (edited != null) {
-                        await updateCfg(
-                          _config.copyWith(voiceLanguage: edited),
+                      if (chosen == null || !ctx.mounted) return;
+                      var language = chosen;
+                      if (chosen == '\u0000custom') {
+                        final typed = await showDialog<String>(
+                          context: ctx,
+                          builder: (_) => TextPromptDialog(
+                            title: 'Voice typing language',
+                            label: 'BCP-47 tag such as de-DE or ar-SA',
+                            initial:
+                                voiceLanguages.containsKey(
+                                  _config.voiceLanguage,
+                                )
+                                ? ''
+                                : _config.voiceLanguage,
+                            action: 'Save',
+                            allowEmpty: true,
+                          ),
                         );
+                        if (typed == null) return;
+                        language = typed;
                       }
+                      await updateCfg(
+                        _config.copyWith(voiceLanguage: language),
+                      );
                     },
                   ),
                   SwitchListTile(
@@ -2787,7 +2864,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                             height: 1.18,
                           ),
                           autofocus: true,
-                          hardwareKeyboardOnly: _keyboardVisible,
+                          hardwareKeyboardOnly:
+                              _keyboardVisible && !_config.useSystemKeyboard,
                           readOnly: false,
                         ),
                       ),
@@ -2798,7 +2876,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             ),
             if (_clipboardPanelOpen)
               _buildClipboardPanel(palette)
-            else if (_keyboardVisible)
+            else if (_keyboardVisible && !_config.useSystemKeyboard)
               _UnexpectedKeyboardWidget(
                 palette: palette,
                 config: _config,
@@ -2825,7 +2903,39 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
               ),
             ),
           ),
-        if (!_keyboardVisible)
+        if (_config.useSystemKeyboard)
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.small(
+                  key: const ValueKey('terminal-system-voice'),
+                  heroTag: 'terminal-system-voice',
+                  tooltip: 'Voice typing',
+                  backgroundColor: palette.activeKeyColor,
+                  foregroundColor: palette.activeLabelColor,
+                  onPressed: () => unawaited(openVoiceTyping()),
+                  child: const Icon(Icons.mic_none),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  key: const ValueKey('terminal-system-keyboard'),
+                  heroTag: 'terminal-system-keyboard',
+                  tooltip: 'Show keyboard',
+                  backgroundColor: palette.activeKeyColor,
+                  foregroundColor: palette.activeLabelColor,
+                  onPressed: () {
+                    _currentSession.focusNode.requestFocus();
+                    _currentSession.viewKey.currentState?.requestKeyboard();
+                  },
+                  child: const Icon(Icons.keyboard_alt_outlined),
+                ),
+              ],
+            ),
+          )
+        else if (!_keyboardVisible)
           Positioned(
             right: 12,
             bottom: 12,

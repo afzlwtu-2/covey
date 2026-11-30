@@ -106,4 +106,21 @@ void main() {
     );
     expect(insert.onPressed, isNull);
   });
+
+  test('device keyboard and Roman Urdu settings round-trip', () {
+    final defaults = TerminalKeyboardConfig.fromJson(const {});
+    expect(defaults.useSystemKeyboard, isFalse);
+    final cfg = TerminalKeyboardConfig.fromJson({
+      ...defaults.toJson(),
+      'use_system_keyboard': true,
+      'voice_language': TerminalKeyboardConfig.romanUrdu,
+    });
+    expect(cfg.useSystemKeyboard, isTrue);
+    expect(cfg.voiceLanguage, TerminalKeyboardConfig.romanUrdu);
+    final again = TerminalKeyboardConfig.fromJson(cfg.toJson());
+    expect(again.useSystemKeyboard, isTrue);
+    expect(voiceLanguageLabel(again.voiceLanguage), 'Urdu → Roman Urdu');
+    expect(voiceLanguageLabel(''), 'Device language');
+    expect(voiceLanguageLabel('de-DE'), 'de-DE');
+  });
 }

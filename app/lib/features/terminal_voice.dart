@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -24,8 +25,12 @@ class VoiceTypingSheet extends StatefulWidget {
     this.preferOffline = true,
     this.autoRun = false,
     this.engine = 'system',
+    this.romanUrdu = false,
   });
   final CoreBridge core;
+
+  /// Shows Urdu recognition results as Roman Urdu.
+  final bool romanUrdu;
   final String language, engine;
   final bool preferOffline, autoRun;
 
@@ -38,6 +43,7 @@ class VoiceTypingSheet extends StatefulWidget {
     bool preferOffline = true,
     bool autoRun = false,
     String engine = 'system',
+    bool romanUrdu = false,
   }) => showModalBottomSheet<VoiceTypingResult>(
     context: context,
     isScrollControlled: true,
@@ -49,6 +55,7 @@ class VoiceTypingSheet extends StatefulWidget {
         preferOffline: preferOffline,
         autoRun: autoRun,
         engine: engine,
+        romanUrdu: romanUrdu,
       ),
     ),
   );
@@ -124,6 +131,8 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
           'language': widget.language,
           'prefer_offline': widget.preferOffline,
           'engine': widget.engine,
+          // Converted to Roman Urdu on the Android side (RomanUrdu.kt).
+          'roman_urdu': widget.romanUrdu,
         }) as Map,
       );
       if (started['error'] == 'model') {
@@ -505,6 +514,137 @@ class _ParakeetModelTileState extends State<ParakeetModelTile> {
         if (downloading)
           LinearProgressIndicator(
             value: total > 0 ? (bytes / total).clamp(0.0, 1.0) : null,
+          ),
+      ],
+    );
+  }
+}
+
+/// Global Settings: the device-keyboard switch for Termux (stored in the
+/// shared terminal configuration) and the DeviceBridge Voice keyboard for
+/// Urdu → Roman Urdu typing in any app.
+class KeyboardVoiceSettings extends StatefulWidget {
+  const KeyboardVoiceSettings({super.key, required this.core});
+  final CoreBridge core;
+  @override
+  State<KeyboardVoiceSettings> createState() => _KeyboardVoiceSettingsState();
+}
+
+class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings>
+    with WidgetsBindingObserver {
+  Map<String, dynamic> terminal = {};
+  Map<String, dynamic>? voiceKeyboard;
+  String? message;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from Android's keyboard settings: refresh the enabled state.
+    if (state == AppLifecycleState.resumed) unawaited(load());
+  }
+
+  Future<void> load() async {
+    try {
+      final settings = await widget.core.appSettings();
+      final raw =
+          (settings['terminal_keyboard_config'] ??
+                  settings['termux_keyboard_config'])
+              as String?;
+      final status = Platform.isAndroid
+          ? await LocalCore.channel.invokeMapMethod<String, dynamic>(
+              'voiceKeyboardStatus',
+            )
+          : null;
+      if (!mounted) return;
+      setState(() {
+        terminal = raw == null || raw.isEmpty
+            ? {}
+            : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        voiceKeyboard = status;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> setSystemKeyboard(bool value) async {
+    final next = {...terminal, 'use_system_keyboard': value};
+    setState(() => terminal = next);
+    await widget.core.appSettings(
+      update: {'terminal_keyboard_config': jsonEncode(next)},
+    );
+  }
+
+  Future<void> enableVoiceKeyboard() async {
+    try {
+      final status = await LocalCore.channel.invokeMapMethod<String, dynamic>(
+        'voiceKeyboardEnable',
+      );
+      if (mounted) {
+        setState(() {
+          voiceKeyboard = status;
+          message = status?['enabled'] == true
+              ? null
+              : 'Turn on “DeviceBridge Voice” in the list, then come back.';
+        });
+      }
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => message = e.message ?? e.code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = voiceKeyboard?['enabled'] == true;
+    final selected = voiceKeyboard?['selected'] == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('settings-use-system-keyboard'),
+          secondary: const Icon(Icons.keyboard_outlined),
+          title: const Text('Use device keyboard in Termux'),
+          subtitle: const Text(
+            'Type in Termux with your phone keyboard instead of the built-in one.',
+          ),
+          value: terminal['use_system_keyboard'] == true,
+          onChanged: setSystemKeyboard,
+        ),
+        if (Platform.isAndroid)
+          ListTile(
+            key: const ValueKey('settings-voice-keyboard'),
+            leading: const Icon(Icons.record_voice_over_outlined),
+            title: const Text('DeviceBridge Voice keyboard'),
+            subtitle: Text(
+              message ??
+                  (selected
+                      ? 'In use. Speak Urdu to type Roman Urdu in any app.'
+                      : enabled
+                      ? 'Enabled. Switch to it from any keyboard to speak Urdu and type Roman Urdu.'
+                      : 'Speak Urdu, type Roman Urdu in any app (or English). Turn it on once in Android settings.'),
+            ),
+            trailing: enabled
+                ? TextButton(
+                    key: const ValueKey('settings-voice-keyboard-switch'),
+                    onPressed: () =>
+                        LocalCore.channel.invokeMethod('voiceKeyboardPick'),
+                    child: const Text('Switch'),
+                  )
+                : FilledButton(
+                    key: const ValueKey('settings-voice-keyboard-enable'),
+                    onPressed: enableVoiceKeyboard,
+                    child: const Text('Enable'),
+                  ),
           ),
       ],
     );

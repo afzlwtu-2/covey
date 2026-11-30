@@ -8,6 +8,7 @@ import '../core/debug_trace.dart';
 import 'acl_screen.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
+import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
 import 'permission_wizard.dart';
 import 'termux_backup_dialog.dart';
@@ -583,6 +584,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
                   ),
+                  KeyboardVoiceSettings(core: widget.core),
                   ListTile(
                     key: const ValueKey('whats-new'),
                     leading: const Icon(Icons.new_releases_outlined),

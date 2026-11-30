@@ -940,6 +940,54 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Urdu speech → Roman Urdu, everywhere',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Offline conversion', true),
+                    ],
+                    summary:
+                        'Speak Urdu and get Roman Urdu text ("aap kaise hain?"). In Terminal choose Voice '
+                            'typing language → Urdu → Roman Urdu. In any other app switch to the DeviceBridge '
+                            'Voice keyboard (Settings → DeviceBridge Voice keyboard → Enable, then Switch).',
+                    rows: const [
+                      (
+                        'How it works',
+                        'The Android speech service recognizes Urdu (Parakeet has no Urdu), then DeviceBridge '
+                            'converts the Urdu script on the phone: about 270 common words and phrases use their '
+                            'usual chat spellings, other words are spelled phonetically, and English words, '
+                            'commands and digits pass through. Nothing is capitalised, so dictated commands stay '
+                            'lowercase. Rare words can come out differently than you would spell them.',
+                      ),
+                      (
+                        'Voice keyboard',
+                        'Listens as soon as it opens and types each phrase with a trailing space. Buttons: '
+                            'Urdu → Roman / English mode, Speak or Done, ⌫, ↵ (runs the field action or a new '
+                            'line) and ⌨ Keyboard to return to your usual keyboard. It runs in its own small '
+                            'process and only listens while it is on screen.',
+                      ),
+                      (
+                        'Needs',
+                        'The microphone permission and a speech service with Urdu, such as Speech Services by '
+                            'Google. For offline Urdu, download Urdu under Android Settings → Speech or Languages; '
+                            'otherwise recognition needs a connection.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard: Enable opens Android\'s keyboard list, where you turn on DeviceBridge Voice once '
+                            'and accept Android\'s keyboard warning. Shizuku and Root: Enable runs ime enable '
+                            'directly with no settings screen. Switching keyboards always uses Android\'s picker, and '
+                            'recognition speed, accuracy and battery use are the same in every tier.',
+                      ),
+                      (
+                        'Device keyboard in Termux',
+                        'Settings → Use device keyboard in Termux (also in Termux & Keyboard Settings) types with '
+                            'Gboard, SwiftKey or DeviceBridge Voice instead of the built-in keyboard; mic and keyboard '
+                            'buttons stay on screen. Built-in gestures such as Enter ↑ need the built-in keyboard.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Terminal setup and backups',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary: 'The built-in Terminal uses DeviceBridge’s app-private Home. It can be set up from Terminal or Networks and does not require the standalone Termux app.',

@@ -2206,10 +2206,8 @@ class _DeviceDetailState extends State<DeviceDetail>
         ),
       ),
     );
-    hostCtrl.dispose();
-    userCtrl.dispose();
-    passCtrl.dispose();
-    keyCtrl.dispose();
+    // Not disposed: the closed dialog's TextFields still use these during its
+    // exit animation, and nothing else holds them, so they are collected.
     return ok;
   }
 

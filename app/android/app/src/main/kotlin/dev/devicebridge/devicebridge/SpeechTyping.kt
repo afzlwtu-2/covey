@@ -45,7 +45,11 @@ internal class SpeechTyping(private val activity: Activity) {
     )
 
     /** Must run on the main thread, as SpeechRecognizer requires. */
-    fun start(language: String?, preferOffline: Boolean, engine: String = "system"): Map<String, Any?> {
+    /** Whether recognized Urdu is converted to Roman Urdu before Dart sees it. */
+    private var romanUrdu = false
+
+    fun start(language: String?, preferOffline: Boolean, engine: String = "system", roman: Boolean = false): Map<String, Any?> {
+        romanUrdu = roman
         if (engine == "parakeet") {
             stop(cancel = true)
             if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -97,11 +101,11 @@ internal class SpeechTyping(private val activity: Activity) {
                 release()
             }
             override fun onResults(results: Bundle?) {
-                emit("type" to "final", "text" to best(results))
+                emit("type" to "final", "text" to shown(best(results)))
                 release()
             }
             override fun onPartialResults(partialResults: Bundle?) =
-                emit("type" to "partial", "text" to best(partialResults))
+                emit("type" to "partial", "text" to shown(best(partialResults)))
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -154,6 +158,8 @@ internal class SpeechTyping(private val activity: Activity) {
     companion object {
         private const val ON_DEVICE_READY_MS = 3_500L
     }
+
+    private fun shown(text: String) = if (romanUrdu) RomanUrdu.convert(text) else text
 
     private fun best(bundle: Bundle?): String =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()

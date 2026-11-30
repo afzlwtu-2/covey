@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-11-30T18:22:34Z — Urdu speech to Roman Urdu, DeviceBridge Voice keyboard, device keyboard in Termux, dialog text-field fix.**
+
+- **Roman Urdu.** `RomanUrdu.kt` converts Urdu script offline: about 270 dictionary words and phrases with chat spellings, phonetic rules for other words, and pass-through for Latin text and digits. JUnit `RomanUrduTest` passed 2/2, for example 'آپ کیسے ہیں؟' → 'aap kaise hain?'. Terminal voice language "Urdu → Roman Urdu" (`ur-PK-x-roman`) uses the Android service with `ur-PK` and converts partial and final results natively. Real Urdu recognition quality is **unverified**; it needs a physical phone with an Urdu speech service.
+- **DeviceBridge Voice keyboard** (`VoiceInputService`, `:voice` process). On Waydroid, Android listed it, and `ime enable`/`ime set` worked. It bound and showed in the Settings search field, started the recognizer and reported that no Urdu was available, which is correct because Waydroid's speech service has none. Global Settings has Enable (Root/Shizuku run `ime enable`; Standard opens Android's keyboard list) and Switch (the IME picker).
+- **Device keyboard in Termux.** `use_system_keyboard` is in the terminal config, toggled from global Settings or Termux settings. It hides the built-in keyboard and adds mic and keyboard buttons. The terminal reloads its config when it is shown. `_ensureTerminalFocus` no longer takes focus from an open text field.
+- **Dialog fix.** Dialog-owned text controllers (new vault, ACL, SSH host) were disposed while the dialog animated closed, which threw "dirty widget in the wrong build scope" and "Duplicate GlobalKeys" on Waydroid. They are now left to GC.
+- **Open.** On Waydroid the FlutterView never takes native focus, so no Flutter text field shows any IME, before or after these changes. The user's report of text fields with no keyboard on the phone still needs the screens named and a physical retest.
+
 **2026-11-30T17:27:29Z — Terminal voice typing, font presets and update-safe adapter path.**
 
 - **Voice typing.** Enter ↑ opens a dictation panel. The Android SpeechRecognizer prefers on-device recognition, and the result is editable before Insert or Insert & Run. On Waydroid, the flick opened the panel and requested RECORD_AUDIO. The advertised on-device service failed to bind without reporting an error, so the engine now falls back to the regular service after 3.5 s and the panel has watchdogs. The fallback then reported "The microphone could not be read", which is correct for headless Waydroid. Actual recognition quality is **unverified** and needs a physical phone with a microphone.
