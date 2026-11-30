@@ -940,6 +940,64 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Remote desktop (see and control screens)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Only screen changes are sent', true),
+                    ],
+                    summary:
+                        'Open Devices → a device → Remote desktop to see and control a Linux (Wayland) '
+                            'desktop or an Android phone. Choose Touch, Mouse (trackpad) or View only, plus '
+                            'resolution, frame rate and a quality cap. A device can only see this screen after '
+                            'you allow it: Devices → device → Remote desktop access (Off, View or Control), or an '
+                            'ACL rule for desktop:view or desktop:control.',
+                    rows: const [
+                      (
+                        'Protocol',
+                        'db-rd/1 over the paired, mutually authenticated TLS 1.3 connection (LAN, WireGuard or '
+                            'Tailscale, whichever the device uses). Hardware H.264 in low-latency mode: no '
+                            'B-frames, VBR with your cap as the ceiling, keyframes only on request. Frames are '
+                            'sent only when the screen changes, plus a 1 s keepalive, so a still screen costs '
+                            'almost nothing. If the network falls behind, stale frames are dropped and the '
+                            'stream resumes at a fresh keyframe, and the bitrate adapts from viewer feedback.',
+                      ),
+                      (
+                        'Linux host',
+                        'xdg-desktop-portal ScreenCast + RemoteDesktop with PipeWire and VA-API encoding '
+                            '(x264 or OpenH264 otherwise). The first session shows your desktop\'s approval '
+                            'dialog; later ones start without asking until you revoke it. Needs GStreamer with '
+                            'the PipeWire plugin.',
+                      ),
+                      (
+                        'Android host · Standard',
+                        'Settings → Share this phone\'s screen. Each session asks for permission on the '
+                            'phone (Android rule). Control needs the "DeviceBridge remote control" accessibility '
+                            'service: taps and swipes are replayed as gestures when the finger lifts, plus Back, '
+                            'Home, Recents and text into the focused field. Without it the phone is view-only.',
+                      ),
+                      (
+                        'Android host · Shizuku',
+                        'Sessions start without a prompt (PROJECT_MEDIA is pre-allowed), and an InputManager '
+                            'helper running as shell injects real-time multi-touch, mouse, wheel, keys and text, '
+                            'so dragging and pinching follow your finger live instead of after it lifts.',
+                      ),
+                      (
+                        'Android host · Root',
+                        'Same as Shizuku, with the helper running as root. Capture speed, data use and battery '
+                            'are the same in every tier because all of them use the same hardware encoder; Root '
+                            'and Shizuku only add prompt-free start and live input.',
+                      ),
+                      (
+                        'Viewers',
+                        'Android decodes with MediaCodec straight into the screen; Linux decodes with VA-API '
+                            'into shared memory shown by the app. Video never passes through the Dart UI. The '
+                            'top bar shows frame rate, data rate and round-trip time; Ctrl, Alt, Shift and Super '
+                            'stay pressed for the next key.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Urdu speech → Roman Urdu, everywhere',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

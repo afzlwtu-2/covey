@@ -1,0 +1,51 @@
+# Remote desktop (db-rd/1)
+
+DeviceBridge can show and control a paired device's screen: Linux (Wayland) desktops and Android phones, viewed from the Android or Linux app.
+
+## Transport and security
+
+- A viewer upgrades `POST /v1/desktop` on the paired mTLS (TLS 1.3) agent connection (header `Upgrade: devicebridge-desktop`), using whatever route the device already uses: LAN, WireGuard or Tailscale. Nothing listens separately and no relay is involved.
+- Access: `storage.DesktopAccess` returns `none`, `view` or `control`. With the ACL on, the rules decide (`desktop:view`, `desktop:control`, umbrella `desktop`; accepting control includes view). With the ACL off, only the owner's per-device grant counts (`bridge-cli desktop-access PEER LEVEL`, or Devices → device → Remote desktop access). It is never allowed just because the ACL is off.
+- The host rechecks access every second and ends the session if the level drops. Only one session runs at a time. A host without a working input path reports view-only.
+
+## Protocol
+
+Frames are a 1-byte type and a 4-byte big-endian length, then the payload. Hello, Config, Feedback and Bye are JSON; Video and Input are binary (`internal/remotedesk/protocol.go`, `input.go`).
+
+1. Viewer → Hello `{version: "db-rd/1", codecs: ["h264"]}`, then Config `{width, height, fps, max_kbps, input_mode}`.
+2. Host → Hello (screen size, backend, control, inputs), then the effective Config (encoder and starting kbps).
+3. Host → Video: flags (bit 0 keyframe), a 64-bit PTS in µs, then an Annex-B access unit. The stream starts with a keyframe that includes SPS/PPS.
+4. Viewer → Input. Pointer and touch positions are normalized to 0..65535. Keys are Linux evdev codes. The rest are text, wheel, relative motion and global actions.
+5. Viewer → Feedback about twice a second (bytes received, decode latency). It may also ask for a Keyframe, and Ping/Pong measures RTT.
+
+Latency and data:
+- Encoders run low-latency: no B-frames, VBR with the viewer's cap as the ceiling, and keyframes only on request.
+- Capture produces frames only on screen damage (PipeWire; MediaProjection repeats the last frame after 1 s).
+- The host keeps at most 3 frames queued. If the network falls behind, it drops queued delta frames, forces a keyframe and cuts the bitrate by 30% (AIMD: +15% after 2 s stable).
+- Measured on a moving 720p60 test pattern: CBR 4.8 Mbps against VBR 211 kbps (laptop, VA-API). On Waydroid, the phone viewer showed 259 kbps at 60 fps.
+
+## Hosts (versioned backend registry)
+
+| Backend | Capture | Input | Consent |
+| --- | --- | --- | --- |
+| `wayland-portal-v1` | xdg-desktop-portal ScreenCast → PipeWire → GStreamer (`vapostproc` + `vah264lpenc`/`vah264enc`, else x264/OpenH264), loaded at runtime with purego | RemoteDesktop portal (pointer, keys, touch; ASCII text through US key codes) | Desktop dialog once; restore token kept in `<state>/remote-desktop/portal-restore-token` |
+| `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the DeviceBridge remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
+| `test-pattern-v1` | GStreamer `videotestsrc`, on request only (`DEVICEBRIDGE_DESKTOP_BACKEND` or a request header) | none | none |
+
+## Viewers
+
+- `bridge-cli desktop attach PEER` runs the viewer side of the protocol. Android (`DesktopViewer.kt`) gets framed video on stdout and decodes it with MediaCodec into a Flutter texture. Linux uses `--render shm:PATH`: the CLI decodes with VA-API through GStreamer into a double-buffered RGBA file, and the runner's pixel-buffer texture maps it. Dart only relays status and input lines.
+- `bridge-cli desktop view PEER` is a GStreamer test viewer; `desktop backends` lists the local capture backends.
+
+## Evidence (2026-11-30)
+
+- Go: protocol, session, drop/keyframe, AIMD, malformed-input and version tests. The mTLS end-to-end, attach and shared-memory render tests pass with `-race` against the real VA-API encoder.
+- Waydroid phone viewer → laptop test host over the LAN: 60 fps.
+- Linux app (headless Xvfb) → loopback host: 60 fps, 263 kbps, 3 ms RTT. Closing it removes the process and shared memory.
+- Waydroid phone host (Standard) → laptop CLI: consent dialog, OMX.google.h264.encoder 1280×720, and a decoded frame showing the phone screen. A remote tap through the accessibility service pressed a button (an earlier tap sent at session start had no effect; the cause is not yet known).
+
+## Open gates
+
+- Real Wayland portal capture on a COSMIC session: the first approval dialog, live input and restore-token reuse.
+- Physical phones: hardware encoder low-latency keys, Root/Shizuku InputServer injection, rotation (the encoder keeps the size the session started with) and battery use.
+- Clipboard sync, audio, multiple monitors and HEVC/AV1 negotiation are not implemented.

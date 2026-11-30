@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.12
+
+- Remote desktop: see and control Linux (Wayland) desktops and Android phones from the app, in touch, trackpad-mouse or view-only mode, with resolution, frame rate and quality choices. Only screen changes are sent and quality adapts to the network, so a still screen uses almost no data.
+- Share this phone's screen: allowed devices can watch it, and control it with Shizuku or Root (live touch and keys) or with the new DeviceBridge remote control accessibility service.
+- Per-device remote desktop access (Off, View or Control) and new desktop:view and desktop:control access rules. Remote desktop is never allowed just because access rules are off.
+- Access rules: rules with more than ten unnamed entries no longer clash, rules cannot name a missing group, and a group in use cannot be deleted.
+- Desktop: a side navigation rail on wide windows, and the remote desktop viewer inside the app.
+
 ## 1.0.11
 
 - Parakeet on-device AI for Terminal voice typing: choose NVIDIA Parakeet TDT 0.6B v3 in Termux & Keyboard Settings. It runs fully offline after a one-time 586 MiB download (verified before use) and recognizes 25 European languages automatically.
