@@ -490,6 +490,12 @@ func run() error {
 		return detachedTerminalCommand(*state, a[1:])
 	}
 
+	if a[0] == "app-backup" {
+		// Runs before the store opens, so a restore never replaces a
+		// database this process holds.
+		return appBackupCommand(*state, a)
+	}
+
 	s, err := storage.Open(*state)
 	if err != nil {
 		return err

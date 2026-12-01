@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import 'acl_screen.dart';
+import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
 import 'remote_desktop.dart';
@@ -620,6 +621,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                       );
                       if (mounted) setState(() => notice = message);
                     }),
+                  ),
+                  ListTile(
+                    key: const ValueKey('app-data-backup'),
+                    leading: const Icon(Icons.backup_outlined),
+                    title: const Text('Back up Covey data'),
+                    subtitle: const Text(
+                      'Encrypted file with identity, pairings, settings, vaults and network state',
+                    ),
+                    onTap: () => backUpAppData(context, widget.core),
+                  ),
+                  ListTile(
+                    key: const ValueKey('app-data-restore'),
+                    leading: const Icon(Icons.settings_backup_restore),
+                    title: const Text('Restore Covey data'),
+                    subtitle: const Text(
+                      'After a reinstall or a new package: keeps every pairing',
+                    ),
+                    onTap: () => restoreAppData(context, widget.core),
                   ),
                   if (Platform.isAndroid)
                     ListTile(

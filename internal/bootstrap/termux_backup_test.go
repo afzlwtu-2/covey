@@ -223,3 +223,46 @@ func TestTermuxBackupExcludesCachesAndAlwaysPreservesDotEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
+	testRoot := t.TempDir()
+	oldApp := filepath.Join(testRoot, "data", "user", "0", "dev.devicebridge.devicebridge")
+	newApp := filepath.Join(testRoot, "data", "user", "0", "com.afzaltahir.covey")
+	sourceState := filepath.Join(oldApp, "files", "devicebridge")
+	targetState := filepath.Join(newApp, "files", "devicebridge")
+	source := termuxBackupHome(sourceState)
+	put := func(path, value string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join(source, ".bashrc"), "export PATH="+oldApp+"/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/dev.devicebridge.devicebridge/files/x\n")
+	binary := "\x00ELF " + oldApp + "/files/terminal/files/usr/lib"
+	put(filepath.Join(source, "bin", "tool"), binary)
+	if err := os.Symlink(oldApp+"/files/devicebridge/downloads", filepath.Join(source, "downloads")); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if _, err := WriteTermuxBackup(sourceState, &archive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreTermuxBackup(targetState, &archive); err != nil {
+		t.Fatal(err)
+	}
+	target := termuxBackupHome(targetState)
+	rc, _ := os.ReadFile(filepath.Join(target, ".bashrc"))
+	want := "export PATH=" + newApp + "/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/com.afzaltahir.covey/files/x\n"
+	if string(rc) != want {
+		t.Fatalf(".bashrc not rewritten:\n%s", rc)
+	}
+	if got, _ := os.ReadFile(filepath.Join(target, "bin", "tool")); string(got) != binary {
+		t.Fatal("binary files must not be modified")
+	}
+	if link, _ := os.Readlink(filepath.Join(target, "downloads")); link != newApp+"/files/devicebridge/downloads" {
+		t.Fatalf("link into the old app folder: %s", link)
+	}
+}

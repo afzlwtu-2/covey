@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.14
+
+- New package name: Covey is now `com.afzaltahir.covey`. Android installs it as a new app, next to the old DeviceBridge. Move with Settings → Back up Covey data in the old app, uninstall it, install Covey, then Restore Covey data: identity, pairings, settings, vaults and network state come back, so paired devices keep working.
+- Back up Covey data: one encrypted file (scrypt + AES-256-GCM, XXH64-verified) with identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync setup and Tailscale/WireGuard state. Restore checks the passphrase and the whole file before changing anything and keeps the replaced data aside.
+- Termux Home restore now also updates old app paths inside shell configs and scripts, not only links, so a Home backed up in the old app works in the new one.
+- The HTTP/FTP server stops completely when nothing is shared: no listener, timer or status updates until you share something again.
+- Matte is the theme on first start.
+
 ## 1.0.13
 
 - DeviceBridge is now **Covey**, with a new icon: a small flock rising across a gold sun. Pairings, settings and updates carry over unchanged.

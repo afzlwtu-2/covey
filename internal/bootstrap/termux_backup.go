@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"devicebridge/internal/appbackup"
 	"devicebridge/internal/platform"
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
@@ -100,6 +101,11 @@ type TermuxBackupEntry struct {
 }
 
 var termuxPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+
+// appRootOfHome returns the app data folder for <app>/files/terminal/files/home.
+func appRootOfHome(home string) string {
+	return filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(home)))))
+}
 
 func termuxBackupHome(state string) string {
 	return filepath.Join(filepath.Dir(filepath.Clean(state)), "terminal", "files", "home")
@@ -708,6 +714,14 @@ func RestoreTermuxBackup(state string, input io.Reader) (TermuxBackupInfo, error
 			oldRoot := filepath.Dir(backup.Home)
 			if target == oldRoot || strings.HasPrefix(target, oldRoot+"/") {
 				target = parent + strings.TrimPrefix(target, oldRoot)
+			} else if oldApp, newApp := appRootOfHome(backup.Home), appRootOfHome(home); oldApp != newApp {
+				// Links elsewhere into the old app folder follow it too.
+				for _, p := range appbackup.AndroidRootPairs(oldApp, newApp) {
+					if strings.HasPrefix(target, p[0]) {
+						target = p[1] + strings.TrimPrefix(target, p[0])
+						break
+					}
+				}
 			}
 			links = append(links, symlink{name, target})
 		default:
@@ -719,6 +733,14 @@ func RestoreTermuxBackup(state string, input io.Reader) (TermuxBackupInfo, error
 	}
 	if n, err := io.Copy(io.Discard, compressed); n != 0 || err != nil {
 		return backup, errors.New("invalid Termux backup trailer")
+	}
+	// A backup from another install (a reinstall under a new package name)
+	// has the old app folder inside shell configs, scripts and tool settings.
+	// Symbolic links are remapped above; rewrite text files the same way.
+	if oldApp, newApp := appRootOfHome(backup.Home), appRootOfHome(home); oldApp != newApp {
+		if _, err := appbackup.RewriteTextFiles(stage, appbackup.AndroidRootPairs(oldApp, newApp)); err != nil {
+			return backup, err
+		}
 	}
 	for _, link := range links {
 		if err := root.Symlink(link.target, link.name); err != nil {

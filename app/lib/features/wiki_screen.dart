@@ -802,7 +802,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'app-updates',
-                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification',
+                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification backup restore reinstall package move phone',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -858,6 +858,43 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Tiers',
                         'Root installs a pulled APK without the installer screen. Shizuku and Standard use Android’s '
                             'installer (one confirmation). Download speed and battery use are the same in all modes.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Backing up and moving Covey',
+                    badges: const [('Standard · Shizuku · Root', false), ('Encrypted', true)],
+                    summary:
+                        'Settings → Back up Covey data saves one encrypted file; Restore Covey data brings it back '
+                        'after a reinstall, a new phone, or the move to the com.afzaltahir.covey package.',
+                    rows: const [
+                      (
+                        'What it holds',
+                        'This device’s identity and pairings, access rules, SSH logins, settings, theme, the vault list '
+                            'and password vaults, HTTP/FTP shares, sync setup, and app Tailscale/WireGuard state. '
+                            'Optionally received files (downloads, Quick Share inbox, Recycle Bin). Termux Home has its own '
+                            'backup (Termux settings); vaults in shared storage stay where they are.',
+                      ),
+                      (
+                        'Safety',
+                        'scrypt and AES-256-GCM in authenticated 1 MiB chunks; a wrong passphrase, a damaged or a '
+                            'truncated file is refused before anything changes. The saved file is read back and checked '
+                            'with XXH64. Restore verifies everything in a staging folder, stops the agent, Tailscale and '
+                            'WireGuard, keeps the replaced data in a .pre-restore folder, then restarts Covey.',
+                      ),
+                      (
+                        'New package or reinstall',
+                        'Paths inside the old app folder (for example /data/user/0/dev.devicebridge.devicebridge) are '
+                            'rewritten to the new one in settings, the database, and Termux Home text files and links. '
+                            'A backup from another device asks first: restoring it gives this device that identity, so '
+                            'retire the old device. Root and Shizuku grants, the Voice keyboard, accessibility, battery '
+                            'exemption and folder access granted through Android’s picker must be granted again.',
+                      ),
+                      (
+                        'Recommended order',
+                        '1. Back up Covey data and Termux Home in the old app. 2. Uninstall it. 3. Install the new app '
+                            'and open it once. 4. Restore Covey data (Covey restarts). 5. Restore Termux Home from Termux settings.',
                       ),
                     ],
                   ),
