@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-01T08:24:00Z — Covey 1.0.13: password vaults, short share links, visible shares, APK sharing, staying online, device versions and upgrades, rename and icon.**
+
+- **Verified (Go).** `internal/vault` store tests (unknown password writes nothing; materialize then reopen; password change renames the folder and drops the old masterkey backup; destroy checks keys). `internal/publicshare` short-code routing, case folding, per-peer guessing limit that ignores non-code probes, alias-named files. `internal/server` update package (XXH64 header, refused without a package) and offers (older refused, one per peer). `scripts/check.sh` passed (vet, race tests).
+- **Verified (Waydroid, Standard tier).** BackgroundService ran in the foreground; after the task was removed from Recents the app process, the same agent PID and the :8731 listener stayed. "Open with password" opened an empty vault with no `password-vaults` folder on disk; adding a folder created one hashed vault folder; reopening with the same password showed it. Share this app gave `192.168.233.6:8780/<6-char code>`; the laptop downloaded `Covey-…`/`DeviceBridge-…` alias APK through the short link and its XXH64 matched the installed APK; Stop closed the HTTP listener.
+- **Verified (Flutter/Android build).** Analyzer clean, 92/92 tests, offline `:app:processDebugResources :app:compileDebugKotlin`; the new adaptive and themed icon layers were rendered from the compiled vector XML.
+- **Not yet verified.** Phone-to-phone APK pull and install and update offers on real devices; the SSH agent upgrade shortcut against a real Linux peer; OEM background killing on the physical phone; Root/Shizuku paths for these features (they use the same code as Standard except the silent Root APK install).
+- **Rename.** User-visible name is Covey. Package ID, CLI and agent names, state directories and release asset names are unchanged so installs keep updating.
+
 **2026-12-01T03:35:23Z — Linux root screen capture (`linux-kms-v1`), phone host rotation, input mapping and wheel fixes.** Root capture (KMS dma-buf through a sudo helper, GL import, VA-API) was verified live on this laptop and end to end over mTLS. Phone rotation and taps were verified on Waydroid. Details are in `docs/REMOTE_DESKTOP.md`.
 
 **2026-11-30T20:08:53Z — Remote desktop (Wayland and Android hosts, Android and Linux viewers), ACL desktop levels, Linux desktop layout.** Details and evidence are in `docs/REMOTE_DESKTOP.md`.
