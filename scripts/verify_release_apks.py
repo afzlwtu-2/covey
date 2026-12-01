@@ -7,7 +7,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-PACKAGE_ID = "dev.devicebridge.devicebridge"
+PACKAGE_ID = "com.afzaltahir.covey"
 # Public signing certificate from the v1.0.0 GitHub release, used by Android to
 # accept in-place upgrades. Artifact content hashes use XXH64 separately.
 RELEASE_SIGNER = "4791cf75e0a6ecc94b068f479cb342b35be458d0192752a52d569082aa42c3c9"

@@ -15,7 +15,7 @@ import android_ui_e2e as ui
 run = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 folder = 'DeviceBridge-Test-' + run
 temp = ui.PHONE_RUN + '/devicebridge-saf-test.xml'
-guard = "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *com.google.android.documentsui/*|*com.android.documentsui/*|*dev.devicebridge.devicebridge/*) ;; *) exit 41;; esac; "
+guard = "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *com.google.android.documentsui/*|*com.android.documentsui/*|*com.afzaltahir.covey/*) ;; *) exit 41;; esac; "
 
 
 def dump():

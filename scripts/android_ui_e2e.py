@@ -17,7 +17,7 @@ import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = 'dev.devicebridge.devicebridge'
+PACKAGE = 'com.afzaltahir.covey'
 SSH = ['ssh', '-p', '8022', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'afzl@10.100.102.33']
 PHONE_RUN = '/data/data/com.termux/files/usr/tmp/devicebridge-build.IZZx3Jme/out'
 
@@ -32,7 +32,7 @@ def remote(command, privileged=False, timeout=20):
 
 
 def focus_guard():
-    return "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *dev.devicebridge.devicebridge/*) ;; *) exit 41;; esac; "
+    return "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *com.afzaltahir.covey/*) ;; *) exit 41;; esac; "
 
 
 def dump():
