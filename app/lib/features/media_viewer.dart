@@ -46,7 +46,7 @@ String humanBytes(int n) {
   return '${v.toStringAsFixed(v >= 100 ? 0 : 1)} ${units[i]}';
 }
 
-/// Builds token-protected loopback URLs served by `bridge-cli media-serve`.
+/// Builds token-protected loopback URLs served by `covey-core media-serve`.
 /// Vault files stream with HTTP ranges and decrypt only the chunks read.
 class MediaUrls {
   MediaUrls(this.core);

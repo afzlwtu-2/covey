@@ -11,6 +11,7 @@ import (
 	"devicebridge/internal/discovery"
 	"devicebridge/internal/linkctl"
 	"devicebridge/internal/platform"
+	"devicebridge/internal/remotedesk"
 	"devicebridge/internal/server"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/tailnetipc"
@@ -263,7 +264,7 @@ func run() error {
 	a := flag.Args()
 	if len(a) > 0 && a[0] == "version" {
 		return output(map[string]any{
-			"name":     "bridge-cli",
+			"name":     "covey-core",
 			"version":  protocol.GoCoreVersion,
 			"go":       runtime.Version(),
 			"os":       runtime.GOOS,
@@ -272,7 +273,7 @@ func run() error {
 		})
 	}
 	if *state == "" || len(a) == 0 {
-		return errors.New("usage: bridge-cli --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")
+		return errors.New("usage: covey-core --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")
 	}
 	if a[0] == "checksum" {
 		if len(a) != 2 {
@@ -495,6 +496,9 @@ func run() error {
 	}
 	if a[0] == "tray" {
 		return trayCommand(*state, a[1:])
+	}
+	if a[0] == "linux-integrate" {
+		return linuxIntegrateCommand(*state, a[1:])
 	}
 
 	if a[0] == "app-backup" {
@@ -2157,6 +2161,24 @@ func tailnetHostMatches(st tailnetipc.Response, target string) bool {
 }
 
 func main() {
+	// Privileged helpers (started by the agent itself through sudo) run
+	// before flag parsing and never start the agent.
+	if handled, err := remotedesk.HelperMain(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "agent" {
+		agentMain(os.Args[2:])
+		return
+	}
+	// Installs from before the rename start the agent as bridge-agent.
+	if base := filepath.Base(os.Args[0]); strings.HasPrefix(base, "bridge-agent") || strings.HasPrefix(base, "libbridge_agent") {
+		agentMain(os.Args[1:])
+		return
+	}
 	if err := run(); err != nil {
 		_ = json.NewEncoder(os.Stderr).Encode(protocol.Error{Code: "command_failed", Message: err.Error()})
 		os.Exit(1)

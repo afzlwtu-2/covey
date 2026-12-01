@@ -123,7 +123,7 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 | Layer | Technology | Responsibility |
 | --- | --- | --- |
-| **Core & Agent** | Go (`cmd/bridge-cli`, `cmd/bridge-agent`) | Ed25519 identity, TLS 1.3 mTLS, SQLite WAL state, scoped `os.Root` filesystem, streaming tar/XXH64 transfers, mDNS, ACLs, SSH server |
+| **Core & Agent** | Go (`cmd/covey-core`; `covey-core agent` runs the agent) | Ed25519 identity, TLS 1.3 mTLS, SQLite WAL state, scoped `os.Root` filesystem, streaming tar/XXH64 transfers, mDNS, ACLs, SSH server |
 | **Sidecars** | Go (`spikes/tsnet`, `spikes/wireguard`, Syncthing v2.1.7) | App-private Tailscale (`tsnet`) + SOCKS5, userspace/kernel WireGuard, supervised external folder sync |
 | **App UI** | Flutter / Dart (`app/`) | Shared Android & Linux presentation (`Home`, `Devices`, `Share`, `Files`, `Terminal`, `Networks`, `ACL & Groups`, `Wiki`) |
 | **Platform Adapters** | Kotlin (`app/android/...`) & C (`libdb_termux_adapt.so`) | Android ConnectivityManager/NSD, SAF, Foreground services, Wi-Fi Direct/Hotspot, Shizuku/Root tiers, Termux `LD_PRELOAD` |
@@ -194,16 +194,16 @@ flutter build apk --release --split-per-abi
 
 ```bash
 # Initialize state, export a directory, and start the agent on your LAN interface
-artifacts/linux/bridge-cli --state .work/my-laptop init 'My laptop'
-artifacts/linux/bridge-cli --state .work/my-laptop export shared /absolute/approved/directory
-artifacts/linux/bridge-agent --state .work/my-laptop --interface wlan0 --lan-cidr 192.168.1.50/24
+artifacts/linux/covey-core --state .work/my-laptop init 'My laptop'
+artifacts/linux/covey-core --state .work/my-laptop export shared /absolute/approved/directory
+artifacts/linux/covey-core agent --state .work/my-laptop --interface wlan0 --lan-cidr 192.168.1.50/24
 
 # Generate a 5-minute single-use pairing invitation
-artifacts/linux/bridge-cli --state .work/my-laptop invite
+artifacts/linux/covey-core --state .work/my-laptop invite
 
 # After pairing from the Android app, inspect peers and grant scoped read access
-artifacts/linux/bridge-cli --state .work/my-laptop peers
-artifacts/linux/bridge-cli --state .work/my-laptop approve FULL_PHONE_DEVICE_ID shared 24h 10737418240
+artifacts/linux/covey-core --state .work/my-laptop peers
+artifacts/linux/covey-core --state .work/my-laptop approve FULL_PHONE_DEVICE_ID shared 24h 10737418240
 ```
 
 ---

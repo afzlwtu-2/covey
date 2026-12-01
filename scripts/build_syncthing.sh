@@ -27,12 +27,12 @@ go run ./script/genassets.go gui > lib/api/auto/gui.files.go
 # and no root or system modifications. Keep dependencies outside our go.mod.
 engine_flags="-s -w -checklinkname=0 -X github.com/syncthing/syncthing/lib/build.Version=v$version"
 if [[ "$target" != android ]]; then
-  CGO_ENABLED=1 go build -trimpath -tags noupgrade -ldflags="$engine_flags" -o "$project_root/artifacts/linux/bridge-sync" ./cmd/syncthing
+  CGO_ENABLED=1 go build -trimpath -tags noupgrade -ldflags="$engine_flags" -o "$project_root/artifacts/linux/covey-sync" ./cmd/syncthing
 fi
 if [[ "$target" == linux ]]; then exit 0; fi
-GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -tags noupgrade -ldflags="$engine_flags -extldflags=-Wl,-z,max-page-size=16384" -o "$project_root/$android_output/libbridge_sync.so" ./cmd/syncthing
+GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -trimpath -buildmode=pie -tags noupgrade -ldflags="$engine_flags -extldflags=-Wl,-z,max-page-size=16384" -o "$project_root/$android_output/libcovey_sync.so" ./cmd/syncthing
 cd "$project_root"
-cp "$android_output/libbridge_sync.so" "$android_jni/libbridge_sync.so"
-gzip -9 -n -c "$android_output/libbridge_sync.so" > "app/assets/bin/android-$android_arch-libbridge_sync.gzbin"
+cp "$android_output/libcovey_sync.so" "$android_jni/libcovey_sync.so"
+gzip -9 -n -c "$android_output/libcovey_sync.so" > "app/assets/bin/android-$android_arch-libcovey_sync.gzbin"
 cp "$cache/syncthing-$version/LICENSE" docs/licenses/syncthing-v2.1.7.txt
-xxhsum -H1 "$android_output/libbridge_sync.so"
+xxhsum -H1 "$android_output/libcovey_sync.so"

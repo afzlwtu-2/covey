@@ -34,7 +34,7 @@ const (
 	updateNotesLimit    = 512 << 10
 	updateBundleLimit   = 512 << 20
 	updateUnpackLimit   = 1 << 30
-	updateBundleRoot    = "devicebridge"
+	updateBundleRoot    = "covey" // archive folder and app executable
 )
 
 var (
@@ -457,13 +457,13 @@ func swapBundle(dir, staged string) error {
 	return nil
 }
 
-// refreshAgentBinaries replaces STATE/bin/bridge-agent and bridge-cli, where
+// refreshAgentBinaries replaces STATE/bin/covey-core, where
 // the Linux agent service runs from, with the new bundle's copies and
 // restarts the service if it is running.
 func refreshAgentBinaries(state, bundle string) ([]string, error) {
 	bin := filepath.Join(state, "bin")
 	var updated []string
-	for _, name := range []string{"bridge-agent", "bridge-cli"} {
+	for _, name := range []string{"covey-core"} {
 		dest := filepath.Join(bin, name)
 		if _, err := os.Stat(dest); err != nil {
 			continue

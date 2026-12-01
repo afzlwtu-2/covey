@@ -84,8 +84,8 @@ internal class ResourceUsage {
                 val exe = runCatching { Os.readlink("/proc/$owner/exe") }.getOrDefault("")
                 val cwd = runCatching { Os.readlink("/proc/$owner/cwd") }.getOrDefault("")
                 val group = when {
-                    owner == pid || name.startsWith("bridge-agent") || name.startsWith("agent_") ||
-                        exe.substringAfterLast('/') == "libbridge_agent.so" -> "app"
+                    owner == pid || name.startsWith("libcovey_core") || name.startsWith("agent_") ||
+                        exe.substringAfterLast('/') == "libcovey_core.so" -> "app"
                     exe.startsWith(termuxPath) || cwd.startsWith(termuxPath) -> "termux"
                     else -> "bundled"
                 }

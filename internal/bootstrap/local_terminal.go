@@ -330,7 +330,7 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	tailnetSock := filepath.Join(stateDir, "tailnet", "control.sock")
 
 	// Install shared tsnet / tailscale CLI wrappers that talk directly to Covey's shared tsnet sidecar.
-	// Clear Termux LD_LIBRARY_PATH and LD_PRELOAD so Android's dynamic linker loads /system/lib64 for bridge-cli.
+	// Clear Termux LD_LIBRARY_PATH and LD_PRELOAD so Android's dynamic linker loads /system/lib64 for covey-core.
 	tsnetScript := fmt.Sprintf(`#!/system/bin/sh
 unset LD_LIBRARY_PATH LD_PRELOAD
 STATE=${DEVICEBRIDGE_STATE:-%q}

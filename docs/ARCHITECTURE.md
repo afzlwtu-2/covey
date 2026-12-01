@@ -4,8 +4,8 @@ The laptop source tree is authoritative per the user's 2026-11-18 correction. Te
 
 ## Processes and responsibilities
 
-- `bridge-agent`: user-started Go HTTPS/mTLS service, bound to one approved private IPv4 address; scoped read-only filesystem providers and DNS-SD responder. No shell execution endpoint, root, automatic daemon setup, Syncthing, relay or overlay.
-- `bridge-cli`: Go identity, pairing, policy, discovery and verified transfers. Also provides JSON operations to Flutter. SQLite state is private and shared safely between local processes; schema versions 1–2 migrate transactionally.
+- `covey-core agent`: user-started Go HTTPS/mTLS service, bound to one approved private IPv4 address; scoped read-only filesystem providers and DNS-SD responder. No shell execution endpoint, root, automatic daemon setup, Syncthing, relay or overlay.
+- `covey-core`: Go identity, pairing, policy, discovery and verified transfers. Also provides JSON operations to Flutter. SQLite state is private and shared safely between local processes; schema versions 1–2 migrate transactionally.
 - `app/`: Flutter Android/Linux presentation. Four main destinations: Home, Devices, Share, Sync. File browsing is nested within a device. Share/Sync explain their unavailable state rather than pretending to operate.
 - Android Kotlin: runs only the packaged app-private Go PIE executable, discovers Wi-Fi link properties, scopes multicast reception to operations, cancels on network loss, runs a user-started dataSync foreground service during pulls, and exports verified downloads through SAF. No Android-wide VPN, boot receiver or wake lock.
 - Termux CLI/agent: optional native companion, particularly for rootless access to Termux private directories. The standalone APK bundles its own NDK-built Go executable; it does not invoke Termux. Installed-APK execution is a separate acceptance gate.

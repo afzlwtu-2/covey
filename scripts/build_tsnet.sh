@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../spikes/tsnet"
 target=${DEVICEBRIDGE_BUILD_TARGET:-both}
 if [[ "$target" != android ]]; then
   mkdir -p ../../artifacts/linux
-go build -trimpath -ldflags='-s -w' -o ../../artifacts/linux/bridge-tailnet .
+go build -trimpath -ldflags='-s -w' -o ../../artifacts/linux/covey-tailnet .
 fi
 if [[ "$target" == linux ]]; then exit 0; fi
 source ../../scripts/android_target.sh
@@ -36,8 +36,8 @@ with open(os.path.join(tmp_mod, "go.mod"), "w", encoding="utf-8") as f:
     f.write(gomod)
 shutil.copy2(os.path.join(pwd, "go.sum"), os.path.join(tmp_mod, "go.sum"))
 PY
-GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -modfile="$tmp_mod/go.mod" -trimpath -buildmode=pie -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "../../$android_output/libbridge_tailnet.so" .
-cp "../../$android_output/libbridge_tailnet.so" "../../$android_jni/libbridge_tailnet.so"
+GOOS=android GOARCH="$android_arch" CGO_ENABLED=1 CC="$compiler" go build -modfile="$tmp_mod/go.mod" -trimpath -buildmode=pie -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "../../$android_output/libcovey_tailnet.so" .
+cp "../../$android_output/libcovey_tailnet.so" "../../$android_jni/libcovey_tailnet.so"
 mkdir -p ../../app/assets/bin
-gzip -1 -n -c "../../$android_output/libbridge_tailnet.so" > "../../app/assets/bin/android-$android_arch-libbridge_tailnet.gzbin"
-xxhsum -H1 "../../$android_output/libbridge_tailnet.so"
+gzip -1 -n -c "../../$android_output/libcovey_tailnet.so" > "../../app/assets/bin/android-$android_arch-libcovey_tailnet.gzbin"
+xxhsum -H1 "../../$android_output/libcovey_tailnet.so"

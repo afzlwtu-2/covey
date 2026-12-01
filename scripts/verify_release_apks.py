@@ -12,7 +12,7 @@ PACKAGE_ID = "com.afzaltahir.covey"
 # accept in-place upgrades. Artifact content hashes use XXH64 separately.
 RELEASE_SIGNER = "4791cf75e0a6ecc94b068f479cb342b35be458d0192752a52d569082aa42c3c9"
 ABIS = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "x86_64": "amd64"}
-NATIVE = {f"libbridge_{role}.so" for role in ("agent", "cli", "sync", "tailnet", "wg")}
+NATIVE = {f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")}
 NATIVE.update(("libdb_termux_adapt.so", "libflutter.so", "libapp.so"))
 ASSETS = "assets/flutter_assets/assets/bin/"
 
@@ -43,8 +43,8 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
         f"assets/devicebridge-notices/{name}.txt"
         for name in ("syncthing-v2.1.7", "shizuku-api-v13.1.5")
     )
-    required.update(f"{ASSETS}linux-x86_64-bridge-{role}.gzbin" for role in ("agent", "cli", "sync"))
-    fallback = {f"{ASSETS}android-arm64-libbridge_{role}.gzbin" for role in ("agent", "cli", "sync")}
+    required.update(f"{ASSETS}linux-x86_64-covey-{role}.gzbin" for role in ("core", "sync"))
+    fallback = {f"{ASSETS}android-arm64-libcovey_{role}.gzbin" for role in ("core", "sync")}
     if abis != {"arm64-v8a"}:
         required.update(fallback)
     elif fallback.intersection(sizes):

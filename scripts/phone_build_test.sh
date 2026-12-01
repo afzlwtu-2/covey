@@ -35,13 +35,11 @@ go version
 go test ./...
 go vet ./...
 mkdir -p out
-go build -trimpath -o out/bridge-agent ./cmd/bridge-agent
-go build -trimpath -o out/bridge-cli ./cmd/bridge-cli
-xxhsum -H1 out/bridge-agent out/bridge-cli > out/binaries.xxh64
+go build -trimpath -o out/covey-core ./cmd/covey-core
+xxhsum -H1 out/covey-core > out/binaries.xxh64
 cat out/binaries.xxh64
 REMOTE
-scp -q -P "$phone_port" "${ssh_options[@]}" "$phone_host:$remote_run/out/bridge-agent" artifacts/termux-arm64/bridge-agent
-scp -q -P "$phone_port" "${ssh_options[@]}" "$phone_host:$remote_run/out/bridge-cli" artifacts/termux-arm64/bridge-cli
+scp -q -P "$phone_port" "${ssh_options[@]}" "$phone_host:$remote_run/out/covey-core" artifacts/termux-arm64/covey-core
 scp -q -P "$phone_port" "${ssh_options[@]}" "$phone_host:$remote_run/out/binaries.xxh64" "$local_run/binaries.xxh64"
 sed 's|out/|artifacts/termux-arm64/|' "$local_run/binaries.xxh64" | xxhsum -H1 --check --strict
 printf 'Disposable phone snapshot retained at %s (no daemon started).\n' "$remote_run"

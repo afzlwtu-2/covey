@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.2
+
+- One Covey core instead of two programs: covey-core runs both the commands and the background agent (covey-core agent), about 15 MB smaller per platform. Add-ons are covey-sync, covey-tailnet and covey-wg.
+- Linux: the app is now called covey, the agent service is covey-agent.service, and the menu entry and icon are Covey. Covey moves an existing devicebridge-agent.service and launcher over by itself the first time it starts, keeping pairings and settings.
+- Linux: a 0.0.1 install cannot update itself to this release; download covey-linux-*.tar.gz once.
+
 ## 0.0.1
 
 - Covey is now a beta: versions restart at 0.0.1 in the new github.com/afzlwtu-2/covey repository. Earlier 1.0.x installs update to it in place, but they cannot find it by themselves: install this release once by hand.

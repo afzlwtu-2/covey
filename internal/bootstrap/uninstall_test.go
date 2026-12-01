@@ -88,12 +88,15 @@ fi
 	if contents, err := os.ReadFile(filepath.Join(state, "state.db")); err != nil || string(contents) != "state" {
 		t.Fatalf("preparing reinstall changed the pairing database: %q %v", contents, err)
 	}
+	// A unit written by this version (covey-agent.service) is recognized too.
+	newUnit := filepath.Join(system, "covey-agent.service")
+	write(newUnit, "ExecStart="+filepath.Join(state, "bin/covey-core")+" agent --state "+state+" --interface wlan0 --port 8731\n")
 	for _, presence := range []string{"present", "absent"} {
 		if out, err := run(presence); err != nil {
 			t.Fatalf("%s: %v %s", presence, err, out)
 		}
 	}
-	for _, removed := range []string{unit, sudoers, polkit, state} {
+	for _, removed := range []string{unit, newUnit, sudoers, polkit, state} {
 		if _, err := os.Stat(removed); !os.IsNotExist(err) {
 			t.Fatalf("expected removal of %s: %v", removed, err)
 		}

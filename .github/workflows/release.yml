@@ -126,8 +126,7 @@ jobs:
         run: |
           mkdir -p artifacts/linux
           release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-agent ./cmd/bridge-agent
-          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-cli ./cmd/bridge-cli
+          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
           bash scripts/build_syncthing.sh
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh
@@ -151,32 +150,31 @@ jobs:
           bundle_dir="$(find app/build/linux -maxdepth 3 -type d -name bundle | head -n 1)"
           test -d "$bundle_dir"
           stage_dir="$(mktemp -d)"
-          cp -a "$bundle_dir" "$stage_dir/devicebridge"
-          cp docs/THIRD_PARTY_NOTICES.md "$stage_dir/devicebridge/THIRD_PARTY_NOTICES.md"
-          cp -a docs/licenses "$stage_dir/devicebridge/licenses"
-          mkdir -p "$stage_dir/devicebridge/tools"
-          cp scripts/devicebridge_ssh.py "$stage_dir/devicebridge/tools/devicebridge_ssh.py"
-          python3 - <<'PY' > "$stage_dir/devicebridge/THIRD_PARTY_NOTICES-GO.txt"
+          cp -a "$bundle_dir" "$stage_dir/covey"
+          cp docs/THIRD_PARTY_NOTICES.md "$stage_dir/covey/THIRD_PARTY_NOTICES.md"
+          cp -a docs/licenses "$stage_dir/covey/licenses"
+          mkdir -p "$stage_dir/covey/tools"
+          cp scripts/covey_ssh.py "$stage_dir/covey/tools/covey_ssh.py"
+          python3 - <<'PY' > "$stage_dir/covey/THIRD_PARTY_NOTICES-GO.txt"
           from pathlib import Path
           import sys
           sys.path.insert(0, "scripts")
           from go_notices import collect
           bins = [
-              Path("artifacts/linux/bridge-agent"),
-              Path("artifacts/linux/bridge-cli"),
-              Path("artifacts/linux/bridge-sync"),
-              Path("artifacts/linux/bridge-tailnet"),
-              Path("artifacts/linux/bridge-wg"),
+              Path("artifacts/linux/covey-core"),
+              Path("artifacts/linux/covey-sync"),
+              Path("artifacts/linux/covey-tailnet"),
+              Path("artifacts/linux/covey-wg"),
           ]
           print(collect(bins), end="")
           PY
-          tar -C "$stage_dir" -czf "dist/${{ matrix.bundle_name }}.tar.gz" devicebridge
+          tar -C "$stage_dir" -czf "dist/${{ matrix.bundle_name }}.tar.gz" covey
 
           cli_stage="$(mktemp -d)"
           cli_name="covey-cli-linux-${{ matrix.arch }}"
           mkdir -p "$cli_stage/$cli_name"
-          cp artifacts/linux/bridge-* "$cli_stage/$cli_name/"
-          cp "$stage_dir/devicebridge/THIRD_PARTY_NOTICES-GO.txt" "$cli_stage/$cli_name/"
+          cp artifacts/linux/covey-core artifacts/linux/covey-sync artifacts/linux/covey-tailnet artifacts/linux/covey-wg "$cli_stage/$cli_name/"
+          cp "$stage_dir/covey/THIRD_PARTY_NOTICES-GO.txt" "$cli_stage/$cli_name/"
           cp docs/THIRD_PARTY_NOTICES.md "$cli_stage/$cli_name/"
           cp -a docs/licenses "$cli_stage/$cli_name/licenses"
           tar -C "$cli_stage" -czf "dist/${cli_name}.tar.gz" "$cli_name"
@@ -225,7 +223,7 @@ jobs:
           mkdir -p overlay-linux/app/assets/bin
           cp app/assets/bin/linux-x86_64-*.gzbin overlay-linux/app/assets/bin/
           ls -l overlay-linux/app/assets/bin
-          test -s overlay-linux/app/assets/bin/linux-x86_64-bridge-sync.gzbin
+          test -s overlay-linux/app/assets/bin/linux-x86_64-covey-sync.gzbin
 
       - name: Upload Linux x86_64 SSH bootstrap assets
         uses: actions/upload-artifact@v4
@@ -287,8 +285,9 @@ jobs:
           stage="$(mktemp -d)"
           mkdir -p "$stage/$pkg_name"
           cp "artifacts/android-${{ matrix.arch }}"/*.so "$stage/$pkg_name/"
-          for role in cli agent sync tailnet wg; do
-            ln "$stage/$pkg_name/libbridge_$role.so" "$stage/$pkg_name/bridge-$role"
+          ln "$stage/$pkg_name/libcovey_core.so" "$stage/$pkg_name/covey-core"
+          for role in sync tailnet wg; do
+            ln "$stage/$pkg_name/libcovey_$role.so" "$stage/$pkg_name/covey-$role"
           done
           cp docs/THIRD_PARTY_NOTICES.md "$stage/$pkg_name/"
           cp -a docs/licenses "$stage/$pkg_name/licenses"
@@ -297,7 +296,7 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, "scripts")
           from go_notices import collect
-          print(collect(sorted(Path(sys.argv[1]).glob("libbridge_*.so"))), end="")
+          print(collect(sorted(Path(sys.argv[1]).glob("libcovey_*.so"))), end="")
           PY
           notices=overlay/app/android/app/src/main/assets/devicebridge-notices
           mkdir -p "$notices"
@@ -310,9 +309,9 @@ jobs:
         with:
           name: bootstrap-android-arm64
           path: |
-            app/assets/bin/android-arm64-libbridge_agent.gzbin
-            app/assets/bin/android-arm64-libbridge_cli.gzbin
-            app/assets/bin/android-arm64-libbridge_sync.gzbin
+            app/assets/bin/android-arm64-libcovey_core.gzbin
+            app/assets/bin/android-arm64-libcovey_core.gzbin
+            app/assets/bin/android-arm64-libcovey_sync.gzbin
           if-no-files-found: error
           compression-level: 0
 

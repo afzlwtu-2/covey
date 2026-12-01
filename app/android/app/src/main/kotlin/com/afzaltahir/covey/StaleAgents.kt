@@ -20,9 +20,10 @@ internal object StaleAgents {
         val prefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("root_enabled", false)) return 0
         val myUid = android.os.Process.myUid()
-        // Only our own bundled binaries (libbridge_*) from a DeviceBridge or
-        // Covey package, running under a different UID, are matched.
-        val pattern = owners.joinToString("|") { "*${it}*/libbridge_*" }
+        // Only our own bundled binaries (libcovey_*, or libbridge_* before the
+        // rename) from a DeviceBridge or Covey package, running under a
+        // different UID, are matched.
+        val pattern = owners.joinToString("|") { "*${it}*/libcovey_*|*${it}*/libbridge_*" }
         val script = """
             for d in /proc/[0-9]*; do
               exe=${'$'}(readlink ${'$'}d/exe 2>/dev/null) || continue

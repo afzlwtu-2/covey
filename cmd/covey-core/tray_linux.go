@@ -32,8 +32,8 @@ import (
 
 // The desktop app's GApplication ID and the D-Bus name of the running tray.
 const (
-	appBusName  = "dev.devicebridge.devicebridge"
-	appBusPath  = "/dev/devicebridge/devicebridge"
+	appBusName  = "com.afzaltahir.covey"
+	appBusPath  = "/com/afzaltahir/covey"
 	trayBusName = "com.afzaltahir.covey.Tray"
 	trayBusPath = "/com/afzaltahir/covey/Tray"
 	trayAutorun = "covey-tray.desktop"
@@ -74,7 +74,7 @@ type trayApp struct {
 // trayCommand: tray [run] [--app PATH] | tray autostart on|off|status | tray status | tray quit
 func trayCommand(state string, args []string) error {
 	fs := flag.NewFlagSet("tray", flag.ContinueOnError)
-	appPath := fs.String("app", "", "Covey desktop app executable (default: next to bridge-cli)")
+	appPath := fs.String("app", "", "Covey desktop app executable (default: next to covey-core)")
 	// Flags may follow the positional words ("autostart on --app PATH").
 	var words []string
 	for {
@@ -96,7 +96,7 @@ func trayCommand(state string, args []string) error {
 		return err
 	}
 	if *appPath == "" {
-		*appPath = filepath.Join(filepath.Dir(self), "devicebridge")
+		*appPath = filepath.Join(filepath.Dir(self), "covey")
 	}
 	switch sub {
 	case "run":
@@ -196,7 +196,7 @@ func writeTrayAutostart(self, state, app string) error {
 		"Name=Covey tray",
 		"Comment=Quick actions for your Covey devices",
 		"Exec=" + strings.Join([]string{desktopQuote(self), "--state", desktopQuote(state), "tray", "--app", desktopQuote(app)}, " "),
-		"Icon=devicebridge",
+		"Icon=covey",
 		"Terminal=false",
 		"NoDisplay=true",
 		"X-GNOME-Autostart-enabled=true",
@@ -283,7 +283,7 @@ func runTray(state, self, app string) error {
 
 func (t *trayApp) stop() { t.quitOnce.Do(func() { close(t.quit) }) }
 
-// cli runs this bridge-cli with the shared state directory.
+// cli runs this covey-core with the shared state directory.
 func (t *trayApp) cli(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, t.self, append([]string{"--state", t.state}, args...)...)
 	if input != nil {

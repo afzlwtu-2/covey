@@ -28,12 +28,14 @@ object GoBinaryManager {
 
     data class Spec(val role: String, val bundledSoName: String, val assetName: String)
 
+    // cli and agent are the same covey-core binary; the agent runs as
+    // `covey-core agent …`.
     val specs = listOf(
-        Spec("cli", "libbridge_cli.so", "assets/bin/android-arm64-libbridge_cli.gzbin"),
-        Spec("agent", "libbridge_agent.so", "assets/bin/android-arm64-libbridge_agent.gzbin"),
-        Spec("tailnet", "libbridge_tailnet.so", "assets/bin/android-arm64-libbridge_tailnet.gzbin"),
-        Spec("wg", "libbridge_wg.so", "assets/bin/android-arm64-libbridge_wg.gzbin"),
-        Spec("sync", "libbridge_sync.so", "assets/bin/android-arm64-libbridge_sync.gzbin"),
+        Spec("cli", "libcovey_core.so", "assets/bin/android-arm64-libcovey_core.gzbin"),
+        Spec("agent", "libcovey_core.so", "assets/bin/android-arm64-libcovey_core.gzbin"),
+        Spec("tailnet", "libcovey_tailnet.so", "assets/bin/android-arm64-libcovey_tailnet.gzbin"),
+        Spec("wg", "libcovey_wg.so", "assets/bin/android-arm64-libcovey_wg.gzbin"),
+        Spec("sync", "libcovey_sync.so", "assets/bin/android-arm64-libcovey_sync.gzbin"),
     )
 
     private fun specFor(role: String): Spec =
@@ -341,7 +343,7 @@ object GoBinaryManager {
     private fun probeExecutable(role: String, binary: File): Map<String, Any?> {
         val args = when (role) {
             "cli" -> listOf(binary.absolutePath, "version")
-            "agent" -> listOf(binary.absolutePath, "--version")
+            "agent" -> listOf(binary.absolutePath, "agent", "--version")
             "sync" -> listOf(binary.absolutePath, "--version")
             else -> {
                 // tailnet / wg binaries don't yet implement --version; check ELF + --help exits quickly without crashing
@@ -362,8 +364,8 @@ object GoBinaryManager {
                     return mapOf("ok" to false, "error" to out.ifBlank { "Exit $exit" })
                 }
                 val json = JSONObject(out)
-                check(json.optString("name") == "bridge-$role" && json.optString("version").isNotBlank()) {
-                    "The binary did not identify itself as bridge-$role"
+                check(json.optString("name") == "covey-core" && json.optString("version").isNotBlank()) {
+                    "The binary did not identify itself as covey-core"
                 }
                 mapOf(
                     "ok" to true,

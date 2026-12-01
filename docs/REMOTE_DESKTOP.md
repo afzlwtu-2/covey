@@ -5,7 +5,7 @@ Covey can show and control a paired device's screen: Linux (Wayland) desktops an
 ## Transport and security
 
 - A viewer upgrades `POST /v1/desktop` on the paired mTLS (TLS 1.3) agent connection (header `Upgrade: devicebridge-desktop`), using whatever route the device already uses: LAN, WireGuard or Tailscale. Nothing listens separately and no relay is involved.
-- Access: `storage.DesktopAccess` returns `none`, `view` or `control`. With the ACL on, the rules decide (`desktop:view`, `desktop:control`, umbrella `desktop`; accepting control includes view). With the ACL off, only the owner's per-device grant counts (`bridge-cli desktop-access PEER LEVEL`, or Devices → device → Remote desktop access). It is never allowed just because the ACL is off.
+- Access: `storage.DesktopAccess` returns `none`, `view` or `control`. With the ACL on, the rules decide (`desktop:view`, `desktop:control`, umbrella `desktop`; accepting control includes view). With the ACL off, only the owner's per-device grant counts (`covey-core desktop-access PEER LEVEL`, or Devices → device → Remote desktop access). It is never allowed just because the ACL is off.
 - The host rechecks access every second and ends the session if the level drops. Only one session runs at a time. A host without a working input path reports view-only.
 
 ## Protocol
@@ -28,7 +28,7 @@ Latency and data:
 
 | Backend | Capture | Input | Consent |
 | --- | --- | --- | --- |
-| `linux-kms-v1` (priority 110) | A root helper (`bridge-agent desktop-kms-helper`, started with `sudo -n` or directly when the agent is root) reads the scanout framebuffer through DRM (GETFB2 needs CAP_SYS_ADMIN) and passes dma-buf descriptors over a private `unixpacket` socket (peer UID 0 checked, path removed once connected). The agent imports them with GStreamer GL (surfaceless EGL; Mesa reads compressed modifiers such as Intel Gen12 RC CCS-CC that VA cannot), scales and converts to NV12 on the GPU, then encodes with VA-API. Frames only when the compositor flips a new framebuffer, plus a 1 s keepalive; one frame in flight (credit-based) | uinput absolute pointer and keyboard in the helper, created on first input and removed at session end. Touch drives the pointer | None. Needs passwordless sudo or a root agent; `DEVICEBRIDGE_DESKTOP_NO_ROOT=1` turns it off. The hardware cursor plane is not captured, so `Hello.local_cursor` asks viewers to draw the pointer |
+| `linux-kms-v1` (priority 110) | A root helper (`covey-core desktop-kms-helper`, started with `sudo -n` or directly when the agent is root) reads the scanout framebuffer through DRM (GETFB2 needs CAP_SYS_ADMIN) and passes dma-buf descriptors over a private `unixpacket` socket (peer UID 0 checked, path removed once connected). The agent imports them with GStreamer GL (surfaceless EGL; Mesa reads compressed modifiers such as Intel Gen12 RC CCS-CC that VA cannot), scales and converts to NV12 on the GPU, then encodes with VA-API. Frames only when the compositor flips a new framebuffer, plus a 1 s keepalive; one frame in flight (credit-based) | uinput absolute pointer and keyboard in the helper, created on first input and removed at session end. Touch drives the pointer | None. Needs passwordless sudo or a root agent; `DEVICEBRIDGE_DESKTOP_NO_ROOT=1` turns it off. The hardware cursor plane is not captured, so `Hello.local_cursor` asks viewers to draw the pointer |
 | `wayland-portal-v1` | xdg-desktop-portal ScreenCast → PipeWire → GStreamer (`vapostproc` + `vah264lpenc`/`vah264enc`, else x264/OpenH264), loaded at runtime with purego | RemoteDesktop portal (pointer, keys, touch; ASCII text through US key codes) | Desktop dialog once; restore token kept in `<state>/remote-desktop/portal-restore-token` |
 | `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the Covey remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
 | `test-pattern-v1` | GStreamer `videotestsrc`, on request only (`DEVICEBRIDGE_DESKTOP_BACKEND` or a request header) | none | none |
@@ -41,7 +41,7 @@ Viewers ask for sound in Config (`audio`, `audio_kbps`, clamped to 16–128 and 
 
 - Linux hosts (portal and root capture): `pulsesrc` on the default output's monitor (PipeWire's Pulse server) → `opusenc` with constrained VBR and DTX. Silence produces no packets. `DEVICEBRIDGE_AUDIO_DEVICE` picks another source.
 - Android hosts (Android 10+): AudioPlaybackCapture through the screen-sharing grant (media, game and unknown usages; apps that opt out and calls are never heard) → platform Opus encoder. Silent 20 ms frames are not encoded. It needs RECORD_AUDIO: Root and Shizuku grant it when sharing is turned on, and Standard asks in Settings → Share sound. If capture is unavailable, the session continues without sound.
-- Viewers: `bridge-cli desktop attach --audio play` decodes and plays on Linux (`opusdec` with packet-loss concealment → `pulsesink`, 60 ms buffer). `--audio relay` passes packets to the Android app, which decodes them with MediaCodec into a low-latency AudioTrack and drops audio when more than 150 ms is waiting, so sound never drifts behind the picture.
+- Viewers: `covey-core desktop attach --audio play` decodes and plays on Linux (`opusdec` with packet-loss concealment → `pulsesink`, 60 ms buffer). `--audio relay` passes packets to the Android app, which decodes them with MediaCodec into a low-latency AudioTrack and drops audio when more than 150 ms is waiting, so sound never drifts behind the picture.
 
 ## Cursor
 
@@ -60,8 +60,8 @@ Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only i
 
 ## Viewers
 
-- `bridge-cli desktop attach PEER` runs the viewer side of the protocol. Android (`DesktopViewer.kt`) gets framed video on stdout and decodes it with MediaCodec into a Flutter texture. Linux uses `--render shm:PATH`: the CLI decodes with VA-API through GStreamer into a double-buffered RGBA file, and the runner's pixel-buffer texture maps it. Dart only relays status and input lines.
-- `bridge-cli desktop view PEER` is a GStreamer test viewer; `desktop backends` lists the local capture backends.
+- `covey-core desktop attach PEER` runs the viewer side of the protocol. Android (`DesktopViewer.kt`) gets framed video on stdout and decodes it with MediaCodec into a Flutter texture. Linux uses `--render shm:PATH`: the CLI decodes with VA-API through GStreamer into a double-buffered RGBA file, and the runner's pixel-buffer texture maps it. Dart only relays status and input lines.
+- `covey-core desktop view PEER` is a GStreamer test viewer; `desktop backends` lists the local capture backends.
 
 ## Evidence (2026-11-30)
 
@@ -79,15 +79,15 @@ Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only i
 ## Evidence (2026-12-01, this laptop: Intel Alder Lake, COSMIC, 1920×1080 AB30 with modifier 0x0100000000000008)
 
 - Root capture: session open in 304 ms and the first keyframe at 487 ms, 1280×720 from `vah264lpenc`. About 13 fps while the terminal was updating, and about 80 kbps after the first keyframe. CPU use was about 1% for the helper and negligible for the agent. A decoded keyframe was checked by statistics only (luma spread 22.7), not viewed.
-- End to end over mTLS on loopback, `bridge-cli desktop view --frames 60`: the agent chose `linux-kms-v1` by itself; 60 frames, 404 KB including the keyframe. Helper, socket directory and input devices were gone afterwards.
+- End to end over mTLS on loopback, `covey-core desktop view --frames 60`: the agent chose `linux-kms-v1` by itself; 60 frames, 404 KB including the keyframe. Helper, socket directory and input devices were gone afterwards.
 - Direct VA import of the compressed 10-bit scanout is refused (not negotiated), which is why GL imports it. `ffmpeg -f kmsgrab` rejects the AB30 format.
-- Input: `bridge-agent desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Absolute pointer mapping on multi-monitor layouts is unverified.
+- Input: `covey-core desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Absolute pointer mapping on multi-monitor layouts is unverified.
 - Wheel direction fix: db-rd/1 wheel values follow evdev (positive dy scrolls up), and the portal path now negates them for Wayland axes. It was inverted before.
 
 ## Evidence (2026-12-01, clipboard and live root input)
 
 - Clipboard against headless sway (`TestWaylandClipboardLive`, gated by `DEVICEBRIDGE_TEST_WAYLAND=1`): set from the viewer with no echo back, and a host copy was reported.
-- End to end over mTLS with the agent's clipboard on headless sway and `bridge-cli desktop attach`: `viewer → host ✓` reached the host clipboard, `host → viewer ✓` reached the viewer, and Hello reported `clipboard` and `local_cursor`.
+- End to end over mTLS with the agent's clipboard on headless sway and `covey-core desktop attach`: `viewer → host ✓` reached the host clipboard, `host → viewer ✓` reached the viewer, and Hello reported `clipboard` and `local_cursor`.
 - Waydroid phone host: viewer text appeared in Android's clipboard preview. A clipboard change made on the phone while the app was in front reached another session; the session that set it got no echo.
 - Session tests: view-only sessions neither receive nor change the clipboard, and invalid UTF-8 is ignored.
 - Live root input on this laptop's COSMIC desktop (`TestUinputPointerLive`, as root): a 100 px move through the uinput absolute pointer moved the cursor plane exactly 100 px, and the pointer was moved back. No clicks or keys were sent.

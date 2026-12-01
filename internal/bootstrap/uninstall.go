@@ -67,12 +67,14 @@ if [ ! -L "$state" ] && [ ! -e "$state" ]; then
     echo absent
     exit
 fi
+cli="$state/bin/covey-core"
+[ -e "$cli" ] || cli="$state/bin/bridge-cli" # installed before the Covey rename
 if [ ! -f "$state/state.db" ] || [ "$(realpath -e -- "$state")" != "$state" ] ||
-   [ "$(realpath -e -- "$state/bin/bridge-cli")" != "$state/bin/bridge-cli" ]; then
+   [ "$(realpath -e -- "$cli")" != "$cli" ]; then
     echo 'The Covey installation is outside its managed directory.' >&2
     exit 1
 fi
-"$state/bin/bridge-cli" --state "$state" identity
+"$cli" --state "$state" identity
 `
 	command := "bash -s"
 	if req.User == "root" {

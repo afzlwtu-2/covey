@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'bridge.dart';
@@ -85,6 +86,24 @@ class LinuxShell {
       await startTray(core);
     } else {
       await core.run(['tray', 'quit']);
+    }
+  }
+
+  /// On launch: keeps the Covey launcher, icon, tray login entry and agent
+  /// service current, and moves installs from before the Covey rename
+  /// (devicebridge.desktop, devicebridge-agent.service). Development builds
+  /// leave the desktop alone.
+  static Future<void> integrate(LocalCore core) async {
+    if (!Platform.isLinux || !kReleaseMode) return;
+    try {
+      final result = await core.run([
+        'linux-integrate',
+        '--app',
+        Platform.resolvedExecutable,
+      ]);
+      DebugTrace.logCore('Desktop', 'integration: $result');
+    } catch (error) {
+      DebugTrace.logCore('Desktop', 'integration failed: $error');
     }
   }
 

@@ -34,10 +34,10 @@ def main():
     (fixture / 'empty').write_bytes(b'')
     (fixture / 'nested' / 'binary.bin').write_bytes(bytes(range(256)) * 16384)
     state = work / 'laptop-state'
-    cli = root / 'artifacts/linux/bridge-cli'
+    cli = root / 'artifacts/linux/covey-core'
     common = [str(cli), '--state', str(state), '--interface', args.interface, '--lan-cidr', args.laptop_cidr]
     remote_work = args.phone_snapshot + '/e2e-' + run
-    remote_cli = [args.phone_snapshot + '/out/bridge-cli', '--state', remote_work + '/state', '--interface', args.interface, '--lan-cidr', args.phone_cidr]
+    remote_cli = [args.phone_snapshot + '/out/covey-core', '--state', remote_work + '/state', '--interface', args.interface, '--lan-cidr', args.phone_cidr]
     ssh = ['ssh', '-p', args.phone_port, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', args.phone]
     evidence = {'run': run, 'phone_snapshot': args.phone_snapshot, 'laptop_cidr': args.laptop_cidr,
                 'phone_cidr': args.phone_cidr, 'checks': [], 'cleanup': 'pending', 'acceptance': 'physical Termux CLI, not Flutter GUI'}
@@ -61,7 +61,7 @@ def main():
     try:
         laptop = local('init', 'DeviceBridge laptop fixture')
         local('export', 'fixture', str(fixture))
-        agent = subprocess.Popen([str(root / 'artifacts/linux/bridge-agent'), '--state', str(state),
+        agent = subprocess.Popen([str(root / 'artifacts/linux/covey-core'), 'agent', '--state', str(state),
                                   '--interface', args.interface, '--lan-cidr', args.laptop_cidr, '--port', args.agent_port],
                                  stdout=subprocess.PIPE, stderr=log, text=True)
         # Bounded readiness, not a startup sleep.

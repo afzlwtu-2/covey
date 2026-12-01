@@ -14,7 +14,7 @@ import (
 // fakeCLI answers `connection PEER` with the given JSON.
 func fakeCLI(t *testing.T, connection string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "bridge-cli")
+	path := filepath.Join(t.TempDir(), "covey-core")
 	script := "#!/bin/sh\ncase \"$3\" in\nconnection) cat <<'EOF'\n" + connection + "\nEOF\n;;\nnetworks) echo '[]';;\n*) exit 3;;\nesac\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -80,14 +80,14 @@ func TestTrayAutostartEntry(t *testing.T) {
 	if trayAutostartEnabled() {
 		t.Fatal("enabled before writing")
 	}
-	if err := writeTrayAutostart("/opt/co vey/bridge-cli", "/home/u/.local/share/devicebridge", "/opt/co vey/devicebridge"); err != nil {
+	if err := writeTrayAutostart("/opt/co vey/covey-core", "/home/u/.local/share/devicebridge", "/opt/co vey/devicebridge"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(trayAutostartPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Exec="/opt/co vey/bridge-cli" --state "/home/u/.local/share/devicebridge" tray --app "/opt/co vey/devicebridge"`
+	want := `Exec="/opt/co vey/covey-core" --state "/home/u/.local/share/devicebridge" tray --app "/opt/co vey/devicebridge"`
 	if !strings.Contains(string(data), want+"\n") || !trayAutostartEnabled() {
 		t.Fatalf("entry:\n%s", data)
 	}

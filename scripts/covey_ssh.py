@@ -64,7 +64,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("peer", help="paired device name or ID")
     parser.add_argument("--state", type=Path, default=Path.home() / ".local/share/devicebridge")
-    parser.add_argument("--cli", help="path to bridge-cli, defaults to the managed state binary")
+    parser.add_argument("--cli", help="path to covey-core, defaults to the managed state binary")
     parser.add_argument("--user", required=True, help="SSH account name")
     parser.add_argument("--fingerprint", required=True, help="verified SHA256 SSH host fingerprint")
     parser.add_argument("--port", type=int, default=22)
@@ -78,7 +78,7 @@ def main():
         parser.error("provide the verified SHA256 SSH host fingerprint")
 
     state = args.state.expanduser().resolve()
-    cli = args.cli or str(state / "bin/bridge-cli")
+    cli = args.cli or str(state / "bin/covey-core")
     try:
         host = resolve_host(cli, state, args)
         scan = subprocess.run(

@@ -18,6 +18,6 @@ if [[ "${DEVICEBRIDGE_BUILD_RELEASE:-0}" == "1" ]]; then
   flutter build apk --release --target-platform android-arm64
 fi
 cd ..
-cp app/build/app/outputs/flutter-apk/app-debug.apk artifacts/android-arm64/devicebridge-debug.apk
-xxhsum -H1 app/build/app/outputs/flutter-apk/app-debug.apk | sed 's|app/build/app/outputs/flutter-apk/app-debug.apk|artifacts/android-arm64/devicebridge-debug.apk|' | xxhsum -H1 --check --strict
+cp app/build/app/outputs/flutter-apk/app-debug.apk artifacts/android-arm64/covey-debug.apk
+xxhsum -H1 app/build/app/outputs/flutter-apk/app-debug.apk | sed 's|app/build/app/outputs/flutter-apk/app-debug.apk|artifacts/android-arm64/covey-debug.apk|' | xxhsum -H1 --check --strict
 python3 scripts/package_artifacts.py

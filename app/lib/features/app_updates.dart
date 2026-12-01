@@ -14,7 +14,7 @@ class AppUpdates {
       LocalCore.channel.invokeMethod<String>('appVersion');
 
   /// Checks GitHub Releases and offers the update. On Linux [core] runs
-  /// `bridge-cli app-update`, which replaces this bundle.
+  /// `covey-core app-update`, which replaces this bundle.
   static Future<String?> check(
     BuildContext context, {
     bool manual = false,

@@ -61,7 +61,7 @@ func engineBinary() (string, error) {
 		return binary, nil
 	}
 	if executable, err := os.Executable(); err == nil {
-		binary := filepath.Join(filepath.Dir(executable), "bridge-sync")
+		binary := filepath.Join(filepath.Dir(executable), "covey-sync")
 		if found, err := exec.LookPath(binary); err == nil {
 			return found, nil
 		}
@@ -296,7 +296,7 @@ func (p Profile) withDaemon(ctx context.Context, listen string, action func(cont
 	if xml.Unmarshal(raw, &schema) != nil || schema.Version < 1 {
 		return errors.New("cannot read Syncthing configuration version")
 	}
-	socketHome, err := os.MkdirTemp("", "devicebridge-sync-")
+	socketHome, err := os.MkdirTemp("", "covey-sync-")
 	if err != nil {
 		return err
 	}

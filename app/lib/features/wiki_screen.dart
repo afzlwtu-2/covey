@@ -752,7 +752,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Linux 5 GHz & "sudo iw reg set US"',
-                        'Some regulatory domains (e.g. country PK) disable Ch 36–144 in "iw list" and only enable Ch 149–165. When Setup via SSH installs the system systemd unit (/etc/systemd/system/devicebridge-agent.service with CAP_NET_ADMIN), the laptop daemon automatically runs "iw reg set US" on the fly whenever mobile requests a locked 5 GHz channel.',
+                        'Some regulatory domains (e.g. country PK) disable Ch 36–144 in "iw list" and only enable Ch 149–165. When Setup via SSH installs the system systemd unit (covey-agent.service with CAP_NET_ADMIN), the laptop daemon automatically runs "iw reg set US" on the fly whenever mobile requests a locked 5 GHz channel.',
                       ),
                       (
                         'Privilege tier difference',
@@ -1421,7 +1421,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Covey GoBinaryManager & Hot Iteration',
-                        'GoBinaryManager (Settings -> Go core libraries) tracks loaded versions & XXH64, replaces and deletes old binaries cleanly on Flutter Hot Restart or Reload, and falls back safely to bundled libbridge_*.so if needed. Keep flutter run -d <serial> -v attached for ~1s Dart UI Hot Reload.',
+                        'GoBinaryManager (Settings -> Go core libraries) tracks loaded versions & XXH64, replaces and deletes old binaries cleanly on Flutter Hot Restart or Reload, and falls back safely to bundled libcovey_*.so if needed. Keep flutter run -d <serial> -v attached for ~1s Dart UI Hot Reload.',
                       ),
                     ],
                   ),

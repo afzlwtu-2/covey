@@ -367,7 +367,7 @@ func TestControllerCoordinatesDirectSyncWithoutRelaying(t *testing.T) {
 			t.Fatalf("working import %s: %s %v", name, got, e)
 		}
 	}
-	versions, _ := filepath.Glob(filepath.Join(target.folder, ".devicebridge-sync-recovery-*", "note.txt"))
+	versions, _ := filepath.Glob(filepath.Join(target.folder, ".covey-sync-recovery-*", "note.txt"))
 	if len(versions) != 1 {
 		t.Fatalf("recovery version missing: %v", versions)
 	}

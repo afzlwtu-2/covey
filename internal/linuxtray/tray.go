@@ -495,3 +495,6 @@ func toPixmap(img *image.NRGBA, attention bool) pixmap {
 	}
 	return pixmap{W: int32(size), H: int32(size), Data: data}
 }
+
+// IconPNG is the Covey icon (192×192) the tray shows.
+func IconPNG() []byte { return iconPNG }

@@ -79,7 +79,7 @@ def main():
     (fixture / 'gui-hello.txt').write_bytes(payload)
     (fixture / 'nested' / 'empty').write_bytes(b'')
     (fixture / 'nested' / 'gui-binary.bin').write_bytes(bytes(range(256)) * 32768)
-    cli = ROOT / 'artifacts/linux/bridge-cli'
+    cli = ROOT / 'artifacts/linux/covey-core'
     state = work / 'state'
     common = [str(cli), '--state', str(state)]
     def local(*a):
@@ -92,7 +92,7 @@ def main():
     try:
         laptop = local('init', 'Laptop GUI fixture')
         local('export', 'gui-fixture', str(fixture))
-        agent = subprocess.Popen([str(ROOT/'artifacts/linux/bridge-agent'), '--state', str(state), '--interface', 'wlan0', '--lan-cidr', '10.100.102.69/24', '--port', '8731'], stdout=subprocess.PIPE, stderr=stderr, text=True)
+        agent = subprocess.Popen([str(ROOT/'artifacts/linux/covey-core'), 'agent', '--state', str(state), '--interface', 'wlan0', '--lan-cidr', '10.100.102.69/24', '--port', '8731'], stdout=subprocess.PIPE, stderr=stderr, text=True)
         if not select.select([agent.stdout], [], [], 8)[0]: raise RuntimeError('agent not ready')
         evidence['agent'] = json.loads(agent.stdout.readline())
         invitation = local('invite')

@@ -122,7 +122,7 @@ class LocalCore implements CoreBridge {
   String _state = '';
   String _binary = '';
 
-  /// The bridge-cli executable and state directory (after [prepare]).
+  /// The covey-core executable and state directory (after [prepare]).
   String get binaryPath => _binary;
   String get stateDir => _state;
   String? _androidDeviceName;
@@ -447,7 +447,7 @@ class LocalCore implements CoreBridge {
       return;
     }
     final binary =
-        '${File(Platform.resolvedExecutable).parent.path}/bridge-tailnet';
+        '${File(Platform.resolvedExecutable).parent.path}/covey-tailnet';
     _tailnetProcess = await Process.start(binary, [
       '--state',
       '$_state/tailnet',
@@ -472,7 +472,7 @@ class LocalCore implements CoreBridge {
     if (_wgProcess != null) {
       return;
     }
-    final binary = '${File(Platform.resolvedExecutable).parent.path}/bridge-wg';
+    final binary = '${File(Platform.resolvedExecutable).parent.path}/covey-wg';
     if (!File(binary).existsSync()) {
       return;
     }
@@ -1014,7 +1014,7 @@ class LocalCore implements CoreBridge {
     } else {
       final parent = File(Platform.resolvedExecutable).parent.path;
       _binary =
-          Platform.environment['DEVICEBRIDGE_CORE'] ?? '$parent/bridge-cli';
+          Platform.environment['DEVICEBRIDGE_CORE'] ?? '$parent/covey-core';
       _state =
           Platform.environment['DEVICEBRIDGE_STATE'] ??
           '${Platform.environment['HOME']}/.local/share/devicebridge';
@@ -1400,7 +1400,7 @@ class LocalCore implements CoreBridge {
       throw StateError('Another operation is active');
     }
     final syncEngine = File(
-      '${File(Platform.resolvedExecutable).parent.path}/bridge-sync',
+      '${File(Platform.resolvedExecutable).parent.path}/covey-sync',
     );
     final process = await Process.start(
       _binary,
@@ -1536,11 +1536,11 @@ class LocalCore implements CoreBridge {
       return goBinariesStatus();
     }
     const mapping = <String, String>{
-      'cli': 'assets/bin/android-arm64-libbridge_cli.gzbin',
-      'agent': 'assets/bin/android-arm64-libbridge_agent.gzbin',
-      'tailnet': 'assets/bin/android-arm64-libbridge_tailnet.gzbin',
-      'wg': 'assets/bin/android-arm64-libbridge_wg.gzbin',
-      'sync': 'assets/bin/android-arm64-libbridge_sync.gzbin',
+      'cli': 'assets/bin/android-arm64-libcovey_core.gzbin',
+      'agent': 'assets/bin/android-arm64-libcovey_core.gzbin',
+      'tailnet': 'assets/bin/android-arm64-libcovey_tailnet.gzbin',
+      'wg': 'assets/bin/android-arm64-libcovey_wg.gzbin',
+      'sync': 'assets/bin/android-arm64-libcovey_sync.gzbin',
     };
     List<String> pending;
     try {

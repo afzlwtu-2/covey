@@ -103,7 +103,11 @@ func kmsCheck() error {
 	return nil
 }
 
-// kmsHelperPath finds the bridge-agent binary that implements the helper
+// kmsHelperNames are the Covey core binaries that implement the helper
+// subcommand (bridge-agent is the name installs used before the rename).
+var kmsHelperNames = []string{"covey-core", "bridge-agent"}
+
+// kmsHelperPath finds the Covey core binary that implements the helper
 // subcommand. Only that binary may be started, so another program using
 // this package can never re-run itself as root.
 func kmsHelperPath() (string, error) {
@@ -114,14 +118,18 @@ func kmsHelperPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(filepath.Base(exe), "bridge-agent") {
-		return exe, nil
+	for _, name := range kmsHelperNames {
+		if strings.HasPrefix(filepath.Base(exe), name) {
+			return exe, nil
+		}
 	}
-	sibling := filepath.Join(filepath.Dir(exe), "bridge-agent")
-	if st, err := os.Stat(sibling); err == nil && st.Mode().IsRegular() {
-		return sibling, nil
+	for _, name := range kmsHelperNames {
+		sibling := filepath.Join(filepath.Dir(exe), name)
+		if st, err := os.Stat(sibling); err == nil && st.Mode().IsRegular() {
+			return sibling, nil
+		}
 	}
-	return "", errors.New("the bridge-agent capture helper was not found")
+	return "", errors.New("the covey-core capture helper was not found")
 }
 
 // openKMSCardForPlanes opens the first card with an active plane, without

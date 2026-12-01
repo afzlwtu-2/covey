@@ -734,7 +734,14 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// SystemdUnit returns the user-level systemd unit template for bridge-agent.
+// AgentUnit is the user service that runs the agent; LegacyAgentUnit is the
+// name installs used before the Covey rename.
+const (
+	AgentUnit       = "covey-agent.service"
+	LegacyAgentUnit = "devicebridge-agent.service"
+)
+
+// SystemdUnit returns the user-level systemd unit that runs `covey-core agent`.
 func SystemdUnit(binPath, stateDir, iface, cidr string, port int, withSystemTailnet bool) string {
 	if strings.TrimSpace(iface) == "" {
 		iface = "auto"
@@ -742,7 +749,7 @@ func SystemdUnit(binPath, stateDir, iface, cidr string, port int, withSystemTail
 	if strings.TrimSpace(cidr) == "" {
 		cidr = "auto"
 	}
-	execArgs := fmt.Sprintf("%s --state %s --interface %s --lan-cidr %s --port %d", binPath, stateDir, iface, cidr, port)
+	execArgs := fmt.Sprintf("%s agent --state %s --interface %s --lan-cidr %s --port %d", binPath, stateDir, iface, cidr, port)
 	if withSystemTailnet {
 		execArgs += " --system-tailnet"
 	}
@@ -849,10 +856,10 @@ if [ "$OS_NAME" = Linux ] && [ -e /etc/systemd/system/devicebridge-agent.service
    (systemctl is-active --quiet devicebridge-agent.service || systemctl is-enabled --quiet devicebridge-agent.service); then
   echo 'LEGACY_SYSTEM_AGENT=1'
 fi
-AGENT_BIN="$HOME/.local/share/devicebridge/bin/bridge-agent"
-if [ ! -x "$AGENT_BIN" ]; then AGENT_BIN="$(command -v bridge-agent 2>/dev/null || true)"; fi
-CLI_BIN="$HOME/.local/share/devicebridge/bin/bridge-cli"
-if [ ! -x "$CLI_BIN" ]; then CLI_BIN="$(command -v bridge-cli 2>/dev/null || true)"; fi
+# One covey-core binary is both the CLI and the agent (covey-core agent).
+CLI_BIN="$HOME/.local/share/devicebridge/bin/covey-core"
+if [ ! -x "$CLI_BIN" ]; then CLI_BIN="$(command -v covey-core 2>/dev/null || true)"; fi
+AGENT_BIN="$CLI_BIN"
 echo "AGENT_BIN=$AGENT_BIN"
 echo "CLI_BIN=$CLI_BIN"
 echo "HAS_AGENT=$( [ -n "$AGENT_BIN" ] && [ -x "$AGENT_BIN" ] && echo 1 || echo 0 )"
@@ -868,9 +875,9 @@ if [ "$OS_NAME" = Android ]; then
       sed 's/^/APP_TAILNET=/'
   fi
   companion="${HOME%/home}/usr/var/lib/devicebridge-companion/bin"
-  [ ! -x "$companion/bridge-agent" ] || echo 'COMPANION_AGENT=1'
-  [ ! -x "$companion/bridge-cli" ] || echo 'COMPANION_CLI=1'
-  [ ! -x "$companion/bridge-sync" ] || echo 'COMPANION_ENGINE=1'
+  [ ! -x "$companion/covey-core" ] || echo 'COMPANION_AGENT=1'
+  [ ! -x "$companion/covey-core" ] || echo 'COMPANION_CLI=1'
+  [ ! -x "$companion/covey-sync" ] || echo 'COMPANION_ENGINE=1'
 fi
 `
 	out, errOut, err := runUser("bash -s", probeScript)
@@ -1021,11 +1028,11 @@ fi
 		return res, errors.New("SSH agent maintenance only supports the managed Linux installation")
 	}
 	remoteBinDir := remoteState + "/bin"
-	remoteAgent := remoteBinDir + "/bridge-agent"
+	remoteAgent := remoteBinDir + "/covey-core"
 	if agentBin != "" {
 		remoteAgent = agentBin
 	}
-	remoteCLI := remoteBinDir + "/bridge-cli"
+	remoteCLI := remoteBinDir + "/covey-core"
 	if cliBin != "" {
 		remoteCLI = cliBin
 	}
@@ -1059,9 +1066,8 @@ fi
 	}
 
 	if req.PrivilegedSetup {
-		if (!hasAgent || req.UpdateBinaries) && findLocalArt("bridge-agent") == "" ||
-			(!hasCLI || req.UpdateBinaries) && findLocalArt("bridge-cli") == "" {
-			return res, fmt.Errorf("bundled agent and CLI binaries are required for %s", targetPlatform)
+		if (!hasAgent || !hasCLI || req.UpdateBinaries) && findLocalArt("covey-core") == "" {
+			return res, fmt.Errorf("the bundled covey-core binary is required for %s", targetPlatform)
 		}
 		sudoPassword := req.SudoPassword
 		if sudoPassword == "" {
@@ -1074,9 +1080,9 @@ fi
 	}
 
 	if req.Reinstall {
-		agentArtifact, cliArtifact := findLocalArt("bridge-agent"), findLocalArt("bridge-cli")
-		if agentArtifact == "" || cliArtifact == "" {
-			return res, fmt.Errorf("reinstall requires bundled agent and CLI binaries for %s", targetPlatform)
+		cliArtifact := findLocalArt("covey-core")
+		if cliArtifact == "" {
+			return res, fmt.Errorf("reinstall requires the bundled covey-core binary for %s", targetPlatform)
 		}
 		prepare := func(mode string) string {
 			return "set -- " + shellQuote(remoteHome) + " " + shellQuote(remoteUser) + " " + mode + "\n" + uninstallLinux
@@ -1095,12 +1101,8 @@ fi
 		if path.Dir(stage) != remoteBinDir || !strings.HasPrefix(path.Base(stage), ".devicebridge-reinstall.") {
 			return res, errors.New("invalid remote staging directory")
 		}
-		stagedAgent, stagedCLI := stage+"/bridge-agent", stage+"/bridge-cli"
-		defer runUser("rm -f -- "+shellQuote(stagedAgent)+" "+shellQuote(stagedCLI)+" "+
-			shellQuote(stagedAgent+".tmp")+" "+shellQuote(stagedCLI+".tmp")+"; rmdir -- "+shellQuote(stage), "")
-		if err := streamUploadSSH(cl, agentArtifact, stagedAgent, wrapUser); err != nil {
-			return res, err
-		}
+		stagedCLI := stage + "/covey-core"
+		defer runUser("rm -f -- "+shellQuote(stagedCLI)+" "+shellQuote(stagedCLI+".tmp")+"; rmdir -- "+shellQuote(stage), "")
 		if err := streamUploadSSH(cl, cliArtifact, stagedCLI, wrapUser); err != nil {
 			return res, err
 		}
@@ -1110,9 +1112,9 @@ fi
 			}
 			res.Steps = append(res.Steps, "Stopped the legacy system service; restarting under the SSH user")
 		}
-		remoteAgent, remoteCLI = remoteBinDir+"/bridge-agent", remoteBinDir+"/bridge-cli"
-		publish := fmt.Sprintf("mv -fT -- %s %s && mv -fT -- %s %s",
-			shellQuote(stagedCLI), shellQuote(remoteCLI), shellQuote(stagedAgent), shellQuote(remoteAgent))
+		remoteCLI = remoteBinDir + "/covey-core"
+		remoteAgent = remoteCLI
+		publish := fmt.Sprintf("mv -fT -- %s %s", shellQuote(stagedCLI), shellQuote(remoteCLI))
 		if _, details, err := runUser(publish, ""); err != nil {
 			return res, fmt.Errorf("publish staged Covey binaries: %w (%s)", err, details)
 		}
@@ -1121,33 +1123,23 @@ fi
 	}
 
 	if (!hasAgent || !hasCLI || req.UpdateBinaries) && req.LocalArtifacts != "" {
-		if req.UpdateBinaries {
-			remoteAgent = remoteBinDir + "/bridge-agent"
-			remoteCLI = remoteBinDir + "/bridge-cli"
+		if req.UpdateBinaries || !hasCLI {
+			remoteCLI = remoteBinDir + "/covey-core"
 		}
-		if !hasAgent || req.UpdateBinaries {
-			if localPath := findLocalArt("bridge-agent"); localPath != "" {
-				if ue := streamUploadSSH(cl, localPath, remoteAgent, wrapUser); ue != nil {
-					return res, ue
-				}
-				hasAgent = true
+		remoteAgent = remoteCLI
+		if localPath := findLocalArt("covey-core"); localPath != "" {
+			if ue := streamUploadSSH(cl, localPath, remoteCLI, wrapUser); ue != nil {
+				return res, ue
 			}
-		}
-		if !hasCLI || req.UpdateBinaries {
-			if localPath := findLocalArt("bridge-cli"); localPath != "" {
-				if ue := streamUploadSSH(cl, localPath, remoteCLI, wrapUser); ue != nil {
-					return res, ue
-				}
-				hasCLI = true
-			}
+			hasAgent, hasCLI = true, true
 		}
 	}
 	if !hasAgent || !hasCLI {
-		return res, fmt.Errorf("precompiled bridge-agent / bridge-cli not found on target or in local_artifacts (%s)", targetPlatform)
+		return res, fmt.Errorf("precompiled covey-core not found on target or in local_artifacts (%s)", targetPlatform)
 	}
 	res.AgentInstalled = true
-	if localPath := findLocalArt("bridge-sync"); !req.Reinstall && localPath != "" && (!isTermux || req.UpdateBinaries || !companionEngine) {
-		if err := streamUploadSSH(cl, localPath, remoteBinDir+"/bridge-sync", wrapUser); err != nil {
+	if localPath := findLocalArt("covey-sync"); !req.Reinstall && localPath != "" && (!isTermux || req.UpdateBinaries || !companionEngine) {
+		if err := streamUploadSSH(cl, localPath, remoteBinDir+"/covey-sync", wrapUser); err != nil {
 			return res, err
 		}
 	}
@@ -1176,7 +1168,12 @@ fi
 
 	if req.InstallSystemd && !isTermux {
 		unit := SystemdUnit(remoteAgent, remoteState, res.LanIface, "auto", req.BridgePort, true)
-		unitCmd := `mkdir -p "$HOME/.config/systemd/user" && cat > "$HOME/.config/systemd/user/devicebridge-agent.service" && systemctl --user daemon-reload && systemctl --user enable devicebridge-agent.service && systemctl --user restart devicebridge-agent.service && systemctl --user is-active devicebridge-agent.service`
+		// Replaces the pre-rename devicebridge-agent.service and its
+		// bridge-agent/bridge-cli/bridge-sync binaries (covey-sync was uploaded above).
+		unitCmd := `mkdir -p "$HOME/.config/systemd/user" && cat > "$HOME/.config/systemd/user/` + AgentUnit + `" && ` +
+			`{ systemctl --user disable --now ` + LegacyAgentUnit + ` 2>/dev/null || true; } && rm -f "$HOME/.config/systemd/user/` + LegacyAgentUnit + `" ` +
+			shellQuote(remoteBinDir+"/bridge-agent") + " " + shellQuote(remoteBinDir+"/bridge-cli") + " " + shellQuote(remoteBinDir+"/bridge-sync") + ` && ` +
+			`systemctl --user daemon-reload && systemctl --user enable ` + AgentUnit + ` && systemctl --user restart ` + AgentUnit + ` && systemctl --user is-active ` + AgentUnit
 		if req.PrivilegedSetup || req.ServiceUser != "" {
 			unitCmd = "export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; " + unitCmd
 		}
@@ -1188,7 +1185,7 @@ fi
 			}
 		} else {
 			res.SystemdStatus = "active (" + stOut + ")"
-			res.Steps = append(res.Steps, "Enabled & started systemd user service devicebridge-agent")
+			res.Steps = append(res.Steps, "Enabled & started systemd user service covey-agent")
 		}
 	} else if !isTermux {
 		res.SystemdStatus = "skipped"

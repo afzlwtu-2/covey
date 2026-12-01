@@ -88,7 +88,7 @@ func openFirewall(ctx context.Context, request protocol.SyncControl) (func() err
 	if seconds == 0 {
 		seconds = 300
 	}
-	unit := "devicebridge-syncfw-" + request.JobID
+	unit := "covey-syncfw-" + request.JobID
 	timerCtx, stopTimer := context.WithTimeout(ctx, 5*time.Second)
 	timerArgs := []string{"--quiet", "--collect", "--unit=" + unit, "--on-active=" + strconv.Itoa(seconds+30) + "s", "--timer-property=AccuracySec=1s", ufw, "--force", "delete"}
 	timerArgs = append(timerArgs, rule...)

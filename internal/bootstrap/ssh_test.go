@@ -31,8 +31,9 @@ import (
 
 func TestHostKeyMismatchRejectedAndSystemdUnitValid(t *testing.T) {
 	t.Parallel()
-	unit := SystemdUnit("/home/user/.local/share/devicebridge/bin/bridge-agent", "/home/user/.local/share/devicebridge", "wlan0", "10.0.0.2/24", 8731, true)
-	if !strings.Contains(unit, "--system-tailnet") || !strings.Contains(unit, "Restart=on-failure") {
+	unit := SystemdUnit("/home/user/.local/share/devicebridge/bin/covey-core", "/home/user/.local/share/devicebridge", "wlan0", "10.0.0.2/24", 8731, true)
+	if !strings.Contains(unit, "--system-tailnet") || !strings.Contains(unit, "Restart=on-failure") ||
+		!strings.Contains(unit, "ExecStart=/home/user/.local/share/devicebridge/bin/covey-core agent --state ") {
 		t.Fatalf("unexpected systemd unit:\n%s", unit)
 	}
 
@@ -215,7 +216,7 @@ func TestHostKeyMismatchRejectedAndSystemdUnitValid(t *testing.T) {
 		t.Fatal("setup accepted a revoked remote relationship")
 	}
 	artifacts := t.TempDir()
-	for _, name := range []string{"bridge-agent", "bridge-cli"} {
+	for _, name := range []string{"covey-core"} {
 		if err := os.WriteFile(filepath.Join(artifacts, name), []byte("fixture"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -524,10 +525,7 @@ func TestBootstrapUploadsBundledPlatformBinaries(t *testing.T) {
 	if err := os.MkdirAll(platDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(platDir, "bridge-agent"), []byte("agent-elf"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(platDir, "bridge-cli"), []byte("cli-elf"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(platDir, "covey-core"), []byte("cli-elf"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -581,7 +579,7 @@ func TestSSHAuthMethodsNormalizesCRLFAndPassphrase(t *testing.T) {
 	if err != nil || len(methods) != 1 {
 		t.Fatalf("expected passphrase-protected PEM to parse cleanly, got methods=%d err=%v", len(methods), err)
 	}
-	autoUnit := SystemdUnit("/bin/bridge-agent", "/state", "", "", 8731, false)
+	autoUnit := SystemdUnit("/bin/covey-core", "/state", "", "", 8731, false)
 	if !strings.Contains(autoUnit, "--lan-cidr auto") {
 		t.Fatalf("expected --lan-cidr auto in systemd unit:\n%s", autoUnit)
 	}

@@ -304,7 +304,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
       '${File(widget.core.downloads).parent.path}/bundled-bin',
     );
     const targets = ['linux-x86_64', 'linux-aarch64', 'android-aarch64'];
-    const binaries = ['bridge-agent', 'bridge-cli', 'bridge-sync'];
+    const binaries = ['covey-core', 'covey-sync'];
     final nativeArm64Paths = <String, String>{};
     if (Platform.isAndroid) {
       try {
@@ -320,7 +320,13 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
             if (raw['available'] == true &&
                 arch == 'android/arm64' &&
                 path.isNotEmpty) {
-              nativeArm64Paths['bridge-$role'] = path;
+              // cli and agent are both covey-core.
+              final bin = switch (role) {
+                'cli' => 'covey-core',
+                'sync' => 'covey-sync',
+                _ => null,
+              };
+              if (bin != null) nativeArm64Paths[bin] = path;
             }
           }
         }
@@ -370,7 +376,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     }
     if (!Platform.isAndroid) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
-      if (File('$exeDir/bridge-agent').existsSync()) {
+      if (File('$exeDir/covey-core').existsSync()) {
         return exeDir;
       }
     }
@@ -780,7 +786,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 )
               else
                 const Text(
-                  'Installs bridge-agent for the SSH account and can schedule it as a systemd user service. Credentials are held for this setup session.',
+                  'Installs the Covey agent (covey-core) for the SSH account and can schedule it as a systemd user service. Credentials are held for this setup session.',
                   style: TextStyle(fontSize: 12),
                 ),
               if (!widget.termuxCompanion) ...[
@@ -881,7 +887,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   onChanged: reinstall
                       ? null
                       : (v) => setState(() => installSystemd = v ?? true),
-                  title: const Text('Schedule bridge-agent via systemd'),
+                  title: const Text('Run the Covey agent as a systemd service'),
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,

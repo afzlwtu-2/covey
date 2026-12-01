@@ -286,7 +286,7 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
                 }
-                val args = listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path,
+                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
                     "--interface", iface, "--lan-cidr", cidr, "--port", port.toString(), "--loopback-port", "-1")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())
@@ -429,7 +429,7 @@ class LanCoordinator(
         val proc = File("/proc/$pid")
         val args = try { File(proc, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() } } catch (_: Exception) { return }
         val index = args.indexOf("--state")
-        if (index < 0 || args.getOrNull(index + 1) != state.path || File(args.firstOrNull() ?: "").name.let { it != "libbridge_agent.so" && !it.startsWith("agent_") }) return
+        if (index < 0 || args.getOrNull(index + 1) != state.path || File(args.firstOrNull() ?: "").name.let { it != "libcovey_core.so" && it != "libbridge_agent.so" && !it.startsWith("agent_") }) return
         val uid = try { File(proc, "status").readLines().firstOrNull { it.startsWith("Uid:") }?.trim()?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() } catch (_: Exception) { null }
         if (uid != android.os.Process.myUid()) return
         android.os.Process.sendSignal(pid, 15)
@@ -489,7 +489,7 @@ class LanCoordinator(
                     if (owner != generation) return@execute
                     val binary = GoBinaryManager.resolve(context, "agent")
                     if (!binary.canExecute()) return@execute
-                    val args = listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path,
+                    val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
                         "--interface", "lo", "--lan-cidr", "127.0.0.1/8", "--port", "8731", "--no-discovery")
                     val builder = ProcessBuilder(args).redirectErrorStream(false)
                     builder.environment().putAll(documentsEnvironment())
@@ -532,7 +532,7 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
                 }
-                val args = listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path,
+                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
                     "--interface", selected["interface"] as String, "--lan-cidr", selected["cidr"] as String, "--port", "0", "--loopback-port", "8731")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())

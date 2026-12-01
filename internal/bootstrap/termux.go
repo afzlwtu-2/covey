@@ -51,7 +51,9 @@ if [ -r "$pidfile" ]; then
   *)
     if [ "$pid" -gt 1 ] && [ -r "/proc/$pid/cmdline" ]; then
       mapfile -d '' -t previous < "/proc/$pid/cmdline"
-      if [ "${previous[0]:-}" = "$agent" ] && [ "${previous[1]:-}" = "--state" ] && [ "${previous[2]:-}" = "$state" ]; then
+      # This build runs "covey-core agent --state …"; older ones ran bridge-agent.
+      if { [ "${previous[0]:-}" = "$agent" ] && [ "${previous[1]:-}" = agent ] && [ "${previous[2]:-}" = "--state" ] && [ "${previous[3]:-}" = "$state" ]; } ||
+         { [ "${previous[0]:-}" = "${agent%%/*}/bridge-agent" ] && [ "${previous[1]:-}" = "--state" ] && [ "${previous[2]:-}" = "$state" ]; }; then
         kill -TERM "$pid"
         for ((n=0; n<40; n++)); do
           kill -0 "$pid" 2>/dev/null || break
@@ -63,13 +65,14 @@ if [ -r "$pidfile" ]; then
     ;;
   esac
 fi
-engine="$state/bin/bridge-sync"
+engine="$state/bin/covey-sync"
+if [ ! -x "$engine" ] && [ -x "$state/bin/bridge-sync" ]; then mv -f "$state/bin/bridge-sync" "$engine"; fi
 if [ ! -x "$engine" ]; then engine=$(command -v syncthing || true); fi
 if [ -z "$engine" ]; then echo "Use a Covey build that includes the Termux sync engine, or install Syncthing in Termux" >&2; exit 1; fi
 "$engine" --version >/dev/null
 export DEVICEBRIDGE_SYNCTHING_BINARY="$engine"
 export DEVICEBRIDGE_SYNC_INTERFACE="$iface" DEVICEBRIDGE_SYNC_CIDR="$cidr"
-nohup "$agent" --state "$state" --interface "$iface" --lan-cidr "$cidr" --port %d --loopback-port -1 --no-remote-actions --termux-home-files </dev/null >"$state/agent.log" 2>&1 9>&- &
+nohup "$agent" agent --state "$state" --interface "$iface" --lan-cidr "$cidr" --port %d --loopback-port -1 --no-remote-actions --termux-home-files </dev/null >"$state/agent.log" 2>&1 9>&- &
 pid=$!
 printf '%%s\n' "$pid" > "$pidfile.tmp"
 mv -f "$pidfile.tmp" "$pidfile"

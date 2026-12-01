@@ -23,7 +23,7 @@ import (
 type WorkingState map[string]protocol.ManifestEntry
 
 func workingControl(name string) bool {
-	return name == ".git" || name == ".stfolder" || name == ".stignore" || name == ".stversions" || strings.HasPrefix(name, ".devicebridge-sync-")
+	return name == ".git" || name == ".stfolder" || name == ".stignore" || name == ".stversions" || strings.HasPrefix(name, ".covey-sync-") || strings.HasPrefix(name, ".devicebridge-sync-")
 }
 
 // SnapshotWorking records content without copying a second baseline tree.
@@ -125,7 +125,7 @@ func ApplyWorking(ctx context.Context, folder, projection string, manifest proto
 			return fmt.Errorf("local file conflicts with sync: %s", entry.Path)
 		}
 	}
-	stagePath, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", fd.Fd()), ".devicebridge-sync-recovery-")
+	stagePath, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", fd.Fd()), ".covey-sync-recovery-")
 	if err != nil {
 		return err
 	}

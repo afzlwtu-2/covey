@@ -1,4 +1,4 @@
-// Remote desktop texture for the Linux app. `bridge-cli desktop attach
+// Remote desktop texture for the Linux app. `covey-core desktop attach
 // --render shm:PATH` decodes video (VA-API through GStreamer) into a
 // double-buffered RGBA file; this texture maps that file and hands the
 // newest complete frame to Flutter. Dart only forwards small "frame ready"

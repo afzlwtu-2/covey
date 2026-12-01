@@ -60,11 +60,10 @@ func versionJSON(v string) string {
 
 func goodBundle(t *testing.T, version string) []byte {
 	return bundleArchive(t, []tarEntry{
-		{name: "devicebridge/", typ: tar.TypeDir, mode: 0o755},
-		{name: "devicebridge/devicebridge", body: "app " + version, typ: tar.TypeReg, mode: 0o755},
-		{name: "devicebridge/bridge-agent", body: "agent " + version, typ: tar.TypeReg, mode: 0o755},
-		{name: "devicebridge/bridge-cli", body: "cli " + version, typ: tar.TypeReg, mode: 0o755},
-		{name: "devicebridge/data/flutter_assets/version.json", body: versionJSON(version), typ: tar.TypeReg, mode: 0o644},
+		{name: "covey/", typ: tar.TypeDir, mode: 0o755},
+		{name: "covey/covey", body: "app " + version, typ: tar.TypeReg, mode: 0o755},
+		{name: "covey/covey-core", body: "core " + version, typ: tar.TypeReg, mode: 0o755},
+		{name: "covey/data/flutter_assets/version.json", body: versionJSON(version), typ: tar.TypeReg, mode: 0o644},
 	})
 }
 
@@ -72,7 +71,7 @@ func installedBundle(t *testing.T, root, version string) string {
 	t.Helper()
 	dir := filepath.Join(root, "app")
 	for name, body := range map[string]string{
-		"devicebridge":                     "app old",
+		"covey":                            "app old",
 		"data/flutter_assets/version.json": versionJSON(version),
 	} {
 		p := filepath.Join(dir, name)
@@ -138,7 +137,7 @@ func TestLinuxUpdateInstallsVerifiedBundle(t *testing.T) {
 	if v, _ := bundleVersion(dir + ".previous"); v != "1.0.11" {
 		t.Fatalf("previous %s", v)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "bridge-agent")); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Join(dir, "covey-core")); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("agent %v %v", info, err)
 	}
 	leftovers, _ := filepath.Glob(filepath.Join(root, ".covey-update-*"))
@@ -156,14 +155,14 @@ func TestLinuxUpdateInstallsVerifiedBundle(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "bridge-agent"), []byte("agent old"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "covey-core"), []byte("core old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := refreshAgentBinaries(state, dir)
-	if err != nil || len(updated) != 1 || updated[0] != "bridge-agent" {
+	if err != nil || len(updated) != 1 || updated[0] != "covey-core" {
 		t.Fatalf("agent refresh %v %v", updated, err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(bin, "bridge-agent")); string(data) != "agent 1.0.18" {
+	if data, _ := os.ReadFile(filepath.Join(bin, "covey-core")); string(data) != "core 1.0.18" {
 		t.Fatalf("agent binary %q", data)
 	}
 }
@@ -187,10 +186,10 @@ func TestLinuxUpdateRejectsBadChecksum(t *testing.T) {
 
 func TestUnpackBundleRejectsUnsafeEntries(t *testing.T) {
 	for name, entries := range map[string][]tarEntry{
-		"escape":   {{name: "devicebridge/../evil", body: "x", typ: tar.TypeReg, mode: 0o644}},
+		"escape":   {{name: "covey/../evil", body: "x", typ: tar.TypeReg, mode: 0o644}},
 		"outside":  {{name: "other/file", body: "x", typ: tar.TypeReg, mode: 0o644}},
-		"symlink":  {{name: "devicebridge/lib", body: "/etc", typ: tar.TypeSymlink, mode: 0o777}},
-		"absolute": {{name: "/devicebridge/x", body: "x", typ: tar.TypeReg, mode: 0o644}},
+		"symlink":  {{name: "covey/lib", body: "/etc", typ: tar.TypeSymlink, mode: 0o777}},
+		"absolute": {{name: "/covey/x", body: "x", typ: tar.TypeReg, mode: 0o644}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

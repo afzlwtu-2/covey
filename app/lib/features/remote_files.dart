@@ -2092,7 +2092,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       ]);
       if (r == null) {
         throw StateError(
-          'USB ADB reverse ran, but 127.0.0.1:18731 did not respond. Verify host bridge-agent is running.',
+          'USB ADB reverse ran, but 127.0.0.1:18731 did not respond. Check that the Covey agent is running on the host.',
         );
       }
       await selectConnection(

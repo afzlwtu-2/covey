@@ -4,10 +4,10 @@ project(runner LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "devicebridge")
+set(BINARY_NAME "covey")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
-set(APPLICATION_ID "dev.devicebridge.devicebridge")
+set(APPLICATION_ID "com.afzaltahir.covey")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -95,11 +95,10 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 # The presentation process invokes the same versioned Go core used by the CLI.
-install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/bridge-cli"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/bridge-agent"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/bridge-sync"
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-core"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-sync"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
-foreach(optional_bin bridge-tailnet bridge-wg)
+foreach(optional_bin covey-tailnet covey-wg)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}")
     install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}"
       DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)

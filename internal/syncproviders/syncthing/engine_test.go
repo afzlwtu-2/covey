@@ -8,7 +8,7 @@ import (
 )
 
 func TestExplicitEngineWithoutPATHAndInvalidOverride(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "libbridge_sync.so")
+	bin := filepath.Join(t.TempDir(), "libcovey_sync.so")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'syncthing v2.1.7\\n'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}

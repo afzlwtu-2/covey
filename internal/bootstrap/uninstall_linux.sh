@@ -5,10 +5,10 @@ home=$1
 owner=$2
 presence=$3
 state="$home/.local/share/devicebridge"
-unit=devicebridge-agent.service
-system_unit="/etc/systemd/system/$unit"
+# covey-agent.service; installs from before the Covey rename used
+# devicebridge-agent.service.
+units=(covey-agent.service devicebridge-agent.service)
 user_units="$home/.config/systemd/user"
-user_unit="$user_units/$unit"
 sudoers=/etc/sudoers.d/devicebridge-net
 polkit=/etc/polkit-1/rules.d/49-devicebridge-nm.rules
 
@@ -21,15 +21,17 @@ check_unit() {
     [[ -e "$file" ]] || return 0
     [[ -f "$file" ]] || fail "Unexpected service file at $file."
     line=$(grep '^ExecStart=' "$file") || fail "Missing ExecStart in $file."
-    prefix="ExecStart=$state/bin/bridge-agent --state $state "
-    [[ "$line" == "$prefix"* && "$line" != *$'\n'* ]] ||
+    [[ ( "$line" == "ExecStart=$state/bin/covey-core agent --state $state "* ||
+         "$line" == "ExecStart=$state/bin/bridge-agent --state $state "* ) && "$line" != *$'\n'* ]] ||
         fail "The service at $file uses a different installation."
     configured_port=$(sed -nE 's/.* --port ([0-9]{1,5})( |$).*/\1/p' <<<"$line")
     if [[ -n "$configured_port" ]]; then port=$configured_port; fi
 }
 
-check_unit "$user_unit"
-check_unit "$system_unit"
+for unit in "${units[@]}"; do
+    check_unit "$user_units/$unit"
+    check_unit "/etc/systemd/system/$unit"
+done
 if [[ "$presence" == check-reinstall || "$presence" == prepare-reinstall ]]; then
     [[ -d "$state/bin" && "$(realpath -e -- "$state/bin")" == "$state/bin" && -f "$state/state.db" && ! -L "$state/state.db" ]] ||
         fail "No existing managed Covey installation was found for this SSH account."
@@ -38,7 +40,9 @@ if [[ "$presence" == check-reinstall || "$presence" == prepare-reinstall ]]; the
             fail "Invalid user service directory."
     fi
     if [[ "$presence" == prepare-reinstall ]]; then
-        systemctl disable --now "$unit"
+        for unit in "${units[@]}"; do
+            [[ ! -e "/etc/systemd/system/$unit" ]] || systemctl disable --now "$unit"
+        done
     else
         systemctl --user show-environment >/dev/null || fail "The SSH account's systemd user manager is unavailable."
     fi
@@ -70,36 +74,44 @@ while IFS= read -r line; do
     fi
 done <<<"$rules"
 if [[ "$presence" == absent ]]; then
-    [[ ! -e "$state" && ! -L "$state" && ! -e "$system_unit" && ! -e "$user_unit" &&
-       ! -e "$sudoers" && ! -e "$polkit" ]] &&
+    for unit in "${units[@]}"; do
+        [[ ! -e "/etc/systemd/system/$unit" && ! -e "$user_units/$unit" ]] ||
+            fail "Installation identity is missing and managed files or rules remain."
+    done
+    [[ ! -e "$state" && ! -L "$state" && ! -e "$sudoers" && ! -e "$polkit" ]] &&
         [[ "${#managed_rules[@]}" -eq 0 ]] || fail "Installation identity is missing and managed files or rules remain."
     exit 0
 fi
 
 [[ ! -L "$state" && "$(realpath -e -- "$state")" == "$state" ]] ||
     fail "The installation directory changed."
-if [[ -e "$user_unit" ]]; then
-    [[ "$(realpath -e -- "$user_units")" == "$user_units" ]] ||
-        fail "The user service directory is redirected."
-    uid=$(id -u "$owner")
-    user_systemctl() {
-        runuser -u "$owner" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user "$@"
-    }
-    if [[ -S "/run/user/$uid/bus" ]]; then
-        user_systemctl disable --now "$unit"
-    else
-        rm -f -- "$user_units/default.target.wants/$unit"
+uid=
+user_systemctl() {
+    runuser -u "$owner" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user "$@"
+}
+for unit in "${units[@]}"; do
+    if [[ -e "$user_units/$unit" ]]; then
+        [[ "$(realpath -e -- "$user_units")" == "$user_units" ]] ||
+            fail "The user service directory is redirected."
+        uid=$(id -u "$owner")
+        if [[ -S "/run/user/$uid/bus" ]]; then
+            user_systemctl disable --now "$unit"
+        else
+            rm -f -- "$user_units/default.target.wants/$unit"
+        fi
     fi
-fi
-if [[ -e "$system_unit" ]]; then
-    systemctl disable --now "$unit"
-fi
+    if [[ -e "/etc/systemd/system/$unit" ]]; then
+        systemctl disable --now "$unit"
+    fi
+done
 
 # Only managed units are stopped. Refuse to remove a binary that is still running.
 for exe in /proc/[0-9]*/exe; do
     target=$(readlink "$exe" 2>/dev/null) || continue
-    [[ "$target" != "$state/bin/bridge-agent" && "$target" != "$state/bin/bridge-agent (deleted)" ]] ||
-        fail "A Covey agent is still running outside the managed service."
+    for bin in covey-core bridge-agent; do
+        [[ "$target" != "$state/bin/$bin" && "$target" != "$state/bin/$bin (deleted)" ]] ||
+            fail "A Covey agent is still running outside the managed service."
+    done
 done
 
 for line in "${managed_rules[@]}"; do
@@ -115,16 +127,18 @@ if command -v nmcli >/dev/null &&
    nmcli --get-values connection.id connection show id DeviceBridge-Direct 2>/dev/null | grep -Fxq DeviceBridge-Direct; then
     nmcli --wait 8 connection delete id DeviceBridge-Direct
 fi
-if [[ -e "$system_unit" ]]; then
-    rm -f -- "$system_unit"
-    rm -rf --one-file-system -- "$system_unit.d"
-    systemctl daemon-reload
-fi
-if [[ -e "$user_unit" ]]; then
-    rm -f -- "$user_unit"
-    rm -rf --one-file-system -- "$user_unit.d"
-    if [[ -S "/run/user/$uid/bus" ]]; then user_systemctl daemon-reload; fi
-fi
+for unit in "${units[@]}"; do
+    if [[ -e "/etc/systemd/system/$unit" ]]; then
+        rm -f -- "/etc/systemd/system/$unit"
+        rm -rf --one-file-system -- "/etc/systemd/system/$unit.d"
+        systemctl daemon-reload
+    fi
+    if [[ -e "$user_units/$unit" ]]; then
+        rm -f -- "$user_units/$unit"
+        rm -rf --one-file-system -- "$user_units/$unit.d"
+        if [[ -S "/run/user/$uid/bus" ]]; then user_systemctl daemon-reload; fi
+    fi
+done
 rm -f -- "$sudoers" "$polkit"
 
 # Anchor deletion to the verified parent. Do not follow symlinks or mount points.

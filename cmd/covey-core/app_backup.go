@@ -17,12 +17,14 @@ import (
 	"strings"
 
 	"devicebridge/internal/appbackup"
+	"devicebridge/internal/bootstrap"
 	"devicebridge/protocol"
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
 )
 
-const agentUnit = "devicebridge-agent.service"
+// agentUnit is the Linux user service that runs `covey-core agent`.
+const agentUnit = bootstrap.AgentUnit
 
 // appBackupCommand backs up and restores the app's own data (identity,
 // pairings, settings, vaults, shares, sync and network state). The

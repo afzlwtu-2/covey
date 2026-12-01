@@ -53,7 +53,7 @@ The following command reference documents the existing low-level project engine 
 
 ### Git-managed projects
 
-Prepare and register the pair as above. Bind each registration to the other device's **DeviceBridge** identity using `project bind GROUP PAIRED_DEVICEBRIDGE_ID`. The project workflow can then use the advanced controls in **Files → Synced folders** after setup or the following CLI operations. Prepend `bridge-cli --state STATE` to each CLI operation.
+Prepare and register the pair as above. Bind each registration to the other device's **DeviceBridge** identity using `project bind GROUP PAIRED_DEVICEBRIDGE_ID`. The project workflow can then use the advanced controls in **Files → Synced folders** after setup or the following CLI operations. Prepend `covey-core --state STATE` to each CLI operation.
 
 | Operation | Result |
 | --- | --- |

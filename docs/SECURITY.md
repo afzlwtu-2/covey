@@ -25,7 +25,7 @@ Implementation references checked: [Go os.Root](https://pkg.go.dev/os#Root), [Go
 
 ## Access control (ACL) semantics
 
-- **Off (default).** Each feature uses its own per-device consent: file grants per folder, the Quick Share, Sync, Termux and SSH toggles, and the remote desktop level (`none`, `view`, `control`; `bridge-cli desktop-access PEER LEVEL`). Remote desktop is never allowed merely because the ACL is off.
+- **Off (default).** Each feature uses its own per-device consent: file grants per folder, the Quick Share, Sync, Termux and SSH toggles, and the remote desktop level (`none`, `view`, `control`; `covey-core desktop-access PEER LEVEL`). Remote desktop is never allowed merely because the ACL is off.
 - **On.** Rules are evaluated for each request. Any matching `deny` wins; otherwise any matching `accept` allows; otherwise the request is denied by default. Sources: `*`, `tag:NAME`, `group:NAME` (which must be defined) and `peer:ID`. Destinations: `*`, `files` (`files:browse`, `files:read`), `ssh`, `share` (`share:text`, `share:file`), `sync`, `termux`, `actions`, `link`, `desktop` (`desktop:view`, `desktop:control`). Accepting `desktop:control` includes viewing; denying it leaves viewing to the other rules.
 - **What an accept replaces.** For share, Sync, Termux and SSH, an accept replaces the per-device toggle. Files still need a folder grant, so the ACL limits which granted folders a device may use rather than exporting new ones. Remote or cellular bulk Sync keeps its separate per-device approval.
 - **Verified Tailscale trust.** A device whose Tailscale `tag:trusted` was verified at pairing gets full access unless a rule matches it, while the policy keeps `tag:trusted` in its Tailscale pairing tags.
@@ -34,6 +34,6 @@ Implementation references checked: [Go os.Root](https://pkg.go.dev/os#Root), [Go
 ## Root screen capture helper (Linux)
 
 - `linux-kms-v1` runs only when the agent can already become root without a password (`sudo -n true` succeeds) or runs as root, so it adds no new privilege. It is turned off with `DEVICEBRIDGE_DESKTOP_NO_ROOT=1`.
-- The helper is always the `bridge-agent` binary (the running one, a sibling, or `DEVICEBRIDGE_KMS_HELPER`) with the fixed `desktop-kms-helper` subcommand. It handles one session and exits when the agent's socket closes.
+- The helper is always the `covey-core` binary (the running one, a sibling, or `DEVICEBRIDGE_KMS_HELPER`) with the fixed `desktop-kms-helper` subcommand. It handles one session and exits when the agent's socket closes.
 - The agent listens on a `unixpacket` socket in a fresh 0700 directory under `XDG_RUNTIME_DIR`. It accepts one peer, requires peer UID 0 (SO_PEERCRED), and removes the socket path once connected. The helper sends only framebuffer descriptors and metadata. It accepts only frame credits, a frame rate, and db-rd/1 input already authorized by the session's `desktop:control` check.
 - Remote desktop clipboard sync runs only in sessions with `desktop:control` (or the Control level); view-only viewers never receive or change the clipboard.

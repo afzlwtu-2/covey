@@ -61,7 +61,7 @@ func stateWorker(state string) (*workerIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
-	binary := filepath.Join(filepath.Dir(executable), "bridge-cli")
+	binary := filepath.Join(filepath.Dir(executable), "covey-core")
 	if info, err := os.Stat(binary); err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("update both Covey binaries to enable the unprivileged sync worker")
 	}

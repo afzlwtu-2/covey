@@ -7,3 +7,7 @@ import "errors"
 func trayCommand(string, []string) error {
 	return errors.New("the tray indicator is available on Linux desktops")
 }
+
+func linuxIntegrateCommand(string, []string) error {
+	return errors.New("desktop integration is available on Linux desktops")
+}

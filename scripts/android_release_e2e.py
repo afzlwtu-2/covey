@@ -19,7 +19,7 @@ def main():
     log=(ui.ROOT/'.work'/'release-agent.stderr').open('w')
     agent=None
     try:
-        agent=subprocess.Popen([str(ui.ROOT/'artifacts/linux/bridge-agent'),'--state',str(state),'--interface','wlan0','--lan-cidr','10.100.102.69/24','--port','8731'],stdout=subprocess.PIPE,stderr=log,text=True)
+        agent=subprocess.Popen([str(ui.ROOT/'artifacts/linux/covey-core'),'agent','--state',str(state),'--interface','wlan0','--lan-cidr','10.100.102.69/24','--port','8731'],stdout=subprocess.PIPE,stderr=log,text=True)
         if not select.select([agent.stdout],[],[],8)[0]:raise RuntimeError('agent readiness timeout')
         evidence['agent']=json.loads(agent.stdout.readline())
         ui.wait_label('Your devices.')

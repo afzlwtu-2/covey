@@ -52,7 +52,7 @@ func TestWorkingImportUpdatesBaselinePreservesGitAndConflicts(t *testing.T) {
 			t.Fatalf("%s: %s %v", name, got, e)
 		}
 	}
-	versions, e := filepath.Glob(filepath.Join(destination, ".devicebridge-sync-recovery-*", "note.txt"))
+	versions, e := filepath.Glob(filepath.Join(destination, ".covey-sync-recovery-*", "note.txt"))
 	if e != nil || len(versions) != 1 {
 		t.Fatalf("recovery: %v %v", versions, e)
 	}

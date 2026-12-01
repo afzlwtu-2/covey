@@ -8,7 +8,6 @@ import (
 	"devicebridge/internal/linkctl"
 	"devicebridge/internal/platform"
 	"devicebridge/internal/publicshare"
-	"devicebridge/internal/remotedesk"
 	"devicebridge/internal/server"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/synccontrol"
@@ -80,7 +79,7 @@ func resolveInterfaceCIDR(preferred string) (string, string, error) {
 	return "", "", fmt.Errorf("no active private IPv4 LAN interface available (preferred=%q)", preferred)
 }
 
-func run() error {
+func runAgent() error {
 	if err := platform.BindApprovedNetwork(); err != nil {
 		return err
 	}
@@ -100,7 +99,8 @@ func run() error {
 	flag.Parse()
 	if *showVersion {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
-			"name":    "bridge-agent",
+			"name":    "covey-core",
+			"role":    "agent",
 			"version": protocol.GoCoreVersion,
 			"go":      runtime.Version(),
 			"os":      runtime.GOOS,
@@ -517,17 +517,11 @@ func run() error {
 	}
 	return newSrv().Serve(ctx, ln)
 }
-func main() {
-	// Privileged helpers (started by the agent itself through sudo) run
-	// before flag parsing and never start the agent.
-	if handled, err := remotedesk.HelperMain(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if err := run(); err != nil {
+
+// agentMain runs the background agent (`covey agent …`).
+func agentMain(args []string) {
+	os.Args = append([]string{os.Args[0]}, args...)
+	if err := runAgent(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

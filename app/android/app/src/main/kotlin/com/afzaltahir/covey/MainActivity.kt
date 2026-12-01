@@ -760,7 +760,7 @@ class MainActivity : FlutterActivity() {
     // Reopen the completed destination so verification covers bytes stored by
     // the Android document provider after writing the copy.
     private fun bundledChecksum(input: java.io.InputStream): String =
-        checksum(input, File(applicationInfo.nativeLibraryDir, "libbridge_cli.so"))
+        checksum(input, File(applicationInfo.nativeLibraryDir, "libcovey_core.so"))
 
     private fun checksum(
         input: java.io.InputStream,

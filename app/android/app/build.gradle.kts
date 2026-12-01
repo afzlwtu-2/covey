@@ -72,7 +72,7 @@ android {
         jniLibs {
             useLegacyPackaging = true
             // These executables are stripped by their Go/NDK build scripts.
-            keepDebugSymbols += "**/libbridge_*.so"
+            keepDebugSymbols += "**/libcovey_*.so"
             keepDebugSymbols += "**/libdb_termux_adapt.so"
         }
     }

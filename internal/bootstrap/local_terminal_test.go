@@ -469,14 +469,14 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("DEVICEBRIDGE_NATIVE_LIB_DIR", native)
-		cli := filepath.Join(native, "libbridge_cli.so")
+		cli := filepath.Join(native, "libcovey_core.so")
 		if err := configureTermuxPrefix(state, cli, termRoot, prefix, home, cache); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, pair := range [][2]string{
 		{filepath.Join(home, ".tmux.conf"), "libdb_termux_adapt.so"},
-		{filepath.Join(prefix, "bin", "tsnet"), "libbridge_cli.so"},
+		{filepath.Join(prefix, "bin", "tsnet"), "libcovey_core.so"},
 	} {
 		config, err := os.ReadFile(pair[0])
 		if err != nil {

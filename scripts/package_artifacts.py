@@ -55,27 +55,27 @@ def main():
     linux = artifacts / "linux"
     termux = artifacts / "termux-arm64"
     bundle = root / "app/build/linux/x64/release/bundle"
-    linux_bundle = linux / "devicebridge-linux-x64.tar.gz"
+    linux_bundle = linux / "covey-linux-x64.tar.gz"
     go_notices = artifacts / "THIRD_PARTY_NOTICES-GO.txt"
-    linux_core = [linux / f"bridge-{role}" for role in ("agent", "cli")]
-    termux_core = [termux / f"bridge-{role}" for role in ("agent", "cli")]
-    android_core = [android / f"libbridge_{role}.so" for role in ("agent", "cli", "tailnet", "wg", "sync")]
-    go_binaries = [*linux_core, linux / "bridge-sync", *(path for path in termux_core if path.exists()), *android_core]
+    linux_core = [linux / "covey-core"]
+    termux_core = [termux / "covey-core"]
+    android_core = [android / f"libcovey_{role}.so" for role in ("core", "tailnet", "wg", "sync")]
+    go_binaries = [*linux_core, linux / "covey-sync", *(path for path in termux_core if path.exists()), *android_core]
 
-    debug_output = android / "devicebridge-debug.apk"
+    debug_output = android / "covey-debug.apk"
     apks = {}
     if args.debug_apk is not None:
         apks[debug_output] = args.debug_apk.resolve()
     elif debug_output.exists():
         apks[debug_output] = debug_output
     if os.environ.get("DEVICEBRIDGE_BUILD_RELEASE") == "1":
-        apks[android / "devicebridge.apk"] = root / "app/build/app/outputs/flutter-apk/app-release.apk"
+        apks[android / "covey.apk"] = root / "app/build/app/outputs/flutter-apk/app-release.apk"
     for source in apks.values():
         verify_android_core(source, android_core)
 
     notices = collect(go_binaries)
     filenames = [linux_bundle, go_notices, *go_binaries, *apks]
-    with tempfile.TemporaryDirectory(prefix=".devicebridge-package-", dir=artifacts) as staging:
+    with tempfile.TemporaryDirectory(prefix=".covey-package-", dir=artifacts) as staging:
         stage = Path(staging)
         staged = {}
         for target, source in apks.items():
@@ -90,13 +90,13 @@ def main():
         staged[go_notices] = notice_copy
         linux_archive = stage / linux_bundle.name
         with tarfile.open(linux_archive, "w:gz") as archive:
-            archive.add(bundle, arcname="devicebridge")
-            archive.add(notice_copy, arcname="devicebridge/THIRD_PARTY_NOTICES-GO.txt")
-            archive.add(root / "docs/THIRD_PARTY_NOTICES.md", arcname="devicebridge/THIRD_PARTY_NOTICES.md")
-            archive.add(root / "docs/licenses", arcname="devicebridge/licenses")
+            archive.add(bundle, arcname="covey")
+            archive.add(notice_copy, arcname="covey/THIRD_PARTY_NOTICES-GO.txt")
+            archive.add(root / "docs/THIRD_PARTY_NOTICES.md", arcname="covey/THIRD_PARTY_NOTICES.md")
+            archive.add(root / "docs/licenses", arcname="covey/licenses")
             archive.add(
-                root / "scripts/devicebridge_ssh.py",
-                arcname="devicebridge/tools/devicebridge_ssh.py",
+                root / "scripts/covey_ssh.py",
+                arcname="covey/tools/covey_ssh.py",
             )
         staged[linux_bundle] = linux_archive
 
@@ -110,7 +110,7 @@ def main():
             },
             "android_signing": "development key",
             "android_builds": list(path.name for path in apks),
-            "core_xxh64": xxh64(android / "libbridge_cli.so"),
+            "core_xxh64": xxh64(android / "libcovey_core.so"),
             "source_xxh64_excluding_docs_artifacts": source_checksum(root),
             "termux_artifacts_not_built": [
                 str(path.relative_to(root)) for path in termux_core if not path.exists()

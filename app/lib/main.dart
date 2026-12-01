@@ -297,6 +297,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           final page = await LinuxShell.ready();
           if (page != null) _openLinuxPage(page);
           await local.prepare();
+          await LinuxShell.integrate(local);
           await LinuxShell.ensureTray(local);
         }());
       }
