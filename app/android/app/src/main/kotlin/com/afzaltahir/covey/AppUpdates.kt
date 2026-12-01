@@ -359,7 +359,7 @@ internal class AppUpdates(
     }
 
     companion object {
-        private const val REPO = "afzlwtu-2/device-bridge"
+        private const val REPO = "afzlwtu-2/covey"
         private const val INSTALL_PERMISSION = 410
         private const val INSTALL_APK = 411
         private const val CHECKSUM_LIMIT = 128L * 1024

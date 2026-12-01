@@ -29,7 +29,7 @@ import (
 // Android app: the bundle archive is checked against CHECKSUMS.xxh64 and
 // replaces the installed bundle directory in one rename.
 const (
-	updateRepo          = "afzlwtu-2/device-bridge"
+	updateRepo          = "afzlwtu-2/covey"
 	updateChecksumLimit = 128 << 10
 	updateNotesLimit    = 512 << 10
 	updateBundleLimit   = 512 << 20

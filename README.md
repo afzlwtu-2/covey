@@ -8,8 +8,8 @@
 
 **Private, zero-cloud file transfer, sync, remote desktop, terminal, encrypted vaults and sharing across your Android phones, Termux and Linux machines.**
 
-[![CI](https://github.com/afzlwtu-2/device-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/afzlwtu-2/device-bridge/actions/workflows/ci.yml)
-[![Release](https://github.com/afzlwtu-2/device-bridge/actions/workflows/release.yml/badge.svg)](https://github.com/afzlwtu-2/device-bridge/actions/workflows/release.yml)
+[![CI](https://github.com/afzlwtu-2/covey/actions/workflows/ci.yml/badge.svg)](https://github.com/afzlwtu-2/covey/actions/workflows/ci.yml)
+[![Release](https://github.com/afzlwtu-2/covey/actions/workflows/release.yml/badge.svg)](https://github.com/afzlwtu-2/covey/actions/workflows/release.yml)
 ![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20Linux%20%7C%20Termux-00e5ff?style=flat)
 ![Core](https://img.shields.io/badge/core-Go%20%2B%20Flutter%20%2B%20Kotlin-1f2937?style=flat)
 ![Security](https://img.shields.io/badge/security-TLS%201.3%20mTLS%20%2B%20Ed25519%20%2B%20XXH64-10b981?style=flat)
@@ -17,6 +17,8 @@
 </div>
 
 Covey turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**.
+
+Covey works on every Android tier: **Root** (Magisk/KernelSU), **Shizuku** (no root, ADB-level access) or **Standard** (no root, no Shizuku). Root and Shizuku add silent installs, background Termux, input injection for remote control and screen capture without a prompt; Standard keeps the full app usable. It is a self-hosted, open-source alternative to KDE Connect, LocalSend, Syncthing and AnyDesk for Android ↔ Linux.
 
 ---
 
@@ -139,7 +141,7 @@ Deep-dive documentation:
 ## Installation & Quick Start
 
 ### Prebuilt Releases (Recommended)
-Download the latest multi-architecture release from the [**GitHub Releases**](https://github.com/afzlwtu-2/device-bridge/releases) page:
+Download the latest multi-architecture release from the [**GitHub Releases**](https://github.com/afzlwtu-2/covey/releases) page:
 - **Android APKs:** `covey-android-arm64-v8a.apk`, `covey-android-armeabi-v7a.apk`, `covey-android-x86_64.apk`, or `covey-android-universal.apk`
 - **Linux Desktop:** `covey-linux-x86_64.tar.gz` or `covey-linux-arm64.tar.gz`
 - **Standalone CLI / Agent / Termux Cores:** `covey-cli-linux-{amd64,arm64}.tar.gz` & `covey-android-{arm64,arm,amd64}-core.tar.gz`
