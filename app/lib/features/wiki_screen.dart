@@ -973,6 +973,13 @@ class _WikiScreenState extends State<WikiScreen> {
                             'in the agent\'s environment.',
                       ),
                       (
+                        'Clipboard',
+                        'Text copied on either side is pasted on the other, only for devices allowed to '
+                            'control (clipboards often hold passwords). Linux hosts need wl-clipboard. On an '
+                            'Android viewer, tap Send clipboard (Android shows a notice on every background '
+                            'clipboard read). Android hosts send copies made while DeviceBridge is in front.',
+                      ),
+                      (
                         'Linux host · Portal',
                         'Without root: xdg-desktop-portal ScreenCast + RemoteDesktop with PipeWire and VA-API '
                             'encoding (x264 or OpenH264 otherwise). The first session shows your desktop\'s '

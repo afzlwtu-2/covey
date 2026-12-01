@@ -35,6 +35,14 @@ Latency and data:
 
 Requested resolution on phone hosts means the short side ("720p" is 720 px wide on a portrait phone), so the stream keeps the same detail in both orientations. When the phone turns, the host restarts the encoder at the new orientation and resizes the virtual display. The first new frame is a keyframe carrying the new size, and viewers resize from it. Input always maps to real screen pixels.
 
+## Clipboard
+
+Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only in sessions with control, because clipboards often hold passwords. `Hello.clipboard` tells the viewer it is on. Each side remembers the last text exchanged, so nothing echoes back.
+
+- Linux hosts (portal and root capture): `wl-paste --watch` and `wl-copy` through the ext/wlr data-control protocol (COSMIC, wlroots, KDE), so no window focus is needed. The watcher ends with the agent (parent-death signal). Needs `wl-clipboard`.
+- Android hosts: text from the viewer is set on the phone. Phone copies are sent while DeviceBridge can see them; Android 10 and later let only the focused app or the keyboard read the clipboard.
+- Viewers: the Linux app follows the local clipboard every second. Android has a Send clipboard button, because Android shows a notice on every background clipboard read. Text from the host is copied locally.
+
 ## Viewers
 
 - `bridge-cli desktop attach PEER` runs the viewer side of the protocol. Android (`DesktopViewer.kt`) gets framed video on stdout and decodes it with MediaCodec into a Flutter texture. Linux uses `--render shm:PATH`: the CLI decodes with VA-API through GStreamer into a double-buffered RGBA file, and the runner's pixel-buffer texture maps it. Dart only relays status and input lines.
@@ -58,12 +66,20 @@ Requested resolution on phone hosts means the short side ("720p" is 720 px wide 
 - Root capture: session open in 304 ms and the first keyframe at 487 ms, 1280×720 from `vah264lpenc`. About 13 fps while the terminal was updating, and about 80 kbps after the first keyframe. CPU use was about 1% for the helper and negligible for the agent. A decoded keyframe was checked by statistics only (luma spread 22.7), not viewed.
 - End to end over mTLS on loopback, `bridge-cli desktop view --frames 60`: the agent chose `linux-kms-v1` by itself; 60 frames, 404 KB including the keyframe. Helper, socket directory and input devices were gone afterwards.
 - Direct VA import of the compressed 10-bit scanout is refused (not negotiated), which is why GL imports it. `ffmpeg -f kmsgrab` rejects the AB30 format.
-- Input: `bridge-agent desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Live pointer and keyboard injection were not exercised, so the user's desktop was not disturbed. Absolute pointer mapping on multi-monitor layouts is unverified.
+- Input: `bridge-agent desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Absolute pointer mapping on multi-monitor layouts is unverified.
 - Wheel direction fix: db-rd/1 wheel values follow evdev (positive dy scrolls up), and the portal path now negates them for Wayland axes. It was inverted before.
+
+## Evidence (2026-12-01, clipboard and live root input)
+
+- Clipboard against headless sway (`TestWaylandClipboardLive`, gated by `DEVICEBRIDGE_TEST_WAYLAND=1`): set from the viewer with no echo back, and a host copy was reported.
+- End to end over mTLS with the agent's clipboard on headless sway and `bridge-cli desktop attach`: `viewer → host ✓` reached the host clipboard, `host → viewer ✓` reached the viewer, and Hello reported `clipboard` and `local_cursor`.
+- Waydroid phone host: viewer text appeared in Android's clipboard preview. A clipboard change made on the phone while the app was in front reached another session; the session that set it got no echo.
+- Session tests: view-only sessions neither receive nor change the clipboard, and invalid UTF-8 is ignored.
+- Live root input on this laptop's COSMIC desktop (`TestUinputPointerLive`, as root): a 100 px move through the uinput absolute pointer moved the cursor plane exactly 100 px, and the pointer was moved back. No clicks or keys were sent.
 
 ## Open gates
 
 - Real Wayland portal capture on a COSMIC session: the first approval dialog, live input and restore-token reuse.
-- Root capture: live uinput pointer and keyboard on the real desktop, multiple monitors (the largest active plane is captured), and screen mode changes (the session ends and asks to reconnect).
+- Root capture: keyboard injection and clicks on the real desktop (only pointer motion was exercised), multiple monitors (the largest active plane is captured; the absolute pointer spans what the compositor maps it to), and screen mode changes (the session ends and asks to reconnect).
 - Physical phones: hardware encoder low-latency keys, the full Root/Shizuku path from the app's own `su`/Shizuku launch, rotation on real hardware and battery use.
-- Clipboard sync, audio, multiple monitors and HEVC/AV1 negotiation are not implemented.
+- Audio, images in the clipboard, multiple monitors and HEVC/AV1 negotiation are not implemented.

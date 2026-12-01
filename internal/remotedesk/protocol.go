@@ -56,6 +56,7 @@ type Hello struct {
 	Control      bool     `json:"control,omitempty"`      // viewer may send input
 	Inputs       []string `json:"inputs,omitempty"`       // pointer, keyboard, touch, actions, text
 	LocalCursor  bool     `json:"local_cursor,omitempty"` // the video has no pointer; draw one
+	Clipboard    bool     `json:"clipboard,omitempty"`    // text clipboard sync (control only)
 	Message      string   `json:"message,omitempty"`
 }
 

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // StateDir is where backends keep state such as the Wayland portal restore
@@ -38,6 +39,17 @@ type Source interface {
 	Inject(Event) error
 	Close() error
 }
+
+// ClipboardSource is implemented by sources whose host clipboard can be
+// shared. Changes carry UTF-8 text made on the host after the session
+// started; SetClipboard replaces the host's clipboard text.
+type ClipboardSource interface {
+	ClipboardChanges() <-chan string
+	SetClipboard(text string) error
+}
+
+// MaxClipboard bounds clipboard text in either direction.
+const MaxClipboard = 1 << 20
 
 // Backend opens screen captures on this host.
 type Backend interface {
@@ -216,10 +228,16 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	if !control {
 		cfg.InputMode = "view"
 	}
+	// Clipboards often hold secrets: share them only with viewers that may
+	// also control this device.
+	clip, _ := src.(ClipboardSource)
+	if !control {
+		clip = nil
+	}
 	if err := conn.WriteJSON(MsgHello, Hello{
 		Version: Version, Role: "host", OS: runtime.GOOS, Backend: opts.Backend.ID(), Codecs: []string{"h264"},
 		ScreenWidth: info.Width, ScreenHeight: info.Height, Control: control,
-		Inputs: info.Inputs, LocalCursor: info.LocalCursor,
+		Inputs: info.Inputs, LocalCursor: info.LocalCursor, Clipboard: clip != nil,
 	}); err != nil {
 		return err
 	}
@@ -229,9 +247,12 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	src.SetBitrate(cfg.Kbps)
 	logf("remote desktop: %s %dx%d via %s, %d kbps", opts.Backend.ID(), info.Width, info.Height, info.Encoder, cfg.Kbps)
 
-	s := &hostSession{conn: conn, src: src, cfg: cfg, logf: logf, control: control}
+	s := &hostSession{conn: conn, src: src, cfg: cfg, logf: logf, control: control, clip: clip}
 	s.cond = sync.NewCond(&s.mu)
-	errs := make(chan error, 3)
+	errs := make(chan error, 4)
+	if clip != nil {
+		go s.clipboard(ctx)
+	}
 	go func() { errs <- s.pump(ctx) }()
 	go func() { errs <- s.send(ctx) }()
 	go func() { errs <- s.receive(ctx) }()
@@ -254,6 +275,7 @@ type hostSession struct {
 	cfg     Config
 	logf    func(string, ...any)
 	control bool
+	clip    ClipboardSource
 
 	mu          sync.Mutex
 	cond        *sync.Cond
@@ -361,7 +383,12 @@ func (s *hostSession) receive(ctx context.Context) error {
 				return err
 			}
 		case MsgClip:
-			// Clipboard sync is reserved for a later version.
+			if s.clip == nil || len(p) > MaxClipboard || !utf8.Valid(p) {
+				continue
+			}
+			if err := s.clip.SetClipboard(string(p)); err != nil {
+				s.logf("remote desktop clipboard: %v", err)
+			}
 		case MsgBye:
 			var bye Bye
 			_ = json.Unmarshal(p, &bye)
@@ -369,6 +396,27 @@ func (s *hostSession) receive(ctx context.Context) error {
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+	}
+}
+
+// clipboard forwards host clipboard changes to the viewer.
+func (s *hostSession) clipboard(ctx context.Context) {
+	changes := s.clip.ClipboardChanges()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case text, ok := <-changes:
+			if !ok {
+				return
+			}
+			if len(text) > MaxClipboard || !utf8.Valid([]byte(text)) {
+				continue
+			}
+			if err := s.conn.Write(MsgClip, []byte(text)); err != nil {
+				return
+			}
 		}
 	}
 }

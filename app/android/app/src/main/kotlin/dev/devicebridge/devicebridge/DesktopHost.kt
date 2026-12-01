@@ -43,6 +43,8 @@ object DesktopHost {
     private const val MSG_VIDEO = 3
     private const val MSG_INPUT = 4
     private const val MSG_KEYFRAME = 6
+    private const val MSG_CLIP = 7
+    private const val MAX_CLIP = 1 shl 20
     private const val MSG_BYE = 10
 
     @Volatile private var server: LocalServerSocket? = null
@@ -92,6 +94,18 @@ object DesktopHost {
         private val start = SystemClock.elapsedRealtimeNanos() / 1000
         private val displays = context.getSystemService(DisplayManager::class.java)
         private var watcher: HandlerThread? = null
+        private val mainHandler = Handler(android.os.Looper.getMainLooper())
+        private val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        @Volatile private var lastClip: String? = null
+        /** Android lets only the focused app (or keyboard) read the clipboard, so
+         *  changes are sent when they are visible to this app. */
+        private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+            val text = runCatching { clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
+            if (!text.isNullOrEmpty() && text != lastClip && text.length <= MAX_CLIP) {
+                lastClip = text
+                Thread { runCatching { write(MSG_CLIP, text.toByteArray()) } }.start()
+            }
+        }
         private val rotation = object : DisplayManager.DisplayListener {
             override fun onDisplayChanged(id: Int) { if (id == Display.DEFAULT_DISPLAY) onRotation() }
             override fun onDisplayAdded(id: Int) {}
@@ -118,16 +132,25 @@ object DesktopHost {
                 val screen = realMetrics()
                 injector = Injector.create(context, screen.widthPixels, screen.heightPixels)
                 watchRotation()
+                mainHandler.post { runCatching { clipboard?.addPrimaryClipChangedListener(clipListener) } }
                 write(MSG_HELLO, JSONObject()
                     .put("screen_width", width).put("screen_height", height)
                     .put("encoder", codec?.name ?: "mediacodec")
                     .put("inputs", org.json.JSONArray(injector?.inputs ?: emptyList<String>()))
+                    .put("clipboard", clipboard != null)
                     .toString().toByteArray())
                 codec?.let { c -> Thread({ drain(c) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start() }
                 while (!closed) {
                     val (k, p) = read()
                     when (k) {
                         MSG_INPUT -> injector?.inject(p)
+                        MSG_CLIP -> if (p.size <= MAX_CLIP) {
+                            val text = String(p, Charsets.UTF_8)
+                            lastClip = text
+                            mainHandler.post {
+                                runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("DeviceBridge", text)) }
+                            }
+                        }
                         MSG_KEYFRAME -> codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
                         MSG_CONFIG -> {
                             val kbps = JSONObject(String(p)).optInt("kbps")
@@ -338,6 +361,7 @@ object DesktopHost {
             if (closed) return
             closed = true
             runCatching { displays.unregisterDisplayListener(rotation) }
+            mainHandler.post { runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) } }
             watcher?.quitSafely()
             runCatching { display?.release() }
             codec?.let { runCatching { it.stop() }; runCatching { it.release() } }

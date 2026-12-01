@@ -455,7 +455,7 @@ func (kmsBackend) Open(ctx context.Context, cfg Config) (Source, error) {
 	}
 	_ = sendKMS(conn, kmsMsg{T: "next"}, nil)
 	go s.feed()
-	return s, nil
+	return withDesktopClipboard(s), nil
 }
 
 type kmsSource struct {

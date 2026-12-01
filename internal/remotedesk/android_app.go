@@ -53,19 +53,23 @@ func (androidApp) Open(ctx context.Context, cfg Config) (Source, error) {
 	// The phone may wait for its owner to allow capture.
 	_ = conn.SetReadDeadline(time.Now().Add(100 * time.Second))
 	var hello struct {
-		Width   int      `json:"screen_width"`
-		Height  int      `json:"screen_height"`
-		Encoder string   `json:"encoder"`
-		Inputs  []string `json:"inputs"`
+		Width     int      `json:"screen_width"`
+		Height    int      `json:"screen_height"`
+		Encoder   string   `json:"encoder"`
+		Inputs    []string `json:"inputs"`
+		Clipboard bool     `json:"clipboard"`
 	}
 	if err := c.ReadJSON(MsgHello, &hello); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	s := &androidSource{conn: conn, c: c, frames: make(chan Frame, 4),
+	s := &androidSource{conn: conn, c: c, frames: make(chan Frame, 4), clips: make(chan string, 4),
 		info: SourceInfo{Width: hello.Width, Height: hello.Height, Encoder: hello.Encoder, Inputs: hello.Inputs}}
 	go s.read()
+	if hello.Clipboard {
+		return &androidClipSource{s}, nil
+	}
 	return s, nil
 }
 
@@ -74,6 +78,7 @@ type androidSource struct {
 	c      *Conn
 	info   SourceInfo
 	frames chan Frame
+	clips  chan string
 	mu     sync.Mutex
 	err    error
 	once   sync.Once
@@ -81,6 +86,7 @@ type androidSource struct {
 
 func (s *androidSource) read() {
 	defer close(s.frames)
+	defer close(s.clips)
 	for {
 		kind, p, err := s.c.Read()
 		if err != nil {
@@ -92,6 +98,13 @@ func (s *androidSource) read() {
 			f, err := DecodeVideo(p)
 			if err == nil {
 				s.frames <- f
+			}
+		case MsgClip:
+			if len(p) <= MaxClipboard {
+				select {
+				case s.clips <- string(p):
+				default:
+				}
 			}
 		case MsgBye:
 			var bye Bye
@@ -137,4 +150,13 @@ func (s *androidSource) Close() error {
 		_ = s.conn.Close()
 	})
 	return nil
+}
+
+// androidClipSource shares the phone clipboard: the app sends changes it
+// can see (Android limits background reads) and applies the viewer's text.
+type androidClipSource struct{ *androidSource }
+
+func (s *androidClipSource) ClipboardChanges() <-chan string { return s.clips }
+func (s *androidClipSource) SetClipboard(text string) error {
+	return s.c.Write(MsgClip, []byte(text))
 }

@@ -29,7 +29,7 @@ type frameRenderer interface {
 
 // attachLine is one JSON command from the app on stdin.
 type attachLine struct {
-	T        string `json:"t"` // input | keyframe | decode_ms | bye
+	T        string `json:"t"` // input | clip | keyframe | decode_ms | bye
 	Kind     string `json:"kind,omitempty"`
 	X        uint16 `json:"x,omitempty"`
 	Y        uint16 `json:"y,omitempty"`
@@ -121,7 +121,7 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 	go func() {
 		defer finish()
 		sc := bufio.NewScanner(stdin)
-		sc.Buffer(make([]byte, 64<<10), 64<<10)
+		sc.Buffer(make([]byte, 64<<10), 3*remotedesk.MaxClipboard) // clipboard lines are the largest
 		for sc.Scan() {
 			var l attachLine
 			if json.Unmarshal(sc.Bytes(), &l) != nil {
@@ -139,6 +139,10 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 					if err := c.Write(remotedesk.MsgInput, p); err != nil {
 						return
 					}
+				}
+			case "clip":
+				if hello.Clipboard && len(l.Text) <= remotedesk.MaxClipboard {
+					_ = c.Write(remotedesk.MsgClip, []byte(l.Text))
 				}
 			case "keyframe":
 				_ = c.Write(remotedesk.MsgKeyframe, nil)
@@ -221,6 +225,8 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 			_ = c.Write(remotedesk.MsgPong, p)
 		case remotedesk.MsgConfig:
 			_ = out.Write(remotedesk.MsgConfig, p)
+		case remotedesk.MsgClip:
+			_ = out.Write(remotedesk.MsgClip, p)
 		case remotedesk.MsgBye:
 			_ = out.Write(remotedesk.MsgBye, p)
 			var bye remotedesk.Bye

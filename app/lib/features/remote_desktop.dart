@@ -229,6 +229,23 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
       (_hello['inputs'] as List? ?? const []).contains('touch');
   bool get _androidHost => _hello['os'] == 'android';
 
+  bool get _clipboard => _hello['clipboard'] == true && _control;
+
+  /// Last clipboard text exchanged with the host, so neither side echoes.
+  String? _clipText;
+  Timer? _clipPoll;
+
+  /// Sends this device's clipboard text to the host when it changed.
+  Future<void> _sendClipboard({bool force = false}) async {
+    if (!_clipboard) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || text.isEmpty || text.length > (1 << 20)) return;
+    if (!force && text == _clipText) return;
+    _clipText = text;
+    _link.send({'t': 'clip', 'text': text});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -277,12 +294,26 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
           final w = (e['screen_width'] as num?)?.toDouble() ?? 16;
           final h = (e['screen_height'] as num?)?.toDouble() ?? 9;
           if (w > 0 && h > 0) _video = Size(w, h);
+          // Desktop viewers follow the local clipboard; Android warns on
+          // every background read, so it sends on request instead.
+          if (_clipboard && !Platform.isAndroid) {
+            _clipPoll ??= Timer.periodic(
+              const Duration(seconds: 1),
+              (_) => unawaited(_sendClipboard()),
+            );
+          }
         case 'size':
           final w = (e['width'] as num?)?.toDouble() ?? 0;
           final h = (e['height'] as num?)?.toDouble() ?? 0;
           if (w > 0 && h > 0) _video = Size(w, h);
         case 'status':
           _status = e;
+        case 'clip':
+          final text = '${e['text'] ?? ''}';
+          if (text.isNotEmpty && text != _clipText) {
+            _clipText = text;
+            unawaited(Clipboard.setData(ClipboardData(text: text)));
+          }
         case 'closed':
           _error = '${e['reason'] ?? 'The session ended.'}';
         case 'log':
@@ -316,6 +347,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     _holdTimer?.cancel();
+    _clipPoll?.cancel();
     unawaited(_sub?.cancel());
     unawaited(_link.stop());
     _text.dispose();
@@ -748,6 +780,13 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
                         PopupMenuItem(value: 'view', child: Text('View only')),
                       ],
                     ),
+                  if (_clipboard && Platform.isAndroid)
+                    IconButton(
+                      tooltip: 'Send clipboard',
+                      color: Colors.white,
+                      onPressed: () => unawaited(_sendClipboard(force: true)),
+                      icon: const Icon(Icons.content_paste_go),
+                    ),
                   if (_control)
                     IconButton(
                       tooltip: 'Keyboard',
@@ -996,6 +1035,8 @@ class _LinuxDesktopLink implements _DesktopLink {
         _events.add({'type': 'config', ...json()});
       case 64:
         _events.add({'type': 'status', ...json()});
+      case 7:
+        _events.add({'type': 'clip', 'text': utf8.decode(payload)});
       case 65:
         final f = json();
         final w = f['width'] as int? ?? 0, h = f['height'] as int? ?? 0;
