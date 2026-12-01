@@ -339,7 +339,7 @@ void main() {
       );
       await tap(
         tester,
-        find.text('DeviceBridge Downloads').last,
+        find.text('Covey Downloads').last,
         'choose local downloads',
       );
       await tap(tester, find.text('native-files-source'), 'open local folder');

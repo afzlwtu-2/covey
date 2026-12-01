@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  */
 class OpusPlayer {
     private companion object {
-        const val TAG = "DeviceBridge.Audio"
+        const val TAG = "Covey.Audio"
         const val RATE = 48000
         const val CHANNELS = 2
         const val PRE_SKIP = 312

@@ -264,7 +264,7 @@ internal object TermuxBootstrap {
     private fun open(uri: URI): HttpURLConnection {
         check(uri.scheme == "https") { "HTTPS required for Termux bootstrap." }
         return (uri.toURL().openConnection() as HttpURLConnection).apply {
-            setRequestProperty("User-Agent", "DeviceBridge")
+            setRequestProperty("User-Agent", "Covey")
         }
     }
 

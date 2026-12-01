@@ -29,7 +29,7 @@ internal object AndroidTailnet {
             try {
                 context.startForegroundService(intent)
             } catch (e: IllegalStateException) {
-                android.util.Log.w("DeviceBridge.Proxy", "Android deferred background proxy start", e)
+                android.util.Log.w("Covey.Proxy", "Android deferred background proxy start", e)
             }
         } else {
             context.stopService(intent)

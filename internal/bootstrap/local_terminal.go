@@ -329,7 +329,7 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 
 	tailnetSock := filepath.Join(stateDir, "tailnet", "control.sock")
 
-	// Install shared tsnet / tailscale CLI wrappers that talk directly to DeviceBridge's shared tsnet sidecar.
+	// Install shared tsnet / tailscale CLI wrappers that talk directly to Covey's shared tsnet sidecar.
 	// Clear Termux LD_LIBRARY_PATH and LD_PRELOAD so Android's dynamic linker loads /system/lib64 for bridge-cli.
 	tsnetScript := fmt.Sprintf(`#!/system/bin/sh
 unset LD_LIBRARY_PATH LD_PRELOAD
@@ -1934,7 +1934,7 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 	}
 }
 
-// ManageAndroidTerminalWorkspace only addresses DeviceBridge's app-private tmux socket.
+// ManageAndroidTerminalWorkspace only addresses Covey's app-private tmux socket.
 func ManageAndroidTerminalWorkspace(ctx context.Context, stateDir string, stop bool) error {
 	prefix := filepath.Join(filepath.Dir(stateDir), "terminal", "files", "usr")
 	tmp := filepath.Join(prefix, "tmp")

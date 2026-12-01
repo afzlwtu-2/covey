@@ -38,7 +38,7 @@ def main():
         a,b,c,d=target;ui.remote(ui.focus_guard()+f'input tap {(a+c)//2} {(b+d)//2}',True)
         ui.tap(label='Pull');ui.wait_label('Verified download')
         data=ui.remote('cat /data/user/0/com.afzaltahir.covey/files/devicebridge/downloads/gui-hello.txt',True)
-        expected=b'Actual standalone DeviceBridge GUI over LAN\n'
+        expected=b'Actual standalone Covey GUI over LAN\n'
         if data!=expected:raise RuntimeError('release download bytes differ')
         evidence['xxh64']=xxh64_bytes(data);evidence['labels']=ui.labels(ui.dump())
         (ui.ROOT/'docs/test-evidence'/('android-release-'+run+'.png')).write_bytes(ui.remote(ui.focus_guard()+'screencap -p',True))

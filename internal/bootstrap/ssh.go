@@ -747,7 +747,7 @@ func SystemdUnit(binPath, stateDir, iface, cidr string, port int, withSystemTail
 		execArgs += " --system-tailnet"
 	}
 	return fmt.Sprintf(`[Unit]
-Description=DeviceBridge peer agent
+Description=Covey peer agent
 After=network-online.target
 Wants=network-online.target
 
@@ -971,7 +971,7 @@ fi
 			res.TailscaleIP = ip
 		}
 		if s == nil || id == nil {
-			return res, errors.New("local DeviceBridge identity is required to pair the Android app")
+			return res, errors.New("local Covey identity is required to pair the Android app")
 		}
 		req.PrivilegedSetup = false
 		res.AgentInstalled = true
@@ -984,7 +984,7 @@ fi
 	remoteState := remoteHome + "/.local/share/devicebridge"
 	isTermux := strings.EqualFold(targetPlatform, "android/aarch64")
 	if legacySystemAgent && !req.Reinstall {
-		return res, errors.New("the host already has a DeviceBridge system service; migrate that service to the SSH user's account before deploying")
+		return res, errors.New("the host already has a Covey system service; migrate that service to the SSH user's account before deploying")
 	}
 	if req.TermuxCompanion && !isTermux {
 		return res, errors.New("the SSH target is not a supported arm64 Termux installation")
@@ -1015,7 +1015,7 @@ fi
 		return res, errors.New("elevated agent setup requires an unprivileged Linux service account")
 	}
 	if !isTermux && (sshUID == 0 || remoteUser == "root") {
-		return res, errors.New("sign in as the unprivileged account that will run DeviceBridge")
+		return res, errors.New("sign in as the unprivileged account that will run Covey")
 	}
 	if req.Reinstall && isTermux {
 		return res, errors.New("SSH agent maintenance only supports the managed Linux installation")
@@ -1114,7 +1114,7 @@ fi
 		publish := fmt.Sprintf("mv -fT -- %s %s && mv -fT -- %s %s",
 			shellQuote(stagedCLI), shellQuote(remoteCLI), shellQuote(stagedAgent), shellQuote(remoteAgent))
 		if _, details, err := runUser(publish, ""); err != nil {
-			return res, fmt.Errorf("publish staged DeviceBridge binaries: %w (%s)", err, details)
+			return res, fmt.Errorf("publish staged Covey binaries: %w (%s)", err, details)
 		}
 		hasAgent, hasCLI = true, true
 		req.InstallSystemd, req.UpdateBinaries, req.AutoPair = true, false, false
@@ -1171,7 +1171,7 @@ fi
 		}
 		res.SystemdStatus = "Termux companion running"
 	} else {
-		res.Steps = append(res.Steps, "Initialized remote DeviceBridge state & full-storage defaults")
+		res.Steps = append(res.Steps, "Initialized remote Covey state & full-storage defaults")
 	}
 
 	if req.InstallSystemd && !isTermux {
@@ -1235,7 +1235,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 	}
 	var remote protocol.Device
 	if json.Unmarshal([]byte(identityRaw), &remote) != nil || remote.Version != 1 || len(remote.ID) != 64 {
-		return res, errors.New("invalid DeviceBridge identity returned by target")
+		return res, errors.New("invalid Covey identity returned by target")
 	}
 	peer, err := s.Peer(remote.ID)
 	existing := err == nil
@@ -1243,7 +1243,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 		return res, err
 	}
 	if existing && peer.Status != "paired" && peer.Status != "outbound" {
-		return res, fmt.Errorf("the existing DeviceBridge relationship is %s; review it in Devices", peer.Status)
+		return res, fmt.Errorf("the existing Covey relationship is %s; review it in Devices", peer.Status)
 	}
 	var inv protocol.Invitation
 	if !existing {
@@ -1252,7 +1252,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 			return res, fmt.Errorf("remote invite failed: %w (%s)", err, details)
 		}
 		if json.Unmarshal([]byte(invRaw), &inv) != nil || inv.ID != remote.ID {
-			return res, errors.New("the invitation does not match the SSH-verified DeviceBridge identity")
+			return res, errors.New("the invitation does not match the SSH-verified Covey identity")
 		}
 	}
 	type pairTarget struct {
@@ -1379,7 +1379,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 		})
 	}
 	if len(targets) == 0 {
-		return res, errors.New("cannot determine reachable DeviceBridge endpoint (LAN, Tailscale, or WireGuard) for auto-pairing")
+		return res, errors.New("cannot determine reachable Covey endpoint (LAN, Tailscale, or WireGuard) for auto-pairing")
 	}
 	var lastPairErr error
 	for _, t := range targets {

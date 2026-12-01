@@ -2,7 +2,7 @@ package com.afzaltahir.covey
 
 /**
  * Offline Urdu-script → Roman Urdu conversion for voice typing (in-app and
- * the DeviceBridge Voice keyboard). Urdu script omits most short vowels, so
+ * the Covey Voice keyboard). Urdu script omits most short vowels, so
  * common words come from a dictionary of chat spellings and other words use
  * phonetic rules with one inserted short "a" after a word's first consonant.
  * Latin text passes through unchanged, and nothing is capitalised so dictated

@@ -538,7 +538,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension((entry["name"] as String).substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             intent.clipData = ClipData.newRawUri("Covey file", uri)
-            val activity = context as? Activity ?: error("Open files from DeviceBridge.")
+            val activity = context as? Activity ?: error("Open files from Covey.")
             activity.runOnUiThread { activity.startActivity(Intent.createChooser(intent, "Open with")) }
             true
         }

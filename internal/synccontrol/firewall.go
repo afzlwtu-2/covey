@@ -68,7 +68,7 @@ func openFirewall(ctx context.Context, request protocol.SyncControl) (func() err
 			}
 		}
 	}
-	comment := "DeviceBridge-sync-" + request.JobID
+	comment := "DeviceBridge-sync-" + request.JobID // rule comment kept stable: cleanup matches it
 	rule := append(append([]string{"allow", "in", "on", request.Interface}, fields...), "comment", comment)
 	remove := func() error {
 		cleanupCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)

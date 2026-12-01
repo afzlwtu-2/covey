@@ -33,7 +33,7 @@ import kotlin.math.sqrt
  * int8 LiteRT conversion. The graph takes 5 s of 16 kHz audio as NeMo log-mel features
  * (`encode`), then a token-and-duration transducer loop runs over its stateless `decode` and
  * stateful `decode_1` signatures. The algorithm follows the Apache-2.0 TDT decoder of
- * Google AI Edge's LiteRT samples; the code here is DeviceBridge's own.
+ * Google AI Edge's LiteRT samples; the code here is Covey's own.
  */
 internal object ParakeetModel {
     const val ID = "parakeet-tdt-0.6b-v3"
@@ -113,7 +113,7 @@ internal object ParakeetModel {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 30_000
-                connection.setRequestProperty("User-Agent", "DeviceBridge-Android")
+                connection.setRequestProperty("User-Agent", "Covey-Android")
                 if (have > 0) connection.setRequestProperty("Range", "bytes=$have-")
                 when (val status = connection.responseCode) {
                     in 300..399 -> {

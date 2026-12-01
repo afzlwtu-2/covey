@@ -21,7 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * DeviceBridge Voice: a voice-only keyboard for any app. Switching to it starts
+ * Covey Voice: a voice-only keyboard for any app. Switching to it starts
  * listening; Urdu speech is typed as Roman Urdu (or English as spoken), then the
  * user can speak again or return to their usual keyboard.
  */

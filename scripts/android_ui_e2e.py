@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explicitly authorized physical DeviceBridge UI test; no ADB/system changes.
+"""Explicitly authorized physical Covey UI test; no ADB/system changes.
 
 Uses temporary root only for focused app input, UI capture and normal-UID app
 diagnostics. Start only with the user's APK/app-testing authorization. Firewall
@@ -75,7 +75,7 @@ def main():
     work.mkdir(parents=True)
     fixture = work / 'fixture'
     (fixture / 'nested' / 'empty-dir').mkdir(parents=True)
-    payload = b'Actual standalone DeviceBridge GUI over LAN\n'
+    payload = b'Actual standalone Covey GUI over LAN\n'
     (fixture / 'gui-hello.txt').write_bytes(payload)
     (fixture / 'nested' / 'empty').write_bytes(b'')
     (fixture / 'nested' / 'gui-binary.bin').write_bytes(bytes(range(256)) * 32768)

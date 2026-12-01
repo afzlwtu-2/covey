@@ -144,7 +144,7 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 			}
 			if device.ID != id {
 				cl.Close()
-				return nil, v, errors.New("tailnet endpoint DeviceBridge key mismatch")
+				return nil, v, errors.New("tailnet endpoint Covey key mismatch")
 			}
 			c.verifiedDevice = device
 		}
@@ -533,7 +533,7 @@ func run() error {
 			}
 		}
 		if !ok {
-			return errors.New("paired peer not found for DeviceBridge agent SSH")
+			return errors.New("paired peer not found for Covey agent SSH")
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -680,7 +680,7 @@ func run() error {
 			cancel()
 			if e == nil {
 				if a[1] != "status" {
-					return errors.New("existing system Tailscale is managed externally; DeviceBridge only reads/probes it")
+					return errors.New("existing system Tailscale is managed externally; Covey only reads/probes it")
 				}
 				return output(st)
 			}
@@ -1151,7 +1151,7 @@ func run() error {
 			}
 			upgrade = &host
 		} else if req.Reinstall {
-			return errors.New("save and verify the SSH account before reinstalling DeviceBridge")
+			return errors.New("save and verify the SSH account before reinstalling Covey")
 		}
 		if req.PreferredRoute == "" && req.Transport == "tailnet" {
 			req.PreferredRoute = "tailnet"
@@ -1824,7 +1824,7 @@ func run() error {
 			return errors.New("invalid sync control request")
 		}
 		if !slices.Contains(c.verifiedDevice.Features, protocol.SyncControlFeature) {
-			return errors.New("update DeviceBridge on this endpoint to enable GUI folder sync")
+			return errors.New("update Covey on this endpoint to enable GUI folder sync")
 		}
 		request, e := readSyncControl()
 		if e != nil {
@@ -2169,7 +2169,7 @@ func pullUpdatePackage(ctx context.Context, cl *client.Client, dir string) error
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	out, err := os.CreateTemp(dir, "devicebridge-update-*.apk")
+	out, err := os.CreateTemp(dir, "covey-update-*.apk")
 	if err != nil {
 		return err
 	}

@@ -1,5 +1,5 @@
 // Package syncthing controls an external Syncthing executable in an isolated
-// DeviceBridge profile. Its processes are bounded by explicit local requests.
+// Covey profile. Its processes are bounded by explicit local requests.
 package syncthing
 
 import (
@@ -303,7 +303,7 @@ func (p Profile) withDaemon(ctx context.Context, listen string, action func(cont
 	defer os.RemoveAll(socketHome)
 	socket := filepath.Join(socketHome, "gui.sock")
 	if len(socket) > 107 {
-		return errors.New("the DeviceBridge state path is too long for the private Syncthing socket")
+		return errors.New("the Covey state path is too long for the private Syncthing socket")
 	}
 	var key [32]byte
 	if _, err := rand.Read(key[:]); err != nil {

@@ -507,18 +507,18 @@ func TestAliasNamesSharedFile(t *testing.T) {
 	apk := filepath.Join(dir, "base.apk")
 	must(t, os.WriteFile(apk, []byte("package"), 0o644))
 	config := DefaultConfig()
-	share, err := NewShare(config, apk, "DeviceBridge app", "", true, false, 0)
+	share, err := NewShare(config, apk, "Covey app", "", true, false, 0)
 	must(t, err)
-	share.Alias = "DeviceBridge-1.0.13.apk"
+	share.Alias = "Covey-1.0.13.apk"
 	config.Shares = append(config.Shares, share)
 	must(t, config.Validate())
 	h := NewServer(config).HTTPHandler()
 	base := "/" + share.Code + "/"
 	rec := get(t, h, base)
-	if !strings.Contains(rec.Body.String(), "DeviceBridge-1.0.13.apk") || strings.Contains(rec.Body.String(), "base.apk") {
+	if !strings.Contains(rec.Body.String(), "Covey-1.0.13.apk") || strings.Contains(rec.Body.String(), "base.apk") {
 		t.Fatalf("listing must show the alias: %s", rec.Body)
 	}
-	if rec = get(t, h, base+"DeviceBridge-1.0.13.apk"); rec.Code != 200 || rec.Body.String() != "package" {
+	if rec = get(t, h, base+"Covey-1.0.13.apk"); rec.Code != 200 || rec.Body.String() != "package" {
 		t.Fatalf("alias download: %d %q", rec.Code, rec.Body)
 	}
 	if rec = get(t, h, base+"base.apk"); rec.Code != 404 {

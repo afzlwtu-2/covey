@@ -134,8 +134,8 @@ internal class AppUpdates(
                 match.groupValues[2] to match.groupValues[1].lowercase(Locale.ROOT)
             }.toMap()
         }
-        val apk = (Build.SUPPORTED_ABIS.map { "devicebridge-android-$it.apk" } +
-            "devicebridge-android-universal.apk").firstOrNull { it in assets }
+        val apk = (Build.SUPPORTED_ABIS.map { "covey-android-$it.apk" } +
+            "covey-android-universal.apk").firstOrNull { it in assets }
             ?: error("GitHub has no compatible APK for this release.")
         val size = fetchAsset(asset(version, apk), "HEAD") { it.contentLengthLong }
         check(size in 1L..MAX_APK_BYTES) { "GitHub returned an invalid APK size." }
@@ -160,8 +160,8 @@ internal class AppUpdates(
         val directory = File(activity.cacheDir, "updates")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot open the update cache." }
         // Any prior file belongs to a completed or interrupted update in this app.
-        directory.listFiles()?.filter { it.name.startsWith("devicebridge-") && it.extension == "apk" }?.forEach { it.delete() }
-        val apk = File.createTempFile("devicebridge-", ".apk", directory)
+        directory.listFiles()?.filter { (it.name.startsWith("covey-") || it.name.startsWith("devicebridge-")) && it.extension == "apk" }?.forEach { it.delete() }
+        val apk = File.createTempFile("covey-", ".apk", directory)
         try {
             val bytes = apk.outputStream().buffered().use { output ->
                 fetchAsset(asset(release.version, release.apkName), "GET") { connection ->
@@ -339,7 +339,7 @@ internal class AppUpdates(
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
             connection.readTimeout = 20_000
-            connection.setRequestProperty("User-Agent", "DeviceBridge-Android")
+            connection.setRequestProperty("User-Agent", "Covey-Android")
             return read(connection)
         } finally {
             connection.disconnect()

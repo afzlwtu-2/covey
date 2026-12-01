@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// AppVersion is the DeviceBridge release these binaries belong to. Builds set
+// AppVersion is the Covey release these binaries belong to. Builds set
 // it with -ldflags "-X devicebridge/protocol.AppVersion=1.0.12".
 var AppVersion = "dev"
 

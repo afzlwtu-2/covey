@@ -284,7 +284,7 @@ class LanCoordinator(
                 val binary = GoBinaryManager.resolve(context, "agent")
                 check(binary.canExecute()) { "Bundled direct-link agent unavailable" }
                 if (GoBinaryManager.verboseEnabled(context)) {
-                    android.util.Log.d("DeviceBridge.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
+                    android.util.Log.d("Covey.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
                 }
                 val args = listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path,
                     "--interface", iface, "--lan-cidr", cidr, "--port", port.toString(), "--loopback-port", "-1")
@@ -530,7 +530,7 @@ class LanCoordinator(
                 val binary = GoBinaryManager.resolve(context, "agent")
                 check(binary.canExecute()) { "Bundled LAN agent unavailable" }
                 if (GoBinaryManager.verboseEnabled(context)) {
-                    android.util.Log.d("DeviceBridge.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
+                    android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
                 }
                 val args = listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path,
                     "--interface", selected["interface"] as String, "--lan-cidr", selected["cidr"] as String, "--port", "0", "--loopback-port", "8731")

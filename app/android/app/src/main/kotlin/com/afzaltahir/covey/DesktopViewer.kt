@@ -27,7 +27,7 @@ class DesktopViewer(
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
     private companion object {
-        const val TAG = "DeviceBridge.Desktop"
+        const val TAG = "Covey.Desktop"
         const val MSG_HELLO = 1
         const val MSG_CONFIG = 2
         const val MSG_VIDEO = 3

@@ -1,4 +1,4 @@
-# DeviceBridge interface
+# Covey interface
 
 Flutter Android/Linux presentation with Kotlin Android integrations. The shared Go core implements identity, policy, discovery and transfers. Read the repository [README](../README.md), [implementation status](../docs/IMPLEMENTATION_STATUS.md) and [architecture](../docs/ARCHITECTURE.md).
 

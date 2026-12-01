@@ -4,9 +4,9 @@
 
 # Covey
 
-*Formerly DeviceBridge. Your devices, moving as one flock.*
+*Your devices, moving as one flock.* Formerly DeviceBridge.
 
-**Zero-cloud, mTLS-authenticated file transfers, remote shell & terminal, Quick Share, and Git-aware folder synchronization across Android, Termux, and Linux.**
+**Private, zero-cloud file transfer, sync, remote desktop, terminal, encrypted vaults and sharing across your Android phones, Termux and Linux machines.**
 
 [![CI](https://github.com/afzlwtu-2/device-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/afzlwtu-2/device-bridge/actions/workflows/ci.yml)
 [![Release](https://github.com/afzlwtu-2/device-bridge/actions/workflows/release.yml/badge.svg)](https://github.com/afzlwtu-2/device-bridge/actions/workflows/release.yml)
@@ -16,7 +16,7 @@
 
 </div>
 
-DeviceBridge turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**.
+Covey turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**.
 
 ---
 
@@ -28,25 +28,25 @@ DeviceBridge turns your own devices into a fast, private, cryptographically veri
   <tr>
     <td align="center">
       <a href="docs/screenshots/amoled-home.png">
-        <img src="docs/screenshots/thumbs/amoled-home.png" width="175" alt="DeviceBridge Home screen in Cyber Cyan AMOLED theme" />
+        <img src="docs/screenshots/thumbs/amoled-home.png" width="175" alt="Covey Home screen in Cyber Cyan AMOLED theme" />
       </a><br />
       <sub><b>AMOLED · Home</b><br />Live traffic &amp; SSH status</sub>
     </td>
     <td align="center">
       <a href="docs/screenshots/amoled-overview.png">
-        <img src="docs/screenshots/thumbs/amoled-overview.png" width="175" alt="DeviceBridge Device Overview in AMOLED theme" />
+        <img src="docs/screenshots/thumbs/amoled-overview.png" width="175" alt="Covey Device Overview in AMOLED theme" />
       </a><br />
       <sub><b>AMOLED · Device Overview</b><br />Route picker, Terminal &amp; Files</sub>
     </td>
     <td align="center">
       <a href="docs/screenshots/matte-home.png">
-        <img src="docs/screenshots/thumbs/matte-home.png" width="175" alt="DeviceBridge Home screen in Matte Paper theme" />
+        <img src="docs/screenshots/thumbs/matte-home.png" width="175" alt="Covey Home screen in Matte Paper theme" />
       </a><br />
       <sub><b>Matte · Home</b><br />Custom Matte Paper canvas</sub>
     </td>
     <td align="center">
       <a href="docs/screenshots/matte-networks.png">
-        <img src="docs/screenshots/thumbs/matte-networks.png" width="175" alt="DeviceBridge Networks hub in Matte Paper theme" />
+        <img src="docs/screenshots/thumbs/matte-networks.png" width="175" alt="Covey Networks hub in Matte Paper theme" />
       </a><br />
       <sub><b>Matte · Networks</b><br />Agent &amp; 3 SSH backends</sub>
     </td>
@@ -55,58 +55,55 @@ DeviceBridge turns your own devices into a fast, private, cryptographically veri
 
 ---
 
-## Why Use DeviceBridge?
+## Why Covey?
 
-- **Zero-Cloud Privacy & Cryptographic Trust:** Every device generates an Ed25519 identity keypair and communicates over mutually authenticated **TLS 1.3 (mTLS)**. Pairing uses 256-bit single-use QR/code invitations with explicit fingerprint confirmation — IPs and mDNS hostnames never establish trust.
-- **Direct-First High Throughput:** Streams files and tar bundles directly over LAN/Wi-Fi/Ethernet TCP with kernel-friendly chunking, automatic **XXH64** verification (`xxhsum -H1`), resumable `.devicebridge-part` staging, and atomic no-overwrite publication (`renameat2(RENAME_NOREPLACE)`).
-- **Smart Multi-Transport Failover:** Prefers verified direct LAN first, automatically falls back to **Tailscale** (`tsnet` app-private node on Android — no system VPN slot taken) or **WireGuard**, and supports **USB ADB reverse**, **Wi-Fi Direct**, and **Hotspot** setup with per-device bulk data consent.
-- **Root-Optional Privilege Tiers:** Designed around **Standard** (normal unprivileged Android UID + SAF), **Shizuku**, and opt-in **Root** (verified live via `su -c id -u`, never blindly cached). Everything core works without root or Termux.
-- **Git-Aware & Single-Writer Safe:** Pulls are one-off downloads; registered folder sync uses a privately supervised **Syncthing v2.1.7** engine with single-writer signed handoffs, Git-cleanliness checks, and exclusion of `.git` / regenerable build caches unless you explicitly choose a full mirror.
-- **Built-in Terminal, Termux & SSH:** Includes an embedded `xterm3` terminal, package-adaptive Termux compatibility (`libdb_termux_adapt.so`), Termux Home backup/restore, and three independently controllable SSH entry points.
+- **Your devices, one private flock.** Phones, Termux and Linux machines pair with Ed25519 identities and talk over mutually authenticated **TLS 1.3**. Pairing uses single-use QR/code invitations with fingerprint confirmation; IP addresses and mDNS names never grant trust.
+- **Direct first, never cloud.** Files stream over Wi-Fi/LAN/Ethernet/USB with **XXH64** verification (`xxhsum -H1`) after every copy, resumable staging and atomic no-overwrite publication. Tailscale (app-private `tsnet`, no VPN slot) and WireGuard are fallbacks; relayed or cellular bulk data needs per-device approval.
+- **Works without Root.** Every feature has a **Standard** path; **Shizuku** and opt-in **Root** (verified live with `su -c id -u`) only add speed, silence or reach where Android allows it. The built-in Wiki documents each tier.
+- **One app for everything you do across devices:** files, folder sync, remote desktop, terminal and SSH, encrypted vaults, sharing with unpaired devices, and moving between installs.
 
 ---
 
-## Current Features
+## Features
 
-### Networking, Routing & Discovery
-- **LAN Discovery & Pairing:** IPv4 mDNS/DNS-SD discovery, QR code scanning & invitation generation, local device aliases, and 30-second endpoint caching scoped to interface/subnet.
-- **Per-Peer Route Control & Roaming:** Independent transport preference (`Automatic`, `Direct TCP`, `Tailscale`, `WireGuard`, `USB ADB`) and local link preference (`Wi-Fi`, `Ethernet`, `Hotspot`, `Wi-Fi Direct`), with live foreground route recovery when subnets change.
-- **Built-in Speed Test & Traffic Telemetry:** Live RX/TX rate bar graph on Home plus per-transport, SSH session, SOCKS5 proxy, and Android UID socket breakdown in **Live traffic**.
-- **App-Private Tailscale Proxy:** Optional loopback SOCKS5 proxy backed by DeviceBridge's Android `tsnet` node via a foreground service without consuming Android's VPN slot.
+### Devices, pairing and networks
+- LAN discovery, QR/code pairing, Nearby pairing over Tailscale tags, saved SSH devices with one-tap agent install, reinstall and uninstall.
+- Per-device transport (Automatic, Direct, Tailscale, WireGuard, USB ADB) and link choice (Wi-Fi, Ethernet, Hotspot, Wi-Fi Direct) with live route recovery and speed test.
+- **Versions and upgrades:** each device shows its app and Go binary build. A phone updates itself from a paired phone with a newer app (XXH64 + Android signature check), offers its newer app to another phone, or upgrades an older Linux agent over a saved SSH login.
+- **Stays online in the background:** the agent, SSH, Tailscale and WireGuard keep running after Covey leaves the screen or Recents (foreground service, optional unrestricted battery).
+- Tailscale-style ACLs with tags and groups for files, SSH, sharing, sync, Termux, actions, links and remote desktop.
 
-### Files, Transfers & Folder Sync
-- **Scoped Remote File Manager:** Browse explicitly approved filesystem roots (`os.Root` traversal-safe on Linux/Android/Termux), inspect previews/metadata, and export downloads to Android shared storage via **Storage Access Framework (SAF)**.
-- **Resumable Verified Pulls:** Interrupted downloads preserve staging locks and resume by verified byte offset with identical manifest and XXH64 verification.
-- **Quick Share:** Send/receive text, files, and folders between paired devices with per-peer approval and Android Share Sheet integration.
-- **Registered Folder Sync:** Built-in supervised Syncthing v2.1.7 engine supporting **Full folder** and **Working files (excluding `.git`)** modes, **Phone-coordinated two-machine sync** (controller issues metadata commands while endpoints transfer directly), and **Recycle Bin** protection.
+### Files, sharing and sync
+- Two-pane file manager for local and paired-device storage: grid gallery, photo/video/audio/PDF viewers, multi-select, rename, ZIP/TAR create and extract, Recycle Bin, instant same-volume moves, drag and drop.
+- **Quick Share** of text, files and folders between paired devices.
+- **HTTP & FTP sharing with unpaired devices:** read-only links with a short code you can type (`192.168.1.5:8780/k7m3pq`), QR code, optional password and expiry. Shared items are marked in Files, Home shows the running server, Stop is one tap, and the server stops completely when nothing is shared. **Share this app** serves the Covey APK to a nearby phone.
+- Registered folder sync with a private Syncthing engine (full or working-files mode, single-writer handoffs, Git-aware).
 
-### SSH, Termux & Access Control
-- **Three Independent SSH Backends:**
-  1. **Agent SSH** (`POST /v1/ssh` mTLS upgrade, per-peer approval & 500ms live session revocation)
-  2. **Tailscale SSH** (`:22` inside the app-private `tsnet` sidecar)
-  3. **Termux OpenSSH** (`:8022` key-auth-only daemon bound strictly to non-loopback/non-Tailscale interfaces)
-- **Persistent SSH-Only Hosts:** Save ordinary LAN/SSH endpoints with pinned host-key fingerprints and optional SFTP without requiring a DeviceBridge agent on the target.
-- **Adaptive Integrated Termux:** Native `LD_PRELOAD` path/shebang translator (`libdb_termux_adapt.so`) for app-private Termux, APT package transaction hooks, `sudo`/`tsu` wrappers, encrypted-safe Home backup/restore, and optional Root **Keep Termux running** detached PTY sessions.
-- **Tailscale-Style ACLs, Tags & Groups:** Define `tag:*` and `group:*` rules across `files:browse`, `files:read`, `ssh`, `share:text`, `share:file`, `sync`, `termux`, `actions`, and `link` with explicit `deny` overrides and default-deny presets.
+### Vaults
+- Cryptomator-compatible encrypted vaults (AES-SIV names, AES-GCM contents) with gallery, players and streaming playback that decrypts only what is read.
+- **Open with password:** every password opens its own vault; a new password opens an empty one that is written only when you add something, so the number of vaults stays hidden.
 
-### Customization & Built-in Docs
-- **5 Appearance Modes:** System, Light, Dark, **AMOLED** (customizable neon side-edge glow, peak/tab/button/border colors, thickness & luminosity presets), and **Matte Paper** (interactive botanical/vector canvas editor with custom ink-outlined cards).
-- **In-App Wiki:** Built-in documentation explaining security guarantees, transports, privilege tiers (`Standard` / `Shizuku` / `Root`), and troubleshooting.
+### Remote desktop, terminal and voice
+- Remote desktop for Linux (Wayland portal or root KMS capture, VA-API) and Android (MediaProjection) with touch, trackpad or view-only control, adaptive bitrate, Opus sound, shared clipboard and the real host cursor.
+- Built-in terminal with app-private Termux, tmux workspaces that survive the app, three SSH entry points (Agent SSH over mTLS, Tailscale SSH, LAN OpenSSH), voice typing and the **Covey Voice** keyboard (Urdu speech → Roman Urdu).
+
+### Backup and moving
+- **Back up Covey data:** one encrypted file (scrypt + AES-256-GCM, XXH64-checked) with identity, pairings, settings, vaults and network state. Restore verifies everything first, keeps the replaced data aside and restarts Covey, so a reinstall keeps every pairing.
+- **Move data from DeviceBridge** (the app's former name and package): with Root, Covey brings the old app's identity, pairings, settings, vaults and Termux Home across.
+- Termux Home backup and restore that follows a new install's paths.
+
+### Look and feel
+- Themes: System, Light, Dark, **AMOLED** (custom neon edges) and **Matte Paper** (default, with an editable botanical canvas). The app icon can follow the theme.
+- A built-in Wiki explains security, transports, privilege tiers and every feature.
 
 ---
 
-## Future Features & Roadmap
+## Roadmap
 
-Planned and upcoming capabilities building on DeviceBridge's versioned extension registries (`internal/transport`, `internal/features`, `internal/filesproviders`, `internal/syncproviders`):
-
-- **Web UI:** Authenticated local/tailnet web dashboard for headless servers, NAS boxes, and browser-based file browsing, Quick Share, and terminal sessions.
-- **Cross-Platform Desktop UI:** Native **macOS** and **Windows** Flutter desktop apps and Go agents alongside the existing Linux GTK desktop bundle.
-- **Broader Device Ecosystem:**
-  - **iOS / iPadOS** companion app for encrypted file transfer, Quick Share, and remote monitoring.
-  - **Bluetooth RFCOMM** local byte-stream transport for infrastructure-free discovery and short-range exchange.
-  - **Headless Server / NAS Packages** (`systemd` units, `.deb`/`.rpm`/Docker packaging) and multi-device mesh coordination.
-  - **Remote Clipboard Sync & Screen/Input Helpers** with explicit opt-in consent and ephemeral grants.
-  - **Additional Sync & Storage Providers** (SFTP/object-storage providers, optional backup snapshot engines) governed by the same central policy and single-writer controller.
+- Web dashboard for headless servers and NAS boxes (files, Quick Share, terminal).
+- macOS and Windows desktop apps and agents next to the Linux desktop app.
+- iOS / iPadOS companion; Bluetooth RFCOMM transport for infrastructure-free exchange.
+- Server packaging (`.deb`/`.rpm`/container) and more sync and storage providers under the same policy and single-writer controller.
 
 ---
 
@@ -133,9 +130,9 @@ Deep-dive documentation:
 
 ### Prebuilt Releases (Recommended)
 Download the latest multi-architecture release from the [**GitHub Releases**](https://github.com/afzlwtu-2/device-bridge/releases) page:
-- **Android APKs:** `devicebridge-android-arm64-v8a.apk`, `devicebridge-android-armeabi-v7a.apk`, `devicebridge-android-x86_64.apk`, or `devicebridge-android-universal.apk`
-- **Linux Desktop:** `devicebridge-linux-x86_64.tar.gz` or `devicebridge-linux-arm64.tar.gz`
-- **Standalone CLI / Agent / Termux Cores:** `devicebridge-cli-linux-{amd64,arm64}.tar.gz` & `devicebridge-android-{arm64,arm,amd64}-core.tar.gz`
+- **Android APKs:** `covey-android-arm64-v8a.apk`, `covey-android-armeabi-v7a.apk`, `covey-android-x86_64.apk`, or `covey-android-universal.apk`
+- **Linux Desktop:** `covey-linux-x86_64.tar.gz` or `covey-linux-arm64.tar.gz`
+- **Standalone CLI / Agent / Termux Cores:** `covey-cli-linux-{amd64,arm64}.tar.gz` & `covey-android-{arm64,arm,amd64}-core.tar.gz`
 
 Verify downloads using the release's `CHECKSUMS.xxh64`:
 ```bash
@@ -144,8 +141,8 @@ xxhsum -H1 --check CHECKSUMS.xxh64
 
 The Android release build checks GitHub at launch. Settings
 shows the installed version and offers **Check for updates**. After you approve,
-DeviceBridge downloads the matching APK and verifies its XXH64 and signing key.
-With Root mode enabled and verified, DeviceBridge installs the update directly.
+Covey downloads the matching APK and verifies its XXH64 and signing key.
+With Root mode enabled and verified, Covey installs the update directly.
 Standard and Shizuku use Android's package installer.
 
 For a release, set `version` in `app/pubspec.yaml` and use the matching
@@ -164,7 +161,7 @@ Prerequisites: Go (`1.26+` / `1.27+` for `spikes/tsnet`), Flutter (`3.50.0` / Da
 # 1. Run Go formatting, vet, race tests, and build Linux CLI/agent
 bash scripts/check.sh
 
-# 2. Build Android native core + sidecars (supports DEVICEBRIDGE_ANDROID_ARCH=arm64|arm|amd64)
+# 2. Build Android native core + sidecars (set DEVICEBRIDGE_ANDROID_ARCH=arm64|arm|amd64)
 bash scripts/build_android_core.sh
 bash scripts/build_syncthing.sh
 bash scripts/build_tsnet.sh

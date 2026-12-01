@@ -23,7 +23,7 @@ func (*Provider) Capabilities() transport.Capabilities {
 	return transport.Capabilities{Version: 1, Streams: true}
 }
 func (*Provider) DiscoverCandidates(context.Context) ([]transport.Candidate, error) {
-	return nil, errors.New("select a tailnet endpoint and verify its DeviceBridge key")
+	return nil, errors.New("select a tailnet endpoint and verify its Covey key")
 }
 func (p *Provider) Probe(ctx context.Context, c transport.Candidate) (transport.Candidate, error) {
 	if p.SystemVPN.canReach(c.Endpoint) {

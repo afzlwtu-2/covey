@@ -63,7 +63,7 @@ func stateWorker(state string) (*workerIdentity, error) {
 	}
 	binary := filepath.Join(filepath.Dir(executable), "bridge-cli")
 	if info, err := os.Stat(binary); err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("update both DeviceBridge binaries to enable the unprivileged sync worker")
+		return nil, errors.New("update both Covey binaries to enable the unprivileged sync worker")
 	}
 	return &workerIdentity{credential: credential, binary: binary}, nil
 }

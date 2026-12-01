@@ -72,10 +72,10 @@ jobs:
         include:
           - arch: amd64
             os: ubuntu-latest
-            bundle_name: devicebridge-linux-x86_64
+            bundle_name: covey-linux-x86_64
           - arch: arm64
             os: ubuntu-24.04-arm
-            bundle_name: devicebridge-linux-arm64
+            bundle_name: covey-linux-arm64
     runs-on: ${{ matrix.os }}
     env:
       DEVICEBRIDGE_BUILD_TARGET: linux
@@ -171,7 +171,7 @@ jobs:
           tar -C "$stage_dir" -czf "dist/${{ matrix.bundle_name }}.tar.gz" devicebridge
 
           cli_stage="$(mktemp -d)"
-          cli_name="devicebridge-cli-linux-${{ matrix.arch }}"
+          cli_name="covey-cli-linux-${{ matrix.arch }}"
           mkdir -p "$cli_stage/$cli_name"
           cp artifacts/linux/bridge-* "$cli_stage/$cli_name/"
           cp "$stage_dir/devicebridge/THIRD_PARTY_NOTICES-GO.txt" "$cli_stage/$cli_name/"
@@ -281,7 +281,7 @@ jobs:
           mkdir -p dist overlay/app/android/app/src/main/jniLibs
           cp -a app/android/app/src/main/jniLibs/* overlay/app/android/app/src/main/jniLibs/
 
-          pkg_name="devicebridge-android-${{ matrix.arch }}-core"
+          pkg_name="covey-android-${{ matrix.arch }}-core"
           stage="$(mktemp -d)"
           mkdir -p "$stage/$pkg_name"
           cp "artifacts/android-${{ matrix.arch }}"/*.so "$stage/$pkg_name/"
@@ -325,7 +325,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dist-android-core-${{ matrix.arch }}
-          path: dist/devicebridge-android-${{ matrix.arch }}-core.tar.gz
+          path: dist/covey-android-${{ matrix.arch }}-core.tar.gz
           if-no-files-found: error
           compression-level: 0
 
@@ -431,11 +431,11 @@ jobs:
           if [[ "$SPLIT" == "true" ]]; then
             flutter build apk --release --split-per-abi --target-platform "$TARGETS"
             for abi in $OUTPUTS; do
-              cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "../dist/devicebridge-android-$abi.apk"
+              cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "../dist/covey-android-$abi.apk"
             done
           else
             flutter build apk --release
-            cp build/app/outputs/flutter-apk/app-release.apk ../dist/devicebridge-android-universal.apk
+            cp build/app/outputs/flutter-apk/app-release.apk ../dist/covey-android-universal.apk
           fi
 
       - name: Verify APK contents, version, and signer
@@ -483,10 +483,10 @@ jobs:
           from pathlib import Path
           import subprocess
 
-          expected = {"devicebridge-linux-x86_64.tar.gz", "devicebridge-linux-arm64.tar.gz"}
-          expected.update(f"devicebridge-cli-linux-{arch}.tar.gz" for arch in ("amd64", "arm64"))
-          expected.update(f"devicebridge-android-{arch}-core.tar.gz" for arch in ("amd64", "arm64", "arm"))
-          expected.update(f"devicebridge-android-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "universal"))
+          expected = {"covey-linux-x86_64.tar.gz", "covey-linux-arm64.tar.gz"}
+          expected.update(f"covey-cli-linux-{arch}.tar.gz" for arch in ("amd64", "arm64"))
+          expected.update(f"covey-android-{arch}-core.tar.gz" for arch in ("amd64", "arm64", "arm"))
+          expected.update(f"covey-android-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "universal"))
           actual = {path.name for path in Path(".").iterdir() if path.is_file()}
           if actual != expected:
               raise SystemExit(f"Unexpected release inventory, missing {sorted(expected - actual)}, extra {sorted(actual - expected)}")
@@ -496,7 +496,7 @@ jobs:
                   raise SystemExit(f"Missing data or GitHub size limit exceeded: {artifact}")
           with open("CHECKSUMS.xxh64", "w") as checksums:
               subprocess.run(["xxhsum", "-H1", *files], stdout=checksums, check=True)
-          print("## Covey (formerly DeviceBridge) Release Artifacts\n")
+          print("## Covey Release Artifacts\n")
           print("All binaries are built in parallel across Linux (`amd64`, `arm64`) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`).")
           print("File integrity is verified with **XXH64** (`xxhsum -H1`).\n")
           print("> **Signing:** Release APKs are signed with the persistent release key for seamless in-place upgrades across releases.\n")

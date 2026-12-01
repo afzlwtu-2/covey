@@ -48,7 +48,7 @@ class DirectLinkController(
     private val stopDirectAgent: () -> Unit,
     private val ensureWifiPermissions: () -> Boolean = { true }
 ) {
-    private val tag = "DeviceBridge.DirectLink"
+    private val tag = "Covey.DirectLink"
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     private val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
     private val settingsPrefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)

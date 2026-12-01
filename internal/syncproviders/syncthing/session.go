@@ -44,7 +44,7 @@ type folderConfig struct {
 	Devices []folderDevice `json:"devices"`
 	Paused  bool           `json:"paused"`
 	// Android shared storage cannot preserve POSIX permissions. Content hashes,
-	// scopes and ownership remain verified independently by DeviceBridge.
+	// scopes and ownership remain verified independently by Covey.
 	IgnorePerms bool           `json:"ignorePerms"`
 	Versioning  map[string]any `json:"versioning"`
 }

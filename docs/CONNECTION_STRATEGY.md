@@ -2,8 +2,8 @@
 
 ## Setup and verification
 
-1. Discover finds SSH targets on ordinary Wi-Fi/LAN and on the signed-in tailnet. SSH Setup uses the verified SSH account to install the agent and pair with its DeviceBridge identity. Linux scheduling uses the account's systemd user service. The optional UFW rule allows the detected LAN subnet on its interface.
-2. Device Detail checks ordinary LAN, configured Tailscale and configured WireGuard in parallel. It uses saved addresses, on-link discovery and endpoints advertised by the authenticated paired agent. A route is eligible only after the target answers over that transport with the pinned DeviceBridge key.
+1. Discover finds SSH targets on ordinary Wi-Fi/LAN and on the signed-in tailnet. SSH Setup uses the verified SSH account to install the agent and pair with its Covey identity. Linux scheduling uses the account's systemd user service. The optional UFW rule allows the detected LAN subnet on its interface.
+2. Device Detail checks ordinary LAN, configured Tailscale and configured WireGuard in parallel. It uses saved addresses, on-link discovery and endpoints advertised by the authenticated paired agent. A route is eligible only after the target answers over that transport with the pinned Covey key.
 3. Eligibility for normal connections is automatic for paired devices. A tunnel login, a matching hostname or an IP address alone never adds a row. Selecting a route leaves file grants as they were. A per-device setting controls bulk traffic over internet, relay and cellular routes.
 
 | Route | Evidence to show it | Selection |
@@ -35,14 +35,14 @@
 - A configured Tailscale route shows its reconnection status and a **Retry** action while peer verification is pending or unavailable. After a manual direct link stops, the row returns while the app checks reachability.
 - Links holds Wi-Fi Direct and Hotspot setup, channel selection, and wireless capabilities. For interrupted downloads, use **Use selected connection** after verifying the route.
 - Discover shows setup candidates from LAN and the tailnet. The global Connections screen still controls local transport login and configuration.
-- A saved SSH device offers **Reinstall agent** and **Uninstall agent** for managed Linux installations. Both use the saved SSH account and pinned host key and work independently of DeviceBridge pairing. Reinstall keeps the target identity, settings, and grants. Uninstall stops the agent and removes its DeviceBridge state and grants for all peers, while retaining the SSH bookmark.
+- A saved SSH device offers **Reinstall agent** and **Uninstall agent** for managed Linux installations. Both use the saved SSH account and pinned host key and work independently of Covey pairing. Reinstall keeps the target identity, settings, and grants. Uninstall stops the agent and removes its Covey state and grants for all peers, while retaining the SSH bookmark.
 
 ### Networks hub
 
 | View | Operation | Prerequisite and result |
 | --- | --- | --- |
 | Services (L7) | Choose device | Open the existing paired-device Connections tab. It authenticates the peer over each eligible route and owns selection, preference, Ping, Speed test and bulk consent. |
-| Services (L7) | Manage the listener | On Android, restart the local DeviceBridge agent, configure its Direct TLS listener link, or manage Tailscale SSH and its Tailscale dependency. Linux listener configuration belongs to the system service. OpenSSH keeps its own endpoint. |
+| Services (L7) | Manage the listener | On Android, restart the local Covey agent, configure its Direct TLS listener link, or manage Tailscale SSH and its Tailscale dependency. Linux listener configuration belongs to the system service. OpenSSH keeps its own endpoint. |
 | Transports (L3/L4) | Change Direct TLS link | Offer live local IP endpoints from the platform binding inventory. Revalidate the interface, CIDR and available network handle immediately before saving. Report a stale choice and leave the existing selection in place. |
 | Transports (L3/L4) | Manage Tailscale and WireGuard | Tailscale follows the default internet link when available on Android and system routing on Linux. Android WireGuard shares the LAN setting and can retain ordinary Wi-Fi during a direct link. Linux resolves the configured tunnel endpoint using system routing. |
 | Transports (L3/L4) | Set up USB ADB reverse | Require wired ADB and a detected serial before automatic activation on a paired Linux host. Report a detected reverse listener separately from the paired agent probe. On Linux, open the paired Android device to run the peer-specific USB operation. |
@@ -64,7 +64,7 @@ For acceptance, check simultaneous Wi-Fi and cellular, a local-only group, a lin
 
 ## Dynamic SSH alias on Linux
 
-`scripts/devicebridge_ssh.py` opens the paired device by name or ID. It resolves the current authenticated DeviceBridge address before each session. Supply the SSH account and the confirmed host-key fingerprint. The helper verifies the server's key before invoking OpenSSH and removes its private temporary known-hosts file when the session ends.
+`scripts/devicebridge_ssh.py` opens the paired device by name or ID. It resolves the current authenticated Covey address before each session. Supply the SSH account and the confirmed host-key fingerprint. The helper verifies the server's key before invoking OpenSSH and removes its private temporary known-hosts file when the session ends.
 
 On LAN pass the approved local interface and CIDR. The helper also supports the laptop's existing system Tailscale. A paired route still needs its own SSH service and SSH account. The Linux bundle includes the helper under `tools/`.
 
@@ -73,4 +73,4 @@ On LAN pass the approved local interface and CIDR. The helper also supports the 
 - Treat a changed local network handle, subnet, or interface as a new LAN probe. Verify the saved peer identity over mTLS before storing a route on the new LAN. An IP address or matching Wi-Fi name is only a discovery hint.
 - In automatic mode prefer verified direct LAN, then an available Tailscale route, then WireGuard. Recheck LAN while a paired device is open on an overlay so a peer that returns to the same LAN can be picked up even if the local network stayed the same. Honor explicit transport preferences and active manually started links. The app does not join Wi-Fi or start manual links on its own.
 - Store the preferred transport and preferred local link type separately per paired device. A Wi-Fi link preference follows the interface type across networks. It does not save an SSID or credentials. Tailscale follows system routing. Transfer consent remains separate from route discovery and authenticated control.
-- Add agent-free endpoints through Devices → Add SSH device. Direct SSH uses the supplied LAN address and verified host key. Files requires SFTP. Pairing, Quick Share, peer-managed links and DeviceBridge sync require the agent.
+- Add agent-free endpoints through Devices → Add SSH device. Direct SSH uses the supplied LAN address and verified host key. Files requires SFTP. Pairing, Quick Share, peer-managed links and Covey sync require the agent.

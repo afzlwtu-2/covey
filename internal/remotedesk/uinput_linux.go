@@ -130,7 +130,7 @@ type uinputInput struct {
 }
 
 func newUinputInput() (*uinputInput, error) {
-	pointer, err := newUinput("DeviceBridge remote pointer", 0xdb01, func(fd int) error {
+	pointer, err := newUinput("Covey remote pointer", 0xdb01, func(fd int) error {
 		if err := setBits(fd, uiSetEvBit, evKey, evRel, evAbs); err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func newUinputInput() (*uinputInput, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyboard, err := newUinput("DeviceBridge remote keyboard", 0xdb02, func(fd int) error {
+	keyboard, err := newUinput("Covey remote keyboard", 0xdb02, func(fd int) error {
 		if err := setBits(fd, uiSetEvBit, evKey); err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func UinputSelfTest() error {
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"DeviceBridge remote pointer", "DeviceBridge remote keyboard"} {
+	for _, name := range []string{"Covey remote pointer", "Covey remote keyboard"} {
 		if !strings.Contains(string(list), name) {
 			return fmt.Errorf("%s was not registered", name)
 		}

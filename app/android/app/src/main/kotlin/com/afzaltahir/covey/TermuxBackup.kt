@@ -138,7 +138,7 @@ internal class TermuxBackup(
                 val result = runArchive(uri, restore, spec)
                 activity.runOnUiThread { finish { it.success(result) } }
             } catch (error: Exception) {
-                Log.w("DeviceBridge.Backup", "Termux archive operation failed", error)
+                Log.w("Covey.Backup", "Termux archive operation failed", error)
                 if (!restore) runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
                 val message = error.message ?: "Termux archive failed (${error.javaClass.simpleName})."
                 activity.runOnUiThread { finish { it.error("termux_backup_failed", message, null) } }

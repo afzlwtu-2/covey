@@ -16,7 +16,7 @@ func TestLocalFilesCopyPublishesVerifiedContentWithoutOverwrite(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "folder", "child"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	payload := []byte("DeviceBridge local Files fixture\n")
+	payload := []byte("Covey local Files fixture\n")
 	if err := os.WriteFile(filepath.Join(source, "folder", "data.txt"), payload, 0600); err != nil {
 		t.Fatal(err)
 	}

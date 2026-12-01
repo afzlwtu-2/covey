@@ -9,7 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Opt-in remote desktop control for phones without Root or Shizuku. It only
- * acts while someone controls this phone through DeviceBridge: taps and
+ * acts while someone controls this phone through Covey: taps and
  * swipes become gestures, Back/Home/Recents become global actions, and text
  * is appended to the focused input field (the only window content it reads).
  * It ignores accessibility events and sends nothing anywhere.
@@ -33,10 +33,10 @@ class DesktopAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(1, 59_000))
         val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), object : GestureResultCallback() {
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                android.util.Log.i("DeviceBridge.DesktopHost", "gesture cancelled")
+                android.util.Log.i("Covey.DesktopHost", "gesture cancelled")
             }
         }, null)
-        if (!ok) android.util.Log.w("DeviceBridge.DesktopHost", "gesture rejected")
+        if (!ok) android.util.Log.w("Covey.DesktopHost", "gesture rejected")
     }
 
     fun action(code: Int) {

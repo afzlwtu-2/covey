@@ -74,7 +74,7 @@ def main():
             parser.error(f"unknown variants: {sorted(unknown)}")
         variants = {name: variants[name] for name in args.only}
     for name, abis in variants.items():
-        apk = args.directory / f"devicebridge-android-{name}.apk"
+        apk = args.directory / f"covey-android-{name}.apk"
         verify_apk(apk, abis, args.version, args.version_code, args.build_tools)
 
 

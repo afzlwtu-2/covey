@@ -30,7 +30,7 @@ type UninstallRequest struct {
 }
 
 // Uninstall removes the standard Linux SSH bootstrap installation on an
-// authenticated host after verifying its locally stored DeviceBridge identity.
+// authenticated host after verifying its locally stored Covey identity.
 func Uninstall(ctx context.Context, peerID string, req UninstallRequest) error {
 	if _, err := hex.DecodeString(peerID); len(peerID) != 64 || err != nil {
 		return errors.New("invalid paired device ID")
@@ -69,7 +69,7 @@ if [ ! -L "$state" ] && [ ! -e "$state" ]; then
 fi
 if [ ! -f "$state/state.db" ] || [ "$(realpath -e -- "$state")" != "$state" ] ||
    [ "$(realpath -e -- "$state/bin/bridge-cli")" != "$state/bin/bridge-cli" ]; then
-    echo 'The DeviceBridge installation is outside its managed directory.' >&2
+    echo 'The Covey installation is outside its managed directory.' >&2
     exit 1
 fi
 "$state/bin/bridge-cli" --state "$state" identity
@@ -96,13 +96,13 @@ fi
 			ID string `json:"id"`
 		}
 		if err := json.Unmarshal([]byte(parts[2]), &identity); err != nil {
-			return "", errors.New("could not read the installed DeviceBridge identity")
+			return "", errors.New("could not read the installed Covey identity")
 		}
 		if _, err := hex.DecodeString(identity.ID); err != nil || len(identity.ID) != 64 {
-			return "", errors.New("invalid installed DeviceBridge identity")
+			return "", errors.New("invalid installed Covey identity")
 		}
 		if peerID != "" && identity.ID != peerID {
-			return "", errors.New("the laptop's DeviceBridge identity does not match this pairing")
+			return "", errors.New("the laptop's Covey identity does not match this pairing")
 		}
 		installedID = identity.ID
 	}
@@ -114,7 +114,7 @@ fi
 	}
 	script += uninstallLinux
 	if _, stderr, err := runRemoteRoot(cl, req.User, req.SudoPassword, script); err != nil {
-		return "", fmt.Errorf("uninstall DeviceBridge (root or sudo required): %w (%s)", err, stderr)
+		return "", fmt.Errorf("uninstall Covey (root or sudo required): %w (%s)", err, stderr)
 	}
 	return installedID, nil
 }

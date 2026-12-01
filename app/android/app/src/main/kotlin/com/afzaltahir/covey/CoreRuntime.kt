@@ -110,7 +110,7 @@ object CoreRuntime {
         val binary = GoBinaryManager.resolve(context, "cli")
         check(binary.canExecute()) { "Bundled Go core is unavailable for this ABI" }
         if (GoBinaryManager.verboseEnabled(context)) {
-            android.util.Log.d("DeviceBridge.Core", "cli exec ${binary.path} args=${arguments.joinToString(" ")}")
+            android.util.Log.d("Covey.Core", "cli exec ${binary.path} args=${arguments.joinToString(" ")}")
         }
         val wifi = context.getSystemService(WifiManager::class.java)
         val multicast = wifi.createMulticastLock("Covey discovery").apply { setReferenceCounted(false) }
@@ -132,7 +132,7 @@ object CoreRuntime {
         val directHandle = directNetworkProvider?.invoke()?.takeIf { cidr != null && it.second == cidr }?.first
         val approvedHandle = selectedWifi?.networkHandle?.toString() ?: directHandle
         if (track && GoBinaryManager.verboseEnabled(context)) {
-            android.util.Log.d("DeviceBridge.Core", "network cidr=$cidr transport=$transportMode handle=$approvedHandle")
+            android.util.Log.d("Covey.Core", "network cidr=$cidr transport=$transportMode handle=$approvedHandle")
         }
         if (track) {
             networkSensitive = approvedHandle != null
@@ -167,7 +167,7 @@ object CoreRuntime {
         }
         fun refreshSnapshot() {
             try { publishSnapshot() } catch (e: Exception) {
-                android.util.Log.w("DeviceBridge.Core", "Cannot update approved download network", e)
+                android.util.Log.w("Covey.Core", "Cannot update approved download network", e)
             }
         }
         var child: Process? = null

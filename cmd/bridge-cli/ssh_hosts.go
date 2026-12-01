@@ -144,7 +144,7 @@ func recordBootstrapSSHAccount(ctx context.Context, s *storage.Store, req bootst
 				return nil
 			}
 			if host.AgentPeerID != "" && host.AgentPeerID != res.PairedPeerID {
-				return errors.New("this SSH account is associated with another DeviceBridge identity")
+				return errors.New("this SSH account is associated with another Covey identity")
 			}
 			_, err := s.AssociateUpgradedSSHHost(ctx, host, res.PairedPeerID, req.ServiceUser)
 			return err
@@ -152,7 +152,7 @@ func recordBootstrapSSHAccount(ctx context.Context, s *storage.Store, req bootst
 	}
 	peer, err := s.Peer(res.PairedPeerID)
 	if err != nil || peer.Status != "paired" {
-		return errors.New("the DeviceBridge identity is no longer paired")
+		return errors.New("the Covey identity is no longer paired")
 	}
 	_, err = s.SaveSSHHost(ctx, storage.SSHHost{
 		Version: 1, Name: res.RemoteHostname, Host: req.Host, Port: req.Port, User: req.User,

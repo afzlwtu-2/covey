@@ -95,7 +95,7 @@ func proofMessage(r Revision, role string, signed int64) []byte {
 func signProof(id *auth.Identity, r Revision, role string, signed int64) (Proof, error) {
 	key, ok := id.Certificate.PrivateKey.(ed25519.PrivateKey)
 	if !ok || len(id.Certificate.Certificate) != 1 {
-		return Proof{}, errors.New("an Ed25519 DeviceBridge identity is required")
+		return Proof{}, errors.New("an Ed25519 Covey identity is required")
 	}
 	return Proof{
 		Certificate: id.Certificate.Certificate[0],

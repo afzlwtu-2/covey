@@ -44,7 +44,7 @@ const (
 
 var (
 	ErrWrongPassphrase = errors.New("wrong vault passphrase")
-	ErrUnsupported     = errors.New("unsupported vault format; DeviceBridge opens Cryptomator vault format 8 (SIV_GCM)")
+	ErrUnsupported     = errors.New("unsupported vault format; Covey opens Cryptomator vault format 8 (SIV_GCM)")
 )
 
 // Keys holds the 256-bit encryption and MAC master keys.

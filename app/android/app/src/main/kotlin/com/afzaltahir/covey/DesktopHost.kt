@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicReference
  * and only a 1 s keepalive frame while the screen is static.
  */
 object DesktopHost {
-    private const val TAG = "DeviceBridge.DesktopHost"
+    private const val TAG = "Covey.DesktopHost"
     const val SOCKET = "devicebridge-desktop-host"
     private const val MSG_HELLO = 1
     private const val MSG_CONFIG = 2

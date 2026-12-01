@@ -231,7 +231,7 @@ func (c *Client) RequestPair(ctx context.Context, inv protocol.Invitation, name 
 		peerName = inv.Name
 	}
 	if peerName == "" {
-		peerName = "DeviceBridge device"
+		peerName = "Covey device"
 	}
 	if err = c.Store.TrustOutbound(inv.ID, peerName, "outbound"); err != nil {
 		return status, err

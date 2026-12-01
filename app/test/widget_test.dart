@@ -755,7 +755,7 @@ void main() {
 
   testWidgets('The first app screen uses the saved theme', (tester) async {
     final core = _PendingThemeCore();
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     expect(find.byType(MaterialApp), findsNothing);
     core.theme.complete({'theme': 'matte'});
     await tester.pumpAndSettle();
@@ -771,7 +771,7 @@ void main() {
     tester,
   ) async {
     final core = _UninstallCore();
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Devices').last);
     await tester.pumpAndSettle();
@@ -802,7 +802,7 @@ void main() {
     'Offline or uninstalled peer can be removed locally without SSH uninstall',
     (tester) async {
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -874,7 +874,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
@@ -904,7 +904,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: key,
-          child: DeviceBridgeApp(core: FakeCore()),
+          child: CoveyApp(core: FakeCore()),
         ),
       );
       await tester.pumpAndSettle();
@@ -1009,7 +1009,7 @@ void main() {
     'Add Device opens pairing, SSH-only, and SSH agent deployment over available transports with .ssh import and Tailscale setup',
     (tester) async {
       final core = FakeCore()..tailnetReachable = true;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -1123,7 +1123,7 @@ void main() {
     tester,
   ) async {
     final core = FakeCore();
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tailscale connectivity'), findsNothing);
     expect(find.byTooltip('Networks'), findsOneWidget);
@@ -1276,7 +1276,7 @@ void main() {
     'Invitation pairing sends the code only after fingerprint approval',
     (tester) async {
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -1315,7 +1315,7 @@ void main() {
     tester,
   ) async {
     final core = _NearbyPairingCore()..tailnetMatch = true;
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Devices').last);
     await tester.pumpAndSettle();
@@ -1339,7 +1339,7 @@ void main() {
     'Devices lists nearby Covey peers automatically and invites show the compact QR and copy control',
     (tester) async {
       final core = _NearbyPairingCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -1381,7 +1381,7 @@ void main() {
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final core = _AutomaticPairingCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -1402,7 +1402,7 @@ void main() {
   testWidgets(
     'SOCKS5 details stay on Home and battery diagnostics open from Settings',
     (tester) async {
-      await tester.pumpWidget(DeviceBridgeApp(core: _UsageMonitorCore()));
+      await tester.pumpWidget(CoveyApp(core: _UsageMonitorCore()));
       await tester.pumpAndSettle();
       final scrollable = find
           .descendant(
@@ -1441,7 +1441,7 @@ void main() {
     'Revoked device in Devices opens DeviceDetail without intercepting dialog',
     (tester) async {
       final core = _RevokedPeerCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       expect(find.text('arch-laptop'), findsNothing);
       await tester.tap(find.text('Devices').last);
@@ -1479,7 +1479,7 @@ void main() {
       final core = FakeCore()
         ..tailnetReachable = true
         ..wifiDirectReachable = true;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -1516,7 +1516,7 @@ void main() {
     'Networks shows local status and Devices and Files open peer connections',
     (tester) async {
       final core = FakeCore()..tailnetReachable = true;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -1613,7 +1613,7 @@ void main() {
     'Networks keeps peer setup contextual, binds existing links and targets the wired ADB serial',
     (tester) async {
       final core = _DirectHubCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -1692,7 +1692,7 @@ void main() {
       final core = _DirectHubCore()
         ..wiredAdb = false
         ..supportsWifiDirect = false;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -1732,7 +1732,7 @@ void main() {
     'Network settings follows live grants and chooses automation per operation',
     (tester) async {
       final core = _DirectHubCore()..settings['root_enabled'] = true;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -1799,7 +1799,7 @@ void main() {
     'Home monitor pauses when covered or backgrounded and resumes promptly',
     (tester) async {
       final core = _HomeMonitorCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       final first = core.statusReads;
       await tester.pump(const Duration(seconds: 3));
@@ -1841,7 +1841,7 @@ void main() {
     tester,
   ) async {
     final core = _HomeMonitorCore();
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('home-signal-ssh')), findsOneWidget);
@@ -1892,7 +1892,7 @@ void main() {
       'port': 2222,
       'user': 'owner',
     };
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     expect(find.text('owner@laptop.local:2222'), findsNothing);
     expect(find.text('OpenSSH · :8022'), findsOneWidget);
@@ -1901,7 +1901,7 @@ void main() {
 
   testWidgets('Matte paper and AMOLED themes render cleanly', (tester) async {
     final core = FakeCore();
-    await tester.pumpWidget(DeviceBridgeApp(core: core));
+    await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Appearance'));
     await tester.pumpAndSettle();
@@ -1955,7 +1955,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final core = _InterruptibleCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -2304,7 +2304,7 @@ void mainAdditionalTests() {
     'ADB over USB is hidden when USB is disconnected even on offline peer',
     (tester) async {
       final core = _DisconnectedUsbCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -2319,7 +2319,7 @@ void mainAdditionalTests() {
     'DeviceDetail recovers on new Wi-Fi subnet and displays Wi-Fi instead of Direct Wi-Fi LAN',
     (tester) async {
       final core = _RoamedWifiCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -2336,7 +2336,7 @@ void mainAdditionalTests() {
     'Overview speed test updates without re-probing and shows the direct link channel',
     (tester) async {
       final core = _WifiDirectRadioInfoCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -2366,7 +2366,7 @@ void mainAdditionalTests() {
     'Covey Wiki shows privilege strategies, battery efficiency badges, file access, channel guide, and Termux targetSdk guide',
     (tester) async {
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
       // Redundant Wiki icon was removed from top AppBar; Wiki remains on Home & Settings.
@@ -2481,7 +2481,7 @@ void mainAdditionalTests() {
       expect(LocalCore().downloads, contains('Initializing'));
 
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Appearance'));
@@ -2713,7 +2713,7 @@ void mainAdditionalTests() {
     'Selecting AMOLED twice (edit + cancel/back) keeps Home visible and interactive cleanly',
     (tester) async {
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
       // First AMOLED selection -> edit preset -> Activate
@@ -3779,7 +3779,7 @@ void registerMultiPathAndSshTests() {
     'DeviceDetail shows Tailscale DERP/Direct, Wi-Fi LAN IP, and ADB over USB with live tap test',
     (tester) async {
       final core = _MultiPathCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -3812,7 +3812,7 @@ void registerMultiPathAndSshTests() {
     'WireGuard stays unconfigured until .conf import and strips default routes',
     (tester) async {
       final core = _WgImportCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -3846,7 +3846,7 @@ void registerMultiPathAndSshTests() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final core = _StartableLinksCore()..tailnetReachable = true;
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -4478,7 +4478,7 @@ void _syncModeTests() {
     'Home Termux button opens full-screen Termux window with no bottom tab bar, preserves session on return, and opens Termux & Keyboard Settings',
     (tester) async {
       final core = FakeCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationDestination), findsNWidgets(3));
@@ -5509,7 +5509,7 @@ void registerNetworkRefactorTests() {
     'SSH-only host is saved separately without installing Agent or requiring SFTP',
     (tester) async {
       final core = _SSHHostsCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
@@ -5607,7 +5607,7 @@ void registerNetworkRefactorTests() {
     'Incoming Agent SSH can be disabled independently of tsnet and OpenSSH',
     (tester) async {
       final core = _SSHHostsCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Networks'));
       await tester.pumpAndSettle();
@@ -5627,7 +5627,7 @@ void registerNetworkRefactorTests() {
     'ACL rules and device groups evaluate tag:trusted full access vs untagged default-deny',
     (tester) async {
       final core = _SSHHostsCore();
-      await tester.pumpWidget(DeviceBridgeApp(core: core));
+      await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();

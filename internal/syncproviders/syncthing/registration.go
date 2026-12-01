@@ -145,7 +145,7 @@ func (p Profile) BindProject(group, peer string) (Registration, error) {
 		return entry, err
 	}
 	if peer == "" || (entry.BridgePeer != "" && entry.BridgePeer != peer) {
-		return entry, errors.New("this project is already bound to a different DeviceBridge peer")
+		return entry, errors.New("this project is already bound to a different Covey peer")
 	}
 	entry.BridgePeer = peer
 	return entry, p.saveRegistration(entry, "paused")
@@ -447,7 +447,7 @@ func (p Profile) UseVerifiedProjection(ctx context.Context, group, checksum stri
 	return action(registration.Path, manifest)
 }
 
-// managedIgnoreContent is the deterministic .stignore DeviceBridge writes for a
+// managedIgnoreContent is the deterministic .stignore Covey writes for a
 // registration's exclusions. Each relative subtree becomes a root-anchored
 // Syncthing ignore pattern so the engine skips exactly what the manifest skips.
 func managedIgnoreContent(excludes []string) string {

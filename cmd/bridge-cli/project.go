@@ -167,7 +167,7 @@ func (p projectCommands) lock(group string) (*os.File, error) {
 func (p projectCommands) checkPair(remote string) error {
 	peer, err := p.journal.Store.Peer(remote)
 	if err != nil || peer.Status != "paired" {
-		return errors.New("pair with the other DeviceBridge device first")
+		return errors.New("pair with the other Covey device first")
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (p projectCommands) bound(group string) (syncthing.Registration, error) {
 		return entry, err
 	}
 	if entry.BridgePeer == "" {
-		return entry, errors.New("bind this group to its paired DeviceBridge peer first")
+		return entry, errors.New("bind this group to its paired Covey peer first")
 	}
 	return entry, p.checkPair(entry.BridgePeer)
 }

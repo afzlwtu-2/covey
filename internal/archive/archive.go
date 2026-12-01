@@ -33,7 +33,7 @@ const (
 
 var (
 	ErrExists      = errors.New("an item with that name already exists")
-	ErrUnsupported = errors.New("unsupported archive type; DeviceBridge opens .zip, .tar, .tar.gz/.tgz, .tar.bz2 and .gz")
+	ErrUnsupported = errors.New("unsupported archive type; Covey opens .zip, .tar, .tar.gz/.tgz, .tar.bz2 and .gz")
 )
 
 type Summary struct {

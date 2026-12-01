@@ -22,7 +22,7 @@ fun verboseDefault(context: Context): Boolean =
     (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
 object GoBinaryManager {
-    private const val TAG = "DeviceBridge.GoBin"
+    private const val TAG = "Covey.GoBin"
     private const val PREFS = "devicebridge-gobin"
     private val xxh64Pattern = Regex("^[a-f0-9]{16}$")
 

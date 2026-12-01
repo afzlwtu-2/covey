@@ -428,7 +428,7 @@ func HandleMTLSConn(ctx context.Context, nc net.Conn, varRoot string, peerID str
 		return fmt.Errorf("agent ssh: host keys unavailable: %w", err)
 	}
 	cfg := &ssh.ServerConfig{
-		ServerVersion: "SSH-2.0-DeviceBridge-mTLS",
+		ServerVersion: "SSH-2.0-Covey-mTLS",
 		NoClientAuth:  true,
 		NoClientAuthCallback: func(ssh.ConnMetadata) (*ssh.Permissions, error) {
 			return &ssh.Permissions{Extensions: map[string]string{"peer_id": peerID}}, nil

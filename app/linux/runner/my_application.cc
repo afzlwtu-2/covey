@@ -57,7 +57,7 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   desktop_texture_register(fl_plugin_registry_get_registrar_for_plugin(
-      FL_PLUGIN_REGISTRY(view), "DeviceBridgeDesktopTexture"));
+      FL_PLUGIN_REGISTRY(view), "CoveyDesktopTexture"));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

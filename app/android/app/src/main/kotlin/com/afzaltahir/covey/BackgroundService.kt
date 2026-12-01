@@ -38,7 +38,7 @@ class BackgroundService : Service() {
                 try {
                     context.startForegroundService(intent)
                 } catch (error: IllegalStateException) {
-                    android.util.Log.w("DeviceBridge.Online", "Android deferred the background service", error)
+                    android.util.Log.w("Covey.Online", "Android deferred the background service", error)
                 }
             } else {
                 context.stopService(intent)
@@ -102,7 +102,7 @@ class BackgroundService : Service() {
         } catch (error: Exception) {
             // A background restart can be refused unless the app is exempt
             // from battery optimization; the next app launch starts it again.
-            android.util.Log.w("DeviceBridge.Online", "Android refused the background service", error)
+            android.util.Log.w("Covey.Online", "Android refused the background service", error)
             stopSelf()
             return START_NOT_STICKY
         }

@@ -1,4 +1,4 @@
-// Package protocol defines the backwards-compatible DeviceBridge JSON wire schema.
+// Package protocol defines the backwards-compatible Covey JSON wire schema.
 package protocol
 
 import (

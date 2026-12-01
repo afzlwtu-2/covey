@@ -1,6 +1,6 @@
 # Remote desktop (db-rd/1)
 
-DeviceBridge can show and control a paired device's screen: Linux (Wayland) desktops and Android phones, viewed from the Android or Linux app.
+Covey can show and control a paired device's screen: Linux (Wayland) desktops and Android phones, viewed from the Android or Linux app.
 
 ## Transport and security
 
@@ -30,7 +30,7 @@ Latency and data:
 | --- | --- | --- | --- |
 | `linux-kms-v1` (priority 110) | A root helper (`bridge-agent desktop-kms-helper`, started with `sudo -n` or directly when the agent is root) reads the scanout framebuffer through DRM (GETFB2 needs CAP_SYS_ADMIN) and passes dma-buf descriptors over a private `unixpacket` socket (peer UID 0 checked, path removed once connected). The agent imports them with GStreamer GL (surfaceless EGL; Mesa reads compressed modifiers such as Intel Gen12 RC CCS-CC that VA cannot), scales and converts to NV12 on the GPU, then encodes with VA-API. Frames only when the compositor flips a new framebuffer, plus a 1 s keepalive; one frame in flight (credit-based) | uinput absolute pointer and keyboard in the helper, created on first input and removed at session end. Touch drives the pointer | None. Needs passwordless sudo or a root agent; `DEVICEBRIDGE_DESKTOP_NO_ROOT=1` turns it off. The hardware cursor plane is not captured, so `Hello.local_cursor` asks viewers to draw the pointer |
 | `wayland-portal-v1` | xdg-desktop-portal ScreenCast → PipeWire → GStreamer (`vapostproc` + `vah264lpenc`/`vah264enc`, else x264/OpenH264), loaded at runtime with purego | RemoteDesktop portal (pointer, keys, touch; ASCII text through US key codes) | Desktop dialog once; restore token kept in `<state>/remote-desktop/portal-restore-token` |
-| `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the DeviceBridge remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
+| `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the Covey remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
 | `test-pattern-v1` | GStreamer `videotestsrc`, on request only (`DEVICEBRIDGE_DESKTOP_BACKEND` or a request header) | none | none |
 
 Requested resolution on phone hosts means the short side ("720p" is 720 px wide on a portrait phone), so the stream keeps the same detail in both orientations. When the phone turns, the host restarts the encoder at the new orientation and resizes the virtual display. The first new frame is a keyframe carrying the new size, and viewers resize from it. Input always maps to real screen pixels.
@@ -55,7 +55,7 @@ Hosts whose video has no pointer (`Hello.local_cursor`) can send `MsgCursor` (JS
 Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only in sessions with control, because clipboards often hold passwords. `Hello.clipboard` tells the viewer it is on. Each side remembers the last text exchanged, so nothing echoes back.
 
 - Linux hosts (portal and root capture): `wl-paste --watch` and `wl-copy` through the ext/wlr data-control protocol (COSMIC, wlroots, KDE), so no window focus is needed. The watcher ends with the agent (parent-death signal). Needs `wl-clipboard`.
-- Android hosts: text from the viewer is set on the phone. Phone copies are sent while DeviceBridge can see them; Android 10 and later let only the focused app or the keyboard read the clipboard.
+- Android hosts: text from the viewer is set on the phone. Phone copies are sent while Covey can see them; Android 10 and later let only the focused app or the keyboard read the clipboard.
 - Viewers: the Linux app follows the local clipboard every second. Android has a Send clipboard button, because Android shows a notice on every background clipboard read. Text from the host is copied locally.
 
 ## Viewers

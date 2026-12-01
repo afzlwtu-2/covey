@@ -237,7 +237,7 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 			}
 		}
 
-		// 1b. Hotspot clients that may not run SSH (DeviceBridge agent on 8731)
+		// 1b. Hotspot clients that may not run SSH (Covey agent on 8731)
 		for _, n := range req.Networks {
 			src, srcLabel := sourceInfoForKind(n.Kind, n.Interface)
 			if src != "hotspot" && src != "wifi_direct" {

@@ -65,7 +65,7 @@ if [ -r "$pidfile" ]; then
 fi
 engine="$state/bin/bridge-sync"
 if [ ! -x "$engine" ]; then engine=$(command -v syncthing || true); fi
-if [ -z "$engine" ]; then echo "Use a DeviceBridge build that includes the Termux sync engine, or install Syncthing in Termux" >&2; exit 1; fi
+if [ -z "$engine" ]; then echo "Use a Covey build that includes the Termux sync engine, or install Syncthing in Termux" >&2; exit 1; fi
 "$engine" --version >/dev/null
 export DEVICEBRIDGE_SYNCTHING_BINARY="$engine"
 export DEVICEBRIDGE_SYNC_INTERFACE="$iface" DEVICEBRIDGE_SYNC_CIDR="$cidr"

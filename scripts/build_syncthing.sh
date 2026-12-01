@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a pinned external engine for DeviceBridge's app UID, never Termux/root.
+# Build a pinned external engine for Covey's app UID, never Termux/root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 project_root=$PWD

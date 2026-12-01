@@ -49,7 +49,7 @@ func localFiles(ctx context.Context, state string, args []string) error {
 	if args[1] == "roots" {
 		available := make([]map[string]any, 0, len(roots)+1)
 		for _, root := range []struct{ id, name string }{
-			{"home", "Home"}, {"downloads", "DeviceBridge Downloads"}, {"filesystem", "Filesystem"},
+			{"home", "Home"}, {"downloads", "Covey Downloads"}, {"filesystem", "Filesystem"},
 		} {
 			path := roots[root.id]
 			available = append(available, map[string]any{"id": root.id, "name": root.name, "native_path": path, "available": true})

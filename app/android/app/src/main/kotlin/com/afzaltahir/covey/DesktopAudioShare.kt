@@ -27,7 +27,7 @@ class DesktopAudioShare private constructor(
     private val send: (pts: Long, packet: ByteArray) -> Unit,
 ) {
     companion object {
-        private const val TAG = "DeviceBridge.AudioShare"
+        private const val TAG = "Covey.AudioShare"
         private const val RATE = 48000
         private const val CHANNELS = 2
         private const val FRAME_BYTES = RATE / 50 * CHANNELS * 2 // 20 ms of PCM16

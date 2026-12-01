@@ -103,7 +103,7 @@ func (*Provider) Capabilities() transport.Capabilities {
 	return transport.Capabilities{Version: 1, Streams: true}
 }
 func (*Provider) DiscoverCandidates(context.Context) ([]transport.Candidate, error) {
-	return nil, errors.New("select a tailnet peer and authenticate its DeviceBridge key")
+	return nil, errors.New("select a tailnet peer and authenticate its Covey key")
 }
 func (p *Provider) Probe(ctx context.Context, c transport.Candidate) (transport.Candidate, error) {
 	host, _, err := net.SplitHostPort(c.Endpoint)
@@ -165,7 +165,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	}
 	host, port, err := net.SplitHostPort(c.Endpoint)
 	if err != nil || port != "8731" {
-		return nil, errors.New("only DeviceBridge's tailnet service port is enabled")
+		return nil, errors.New("only Covey's tailnet service port is enabled")
 	}
 	st, err := p.Status(ctx)
 	if err != nil || st.State != "Running" {

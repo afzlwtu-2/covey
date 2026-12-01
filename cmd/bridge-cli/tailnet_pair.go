@@ -31,7 +31,7 @@ func tailnetPairCommand(s *storage.Store, id *auth.Identity, state, socket, mode
 	peer := args[1]
 	raw, err := hex.DecodeString(peer)
 	if err != nil || len(raw) != 32 || peer == id.ID {
-		return errors.New("expected a different DeviceBridge public-key fingerprint")
+		return errors.New("expected a different Covey public-key fingerprint")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
 	defer cancel()

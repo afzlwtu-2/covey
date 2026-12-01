@@ -138,7 +138,7 @@ func (s *Store) PreserveOwner(dir string) error {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			return errors.New("unsafe DeviceBridge SQLite metadata")
+			return errors.New("unsafe Covey SQLite metadata")
 		}
 		if err = os.Lchown(path, int(owner.Uid), int(owner.Gid)); err != nil {
 			return err

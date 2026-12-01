@@ -1,4 +1,4 @@
-// Package discovery implements the bounded DNS-SD subset DeviceBridge needs.
+// Package discovery implements the bounded DNS-SD subset Covey needs.
 // Advertisements are hints only; callers must authenticate the pinned device key.
 package discovery
 

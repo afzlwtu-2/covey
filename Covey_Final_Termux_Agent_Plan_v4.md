@@ -1,6 +1,6 @@
 # DeviceBridge — Final Modular Super-App Build Specification (v4, Termux-first)
 
-**Status:** Authoritative, self-contained Termux coding-agent brief; v4 supersedes all previous DeviceBridge plans  
+**Status:** Authoritative, self-contained Termux coding-agent brief; v4 supersedes all previous Covey plans  
 **Date:** 2026-11-18  
 **Primary development host:** Android Termux (one authoritative source tree and one coding agent); Linux laptop is an SSH-connected build and real-device test worker.  
 **Product:** Secure, extensible bridge among paired Linux/Android devices, with independent feature modules, interchangeable transport providers, optional Syncthing, and future owner-consented remote support for external SSH hosts.
@@ -9,7 +9,7 @@
 
 ## 0. Agent mission and non-negotiable constraints
 
-Build a working DeviceBridge, not another design document. Start with an inventory of the actual toolchains, repository, permissions, networks, and available Android APIs. Deliver functioning end-to-end slices with automated tests and documented manual tests.
+Build a working Covey, not another design document. Start with an inventory of the actual toolchains, repository, permissions, networks, and available Android APIs. Deliver functioning end-to-end slices with automated tests and documented manual tests.
 
 **Product scope:** remote browsing and pulling authorized files/directories, one-time file/folder sending, clipboard/text sharing, peer discovery and network selection, optional registered-folder synchronization through a separately installed Syncthing daemon, Git-aware filtering, versions and single-writer ownership, optional privileged Android adapters, optional remote connectivity.
 
@@ -21,7 +21,7 @@ Build a working DeviceBridge, not another design document. Start with an invento
 - Prefer direct LAN / hotspot / Wi-Fi Direct, with user-approved network changes. No public discovery, relay, or cellular bulk transfer by default.
 - Registered-folder synchronization is explicitly approved per transaction and paused/disabled otherwise.
 - Each sync group has exactly one current authorized writer; stale holders cannot hand off or upload edits. Owner handoffs require verified revision state. Block on ambiguity, split-brain risk, or unsupported enforcement; never silently overwrite local changes.
-- DeviceBridge never sends Git-tracked content or `.git` metadata in its sync module. It must verify compatible Git branches/commits and reject tracked dirty files or non-shared commits before handoff. Git remains the delivery mechanism for these files.
+- Covey never sends Git-tracked content or `.git` metadata in its sync module. It must verify compatible Git branches/commits and reject tracked dirty files or non-shared commits before handoff. Git remains the delivery mechanism for these files.
 - Never transfer regenerable content (build outputs, caches, dependencies recreated from lockfiles, and device-specific ephemeral state). Use conservative classification. Generated source needed to build is NOT automatically regenerable.
 - One-off transfers are distinct from sync: the user may intentionally share any authorized file/folder, including a Git file, without changing sync revisions.
 - Treat root and Shizuku as optional, explicit capabilities, not prerequisites; don't assume Shizuku grants root or private-app access.
@@ -98,7 +98,7 @@ Manage registered folders, current owner/writable state, signed revision/epoch +
 - Use mutually authenticated encrypted sessions (mTLS or well-maintained Noise implementation); rotate/revoke keys; authenticate requests and responses.
 - Capability grants: `browse(root)`, `read(root)`, `write(root)`, `share_receive`, `sync(group)`, `clipboard_send`, `clipboard_receive`, `privileged_op` (separately consented). Apply quotas, expiration and audit logs.
 - Directory handles are scoped to roots: canonicalize and resolve paths; defend against `..`, symlink escape, races/TOCTOU, renamed files and unsafe archive entries. Avoid shell command concatenation.
-- Secrets/API keys only in OS-protected private storage; never in logs or cloud registry. Peer-facing DeviceBridge API never accepts Syncthing administrator credentials.
+- Secrets/API keys only in OS-protected private storage; never in logs or cloud registry. Peer-facing Covey API never accepts Syncthing administrator credentials.
 - Incoming transfers enter a staging location; verify expected metadata/hash; atomically publish where supported, with safe retry/rollback on failure. Explicit overwrite confirmation for one-off operations.
 
 ## 5. Discovery and route selection
@@ -131,7 +131,7 @@ TransferStatus/Cancel/Resume
 - For a huge new tree of tiny files, allow streaming tar+adaptive zstd **without building a temporary archive**; extraction still requires creating every file, so benchmark actual metadata overhead. Use download-first archive when robust resume/verification is more valuable and free storage allows it.
 - For huge binary files, prefer chunk/range transfer with verified resumability; no pointless compression. Queue transfers across reconnects, but only automatically resume on approved routes.
 - Integrate Android SAF for granted folders, rootless and Shizuku/root adapters for explicitly extended capabilities; do not assume unrestricted private app data.
-- A small Termux companion is allowed for `$HOME` and Syncthing control, but DeviceBridge must not provide a terminal UI.
+- A small Termux companion is allowed for `$HOME` and Syncthing control, but Covey must not provide a terminal UI.
 
 ## 7. Independent quick-share module
 
@@ -142,7 +142,7 @@ TransferStatus/Cancel/Resume
 
 ## 8. Optional external Syncthing module (registered folders only)
 
-**Integration design:** detect existing installed Syncthing daemon; use authenticated local REST on loopback. Prefer a dedicated *Syncthing profile/config instance using the existing installed binary*, if global defaults or other user folders conflict with DeviceBridge's strict approval/direct-only policy. Do not modify a user's other Syncthing folders or global preferences silently. Show a compatibility warning when adopting an existing daemon.
+**Integration design:** detect existing installed Syncthing daemon; use authenticated local REST on loopback. Prefer a dedicated *Syncthing profile/config instance using the existing installed binary*, if global defaults or other user folders conflict with Covey's strict approval/direct-only policy. Do not modify a user's other Syncthing folders or global preferences silently. Show a compatibility warning when adopting an existing daemon.
 
 - Build typed REST client with version detection and capability checks; do not hardcode assumptions from a single version.
 - Initial configured state: no automatic acceptance; public/global discovery disabled; relays disabled; NAT mapping disabled; explicit approved endpoints; no unaudited dynamic addresses; enforce direct-connection route restrictions.
@@ -157,28 +157,28 @@ Syncthing's `.stignore` patterns do **not** automatically understand Git status.
 Implement an auditable allowlist/projection step:
 1. Detect Git roots and recursively enumerate tracked paths, untracked paths and ignored paths with Git-native commands (properly handle submodules, worktrees, whitespace/null-delimited names, renamed files and nested repos).
 2. Exclude `.git`, tracked paths, regenerable directories, device-local config, secrets by default, and unidentified/unsafe file categories. Explicitly allow eligible persistent untracked or Git-ignored paths by profile/user policy.
-3. Build a **separate DeviceBridge-managed filtered sync projection/staging directory** for eligible files (safest initial implementation). Do not hardlink writable staged files back into working directories; use verified copy/import or an equivalent safe design.
+3. Build a **separate Covey-managed filtered sync projection/staging directory** for eligible files (safest initial implementation). Do not hardlink writable staged files back into working directories; use verified copy/import or an equivalent safe design.
 4. Syncthing syncs only the filtered projection, never the whole project. On receipt, validate manifests and ownership before importing into project paths; preserve destination local-only files and never delete files based solely on an exclusion.
 5. Optimize projection performance only after correctness tests. If user opts into a non-Git plain data folder with no filtering requirement, Syncthing may operate directly on it with strict policies.
 
-Tracked dirty changes -> block and require user to commit. Unpushed commits / mismatched branch or HEAD -> block handoff until user uses Git to reconcile; do not copy Git content through DeviceBridge. Confirm destination Git state before ownership transfer. No silent `git reset/clean/pull/push`.
+Tracked dirty changes -> block and require user to commit. Unpushed commits / mismatched branch or HEAD -> block handoff until user uses Git to reconcile; do not copy Git content through Covey. Confirm destination Git state before ownership transfer. No silent `git reset/clean/pull/push`.
 
 ### Regenerable-file exclusions
 
-Mandatory policy for Flutter/Dart caches, build/, `.dart_tool`, Android `.gradle`, `.cxx`, iOS DerivedData, Go caches, Node `node_modules` when lockfile reproducible, temporary logs, and similar. Portable dependency manifests and lockfiles that Git manages remain Git's responsibility, not DeviceBridge's. Never assume generated source needed for building is recreatable: require an explicit reproducibility classification.
+Mandatory policy for Flutter/Dart caches, build/, `.dart_tool`, Android `.gradle`, `.cxx`, iOS DerivedData, Go caches, Node `node_modules` when lockfile reproducible, temporary logs, and similar. Portable dependency manifests and lockfiles that Git manages remain Git's responsibility, not Covey's. Never assume generated source needed for building is recreatable: require an explicit reproducibility classification.
 
 ### Single-writer revision and handoff
 
 - Create revision record containing group_id, owner_id, generation/epoch, parent_hash, filtered manifest hash, Git branch+HEAD evidence, issue timestamp, acknowledgment receipts. The highest integer alone isn't proof of authority; validate the chain and signed ownership transfer.
 - Ownership transfers only from current verified owner to a fully up-to-date destination, with both parties accepting; mark previous owner read-only/stale. If coordinator/peer is unreachable or state diverges, deny new ownership transfers (especially offline split-brain).
-- Prevent writes through DeviceBridge; advertise read-only state; optionally configure filesystem permissions on explicitly approved managed folders. Explain that external programs running as the user can still write unless separately sandboxed/enforced. Detect unauthorized mutations and block further sync, preserving copies for recovery.
+- Prevent writes through Covey; advertise read-only state; optionally configure filesystem permissions on explicitly approved managed folders. Explain that external programs running as the user can still write unless separately sandboxed/enforced. Detect unauthorized mutations and block further sync, preserving copies for recovery.
 - Version records are not backups; provide optional versioned file backups / snapshots for recoverability.
 
 ## 9. Android architectures and lifecycle
 
 **Non-root Android:** Flutter + Kotlin, SAF-approved roots, platform-native filesystem service/protocol, notification/foreground transfer lifecycle, no requirement for Termux. Confirm if a gomobile Go core is robust enough by proof of concept; otherwise keep a common protocol and targeted Kotlin adapter. User-initiated transfer work should use Android-supported execution patterns.
 
-**Termux Android:** standalone native Go companion has access to its own `$HOME`, and can control local Syncthing via REST. DeviceBridge UI and Termux are separate UIDs: pair their local bridge securely; never assume GUI can directly read Termux private files. Avoid running a separate Tailscale instance inside Termux automatically.
+**Termux Android:** standalone native Go companion has access to its own `$HOME`, and can control local Syncthing via REST. Covey UI and Termux are separate UIDs: pair their local bridge securely; never assume GUI can directly read Termux private files. Avoid running a separate Tailscale instance inside Termux automatically.
 
 **Shizuku:** optional, capability-probed, ADB-shell permissions not root; may require restarting/re-authorizing after reboot. Never depend on it for basic file sharing.
 
@@ -188,13 +188,13 @@ Mandatory policy for Flutter/Dart caches, build/, `.dart_tool`, Android `.gradle
 
 ## 10. App-only Tailscale integration, optional hub and Android lifecycle
 
-**Critical design:** `tailscale.com/tsnet` is the preferred *app-only remote transport*, not the Android system VPN. It uses a userspace stack and creates its own tailnet node identity. Users explicitly authenticate their app to a tailnet; do not embed permanent auth keys or reuse another app's private Tailscale state. Persist state inside DeviceBridge private storage, protect secrets, and offer logout/revocation. `tsnet` is BSD-3-Clause; verify transitive dependency license notices.
+**Critical design:** `tailscale.com/tsnet` is the preferred *app-only remote transport*, not the Android system VPN. It uses a userspace stack and creates its own tailnet node identity. Users explicitly authenticate their app to a tailnet; do not embed permanent auth keys or reuse another app's private Tailscale state. Persist state inside Covey private storage, protect secrets, and offer logout/revocation. `tsnet` is BSD-3-Clause; verify transitive dependency license notices.
 
 - Keep direct DeviceBridge LAN/hotspot/Wi-Fi Direct transport separate from tailnet transport. Tailscale can often create local direct paths itself, but do not rely on that for offline LAN, guaranteed best throughput, or proof that no relay is used. Direct local DeviceBridge transfer should still use mutual authentication and encryption.
-- Linux: initially connect to a DeviceBridge agent reachable through existing `tailscale0`/tailscaled when permitted. Do not replace or reconfigure an already working Linux Tailscale deployment. Avoid duplicate tsnet identities on Linux without a user-visible reason.
+- Linux: initially connect to a Covey agent reachable through existing `tailscale0`/tailscaled when permitted. Do not replace or reconfigure an already working Linux Tailscale deployment. Avoid duplicate tsnet identities on Linux without a user-visible reason.
 - Android: perform a **dedicated proof-of-concept** before adopting tsnet production integration: compile/bridge Go for Android arm64, interactive login, persist node state, direct dial to laptop, report direct vs DERP status, reconnect after Wi-Fi/hotspot changes, close/suspend without draining battery, ensure no `VpnService` entitlement used. If tsnet-in-app is problematic, use an optionally installed separately managed userspace tailscaled/SOCKS5 provider and document limitations.
-- `tsnet` makes **DeviceBridge's own connections** reachable; it does not create a system-wide VPN or automatically give Termux/SSH/other apps route access. A future built-in SSH client can use the app's own network dialer. Devices must still be allowed by tailnet ACL/grants and DeviceBridge's own per-root permissions.
-- A direct Tailscale connection may still use the local Wi-Fi or hotspot physical interface while remaining encrypted, and path selection can change over time. Report measured actual path/status and avoid unjustified claims that WireGuard encryption is the performance bottleneck. Do not disable DeviceBridge transport authentication/encryption on local paths.
+- `tsnet` makes **Covey's own connections** reachable; it does not create a system-wide VPN or automatically give Termux/SSH/other apps route access. A future built-in SSH client can use the app's own network dialer. Devices must still be allowed by tailnet ACL/grants and Covey's own per-root permissions.
+- A direct Tailscale connection may still use the local Wi-Fi or hotspot physical interface while remaining encrypted, and path selection can change over time. Report measured actual path/status and avoid unjustified claims that WireGuard encryption is the performance bottleneck. Do not disable Covey transport authentication/encryption on local paths.
 - Tailscale already handles NAT discovery and can use DERP or peer relays. Do **not** deploy independent Pion ICE, STUN, TURN, DERP or an internet file relay in the initial version. Relayed transfer may use internet bandwidth, so make it a clearly labeled, user-controlled policy (especially on cellular).
 - Tailscale can require internet for control-plane/auth/bootstrap, and relays if direct paths fail. An offline local network must remain usable through direct discovery and pairing without Tailscale, FCM or Dubai.
 - Optional Dubai hub only for FCM signaling, relay/path policy coordination if demonstrably needed, and time-limited invitations. No arbitrary command execution or storage of user project files, private clipboard, or third-party credentials.
@@ -210,13 +210,13 @@ Mandatory policy for Flutter/Dart caches, build/, `.dart_tool`, Android `.gradle
 
 **Future feature #3 — Consent-based helping other people:** explicitly distinguish personal *paired device* trust from a **guest/assistance connection** to another person's machine. Offer manual SSH connection using verified host keys; potentially support a one-time remote agent invite with limited roots/operations, expiration and immediate revoke. Require remote owner's informed consent for any interactive terminal, screen support, uploads, admin tasks or execution. Do not automatically pair the guest device into the owner's tailnet or inherit all personal-device grants. No unattended root, no credential harvesting or undisclosed monitoring.
 
-**Future feature #4 — External SSH hosts:** optional built-in SSH/SFTP client for third-party systems, using per-host credentials protected by OS secure storage and authentic host-key pinning; may run through app-local tsnet only when that host is legitimately tailnet reachable. Arbitrary external SSH devices do not become directly reachable just because DeviceBridge supports Tailscale; they need reachable IP/port or an approved overlay/relay. SSH-based browses/downloads may use SFTP when the DeviceBridge agent isn't installed.
+**Future feature #4 — External SSH hosts:** optional built-in SSH/SFTP client for third-party systems, using per-host credentials protected by OS secure storage and authentic host-key pinning; may run through app-local tsnet only when that host is legitimately tailnet reachable. Arbitrary external SSH devices do not become directly reachable just because Covey supports Tailscale; they need reachable IP/port or an approved overlay/relay. SSH-based browses/downloads may use SFTP when the Covey agent isn't installed.
 
 **Feature extension contract:** each module declares name, icon, supported platforms, required capabilities, permission scopes, background requirements, protocol version, feature flags and presentation entry points. The app shows only actions available on a selected device. No permanent top-level Agents, Files or Terminal tabs.
 
 ## 10B. Reserved transport provider: WireGuard (FUTURE ONLY)
 
-Do **not** implement a WireGuard tunnel, import user credentials, configure interfaces, or modify routing in the initial release. Design the `TransportProvider` interface and UI capability negotiation so that a future module can accept an explicitly approved `.conf` profile and expose a stream to DeviceBridge features.
+Do **not** implement a WireGuard tunnel, import user credentials, configure interfaces, or modify routing in the initial release. Design the `TransportProvider` interface and UI capability negotiation so that a future module can accept an explicitly approved `.conf` profile and expose a stream to Covey features.
 
 Support these as distinct future backends, with different privilege and operating-system requirements:
 - **Linux kernel WireGuard**: use an existing `wg` interface and userspace configuration tools (`wg`, `wg-quick`, `wgctrl-go`) where available; may require network administration permissions. Do not overwrite the user's existing routes or interface configuration.
@@ -272,7 +272,7 @@ Adjust directory names if they conflict with standard Flutter layout; optimize f
 
 ## 11A. Termux agent operating procedure (must follow)
 
-1. **Start locally, no assumptions:** run read-only inventory (`pwd`, `whoami`, `go version`, `uname -a`, `command -v ...`, `git status` in candidate directory). Identify if an existing DeviceBridge repo or plan already exists; do not overwrite it. Inventory optional `syncthing` / `offdesk-tui` / `tailscale` presence without changing their setup.
+1. **Start locally, no assumptions:** run read-only inventory (`pwd`, `whoami`, `go version`, `uname -a`, `command -v ...`, `git status` in candidate directory). Identify if an existing Covey repo or plan already exists; do not overwrite it. Inventory optional `syncthing` / `offdesk-tui` / `tailscale` presence without changing their setup.
 2. **Choose one authoritative repo** under Termux `$HOME` (not shared `/sdcard`). If a user-repo already exists, work there with preserved history. Set up `.gitignore` for build artifacts and private keys; create `AGENTS.md` with safe workspace rules. Use Git commits only if permitted by user/session policy; never force push.
 3. **Discover Linux build worker** using existing SSH configuration, one explicit alias/address or a user-approved lookup; try direct LAN/hotspot first. If not reachable, work locally and document blockers rather than changing Tailscale or using a cloud server without approval.
 4. **Stage disposable copies** into a unique isolated build folder on Linux, e.g. `$HOME/.cache/devicebridge-build/<commit-or-run-id>/` after permission. Do not synchronize the user's other projects. Use `rsync` with safe exclude rules, preserve source hashes and avoid overwriting a previous run. The **Linux copy is never an independently writable source of truth**; build-generated files may change there, but source edits are returned as a patch for explicit review before merging into Termux repo.
@@ -287,7 +287,7 @@ Adjust directory names if they conflict with standard Flutter layout; optimize f
 
 **M1 — Pairing + direct LAN transport.** Implement identity/key verification, mutual auth, local discovery, authenticated endpoint handshake. Two local test agents, then Linux-to-Termux, connect over a known physical interface without cloud/discovery relay. Show actual source/destination IP, route and transport ID.
 
-**M2 — Remote browse and pull (first mandatory deliverable).** Android can pair with Linux, list approved directories lazily, retrieve/save a small file, and pull a folder with integrity verification; deny traversal and unauthorized paths. Both Termux CLI and GUI (once available) should reach the same agent API. DeviceBridge must not require Syncthing.
+**M2 — Remote browse and pull (first mandatory deliverable).** Android can pair with Linux, list approved directories lazily, retrieve/save a small file, and pull a folder with integrity verification; deny traversal and unauthorized paths. Both Termux CLI and GUI (once available) should reach the same agent API. Covey must not require Syncthing.
 
 **M3 — Share and clipboard.** Send text/clipboard and one-off files; Android Share Sheet; arbitrary folder transfer with archive and chunk strategy; progress, failure recovery and limits. Nothing becomes a sync relationship implicitly.
 
@@ -331,7 +331,7 @@ The first practical milestone is **from Android, browse and pull an approved Lin
 1. Implement, don't only plan. Work on **one writable source tree in Termux**. Send disposable copies to the laptop for builds/tests, and return logs/artifacts rather than editing source there.
 2. Read `AGENTS.md` and existing repository conventions if present. Don't override unrelated files.
 3. Validate uncertain Android, Syncthing and Go APIs against current official docs before implementing.
-4. Request authorization before writes outside the DeviceBridge repository or designated isolated Linux build/test directory, root commands, package/service installs, remote VM changes, or firewall/SSH edits. Passwordless sudo isn't permission to change everything.
+4. Request authorization before writes outside the Covey repository or designated isolated Linux build/test directory, root commands, package/service installs, remote VM changes, or firewall/SSH edits. Passwordless sudo isn't permission to change everything.
 5. Commit at coherent milestones if the user has approved commits; never force-push or rewrite Git history.
 6. Run formatting, linting, tests, build and manual E2E; report truthful pass/fail output.
 7. Use actual connected devices, not fabricated network addresses or mock completion status.

@@ -81,7 +81,7 @@ func (j Journal) save(ctx context.Context, state JournalState, old string) (Jour
 func (j Journal) peer(id string) error {
 	p, err := j.Store.Peer(id)
 	if err != nil || p.Status != "paired" {
-		return errors.New("pair with the other DeviceBridge device before handing off ownership")
+		return errors.New("pair with the other Covey device before handing off ownership")
 	}
 	return nil
 }

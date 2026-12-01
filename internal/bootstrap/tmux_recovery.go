@@ -29,7 +29,7 @@ func tmuxResponsive(tmuxBin string, tmuxArgs, env []string, dir string) bool {
 }
 
 // recoverUnresponsiveTmux is only for Android's app-private tmux, whose
-// binary and UID belong to DeviceBridge alone. It kills this user's tmux processes when the server no
+// binary and UID belong to Covey alone. It kills this user's tmux processes when the server no
 // longer answers, plus every same-user process left in a foreign (frozen)
 // cgroup with them, and removes the server socket so the next client starts a
 // fresh server. It reports whether a recovery happened.

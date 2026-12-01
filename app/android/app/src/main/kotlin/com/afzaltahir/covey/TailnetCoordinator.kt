@@ -282,7 +282,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
                 val binary = GoBinaryManager.resolve(context, "tailnet")
                 check(binary.canExecute()) { "App-only Tailscale module is not installed" }
                 if (GoBinaryManager.verboseEnabled(context)) {
-                    android.util.Log.d("DeviceBridge.Tailnet", "start ${binary.path} cidr=${selected["cidr"]} iface=${selected["interface"]}")
+                    android.util.Log.d("Covey.Tailnet", "start ${binary.path} cidr=${selected["cidr"]} iface=${selected["interface"]}")
                 }
                 val builder = ProcessBuilder(binary.path, "--state", directory.path, "--name", "termux")
                 builder.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir

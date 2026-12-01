@@ -33,7 +33,7 @@ Do not describe these product categories as exact OSI layers in the UI.
 
 | SSH backend | Authentication and endpoint | Incoming control |
 | --- | --- | --- |
-| Via DeviceBridge agent | Existing paired mTLS Agent stream upgraded to SSH; no separate OpenSSH daemon or port 8022 required | Enable agent SSH |
+| Via Covey agent | Existing paired mTLS Agent stream upgraded to SSH; no separate OpenSSH daemon or port 8022 required | Enable agent SSH |
 | Tailscale SSH | Existing app-private tsnet SSH listener, currently port 22; tailnet authorization applies | Enable Tailscale SSH |
 | Termux OpenSSH | Key-only LAN/direct TCP listener on port 8022 under the integrated Termux environment | Enable Termux OpenSSH |
 
@@ -76,7 +76,7 @@ of an unrelated system sshd. Apply only explicitly scoped service configuration.
 
 Show two groups:
 
-- **DeviceBridge devices**: paired or pending Agent identities, including those
+- **Covey devices**: paired or pending Agent identities, including those
   that also have ordinary SSH endpoints.
 - **SSH devices**: saved, host-key-verified SSH hosts without a paired Agent.
 
@@ -93,7 +93,7 @@ Create invitation button. Do not expose invitation tokens through discovery.
 
 Add SSH device verifies a host key, chooses an account and authentication
 method, tests SSH, and saves a persistent host record. Agent installation is
-optional and appears inside that SSH device's details as **Install DeviceBridge
+optional and appears inside that SSH device's details as **Install Covey
 agent**. Do not reuse the existing installation wizard as the mandatory add
 flow. An SSH device can offer Terminal without SFTP support.
 
@@ -196,7 +196,7 @@ Use a bounded, idempotent operation with an operation ID and states:
 identity/service → commit route → retire old owned path`.
 
 On cancel, timeout, crash, permission loss or verification failure, restore only
-the DeviceBridge-owned changes where still safe and report unresolved steps.
+the Covey-owned changes where still safe and report unresolved steps.
 Keep an operation journal without credentials so startup can reconcile partial
 setup. Both sides receive rollback deadlines before a disruptive change.
 

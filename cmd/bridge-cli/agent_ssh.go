@@ -299,7 +299,7 @@ func dialAgentStream(
 		return conn, ep, nil
 	}
 	if len(attempts) == 0 && lastErr == nil {
-		return nil, "", errors.New("no reachable DeviceBridge endpoint for paired peer; open Devices or pass --endpoint")
+		return nil, "", errors.New("no reachable Covey endpoint for paired peer; open Devices or pass --endpoint")
 	}
 	if lastErr == nil {
 		lastErr = errors.New("unable to connect to the peer's agent")

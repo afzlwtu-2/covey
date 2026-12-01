@@ -27,7 +27,7 @@ class TerminalService : Service() {
             try {
                 context.startForegroundService(Intent(context, TerminalService::class.java))
             } catch (error: IllegalStateException) {
-                android.util.Log.w("DeviceBridge.Terminal", "Could not start background Terminal", error)
+                android.util.Log.w("Covey.Terminal", "Could not start background Terminal", error)
             }
         }
     }

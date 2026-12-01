@@ -32,7 +32,7 @@ check_unit "$user_unit"
 check_unit "$system_unit"
 if [[ "$presence" == check-reinstall || "$presence" == prepare-reinstall ]]; then
     [[ -d "$state/bin" && "$(realpath -e -- "$state/bin")" == "$state/bin" && -f "$state/state.db" && ! -L "$state/state.db" ]] ||
-        fail "No existing managed DeviceBridge installation was found for this SSH account."
+        fail "No existing managed Covey installation was found for this SSH account."
     if [[ -e "$user_units" || -L "$user_units" ]]; then
         [[ -d "$user_units" && "$(realpath -e -- "$user_units")" == "$user_units" ]] ||
             fail "Invalid user service directory."
@@ -50,11 +50,11 @@ for file in "$sudoers" "$polkit"; do
 done
 if [[ -e "$sudoers" ]]; then
     [[ -f "$sudoers" ]] && grep -Fq "$owner ALL=(root) NOPASSWD:" "$sudoers" &&
-        grep -Fq 'reg set *,' "$sudoers" || fail "Unexpected DeviceBridge sudoers configuration."
+        grep -Fq 'reg set *,' "$sudoers" || fail "Unexpected Covey sudoers configuration."
 fi
 if [[ -e "$polkit" ]]; then
     [[ -f "$polkit" ]] && grep -Fq "subject.user == \"$owner\"" "$polkit" &&
-        grep -Fq 'org.freedesktop.NetworkManager.' "$polkit" || fail "Unexpected DeviceBridge Polkit configuration."
+        grep -Fq 'org.freedesktop.NetworkManager.' "$polkit" || fail "Unexpected Covey Polkit configuration."
 fi
 rules=''
 if command -v ufw >/dev/null; then
@@ -99,7 +99,7 @@ fi
 for exe in /proc/[0-9]*/exe; do
     target=$(readlink "$exe" 2>/dev/null) || continue
     [[ "$target" != "$state/bin/bridge-agent" && "$target" != "$state/bin/bridge-agent (deleted)" ]] ||
-        fail "A DeviceBridge agent is still running outside the managed service."
+        fail "A Covey agent is still running outside the managed service."
 done
 
 for line in "${managed_rules[@]}"; do
