@@ -7,6 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - Android: one Covey core. The app no longer lists or updates separate "cli" and "agent" binaries; Settings → Go core libraries shows a single core next to the sync, Tailscale and WireGuard engines.
 - Releases contain only the apps: the Android APKs and the Linux app for x86_64 and arm64. The separate CLI and Android core archives are gone.
+- Linux: the tray icon is monochrome like the other panel icons (COSMIC, KDE Plasma and GNOME color it to match the panel); a red badge still marks a waiting pairing request.
 - Matte theme: a Night option in the Matte editor (Day / Night). Night turns the meadow into a jungle at night: dark leaf cards with moss-glow edges, moonlight, fireflies, and flowers and birds that glow.
 
 ## 0.0.2

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -194,13 +195,46 @@ func TestIconPixmapsAreARGB(t *testing.T) {
 				t.Fatalf("%dx%d with %d bytes", p.W, p.H, len(p.Data))
 			}
 		}
-		// The top-right corner is the attention dot.
+		// Monochrome mark; only the attention badge has color.
 		p := maps[len(maps)-1]
-		i := (int(p.W)*int(p.H/5) + int(p.W) - int(p.W/5)) * 4
-		red := p.Data[i] == 0xFF && p.Data[i+1] == 0xE5 && p.Data[i+2] == 0x39
+		bx := int((badgeX - markLeft) / markSpan * float64(p.W))
+		by := int((badgeY - markTop) / markSpan * float64(p.H))
+		i := (int(p.W)*by + bx) * 4
+		red := p.Data[i] == 0xFF && p.Data[i+1] == 0xDA && p.Data[i+2] == 0x44
 		if red != attention {
-			t.Fatalf("attention=%v but dot=%v", attention, red)
+			t.Fatalf("attention=%v but badge=%v", attention, red)
+		}
+		lit := 0
+		for j := 0; j < len(p.Data); j += 4 {
+			a, r, g, b := p.Data[j], p.Data[j+1], p.Data[j+2], p.Data[j+3]
+			if a == 0 || r == 0xDA {
+				continue
+			}
+			lit++
+			if r != g || g != b {
+				t.Fatalf("pixel %d is not gray: %02x%02x%02x", j/4, r, g, b)
+			}
+		}
+		if lit < int(p.W*p.H)/12 {
+			t.Fatalf("only %d pixels drawn", lit)
 		}
 	}
 	_ = os.Getpid()
+}
+
+func TestSymbolicIconsInstall(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	root := installSymbolicIcons()
+	if root == "" {
+		t.Fatal("not installed")
+	}
+	for _, name := range []string{SymbolicIcon, SymbolicAttentionIcon} {
+		data, err := os.ReadFile(filepath.Join(root, "hicolor", "scalable", "apps", name+".svg"))
+		if err != nil || !strings.Contains(string(data), "ColorScheme-Text") || !strings.Contains(string(data), "scale(8.5)") {
+			t.Fatalf("%s: %v\n%s", name, err, data)
+		}
+		if strings.Contains(string(data), "error") != (name == SymbolicAttentionIcon) {
+			t.Fatalf("%s badge mismatch", name)
+		}
+	}
 }

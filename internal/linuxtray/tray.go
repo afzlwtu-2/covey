@@ -7,13 +7,10 @@
 package linuxtray
 
 import (
-	"bytes"
 	_ "embed"
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
-	"image/png"
 	"os"
 	"sync"
 
@@ -111,18 +108,22 @@ func New(conn *dbus.Conn, id, title string) (*Tray, error) {
 	}
 	icons := iconPixmaps(false)
 	attention := iconPixmaps(true)
+	themePath, iconName, attentionName := installSymbolicIcons(), SymbolicIcon, SymbolicAttentionIcon
+	if themePath == "" {
+		iconName, attentionName = "", ""
+	}
 	itemProps := map[string]*prop.Prop{
 		"Category":            {Value: "Communications", Emit: prop.EmitConst},
 		"Id":                  {Value: id, Emit: prop.EmitConst},
 		"Title":               {Value: title, Emit: prop.EmitTrue},
 		"Status":              {Value: StatusActive, Emit: prop.EmitTrue},
 		"WindowId":            {Value: int32(0), Emit: prop.EmitConst},
-		"IconThemePath":       {Value: "", Emit: prop.EmitConst},
-		"IconName":            {Value: "", Emit: prop.EmitConst},
+		"IconThemePath":       {Value: themePath, Emit: prop.EmitConst},
+		"IconName":            {Value: iconName, Emit: prop.EmitConst},
 		"IconPixmap":          {Value: icons, Emit: prop.EmitConst},
 		"OverlayIconName":     {Value: "", Emit: prop.EmitConst},
 		"OverlayIconPixmap":   {Value: []pixmap{}, Emit: prop.EmitConst},
-		"AttentionIconName":   {Value: "", Emit: prop.EmitConst},
+		"AttentionIconName":   {Value: attentionName, Emit: prop.EmitConst},
 		"AttentionIconPixmap": {Value: attention, Emit: prop.EmitConst},
 		"AttentionMovieName":  {Value: "", Emit: prop.EmitConst},
 		"ToolTip":             {Value: tooltip{Pixmap: []pixmap{}, Title: title}, Emit: prop.EmitTrue},
@@ -433,63 +434,22 @@ func (o *menuObject) AboutToShowGroup(ids []int32) ([]int32, []int32, *dbus.Erro
 	return []int32{}, []int32{}, nil
 }
 
-// iconPixmaps renders the Covey icon as ARGB32 (network byte order) at the
-// sizes panels ask for, with a red dot for the attention variant.
+// iconPixmaps renders the monochrome mark as ARGB32 (network byte order) at
+// the sizes panels ask for, with a red badge for the attention variant.
 func iconPixmaps(attention bool) []pixmap {
-	src, err := png.Decode(bytes.NewReader(iconPNG))
-	if err != nil {
-		return []pixmap{}
-	}
 	var out []pixmap
 	for _, size := range []int{16, 22, 24, 32, 48, 64} {
-		out = append(out, toPixmap(scale(src, size), attention))
+		out = append(out, toPixmap(symbolicImage(size, attention)))
 	}
 	return out
 }
 
-// scale averages source pixels into a size×size image.
-func scale(src image.Image, size int) *image.NRGBA {
-	b := src.Bounds()
-	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
-	for y := range size {
-		y0, y1 := b.Min.Y+y*b.Dy()/size, b.Min.Y+(y+1)*b.Dy()/size
-		for x := range size {
-			x0, x1 := b.Min.X+x*b.Dx()/size, b.Min.X+(x+1)*b.Dx()/size
-			var r, g, bl, a, n uint64
-			for sy := y0; sy < max(y1, y0+1); sy++ {
-				for sx := x0; sx < max(x1, x0+1); sx++ {
-					c := color.NRGBAModel.Convert(src.At(sx, sy)).(color.NRGBA)
-					// Premultiply so transparent edges do not darken.
-					r += uint64(c.R) * uint64(c.A)
-					g += uint64(c.G) * uint64(c.A)
-					bl += uint64(c.B) * uint64(c.A)
-					a += uint64(c.A)
-					n++
-				}
-			}
-			if a == 0 {
-				continue
-			}
-			dst.SetNRGBA(x, y, color.NRGBA{uint8(r / a), uint8(g / a), uint8(bl / a), uint8(a / n)})
-		}
-	}
-	return dst
-}
-
-func toPixmap(img *image.NRGBA, attention bool) pixmap {
+func toPixmap(img *image.NRGBA) pixmap {
 	size := img.Bounds().Dx()
 	data := make([]byte, 0, size*size*4)
-	radius := float64(size) * 0.22
-	cx, cy := float64(size)-radius-0.5, radius+0.5
 	for y := range size {
 		for x := range size {
 			c := img.NRGBAAt(x, y)
-			if attention {
-				dx, dy := float64(x)-cx, float64(y)-cy
-				if dx*dx+dy*dy <= radius*radius {
-					c = color.NRGBA{0xE5, 0x39, 0x35, 0xFF}
-				}
-			}
 			data = append(data, c.A, c.R, c.G, c.B)
 		}
 	}
