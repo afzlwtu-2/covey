@@ -1,0 +1,195 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'bridge.dart';
+import 'debug_trace.dart';
+
+/// Linux desktop integration: pages requested by the tray indicator (or
+/// `--page=`), the tray itself, self-updates and terminal resource use.
+class LinuxShell {
+  static const _channel = MethodChannel('dev.devicebridge/linux_shell');
+  static final _pages = StreamController<String>.broadcast();
+  static bool _listening = false;
+
+  /// Pages: devices, share, settings, device:ID, files:ID, desktop:ID,
+  /// terminal:ID.
+  static Stream<String> get pages => _pages.stream;
+
+  /// Starts listening and returns a page requested before the app was ready.
+  static Future<String?> ready() async {
+    if (!Platform.isLinux) return null;
+    if (!_listening) {
+      _listening = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'openPage' && call.arguments is String) {
+          _pages.add(call.arguments as String);
+        }
+        return null;
+      });
+    }
+    try {
+      return await _channel.invokeMethod<String>('ready');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static String get bundleDir => File(Platform.resolvedExecutable).parent.path;
+
+  /// The version Flutter wrote into this bundle.
+  static Future<String?> installedVersion() async {
+    try {
+      // A small file; a synchronous read also works inside widget tests.
+      final raw = File('$bundleDir/data/flutter_assets/version.json')
+          .readAsStringSync();
+      final version = (jsonDecode(raw) as Map)['version'];
+      return version is String && version.isNotEmpty ? version : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>> trayStatus(CoreBridge core) async =>
+      Map<String, dynamic>.from(await core.run(['tray', 'status']) as Map);
+
+  /// Starts the indicator unless it already runs (the CLI exits at once).
+  static Future<void> startTray(LocalCore core) async {
+    try {
+      await Process.start(core.binaryPath, [
+        '--state',
+        core.stateDir,
+        'tray',
+        '--app',
+        Platform.resolvedExecutable,
+      ], mode: ProcessStartMode.detached);
+    } catch (error) {
+      DebugTrace.logCore('Tray', 'could not start: $error');
+    }
+  }
+
+  /// Shows or hides the indicator now and at login.
+  static Future<void> setTray(LocalCore core, bool enabled) async {
+    await core.run([
+      'tray',
+      'autostart',
+      enabled ? 'on' : 'off',
+      '--app',
+      Platform.resolvedExecutable,
+    ]);
+    if (enabled) {
+      await startTray(core);
+    } else {
+      await core.run(['tray', 'quit']);
+    }
+  }
+
+  /// On launch: keep the indicator running when the user has it on.
+  static Future<void> ensureTray(LocalCore core) async {
+    if (!Platform.isLinux) return;
+    try {
+      final settings = await core.appSettings();
+      if (settings['linux_tray'] == false) return;
+      final status = await trayStatus(core);
+      if (status['autostart'] != true) {
+        await core.run([
+          'tray',
+          'autostart',
+          'on',
+          '--app',
+          Platform.resolvedExecutable,
+        ]);
+      }
+      if (status['running'] != true) await startTray(core);
+    } catch (error) {
+      DebugTrace.logCore('Tray', 'not started: $error');
+    }
+  }
+
+  static Future<Map<String, dynamic>> checkUpdate(CoreBridge core) async =>
+      Map<String, dynamic>.from(
+        await core.run(['app-update', 'check', '--dir', bundleDir]) as Map,
+      );
+
+  /// Installs [version] over this bundle (and the agent service binaries),
+  /// then starts the new bundle once this process has exited.
+  static Future<void> installUpdateAndRestart(
+    CoreBridge core,
+    String version,
+  ) async {
+    await core.run([
+      'app-update',
+      'install',
+      '--dir',
+      bundleDir,
+      '--version',
+      version,
+      '--agent',
+    ]);
+    await relaunch();
+  }
+
+  static Future<void> relaunch() async {
+    await Process.start('sh', [
+      '-c',
+      'while kill -0 "\$1" 2>/dev/null; do sleep 0.2; done; exec "\$2"',
+      'covey-relaunch',
+      '$pid',
+      Platform.resolvedExecutable,
+    ], mode: ProcessStartMode.detached);
+    exit(0);
+  }
+}
+
+/// CPU and memory use of this computer for the terminal status line, read
+/// from /proc like `top`.
+class LinuxResourceSampler {
+  List<int>? _last;
+
+  Future<Map<String, dynamic>> sample() async {
+    final out = <String, dynamic>{
+      'rooted': false,
+      'shizuku': false,
+      'cpu_available': false,
+      'ram_available': false,
+      'gpu_available': false,
+    };
+    try {
+      final line = (await File(
+        '/proc/stat',
+      ).readAsLines()).firstWhere((l) => l.startsWith('cpu '));
+      final fields = line.split(RegExp(r'\s+')).skip(1).map(int.parse).toList();
+      final idle = fields[3] + (fields.length > 4 ? fields[4] : 0);
+      final total = fields.fold<int>(0, (a, b) => a + b);
+      final last = _last;
+      _last = [idle, total];
+      if (last != null && total > last[1]) {
+        final busy = 1 - (idle - last[0]) / (total - last[1]);
+        out['cpu_available'] = true;
+        out['cpu_percent'] = (busy * 100).round().clamp(0, 100);
+        out['cpu_source'] = '/proc/stat';
+      }
+    } catch (_) {}
+    try {
+      final info = <String, int>{};
+      for (final l in await File('/proc/meminfo').readAsLines()) {
+        final m = RegExp(r'^(\w+):\s+(\d+)').firstMatch(l);
+        if (m != null) info[m[1]!] = int.parse(m[2]!);
+      }
+      final total = info['MemTotal'] ?? 0;
+      final available = info['MemAvailable'] ?? 0;
+      if (total > 0) {
+        final used = total - available;
+        out['ram_available'] = true;
+        out['ram_percent'] = (used * 100 / total).round();
+        out['ram_used_gb'] = used / (1024 * 1024);
+        out['ram_total_gb'] = total / (1024 * 1024);
+      }
+    } catch (_) {}
+    return out;
+  }
+}

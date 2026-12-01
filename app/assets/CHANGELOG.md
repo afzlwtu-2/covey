@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.18
+
+- Linux: a Covey tray icon for COSMIC, KDE Plasma and GNOME (with the AppIndicator extension). Per device: Send files, Send clipboard, Browse files, Remote desktop and Terminal. Also Quick share, received texts to copy, pairing-request alerts, agent start/stop/restart and Settings. Turn it off in Settings → Tray icon.
+- Linux: Covey updates itself from GitHub releases (XXH64-verified), including the agent service, and Settings now has What’s new, Check for updates, and Back up/Restore Covey data as on Android.
+- Linux: opening Covey again raises the running window instead of starting a second copy.
+- Linux: the terminal can show CPU and RAM use.
+- Linux: fixed the window freezing at “Starting Covey…” on Wayland (COSMIC with Mesa 26.3). Covey now draws through XWayland when it is available; set COVEY_WAYLAND=1 to use native Wayland.
+
 ## 1.0.17
 
 - Voice typing stays inside Covey: the separate Covey Voice system keyboard is removed. In Termux, swipe up on Enter to open the voice box (Urdu → Roman Urdu included), as in termux-launcher. If you had switched to Covey Voice, Android returns to your usual keyboard.

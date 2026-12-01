@@ -490,6 +490,13 @@ func run() error {
 		return detachedTerminalCommand(*state, a[1:])
 	}
 
+	if a[0] == "app-update" {
+		return appUpdateCommand(*state, a)
+	}
+	if a[0] == "tray" {
+		return trayCommand(*state, a[1:])
+	}
+
 	if a[0] == "app-backup" {
 		// Runs before the store opens, so a restore never replaces a
 		// database this process holds.

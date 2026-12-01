@@ -4632,6 +4632,8 @@ void _syncModeTests() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('Monitor update interval'), findsOneWidget);
+      await tester.ensureVisible(find.text('2s'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('2s'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('5s').last);

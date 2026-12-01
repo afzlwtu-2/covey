@@ -33,6 +33,7 @@ class DeviceDetail extends StatefulWidget {
     this.candidates = const [],
     this.openConnections = false,
     this.forDownload = false,
+    this.initialAction,
   });
   final CoreBridge core;
   final Map<String, dynamic> peer;
@@ -40,6 +41,10 @@ class DeviceDetail extends StatefulWidget {
   final List<dynamic> candidates;
   final bool openConnections;
   final bool forDownload;
+
+  /// 'files', 'desktop' or 'terminal': opened once the device is ready
+  /// (from the Linux tray). The page stays if it never becomes available.
+  final String? initialAction;
   @override
   State<DeviceDetail> createState() => _DeviceDetailState();
 }
@@ -4034,6 +4039,38 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     ),
   );
 
+  bool _initialActionDone = false;
+
+  void _runInitialAction({
+    required bool hasSsh,
+    required String? activeEndpoint,
+    required String effectiveTransport,
+  }) {
+    final action = widget.initialAction;
+    if (action == null || _initialActionDone || busy) return;
+    final features = peerCaps?['features'] as List? ?? const [];
+    final Future<void> Function()? open = switch (action) {
+      'files' when peerCaps != null || roots.isNotEmpty => _openDeviceFiles,
+      'desktop' when features.contains(remoteDesktopFeature) =>
+        () => openRemoteDesktop(
+          context,
+          widget.core,
+          peerId: widget.peer['id'] as String,
+          name: _deviceName,
+        ),
+      'terminal' when hasSsh => () => _openSelectedSsh(
+        activeEndpoint,
+        effectiveTransport,
+      ),
+      _ => null,
+    };
+    if (open == null) return;
+    _initialActionDone = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(open());
+    });
+  }
+
   Future<void> _openDeviceFiles() async {
     final os = peerCaps?['os'] ?? widget.peer['os'];
     final root =
@@ -4101,6 +4138,11 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     final hasSsh =
         supportedSsh && route != null ||
         _sshHosts.any((host) => host['agent_peer_id'] == widget.peer['id']);
+    _runInitialAction(
+      hasSsh: hasSsh,
+      activeEndpoint: activeEndpoint,
+      effectiveTransport: effectiveTransport,
+    );
     final chSummary =
         route != null &&
             (effectiveTransport == 'direct-lan-v1' ||

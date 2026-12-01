@@ -121,6 +121,10 @@ class LocalCore implements CoreBridge {
       .cast<String>();
   String _state = '';
   String _binary = '';
+
+  /// The bridge-cli executable and state directory (after [prepare]).
+  String get binaryPath => _binary;
+  String get stateDir => _state;
   String? _androidDeviceName;
   bool _phoneStorageExported = false;
   Process? _active;
@@ -400,6 +404,7 @@ class LocalCore implements CoreBridge {
           'show_hidden' => entry.value is bool,
           'verbose_logging' => entry.value is bool,
           'debug_mode' => entry.value is bool,
+          'linux_tray' => entry.value is bool,
           'matte_items' =>
             entry.value is String && (entry.value as String).length <= 32768,
           'amoled_config' || 'terminal_keyboard_config' =>
@@ -1311,6 +1316,9 @@ class LocalCore implements CoreBridge {
           'local-files',
           'public-share',
           'vault',
+          // Updates and the tray indicator never touch the peer database.
+          'app-update',
+          'tray',
         }.contains(op) ||
         localSyncControl ||
         (input == null &&

@@ -835,6 +835,50 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Linux desktop: updates and the tray icon',
+                    badges: const [('Linux', false)],
+                    summary:
+                        'The Linux app updates itself from the same GitHub releases '
+                        'and adds a Covey icon to the panel for quick actions.',
+                    rows: const [
+                      (
+                        'Updates',
+                        'Covey checks when it opens and from Settings → Check for updates. '
+                            'It downloads covey-linux-<arch>.tar.gz, checks its XXH64 against '
+                            'CHECKSUMS.xxh64, unpacks it beside the installed folder and swaps '
+                            'the two, keeping the old one as <folder>.previous. The agent '
+                            'service binaries are replaced too and the service restarts. '
+                            'Development builds and folders Covey cannot write are not changed.',
+                      ),
+                      (
+                        'Tray icon',
+                        'Settings → Tray icon (on by default). Each paired device has Send '
+                            'files, Send clipboard, Browse files, Remote desktop and Terminal; '
+                            'there are also Quick share, received texts to copy, agent '
+                            'start/stop/restart and Settings. The icon turns red while a '
+                            'pairing request waits. It starts at login and keeps running after '
+                            'the window closes.',
+                      ),
+                      (
+                        'Desktops',
+                        'COSMIC and KDE Plasma show it as is. GNOME needs the "AppIndicator '
+                            'and KStatusNotifierItem Support" extension '
+                            '(gnome-shell-extension-appindicator); Settings says when it is '
+                            'missing. The icon uses the StatusNotifierItem protocol over D-Bus, '
+                            'so no extra libraries are needed.',
+                      ),
+                      (
+                        'Wayland',
+                        'The window draws through XWayland when it is available: on '
+                            'Wayland, Flutter\'s GTK view can freeze on its first resize '
+                            '(seen on COSMIC with Mesa 26.3). Set COVEY_WAYLAND=1, or '
+                            'GDK_BACKEND=wayland, to draw natively. Remote desktop, the '
+                            'clipboard and the tray are not affected.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Versions and upgrades between devices',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
@@ -864,7 +908,10 @@ class _WikiScreenState extends State<WikiScreen> {
                   _infoCard(
                     context,
                     title: 'Backing up and moving Covey',
-                    badges: const [('Standard · Shizuku · Root', false), ('Encrypted', true)],
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Encrypted', true),
+                    ],
                     summary:
                         'Settings → Back up Covey data saves one encrypted file; Restore Covey data brings it back '
                         'after a reinstall, a new phone, or the move to the com.afzaltahir.covey package.',

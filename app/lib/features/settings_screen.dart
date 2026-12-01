@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import '../core/linux_shell.dart';
 import 'acl_screen.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
@@ -13,6 +14,7 @@ import 'changelog.dart';
 import 'remote_desktop.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
+import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
 import 'public_shares.dart';
 import 'termux_backup_dialog.dart';
@@ -69,6 +71,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       final result = await widget.core.appSettings();
       String? version;
       Map<String, dynamic> permStatus = {};
+      if (result['android'] != true && Platform.isLinux) {
+        version = await LinuxShell.installedVersion();
+      }
       if (result['android'] == true && widget.core is LocalCore) {
         if (mounted) {
           _backupSubscription ??= _backupEvents.receiveBroadcastStream().listen(
@@ -588,82 +593,83 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
                   ),
-                  KeyboardVoiceSettings(core: widget.core),
-                  const DesktopHostSettings(),
-                  ListTile(
-                    key: const ValueKey('whats-new'),
-                    leading: const Icon(Icons.new_releases_outlined),
-                    title: const Text('What’s new'),
-                    subtitle: const Text(
-                      'Changes in each Covey release',
-                    ),
-                    onTap: () => Navigator.push<void>(
+                ],
+                if (android) KeyboardVoiceSettings(core: widget.core),
+                if (!android && Platform.isLinux)
+                  LinuxTraySettings(core: widget.core),
+                const DesktopHostSettings(),
+                ListTile(
+                  key: const ValueKey('whats-new'),
+                  leading: const Icon(Icons.new_releases_outlined),
+                  title: const Text('What’s new'),
+                  subtitle: const Text('Changes in each Covey release'),
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ChangelogScreen()),
+                  ),
+                ),
+                ListTile(
+                  key: const ValueKey('check-app-update'),
+                  leading: const Icon(Icons.system_update_outlined),
+                  title: const Text('Check for updates'),
+                  subtitle: Text(
+                    appVersion == null
+                        ? 'GitHub Releases'
+                        : 'Covey $appVersion',
+                  ),
+                  enabled: !saving,
+                  onTap: () => action(() async {
+                    final message = await AppUpdates.check(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const ChangelogScreen(),
-                      ),
-                    ),
+                      manual: true,
+                      core: widget.core,
+                    );
+                    if (mounted) setState(() => notice = message);
+                  }),
+                ),
+                ListTile(
+                  key: const ValueKey('app-data-backup'),
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('Back up Covey data'),
+                  subtitle: const Text(
+                    'Encrypted file with identity, pairings, settings, vaults and network state',
                   ),
-                  ListTile(
-                    key: const ValueKey('check-app-update'),
-                    leading: const Icon(Icons.system_update_outlined),
-                    title: const Text('Check for updates'),
-                    subtitle: Text(
-                      appVersion == null
-                          ? 'GitHub Releases'
-                          : 'Covey $appVersion',
-                    ),
-                    enabled: !saving,
-                    onTap: () => action(() async {
-                      final message = await AppUpdates.check(
-                        context,
-                        manual: true,
-                      );
-                      if (mounted) setState(() => notice = message);
-                    }),
-                  ),
-                  ListTile(
-                    key: const ValueKey('app-data-backup'),
-                    leading: const Icon(Icons.backup_outlined),
-                    title: const Text('Back up Covey data'),
-                    subtitle: const Text(
-                      'Encrypted file with identity, pairings, settings, vaults and network state',
-                    ),
-                    onTap: () => backUpAppData(context, widget.core),
-                  ),
-                  FutureBuilder<bool>(
-                    future: legacyAppPresent(),
-                    builder: (context, snap) => snap.data != true
-                        ? const SizedBox.shrink()
-                        : ListTile(
-                            key: const ValueKey('legacy-import'),
-                            leading: const Icon(Icons.move_down),
-                            title: const Text('Move data from DeviceBridge'),
-                            subtitle: const Text(
-                              'The old app is installed. Root: bring its identity, pairings and data into Covey',
-                            ),
-                            onTap: () => moveFromOldApp(context),
+                  onTap: () => backUpAppData(context, widget.core),
+                ),
+                FutureBuilder<bool>(
+                  future: legacyAppPresent(),
+                  builder: (context, snap) => snap.data != true
+                      ? const SizedBox.shrink()
+                      : ListTile(
+                          key: const ValueKey('legacy-import'),
+                          leading: const Icon(Icons.move_down),
+                          title: const Text('Move data from DeviceBridge'),
+                          subtitle: const Text(
+                            'The old app is installed. Root: bring its identity, pairings and data into Covey',
                           ),
+                          onTap: () => moveFromOldApp(context),
+                        ),
+                ),
+                ListTile(
+                  key: const ValueKey('app-data-restore'),
+                  leading: const Icon(Icons.settings_backup_restore),
+                  title: const Text('Restore Covey data'),
+                  subtitle: const Text(
+                    'After a reinstall or a new package: keeps every pairing',
                   ),
+                  onTap: () => restoreAppData(context, widget.core),
+                ),
+                if (Platform.isAndroid)
                   ListTile(
-                    key: const ValueKey('app-data-restore'),
-                    leading: const Icon(Icons.settings_backup_restore),
-                    title: const Text('Restore Covey data'),
+                    key: const ValueKey('share-app-package'),
+                    leading: const Icon(Icons.share_outlined),
+                    title: const Text('Share this app'),
                     subtitle: const Text(
-                      'After a reinstall or a new package: keeps every pairing',
+                      'Serve the Covey APK over HTTP/FTP for 24 hours',
                     ),
-                    onTap: () => restoreAppData(context, widget.core),
+                    onTap: () => shareAppPackage(context, widget.core),
                   ),
-                  if (Platform.isAndroid)
-                    ListTile(
-                      key: const ValueKey('share-app-package'),
-                      leading: const Icon(Icons.share_outlined),
-                      title: const Text('Share this app'),
-                      subtitle: const Text(
-                        'Serve the Covey APK over HTTP/FTP for 24 hours',
-                      ),
-                      onTap: () => shareAppPackage(context, widget.core),
-                    ),
+                if (android) ...[
                   section(
                     'Root',
                     'Verified live on launch; disabled automatically if root is removed',

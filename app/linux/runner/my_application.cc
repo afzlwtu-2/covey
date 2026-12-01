@@ -2,15 +2,115 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <cstring>
+
 #include "desktop_texture.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* shell_channel;
+  // A page requested before Dart asked for it with "ready".
+  gchar* pending_page;
+  gboolean dart_ready;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// On Wayland, Flutter's GTK view can deadlock on the first resize: the main
+// thread waits for a frame at the new size while Mesa's EGL waits for the
+// compositor (seen on COSMIC with Mesa 26.3 and Flutter 3.50, with Impeller
+// and Skia alike). XWayland does not have this problem, so GTK tries X11
+// first and falls back to the session's choice. A single backend in
+// GDK_BACKEND (for example "wayland") or COVEY_WAYLAND=1 is respected.
+// Only GTK's own startup sees the change (see startup below).
+static gchar* session_gdk_backend = nullptr;
+static gboolean backend_preferred = FALSE;
+
+static void prefer_x11_backend() {
+  const gchar* current = g_getenv("GDK_BACKEND");
+  if (g_strcmp0(g_getenv("COVEY_WAYLAND"), "1") == 0 ||
+      g_getenv("DISPLAY") == nullptr ||
+      (current != nullptr && strchr(current, ',') == nullptr &&
+       g_strcmp0(current, "*") != 0)) {
+    return;
+  }
+  session_gdk_backend = g_strdup(current);
+  g_autofree gchar* order = g_strconcat(
+      "x11,", current == nullptr ? "*" : current, nullptr);
+  g_setenv("GDK_BACKEND", order, TRUE);
+  backend_preferred = TRUE;
+}
+
+// GTK has opened its display; programs Covey starts get the session value.
+static void restore_session_backend() {
+  if (!backend_preferred) return;
+  if (session_gdk_backend == nullptr) {
+    g_unsetenv("GDK_BACKEND");
+  } else {
+    g_setenv("GDK_BACKEND", session_gdk_backend, TRUE);
+  }
+  g_clear_pointer(&session_gdk_backend, g_free);
+  backend_preferred = FALSE;
+}
+
+// Pages come from the tray ("open-page" action) or --page=; Dart shows
+// them (see LinuxShell in lib/core/linux_shell.dart).
+static void open_page(MyApplication* self, const gchar* page) {
+  if (page == nullptr || *page == '\0') return;
+  if (self->shell_channel == nullptr || !self->dart_ready) {
+    g_free(self->pending_page);
+    self->pending_page = g_strdup(page);
+    return;
+  }
+  g_autoptr(FlValue) args = fl_value_new_string(page);
+  fl_method_channel_invoke_method(self->shell_channel, "openPage", args,
+                                  nullptr, nullptr, nullptr);
+}
+
+static void shell_call_cb(FlMethodChannel* channel, FlMethodCall* call,
+                          gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(method, "ready") == 0) {
+    self->dart_ready = TRUE;
+    FlValue* page = self->pending_page == nullptr
+                        ? fl_value_new_null()
+                        : fl_value_new_string(self->pending_page);
+    g_clear_pointer(&self->pending_page, g_free);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(page));
+    fl_value_unref(page);
+  } else if (g_strcmp0(method, "present") == 0) {
+    if (self->window != nullptr) gtk_window_present(self->window);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
+}
+
+static void open_page_action_cb(GSimpleAction* action, GVariant* parameter,
+                                gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->window == nullptr) {
+    g_application_activate(G_APPLICATION(self));
+  } else {
+    gtk_window_present(self->window);
+  }
+  open_page(self, g_variant_get_string(parameter, nullptr));
+}
+
+static gchar* page_argument(gchar** arguments) {
+  for (gchar** arg = arguments; arg != nullptr && *arg != nullptr; arg++) {
+    if (g_str_has_prefix(*arg, "--page=")) {
+      return g_strdup(*arg + strlen("--page="));
+    }
+  }
+  return nullptr;
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -20,9 +120,17 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  // One window: launching Covey again (or the tray's Open Covey) raises it.
+  if (self->window != nullptr) {
+    gtk_window_present(self->window);
+    return;
+  }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window),
+                            reinterpret_cast<gpointer*>(&self->window));
   gtk_window_set_default_size(window, 1280, 720);
 
   // If you want to use a header bar, uncomment the following lines.
@@ -58,6 +166,12 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   desktop_texture_register(fl_plugin_registry_get_registrar_for_plugin(
       FL_PLUGIN_REGISTRY(view), "CoveyDesktopTexture"));
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->shell_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "dev.devicebridge/linux_shell", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->shell_channel, shell_call_cb,
+                                            self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -70,6 +184,8 @@ static gboolean my_application_local_command_line(GApplication* application,
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
+  g_autofree gchar* page = page_argument(*arguments);
+
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
@@ -77,7 +193,13 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  if (page != nullptr) {
+    // Forwarded to the running instance when there is one.
+    g_action_group_activate_action(G_ACTION_GROUP(application), "open-page",
+                                   g_variant_new_string(page));
+  } else {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -85,11 +207,14 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  restore_session_backend();
+  g_autoptr(GSimpleAction) open_page_action =
+      g_simple_action_new("open-page", G_VARIANT_TYPE_STRING);
+  g_signal_connect(open_page_action, "activate",
+                   G_CALLBACK(open_page_action_cb), application);
+  g_action_map_add_action(G_ACTION_MAP(application),
+                          G_ACTION(open_page_action));
 }
 
 // Implements GApplication::shutdown.
@@ -105,6 +230,8 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_pointer(&self->pending_page, g_free);
+  g_clear_object(&self->shell_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -126,7 +253,8 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+  prefer_x11_backend();
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_DEFAULT_FLAGS, nullptr));
 }

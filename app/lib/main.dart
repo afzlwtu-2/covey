@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
+import 'core/linux_shell.dart';
 import 'features/covey_mark.dart';
 import 'features/network_rules.dart';
 import 'features/registry.dart';
@@ -28,6 +29,7 @@ import 'features/acl_screen.dart';
 import 'features/phone_files.dart';
 import 'features/permission_wizard.dart';
 import 'features/quick_share.dart';
+import 'features/remote_desktop.dart' show openRemoteDesktop;
 import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
@@ -56,19 +58,12 @@ void main() {
   };
   binding.deferFirstFrame();
   runApp(
-    CoveyApp(
-      core: LocalCore(),
-      onAppearanceReady: binding.allowFirstFrame,
-    ),
+    CoveyApp(core: LocalCore(), onAppearanceReady: binding.allowFirstFrame),
   );
 }
 
 class CoveyApp extends StatefulWidget {
-  const CoveyApp({
-    super.key,
-    required this.core,
-    this.onAppearanceReady,
-  });
+  const CoveyApp({super.key, required this.core, this.onAppearanceReady});
   final CoreBridge core;
   final VoidCallback? onAppearanceReady;
   @override
@@ -249,6 +244,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, dynamic>? identity, capabilities;
   StreamSubscription<Map<String, dynamic>>? networkEvents;
   StreamSubscription<void>? _sharedDraftEvents;
+  StreamSubscription<String>? _linuxPages;
   Map<String, dynamic>? _sharedDraft;
   String? listenerState;
   Timer? networkRefresh;
@@ -282,6 +278,8 @@ class _BridgeHomeState extends State<BridgeHome> {
           } on PlatformException {
             installed = null;
           }
+        } else if (Platform.isLinux) {
+          installed = await LinuxShell.installedVersion();
         }
         if (!mounted) return;
         await WhatsNew.showIfUpdated(
@@ -289,10 +287,19 @@ class _BridgeHomeState extends State<BridgeHome> {
           widget.core,
           installedVersion: installed,
         );
-        if (mounted && Platform.isAndroid) {
-          unawaited(AppUpdates.check(context));
+        if (mounted && (Platform.isAndroid || Platform.isLinux)) {
+          unawaited(AppUpdates.check(context, core: widget.core));
         }
       });
+      if (Platform.isLinux) {
+        _linuxPages = LinuxShell.pages.listen(_openLinuxPage);
+        unawaited(() async {
+          final page = await LinuxShell.ready();
+          if (page != null) _openLinuxPage(page);
+          await local.prepare();
+          await LinuxShell.ensureTray(local);
+        }());
+      }
       _sharedDraftEvents = local.sharedDraftEvents.listen(
         (_) async {
           final draft = await local.takeSharedDraft();
@@ -399,6 +406,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   void dispose() {
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
+    unawaited(_linuxPages?.cancel());
     networkRefresh?.cancel();
     invitationRefresh?.cancel();
     incomingPairingExpiry?.cancel();
@@ -1299,7 +1307,61 @@ class _BridgeHomeState extends State<BridgeHome> {
     });
   }
 
-  Future<void> _openPeerDetails(Map<String, dynamic> peer) async {
+  /// Shows a page the Linux tray asked for (see LinuxShell.pages).
+  Future<void> _openLinuxPage(String page) async {
+    if (!mounted) return;
+    DebugTrace.logScreen('Tray', page);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    final split = page.indexOf(':');
+    final kind = split < 0 ? page : page.substring(0, split);
+    final id = split < 0 ? '' : page.substring(split + 1);
+    switch (kind) {
+      case 'devices':
+        setState(() => _terminalOpen = false);
+        _selectTab(1);
+      case 'share':
+        setState(() => _terminalOpen = false);
+        _selectTab(2);
+      case 'settings':
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsScreen(core: widget.core),
+          ),
+        );
+      case 'device' || 'files' || 'desktop' || 'terminal':
+        if (peers.isEmpty) await task(refreshPeers);
+        if (!mounted) return;
+        final peer = peers
+            .whereType<Map>()
+            .map((p) => Map<String, dynamic>.from(p))
+            .where((p) => p['id'] == id)
+            .firstOrNull;
+        if (peer == null) {
+          _selectTab(1);
+          return;
+        }
+        setState(() => _terminalOpen = false);
+        if (kind == 'desktop') {
+          await openRemoteDesktop(
+            context,
+            widget.core,
+            peerId: id,
+            name: '${peer['name'] ?? 'Device'}',
+          );
+          return;
+        }
+        await _openPeerDetails(
+          peer,
+          initialAction: kind == 'device' ? null : kind,
+        );
+    }
+  }
+
+  Future<void> _openPeerDetails(
+    Map<String, dynamic> peer, {
+    String? initialAction,
+  }) async {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -1308,6 +1370,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           peer: peer,
           registry: registry,
           candidates: candidates,
+          initialAction: initialAction,
         ),
       ),
     );
@@ -1594,8 +1657,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 key: ValueKey('nearby-device-${entry.key}'),
                 leading: const Icon(Icons.wifi),
                 title: Text(
-                  entry.value['device_name'] as String? ??
-                      'Covey device',
+                  entry.value['device_name'] as String? ?? 'Covey device',
                 ),
                 subtitle: Text('${entry.value['endpoint']} · Unpaired'),
                 trailing: const Icon(Icons.chevron_right),

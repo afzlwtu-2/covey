@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
 
 import '../core/bridge.dart';
+import '../core/linux_shell.dart';
 import 'folder_name_dialog.dart';
 import 'terminal_voice.dart';
 import 'appearance.dart';
@@ -802,7 +803,10 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     _statsTimer?.cancel();
     _statsTimer = null;
     if (!_statsVisible) return;
-    if (widget.core is! LocalCore || !Platform.isAndroid) return;
+    if (widget.core is! LocalCore ||
+        !(Platform.isAndroid || Platform.isLinux)) {
+      return;
+    }
     unawaited(_refreshSystemStats());
     if (!_config.showCpuUsage &&
         !_config.showRamUsage &&
@@ -818,25 +822,28 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   Future<void> refreshStatsNow() => _refreshSystemStats();
+  LinuxResourceSampler? _linuxSampler;
 
   Future<void> _refreshSystemStats() async {
     if (_samplingStats ||
         !mounted ||
         !_statsVisible ||
         widget.core is! LocalCore ||
-        !Platform.isAndroid) {
+        !(Platform.isAndroid || Platform.isLinux)) {
       return;
     }
     _samplingStats = true;
     try {
-      final raw = await LocalCore.channel.invokeMethod<dynamic>(
-        'terminalSystemStats',
-        <String, dynamic>{
-          'need_cpu': _config.showCpuUsage,
-          'need_ram': _config.showRamUsage,
-          'need_gpu': _config.showGpuUsage,
-        },
-      );
+      final raw = Platform.isLinux
+          ? await (_linuxSampler ??= LinuxResourceSampler()).sample()
+          : await LocalCore.channel.invokeMethod<dynamic>(
+              'terminalSystemStats',
+              <String, dynamic>{
+                'need_cpu': _config.showCpuUsage,
+                'need_ram': _config.showRamUsage,
+                'need_gpu': _config.showGpuUsage,
+              },
+            );
       if (!mounted || raw is! Map) return;
       final parsed = TerminalSystemStats(
         rooted: raw['rooted'] == true,
@@ -2078,7 +2085,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _workspace.stats.rooted
+                    Platform.isLinux
+                        ? 'This computer — CPU and RAM from /proc; no GPU monitor'
+                        : _workspace.stats.rooted
                         ? 'Root active — CPU, RAM & GPU monitors available'
                         : (_workspace.stats.shizuku
                               ? 'Shizuku active — CPU & RAM available${_workspace.stats.gpuAvailable ? ', GPU available' : ' (GPU restricted to Root on this kernel)'}'
@@ -2091,7 +2100,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     title: const Text('Show CPU usage'),
                     subtitle: Text(
                       _workspace.stats.cpuAvailable
-                          ? 'Active via ${_workspace.stats.cpuSource == 'shizuku' ? 'Shizuku' : 'Root'} (/proc/stat)'
+                          ? Platform.isLinux
+                                ? 'Active (/proc/stat)'
+                                : 'Active via ${_workspace.stats.cpuSource == 'shizuku' ? 'Shizuku' : 'Root'} (/proc/stat)'
                           : 'Disabled — enable Root or Shizuku in Global Settings',
                     ),
                     value:
@@ -2104,8 +2115,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show RAM usage'),
-                    subtitle: const Text(
-                      'Available in Standard, Shizuku & Root via Binder MemoryInfo',
+                    subtitle: Text(
+                      Platform.isLinux ? 'From /proc/meminfo' : 'Available in Standard, Shizuku & Root via Binder MemoryInfo',
                     ),
                     value:
                         _config.showRamUsage && _workspace.stats.ramAvailable,
