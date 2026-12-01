@@ -194,19 +194,11 @@ class FakeCore implements CoreBridge {
     'hot_count': 0,
     'libraries': [
       {
-        'role': 'cli',
+        'role': 'core',
         'version': '1.4.0',
         'source': 'bundled',
         'xxh64': 'abcdef0123456789',
         'size_bytes': 11534336,
-        'available': true,
-      },
-      {
-        'role': 'agent',
-        'version': '1.4.0',
-        'source': 'bundled',
-        'xxh64': '1122334455667788',
-        'size_bytes': 11000000,
         'available': true,
       },
     ],

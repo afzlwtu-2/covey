@@ -176,7 +176,7 @@ internal class LocalTerminal(
 
     private fun startAttached(initial: String): Session {
         val context = activity.applicationContext
-        val executable = GoBinaryManager.resolve(context, "cli")
+        val executable = GoBinaryManager.resolve(context, "core")
         val state = File(context.filesDir, "devicebridge").path
         val pb = ProcessBuilder(executable.path, "--state", state, "local-terminal", "-")
         pb.environment()["DEVICEBRIDGE_APP_PACKAGE"] = context.packageName

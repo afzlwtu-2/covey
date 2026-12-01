@@ -281,7 +281,7 @@ class LanCoordinator(
         worker.execute {
             try {
                 if (owner != directGeneration) return@execute
-                val binary = GoBinaryManager.resolve(context, "agent")
+                val binary = GoBinaryManager.resolve(context, "core")
                 check(binary.canExecute()) { "Bundled direct-link agent unavailable" }
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
@@ -487,7 +487,7 @@ class LanCoordinator(
             worker.execute {
                 try {
                     if (owner != generation) return@execute
-                    val binary = GoBinaryManager.resolve(context, "agent")
+                    val binary = GoBinaryManager.resolve(context, "core")
                     if (!binary.canExecute()) return@execute
                     val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
                         "--interface", "lo", "--lan-cidr", "127.0.0.1/8", "--port", "8731", "--no-discovery")
@@ -527,7 +527,7 @@ class LanCoordinator(
         worker.execute {
             try {
                 if (owner != generation) return@execute
-                val binary = GoBinaryManager.resolve(context, "agent")
+                val binary = GoBinaryManager.resolve(context, "core")
                 check(binary.canExecute()) { "Bundled LAN agent unavailable" }
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")

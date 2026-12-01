@@ -109,7 +109,7 @@ internal class AppBackup(
         Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
 
     private fun command(vararg args: String): MutableList<String> {
-        val cli = GoBinaryManager.resolve(activity.applicationContext, "cli")
+        val cli = GoBinaryManager.resolve(activity.applicationContext, "core")
         return mutableListOf(cli.path, "--state", state.path, "app-backup", *args, "--device", deviceMarker())
     }
 
@@ -262,7 +262,7 @@ internal class AppBackup(
         // Stop the old app and anything it left running so its data is quiet.
         rootShell("su", "-c", "am force-stop $LEGACY_PACKAGE")
         StaleAgents.stopWithRoot(activity.applicationContext)
-        val cli = GoBinaryManager.bundled(activity.applicationContext, "cli").path
+        val cli = GoBinaryManager.bundled(activity.applicationContext, "core").path
         val backup = File(activity.cacheDir, "legacy-import.coveybak")
         val termux = File(activity.cacheDir, "legacy-termux.tar.gz")
         val prefs = File(activity.cacheDir, "legacy-prefs.json")
@@ -278,7 +278,7 @@ internal class AppBackup(
             }
             val result = restoreFrom(job, prefs) { out -> backup.inputStream().use { it.copyTo(out, 128 * 1024) } }
             if (termuxMoved) {
-                val own = GoBinaryManager.resolve(activity.applicationContext, "cli")
+                val own = GoBinaryManager.resolve(activity.applicationContext, "core")
                 val child = ProcessBuilder(own.path, "--state", state.path, "termux-backup", "restore")
                     .redirectInput(termux).redirectErrorStream(true).start()
                 val text = child.inputStream.bufferedReader().use { it.readText() }

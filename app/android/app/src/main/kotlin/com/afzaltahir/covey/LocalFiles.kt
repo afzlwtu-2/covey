@@ -140,7 +140,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         else check(DC.deleteDocument(resolver, document(ref))) { "Cannot remove verified source document" }
     }
     private fun runCore(arguments: List<String>): String {
-        val binary = GoBinaryManager.resolve(context, "cli")
+        val binary = GoBinaryManager.resolve(context, "core")
         val child = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path) + arguments).start()
         try {
             child.outputStream.close()

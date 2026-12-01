@@ -98,7 +98,7 @@ internal class DetachedTerminal(private val context: Context) {
     }
 
     private fun launch(id: String) {
-        val cli = GoBinaryManager.bundled(context, "cli")
+        val cli = GoBinaryManager.bundled(context, "core")
         check(cli.canExecute()) { "The bundled Covey CLI is unavailable." }
         val uid = Process.myUid().toString()
         val gid = Os.getgid().toString()

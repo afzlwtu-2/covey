@@ -28,11 +28,10 @@ object GoBinaryManager {
 
     data class Spec(val role: String, val bundledSoName: String, val assetName: String)
 
-    // cli and agent are the same covey-core binary; the agent runs as
-    // `covey-core agent …`.
+    // One Covey core runs every command and, as `covey-core agent …`, the
+    // background agent.
     val specs = listOf(
-        Spec("cli", "libcovey_core.so", "assets/bin/android-arm64-libcovey_core.gzbin"),
-        Spec("agent", "libcovey_core.so", "assets/bin/android-arm64-libcovey_core.gzbin"),
+        Spec("core", "libcovey_core.so", "assets/bin/android-arm64-libcovey_core.gzbin"),
         Spec("tailnet", "libcovey_tailnet.so", "assets/bin/android-arm64-libcovey_tailnet.gzbin"),
         Spec("wg", "libcovey_wg.so", "assets/bin/android-arm64-libcovey_wg.gzbin"),
         Spec("sync", "libcovey_sync.so", "assets/bin/android-arm64-libcovey_sync.gzbin"),
@@ -40,6 +39,16 @@ object GoBinaryManager {
 
     private fun specFor(role: String): Spec =
         specs.firstOrNull { it.role == role } ?: error("Unknown Go binary role: $role")
+
+    /** Installs from before 0.0.3 had separate "cli" and "agent" roles. */
+    private fun forgetLegacyRoles(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stale = prefs.all.keys.filter { key -> key.endsWith("_cli") || key.endsWith("_agent") }
+        if (stale.isEmpty()) return
+        stale.mapNotNull { if (it.startsWith("active_path_")) prefs.getString(it, null) else null }
+            .forEach { runCatching { File(it).delete() } }
+        prefs.edit().apply { stale.forEach { remove(it) } }.apply()
+    }
 
     fun verboseEnabled(context: Context): Boolean =
         context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
@@ -53,6 +62,7 @@ object GoBinaryManager {
 
     @Synchronized
     fun pendingAssetRoles(context: Context): List<String> {
+        forgetLegacyRoles(context)
         val stamp = packageStamp(context)
         return specs.filter { needsAsset(context, it.role, stamp) }.map { it.role }
     }
@@ -241,7 +251,7 @@ object GoBinaryManager {
 
     fun statusSummary(context: Context): Map<String, Any?> {
         val list = allStatuses(context)
-        val cli = list.firstOrNull { it["role"] == "cli" } ?: emptyMap()
+        val cli = list.firstOrNull { it["role"] == "core" } ?: emptyMap()
         val hotCount = list.count { it["available"] == true && it["source"] != "bundled" }
         return mapOf(
             "version" to (cli["version"] ?: "unknown"),
@@ -303,8 +313,8 @@ object GoBinaryManager {
             bytes[3] == 'F'.code.toByte()
 
     private fun computeXxh64(context: Context, file: File): String {
-        val helper = bundled(context, "cli").takeIf { it.exists() && it.canExecute() }
-            ?: file.takeIf { file.name.contains("cli") && it.canExecute() }
+        val helper = bundled(context, "core").takeIf { it.exists() && it.canExecute() }
+            ?: file.takeIf { file.name.contains("core") && it.canExecute() }
             ?: return ""
         return try {
             val stateDir = File(context.filesDir, "devicebridge").apply { mkdirs() }
@@ -342,8 +352,7 @@ object GoBinaryManager {
 
     private fun probeExecutable(role: String, binary: File): Map<String, Any?> {
         val args = when (role) {
-            "cli" -> listOf(binary.absolutePath, "version")
-            "agent" -> listOf(binary.absolutePath, "agent", "--version")
+            "core" -> listOf(binary.absolutePath, "version")
             "sync" -> listOf(binary.absolutePath, "--version")
             else -> {
                 // tailnet / wg binaries don't yet implement --version; check ELF + --help exits quickly without crashing
@@ -359,7 +368,7 @@ object GoBinaryManager {
                 } else {
                     mapOf("ok" to true, "version" to version, "go" to "", "arch" to "android/arm64")
                 }
-            } else if (role == "cli" || role == "agent") {
+            } else if (role == "core") {
                 if (exit != 0) {
                     return mapOf("ok" to false, "error" to out.ifBlank { "Exit $exit" })
                 }

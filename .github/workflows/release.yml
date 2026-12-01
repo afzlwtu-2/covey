@@ -170,14 +170,6 @@ jobs:
           PY
           tar -C "$stage_dir" -czf "dist/${{ matrix.bundle_name }}.tar.gz" covey
 
-          cli_stage="$(mktemp -d)"
-          cli_name="covey-cli-linux-${{ matrix.arch }}"
-          mkdir -p "$cli_stage/$cli_name"
-          cp artifacts/linux/covey-core artifacts/linux/covey-sync artifacts/linux/covey-tailnet artifacts/linux/covey-wg "$cli_stage/$cli_name/"
-          cp "$stage_dir/covey/THIRD_PARTY_NOTICES-GO.txt" "$cli_stage/$cli_name/"
-          cp docs/THIRD_PARTY_NOTICES.md "$cli_stage/$cli_name/"
-          cp -a docs/licenses "$cli_stage/$cli_name/licenses"
-          tar -C "$cli_stage" -czf "dist/${cli_name}.tar.gz" "$cli_name"
 
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
@@ -276,32 +268,20 @@ jobs:
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh
 
-      - name: Package standalone Android/Termux core tarball and APK overlay
+      - name: Package the APK native overlay and notices
         run: |
-          mkdir -p dist overlay/app/android/app/src/main/jniLibs
+          mkdir -p overlay/app/android/app/src/main/jniLibs
           cp -a app/android/app/src/main/jniLibs/* overlay/app/android/app/src/main/jniLibs/
 
-          pkg_name="covey-android-${{ matrix.arch }}-core"
-          stage="$(mktemp -d)"
-          mkdir -p "$stage/$pkg_name"
-          cp "artifacts/android-${{ matrix.arch }}"/*.so "$stage/$pkg_name/"
-          ln "$stage/$pkg_name/libcovey_core.so" "$stage/$pkg_name/covey-core"
-          for role in sync tailnet wg; do
-            ln "$stage/$pkg_name/libcovey_$role.so" "$stage/$pkg_name/covey-$role"
-          done
-          cp docs/THIRD_PARTY_NOTICES.md "$stage/$pkg_name/"
-          cp -a docs/licenses "$stage/$pkg_name/licenses"
-          python3 - "artifacts/android-${{ matrix.arch }}" <<'PY' > "$stage/$pkg_name/THIRD_PARTY_NOTICES-GO.txt"
+          notices=overlay/app/android/app/src/main/assets/devicebridge-notices
+          mkdir -p "$notices"
+          python3 - "artifacts/android-${{ matrix.arch }}" <<'PY' > "$notices/GO-${{ matrix.arch }}.txt"
           import sys
           from pathlib import Path
           sys.path.insert(0, "scripts")
           from go_notices import collect
           print(collect(sorted(Path(sys.argv[1]).glob("libcovey_*.so"))), end="")
           PY
-          notices=overlay/app/android/app/src/main/assets/devicebridge-notices
-          mkdir -p "$notices"
-          cp "$stage/$pkg_name/THIRD_PARTY_NOTICES-GO.txt" "$notices/GO-${{ matrix.arch }}.txt"
-          tar -C "$stage" -czf "dist/${pkg_name}.tar.gz" "$pkg_name"
 
       - name: Upload ARM64 Termux SSH bootstrap assets
         if: matrix.arch == 'arm64'
@@ -309,7 +289,6 @@ jobs:
         with:
           name: bootstrap-android-arm64
           path: |
-            app/assets/bin/android-arm64-libcovey_core.gzbin
             app/assets/bin/android-arm64-libcovey_core.gzbin
             app/assets/bin/android-arm64-libcovey_sync.gzbin
           if-no-files-found: error
@@ -321,14 +300,6 @@ jobs:
           name: overlay-android-${{ matrix.arch }}
           path: overlay
           if-no-files-found: error
-
-      - name: Upload standalone Android/Termux core tarball
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-android-core-${{ matrix.arch }}
-          path: dist/covey-android-${{ matrix.arch }}-core.tar.gz
-          if-no-files-found: error
-          compression-level: 0
 
   build-android-apk:
     name: Android APK (${{ matrix.variant }})
@@ -485,8 +456,6 @@ jobs:
           import subprocess
 
           expected = {"covey-linux-x86_64.tar.gz", "covey-linux-arm64.tar.gz"}
-          expected.update(f"covey-cli-linux-{arch}.tar.gz" for arch in ("amd64", "arm64"))
-          expected.update(f"covey-android-{arch}-core.tar.gz" for arch in ("amd64", "arm64", "arm"))
           expected.update(f"covey-android-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "universal"))
           actual = {path.name for path in Path(".").iterdir() if path.is_file()}
           if actual != expected:

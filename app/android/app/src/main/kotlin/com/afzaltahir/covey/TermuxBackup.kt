@@ -41,7 +41,7 @@ internal class TermuxBackup(
         worker.execute {
             try {
                 val context = activity.applicationContext
-                val cli = GoBinaryManager.resolve(context, "cli")
+                val cli = GoBinaryManager.resolve(context, "core")
                 val state = File(context.filesDir, "devicebridge")
                 val cmd = mutableListOf(cli.path, "--state", state.path, "termux-backup", "list")
                 if (!subpath.isNullOrBlank()) {
@@ -149,7 +149,7 @@ internal class TermuxBackup(
 
     private fun runArchive(uri: Uri, restore: Boolean, specJson: String? = null): Map<String, Any> {
         val context = activity.applicationContext
-        val cli = GoBinaryManager.resolve(context, "cli")
+        val cli = GoBinaryManager.resolve(context, "core")
         val state = File(context.filesDir, "devicebridge")
         val errors = File.createTempFile("termux-backup-", ".log", context.cacheDir)
         var process: Process? = null

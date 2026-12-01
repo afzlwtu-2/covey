@@ -1037,8 +1037,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         trailing:
                             android &&
-                                (lib['role'] == 'cli' ||
-                                    lib['role'] == 'agent' ||
+                                (lib['role'] == 'core' ||
                                     lib['role'] == 'sync')
                             ? TextButton(
                                 onPressed: saving

@@ -77,7 +77,7 @@ internal object TermuxBootstrap {
             try {
                 checkActive()
                 onProgress("configure", "Configuring Terminal...", null, null)
-                val executable = GoBinaryManager.resolve(context, "cli")
+                val executable = GoBinaryManager.resolve(context, "core")
                 val state = File(context.filesDir, "devicebridge").path
                 val command = mutableListOf(executable.path, "--state", state, "termux-setup", "--mode", mode)
                 if (archive != null) {

@@ -54,7 +54,7 @@ class TerminalService : Service() {
     }
 
     private fun runWorkspaceCommand(action: String): Boolean = runCatching {
-        val binary = GoBinaryManager.resolve(this, "cli")
+        val binary = GoBinaryManager.resolve(this, "core")
         val state = File(filesDir, "devicebridge")
         val sink = File("/dev/null")
         val process = ProcessBuilder(binary.path, "--state", state.path, "terminal-workspace", action)

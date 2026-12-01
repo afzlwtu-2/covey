@@ -391,6 +391,7 @@ class LocalCore implements CoreBridge {
       'verbose_logging': kDebugMode,
       'debug_mode': true,
       'matte_items': '',
+      'matte_night': false,
       'amoled_config': '',
     };
     if (await file.exists()) {
@@ -405,6 +406,7 @@ class LocalCore implements CoreBridge {
           'verbose_logging' => entry.value is bool,
           'debug_mode' => entry.value is bool,
           'linux_tray' => entry.value is bool,
+          'matte_night' => entry.value is bool,
           'matte_items' =>
             entry.value is String && (entry.value as String).length <= 32768,
           'amoled_config' || 'terminal_keyboard_config' =>
@@ -1176,7 +1178,7 @@ class LocalCore implements CoreBridge {
         return a;
       }
     }
-    return args.isEmpty ? 'cli' : args.first;
+    return args.isEmpty ? 'core' : args.first;
   }
 
   /// Starts a long-lived CLI process with full routing arguments (desktop).
@@ -1513,7 +1515,7 @@ class LocalCore implements CoreBridge {
       'hot_count': 0,
       'libraries': [
         {
-          'role': 'cli',
+          'role': 'core',
           'path': _binary,
           'source': 'bundled',
           'version': version,
@@ -1536,8 +1538,7 @@ class LocalCore implements CoreBridge {
       return goBinariesStatus();
     }
     const mapping = <String, String>{
-      'cli': 'assets/bin/android-arm64-libcovey_core.gzbin',
-      'agent': 'assets/bin/android-arm64-libcovey_core.gzbin',
+      'core': 'assets/bin/android-arm64-libcovey_core.gzbin',
       'tailnet': 'assets/bin/android-arm64-libcovey_tailnet.gzbin',
       'wg': 'assets/bin/android-arm64-libcovey_wg.gzbin',
       'sync': 'assets/bin/android-arm64-libcovey_sync.gzbin',

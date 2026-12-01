@@ -144,7 +144,6 @@ Deep-dive documentation:
 Download the latest multi-architecture release from the [**GitHub Releases**](https://github.com/afzlwtu-2/covey/releases) page:
 - **Android APKs:** `covey-android-arm64-v8a.apk`, `covey-android-armeabi-v7a.apk`, `covey-android-x86_64.apk`, or `covey-android-universal.apk`
 - **Linux Desktop:** `covey-linux-x86_64.tar.gz` or `covey-linux-arm64.tar.gz`
-- **Standalone CLI / Agent / Termux Cores:** `covey-cli-linux-{amd64,arm64}.tar.gz` & `covey-android-{arm64,arm,amd64}-core.tar.gz`
 
 Verify downloads using the release's `CHECKSUMS.xxh64`:
 ```bash

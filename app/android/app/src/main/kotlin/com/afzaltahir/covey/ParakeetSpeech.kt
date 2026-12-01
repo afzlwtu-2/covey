@@ -87,7 +87,7 @@ internal object ParakeetModel {
     }
 
     private fun verify(context: Context, file: File, expected: String) {
-        val cli = GoBinaryManager.bundled(context, "cli")
+        val cli = GoBinaryManager.bundled(context, "core")
         val process = ProcessBuilder(cli.path, "--state", File(context.filesDir, "devicebridge").path, "checksum", file.path)
             .redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().use { it.readText() }

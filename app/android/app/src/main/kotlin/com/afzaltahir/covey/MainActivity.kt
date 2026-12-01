@@ -48,7 +48,7 @@ class MainActivity : FlutterActivity() {
     private var confResult: MethodChannel.Result? = null
     private var sshKeyResult: MethodChannel.Result? = null
     private var goBinResult: MethodChannel.Result? = null
-    private var goBinRole: String = "cli"
+    private var goBinRole: String = "core"
     private var sharePickResult: MethodChannel.Result? = null
     @Volatile private var wifiPermLatch: java.util.concurrent.CountDownLatch? = null
     @Volatile private var wifiPermGranted: Boolean = false
@@ -764,7 +764,7 @@ class MainActivity : FlutterActivity() {
 
     private fun checksum(
         input: java.io.InputStream,
-        binary: File = GoBinaryManager.resolve(applicationContext, "cli"),
+        binary: File = GoBinaryManager.resolve(applicationContext, "core"),
     ): String {
         val child = ProcessBuilder(binary.path, "--state", File(filesDir, "devicebridge").path, "checksum", "-").start()
         try {
@@ -1203,7 +1203,7 @@ class MainActivity : FlutterActivity() {
                                 val res = GoBinaryManager.installAsset(applicationContext, role, bytes, automatic)
                                 if (res["activated"] == true) {
                                     when (role) {
-                                        "agent" -> if (::lan.isInitialized) runOnUiThread { lan.forceRestart() }
+                                        "core" -> if (::lan.isInitialized) runOnUiThread { lan.forceRestart() }
                                         "tailnet" -> if (::tailnet.isInitialized) runOnUiThread { tailnet.forceRestart() }
                                         "wg" -> if (::wireguard.isInitialized) runOnUiThread { wireguard.forceRestart() }
                                     }
@@ -1219,7 +1219,7 @@ class MainActivity : FlutterActivity() {
                     if (goBinResult != null) {
                         result.error("busy", "A binary picker is already open", null)
                     } else {
-                        goBinRole = call.argument<String>("role") ?: "cli"
+                        goBinRole = call.argument<String>("role") ?: "core"
                         goBinResult = result
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -1233,7 +1233,7 @@ class MainActivity : FlutterActivity() {
                     worker.execute {
                         val list = GoBinaryManager.revert(applicationContext, role)
                         runOnUiThread {
-                            if (::lan.isInitialized && (role == null || role == "agent")) lan.forceRestart()
+                            if (::lan.isInitialized && (role == null || role == "core")) lan.forceRestart()
                             if (::tailnet.isInitialized && (role == null || role == "tailnet")) tailnet.forceRestart()
                             if (::wireguard.isInitialized && (role == null || role == "wg")) wireguard.forceRestart()
                             result.success(GoBinaryManager.statusSummary(applicationContext) + mapOf("libraries" to list))
@@ -1248,7 +1248,7 @@ class MainActivity : FlutterActivity() {
                     } ?: "").trim().ifEmpty { (Build.MODEL ?: "").trim().ifEmpty { "Android phone" } }
                     result.success(mapOf(
                         "state" to File(filesDir, "devicebridge").path,
-                        "binary" to GoBinaryManager.resolve(applicationContext, "cli").path,
+                        "binary" to GoBinaryManager.resolve(applicationContext, "core").path,
                         "device_name" to deviceName
                     ))
                 }
@@ -1770,7 +1770,7 @@ class MainActivity : FlutterActivity() {
                     } ?: error("Cannot open selected Go binary file")
                     if (res["activated"] == true) {
                         when (role) {
-                            "agent" -> if (::lan.isInitialized) runOnUiThread { lan.forceRestart() }
+                            "core" -> if (::lan.isInitialized) runOnUiThread { lan.forceRestart() }
                             "tailnet" -> if (::tailnet.isInitialized) runOnUiThread { tailnet.forceRestart() }
                             "wg" -> if (::wireguard.isInitialized) runOnUiThread { wireguard.forceRestart() }
                         }
@@ -1905,7 +1905,7 @@ class MainActivity : FlutterActivity() {
                 val enabled = deviceSettings.tsnetConfig()["openssh_enabled"] == true
                 val link = if (enabled) selectedOpenSshLan() else null
                 openSshError = try {
-                    val cli = GoBinaryManager.resolve(applicationContext, "cli")
+                    val cli = GoBinaryManager.resolve(applicationContext, "core")
                     val state = File(filesDir, "devicebridge").path
                     val cmd = ProcessBuilder(cli.path, "--state", state, "--interface", link?.first.orEmpty(),
                         "--lan-cidr", link?.second.orEmpty(), "ensure-termux-ssh", "--openssh=$enabled")

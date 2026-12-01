@@ -51,7 +51,7 @@ object CoreRuntime {
      * The caller owns the process and its streams.
      */
     fun startStream(context: Context, arguments: List<String>): Process {
-        val binary = GoBinaryManager.resolve(context, "cli")
+        val binary = GoBinaryManager.resolve(context, "core")
         check(binary.canExecute()) { "Bundled Go core is unavailable for this ABI" }
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val cidrIndex = arguments.lastIndexOf("--lan-cidr")
@@ -107,7 +107,7 @@ object CoreRuntime {
         pullTailnet: (() -> Map<String, Any?>)? = null,
         onProgress: ((Map<String, Any?>) -> Unit)? = null
     ): String {
-        val binary = GoBinaryManager.resolve(context, "cli")
+        val binary = GoBinaryManager.resolve(context, "core")
         check(binary.canExecute()) { "Bundled Go core is unavailable for this ABI" }
         if (GoBinaryManager.verboseEnabled(context)) {
             android.util.Log.d("Covey.Core", "cli exec ${binary.path} args=${arguments.joinToString(" ")}")
@@ -201,7 +201,7 @@ object CoreRuntime {
                 watching = true
             }
             val policyArgs = if (snapshot != null) listOf("--require-pull-network-policy") else emptyList()
-            val execFile = if (binary.exists()) binary else GoBinaryManager.resolve(context, "cli")
+            val execFile = if (binary.exists()) binary else GoBinaryManager.resolve(context, "core")
             val builder = ProcessBuilder(listOf(execFile.path) + policyArgs + arguments).redirectErrorStream(false)
             // Runs as this app's UID; no Termux, root or shared admin state.
             builder.environment()["DEVICEBRIDGE_SYNCTHING_BINARY"] = GoBinaryManager.resolve(context, "sync").absolutePath

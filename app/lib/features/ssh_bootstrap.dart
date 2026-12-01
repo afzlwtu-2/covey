@@ -320,9 +320,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
             if (raw['available'] == true &&
                 arch == 'android/arm64' &&
                 path.isNotEmpty) {
-              // cli and agent are both covey-core.
               final bin = switch (role) {
-                'cli' => 'covey-core',
+                'core' => 'covey-core',
                 'sync' => 'covey-sync',
                 _ => null,
               };
