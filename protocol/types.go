@@ -97,6 +97,7 @@ type Device struct {
 	Name         string              `json:"name"`
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
+	Software     *Software           `json:"software,omitempty"`
 }
 type Invitation struct {
 	Version         int       `json:"version"`

@@ -170,20 +170,75 @@ internal class AppUpdates(
             }
             check(bytes == release.size) { "The update download was incomplete." }
             check(checksum(apk.inputStream()) == release.xxh64) { "The downloaded APK failed XXH64 verification." }
-            val installed = installedPackage()
-            val candidate = activity.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
-                ?: error("Android could not verify the update APK.")
-            check(candidate.packageName == activity.packageName && candidate.versionName == release.version &&
-                candidate.longVersionCode > installed.longVersionCode) { "The APK does not match this app and release version." }
-            val signers = installed.signingInfo?.apkContentsSigners?.toSet().orEmpty()
-            check(signers.isNotEmpty() && candidate.signingInfo?.apkContentsSigners?.toSet() == signers) {
-                "The update is signed with a different key from the installed app."
-            }
+            verifyCandidate(apk, release.version)
             return apk
         } catch (error: Exception) {
             apk.delete()
             throw error
         }
+    }
+
+    /** Accepts only a newer build of this app signed with the installed key. */
+    private fun verifyCandidate(apk: File, version: String?): PackageInfo {
+        val installed = installedPackage()
+        val candidate = activity.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: error("Android could not verify the update APK.")
+        check(candidate.packageName == activity.packageName && (version == null || candidate.versionName == version)) {
+            "The APK does not match this app and release version."
+        }
+        check(candidate.longVersionCode > installed.longVersionCode) {
+            "The APK (${candidate.versionName}) is not newer than the installed app (${installed.versionName})."
+        }
+        val signers = installed.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        check(signers.isNotEmpty() && candidate.signingInfo?.apkContentsSigners?.toSet() == signers) {
+            "The update is signed with a different key from the installed app."
+        }
+        return candidate
+    }
+
+    /**
+     * Installs an APK pulled from a paired device. The Go core verified its
+     * XXH64 on disk; Android verifies the package, version and signer here.
+     * Root installs silently; otherwise Android's installer asks the owner.
+     */
+    fun installFile(path: String?, reply: MethodChannel.Result) {
+        val cache = File(activity.cacheDir, "updates").canonicalFile
+        val apk = path?.let { File(it).canonicalFile }
+        if (apk == null || apk.parentFile != cache || !apk.isFile || installing) {
+            apk?.takeIf { it.parentFile == cache }?.delete()
+            reply.error("update_unavailable", "The downloaded update is unavailable.", null)
+            return
+        }
+        installing = true
+        worker.execute {
+            try {
+                verifyCandidate(apk, null)
+                if (rootEnabled()) {
+                    installAsRoot(apk)
+                    apk.delete()
+                    activity.runOnUiThread {
+                        installing = false
+                        reply.success(true)
+                    }
+                } else {
+                    val pending = Install(apk, reply)
+                    activity.runOnUiThread { openInstaller(pending) }
+                }
+            } catch (error: Exception) {
+                apk.delete()
+                activity.runOnUiThread {
+                    installing = false
+                    reply.error("update_install_failed", error.message, null)
+                }
+            }
+        }
+    }
+
+    /** Where the Go core writes an APK pulled from a paired device. */
+    fun updateCacheDir(): String {
+        val directory = File(activity.cacheDir, "updates")
+        check(directory.isDirectory || directory.mkdirs()) { "Cannot open the update cache." }
+        return directory.canonicalPath
     }
 
     private fun installedPackage(): PackageInfo =

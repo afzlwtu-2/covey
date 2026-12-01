@@ -5,5 +5,6 @@ test -z "$(gofmt -l cmd internal protocol test)"
 go vet ./...
 go test -race ./...
 mkdir -p artifacts/linux
-go build -trimpath -o artifacts/linux/bridge-agent ./cmd/bridge-agent
-go build -trimpath -o artifacts/linux/bridge-cli ./cmd/bridge-cli
+release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
+go build -trimpath -ldflags="-X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-agent ./cmd/bridge-agent
+go build -trimpath -ldflags="-X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-cli ./cmd/bridge-cli

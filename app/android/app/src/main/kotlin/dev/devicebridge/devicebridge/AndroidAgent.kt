@@ -22,11 +22,22 @@ internal class AndroidAgent private constructor(context: Context) {
             documents.environment() + directEnvironment?.invoke().orEmpty() + mapOf(
                 "DEVICEBRIDGE_SYNCTHING_BINARY" to GoBinaryManager.resolve(context, "sync").absolutePath,
                 "TMPDIR" to context.cacheDir.absolutePath,
-            )
+            ) + softwareEnvironment(context)
         },
         { tailnet.enabled() || wireguard.enabled() },
         ::networkChanged,
     )
+
+    /** Lets the agent report this app's version and serve its APK to paired phones. */
+    private fun softwareEnvironment(context: Context): Map<String, String> = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val app = context.applicationInfo
+        mapOf(
+            "DEVICEBRIDGE_APP_VERSION" to info.versionName.orEmpty(),
+            "DEVICEBRIDGE_APP_CODE" to info.longVersionCode.toString(),
+            "DEVICEBRIDGE_ABIS" to android.os.Build.SUPPORTED_ABIS.joinToString(","),
+        ) + if (app.splitSourceDirs.isNullOrEmpty()) mapOf("DEVICEBRIDGE_APP_PACKAGE" to app.sourceDir) else emptyMap()
+    }.getOrDefault(emptyMap())
 
     private fun directNetwork(network: Map<String, Any?>): Boolean {
         val iface = network["interface"] as? String ?: ""

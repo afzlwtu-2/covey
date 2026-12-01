@@ -782,6 +782,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                   [
                     if (android) ...[
                       toggle(
+                        'keep_awake',
+                        'Keep screen awake',
+                        'Only while DeviceBridge is in the foreground.',
+                      ),
+                      const Divider(height: 1),
+                      toggle(
                         'stay_online_background',
                         'Stay online in the background',
                         'Keep the agent, SSH and app Tailscale running after DeviceBridge leaves the screen or Recents. Shows a silent notification.',
@@ -811,12 +817,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   );
                                 }),
                         ),
-                      const Divider(height: 1),
-                      toggle(
-                        'keep_awake',
-                        'Keep screen awake',
-                        'Only while DeviceBridge is in the foreground.',
-                      ),
                       const Divider(height: 1),
                     ],
                     toggle(

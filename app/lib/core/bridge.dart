@@ -1231,6 +1231,8 @@ class LocalCore implements CoreBridge {
       'preview',
       'pull',
       'pull-tar',
+      'update-pull',
+      'update-offer',
     };
     final desktopPeer =
         arguments.first == 'desktop' &&
@@ -1336,6 +1338,9 @@ class LocalCore implements CoreBridge {
                   'agent-actions',
                   'guest-close',
                   'guest-terminal-revoke',
+                  'update-offers',
+                  'update-offer',
+                  'version',
                 }.contains(op) ||
                 op == 'sync-pairs' ||
                 op == 'sync-owner-stop' ||
@@ -1358,6 +1363,7 @@ class LocalCore implements CoreBridge {
           'guest-pull',
           'file-push',
           'file-remove',
+          'update-pull',
         }.contains(op) ||
         arguments.contains('--approve-sync');
     if (Platform.isAndroid) {

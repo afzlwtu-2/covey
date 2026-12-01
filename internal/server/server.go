@@ -114,7 +114,9 @@ type Server struct {
 	RestoreLink     func(context.Context) (protocol.ConnectionPrepareResult, error)
 	Sync            *synccontrol.Manager
 	Stats           *AgentStats
-	slots           chan struct{}
+	// UpdatePackage is the installed APK that paired phones may update from.
+	UpdatePackage string
+	slots         chan struct{}
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -140,6 +142,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/pair/tailnet", s.tailnetPair)
 	mux.HandleFunc("GET /v1/pair", s.pairStatus)
 	mux.HandleFunc("GET /v1/device", s.device)
+	mux.HandleFunc("GET "+protocol.UpdatePackagePath, s.updatePackage)
+	mux.HandleFunc("POST "+protocol.UpdateOfferPath, s.updateOffer)
 	mux.HandleFunc("GET /v1/speedtest", s.speedtest)
 	mux.HandleFunc("POST /v1/connections/prepare", s.prepareConnection)
 	mux.HandleFunc("POST /v1/connections/restore", s.restoreConnection)
@@ -335,8 +339,13 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 			available = append(available, agentSSHSetupFeature)
 		}
 	}
+	software := protocol.LocalSoftware()
+	if s.UpdatePackage != "" {
+		software.Package = true
+		available = append(available, protocol.AppUpdateFeature)
+	}
 	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name,
-		Features: available, Capabilities: caps})
+		Features: available, Capabilities: caps, Software: &software})
 }
 
 func (s *Server) speedtest(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,320 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/bridge.dart';
+import 'public_shares.dart' show appPackage;
+import 'ssh_hosts.dart';
+
+/// This device's app and Go core, read once per launch.
+class LocalSoftware {
+  static Future<Map<String, dynamic>>? _cached;
+
+  static Future<Map<String, dynamic>> read(CoreBridge core) =>
+      _cached ??= _read(core);
+
+  static Future<Map<String, dynamic>> _read(CoreBridge core) async {
+    final out = <String, dynamic>{};
+    try {
+      final version = await core.run(['version']) as Map;
+      out.addAll(Map<String, dynamic>.from(version['software'] as Map? ?? {}));
+    } catch (_) {}
+    final package = await appPackage();
+    if (package != null) {
+      out['app'] = package['version'];
+      out['app_code'] = package['version_code'];
+      out['package'] = package['complete'] == true;
+    }
+    return out;
+  }
+}
+
+/// Compares dotted release numbers such as 1.0.12; null when unknown.
+int? compareReleases(String? a, String? b) {
+  List<int>? parse(String? v) {
+    final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)').firstMatch(v ?? '');
+    if (m == null) return null;
+    return [for (var i = 1; i <= 3; i++) int.parse(m.group(i)!)];
+  }
+
+  final x = parse(a), y = parse(b);
+  if (x == null || y == null) return null;
+  for (var i = 0; i < 3; i++) {
+    if (x[i] != y[i]) return x[i].compareTo(y[i]);
+  }
+  return 0;
+}
+
+/// The release a device runs: the installed app, else its agent binaries.
+String? releaseOf(Map? sw) {
+  if (sw == null) return null;
+  final app = '${sw['app'] ?? ''}';
+  if (app.isNotEmpty) return app;
+  final core = '${sw['core'] ?? ''}';
+  return core.isEmpty || core == 'dev' ? null : core;
+}
+
+String describeBinary(Map? sw) {
+  if (sw == null) return 'unknown';
+  final parts = <String>[
+    '${sw['core'] ?? '?'}',
+    if ('${sw['revision'] ?? ''}'.isNotEmpty)
+      '${sw['revision']}'.substring(0, 7.clamp(0, '${sw['revision']}'.length)),
+    if ((sw['built_at'] as num?) case final num ms when ms > 0)
+      DateTime.fromMillisecondsSinceEpoch(
+        ms.toInt(),
+        isUtc: true,
+      ).toIso8601String().substring(0, 10),
+    if (sw['modified'] == true) 'modified',
+    '${sw['os'] ?? '?'}/${sw['arch'] ?? '?'}',
+  ];
+  return parts.join(' · ');
+}
+
+/// Versions of both devices, and the upgrade that fits them:
+/// - phone to phone: install the newer APK from the peer, or offer ours;
+/// - a Linux peer behind this app: reinstall its agent over a saved SSH
+///   login with the binaries bundled in this app.
+class DeviceSoftwareCard extends StatefulWidget {
+  const DeviceSoftwareCard({
+    super.key,
+    required this.core,
+    required this.peer,
+    required this.software,
+    required this.routeArgs,
+    required this.sshHosts,
+  });
+
+  final CoreBridge core;
+  final Map peer;
+  final Map? software;
+
+  /// Connection arguments for the current route, or null when offline.
+  final List<String>? Function({bool bulk}) routeArgs;
+  final List<Map> sshHosts;
+
+  @override
+  State<DeviceSoftwareCard> createState() => _DeviceSoftwareCardState();
+}
+
+class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
+  Map<String, dynamic>? local;
+  bool busy = false;
+  String? message;
+
+  @override
+  void initState() {
+    super.initState();
+    LocalSoftware.read(widget.core).then((v) {
+      if (mounted) setState(() => local = v);
+    });
+  }
+
+  String get peerId => '${widget.peer['id']}';
+  String get peerName => '${widget.peer['name'] ?? 'the device'}';
+
+  Future<void> act(String label, Future<String?> Function() action) async {
+    setState(() {
+      busy = true;
+      message = label;
+    });
+    try {
+      final done = await action();
+      if (mounted) setState(() => message = done);
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => message = e.message ?? '$e');
+    } catch (e) {
+      if (mounted) setState(() => message = '$e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<String?> pullAndInstall() async {
+    final args = widget.routeArgs(bulk: true);
+    if (args == null) return 'Connect to $peerName first.';
+    final dir = await LocalCore.channel.invokeMethod<String>('updateCacheDir');
+    final pulled =
+        await widget.core.run([...args, 'update-pull', peerId, dir!]) as Map;
+    if (mounted) {
+      setState(
+        () => message = 'Verified (XXH64 ${pulled['xxh64']}). Installing…',
+      );
+    }
+    final installed = await LocalCore.channel.invokeMethod<bool>(
+      'installPeerApk',
+      {'path': pulled['path']},
+    );
+    unawaited(widget.core.run(['update-offers', 'dismiss', peerId]));
+    return installed == true
+        ? 'Installed ${pulled['app']}. Restart DeviceBridge if it did not restart.'
+        : 'Installation ended without changes.';
+  }
+
+  Future<String?> offer() async {
+    final args = widget.routeArgs();
+    if (args == null) return 'Connect to $peerName first.';
+    await widget.core.run([
+      ...args,
+      'update-offer',
+      peerId,
+      '${local!['app']}',
+      '${local!['app_code']}',
+    ]);
+    return '$peerName will be asked to install ${local!['app']} from this device.';
+  }
+
+  Future<void> upgradeOverSsh(Map host) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => SshHostScreen(
+        core: widget.core,
+        host: Map<String, dynamic>.from(host),
+        startReinstall: true,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final peer = widget.software;
+    final mine = local;
+    final peerRelease = releaseOf(peer);
+    final myRelease = releaseOf(mine);
+    final order = compareReleases(myRelease, peerRelease);
+    final bothAndroid = peer?['os'] == 'android' && Platform.isAndroid;
+    final myCode = (mine?['app_code'] as num?)?.toInt() ?? 0;
+    final peerCode = (peer?['app_code'] as num?)?.toInt() ?? 0;
+    final online = widget.routeArgs() != null;
+    final actions = <Widget>[];
+    String? hint;
+
+    if (peer != null && mine != null) {
+      if (bothAndroid && peerCode > myCode && peer['package'] == true) {
+        actions.add(
+          FilledButton.icon(
+            key: const ValueKey('software-update-from-peer'),
+            onPressed: busy || !online
+                ? null
+                : () => act('Downloading from $peerName…', pullAndInstall),
+            icon: const Icon(Icons.system_update),
+            label: Text('Update this device to ${peer['app']}'),
+          ),
+        );
+      } else if (bothAndroid && myCode > peerCode && peerCode > 0) {
+        actions.add(
+          FilledButton.tonalIcon(
+            key: const ValueKey('software-offer-update'),
+            onPressed: busy || !online
+                ? null
+                : () => act('Sending the offer…', offer),
+            icon: const Icon(Icons.upgrade),
+            label: Text('Upgrade $peerName to ${mine['app']}'),
+          ),
+        );
+        hint = '$peerName installs it from this phone after its owner agrees.';
+      } else if (peer['os'] == 'linux' &&
+          (order == 1 || (order == null && peer['core'] == 'dev'))) {
+        final hosts = widget.sshHosts
+            .where((h) => h['agent_peer_id'] == widget.peer['id'])
+            .toList();
+        if (peer['arch'] != 'amd64') {
+          hint =
+              'This app bundles agent binaries for x86_64 Linux only; update $peerName from a release package.';
+        } else if (hosts.isEmpty) {
+          hint =
+              'Save an SSH login for $peerName (Devices → Add device → SSH) to upgrade its agent from here.';
+        } else {
+          actions.add(
+            FilledButton.tonalIcon(
+              key: const ValueKey('software-upgrade-ssh'),
+              onPressed: busy ? null : () => upgradeOverSsh(hosts.first),
+              icon: const Icon(Icons.upgrade),
+              label: Text('Upgrade agent to ${myRelease ?? 'this build'}'),
+            ),
+          );
+          hint = 'Reinstalls the agent over SSH with this app’s binaries and keeps its identity and pairings.';
+        }
+      } else if (order == -1 || (bothAndroid && peerCode > myCode)) {
+        hint = peer['package'] == true
+            ? null
+            : '$peerName runs a newer release. Update this app from Settings → Check for updates.';
+      }
+    }
+
+    return Card(
+      key: const ValueKey('device-software-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.info_outline, size: 20),
+                const SizedBox(width: 8),
+                Text('Software', style: theme.textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _row(
+              context,
+              peerName,
+              peer == null
+                  ? (online
+                        ? 'Not reported (agent too old)'
+                        : 'Connect to read')
+                  : [
+                      if ('${peer['app'] ?? ''}'.isNotEmpty)
+                        'App ${peer['app']}',
+                      'Binary ${describeBinary(peer)}',
+                    ].join('\n'),
+            ),
+            _row(
+              context,
+              'This device',
+              mine == null
+                  ? '…'
+                  : [
+                      if ('${mine['app'] ?? ''}'.isNotEmpty)
+                        'App ${mine['app']}',
+                      'Binary ${describeBinary(mine)}',
+                    ].join('\n'),
+            ),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: actions),
+            ],
+            if (hint != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(hint, style: theme.textTheme.bodySmall),
+              ),
+            if (busy) const LinearProgressIndicator(),
+            if (message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(message!),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 110,
+          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+        ),
+        Expanded(child: SelectableText(value)),
+      ],
+    ),
+  );
+}

@@ -871,6 +871,8 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "appVersion" -> result.success(appUpdates.version())
                 "appPackage" -> result.success(appUpdates.packageFile())
+                "updateCacheDir" -> result.success(appUpdates.updateCacheDir())
+                "installPeerApk" -> appUpdates.installFile(call.argument<String>("path"), result)
                 "requestBatteryExemption" -> result.success(BackgroundService.requestBatteryExemption(this))
                 "speechCapabilities" -> result.success(speechTyping.capabilities())
                 "speechStart" -> result.success(speechTyping.start(

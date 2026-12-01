@@ -65,3 +65,8 @@ func (b *downloadBody) Close() error {
 	defer b.cancel(nil)
 	return b.ReadCloser.Close()
 }
+
+// OpenUpdatePackage streams the peer's installed APK.
+func (c *Client) OpenUpdatePackage(ctx context.Context) (*http.Response, error) {
+	return c.openDownload(ctx, "/v1/update/package", nil)
+}

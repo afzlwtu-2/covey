@@ -22,8 +22,13 @@ class SshHostScreen extends StatefulWidget {
     this.initialPort = 22,
     this.initialTransport,
     this.initialRemoteApproved = false,
+    this.startReinstall = false,
   });
   final String? initialHost;
+
+  /// Opens the agent reinstall (upgrade) flow right away, as the Devices
+  /// upgrade action does.
+  final bool startReinstall;
   final int initialPort;
   final String? initialTransport;
   final bool initialRemoteApproved;
@@ -75,6 +80,11 @@ class _SshHostScreenState extends State<SshHostScreen> {
     }
     _remoteApproved = widget.initialRemoteApproved;
     _loadProviders();
+    if (widget.startReinstall && widget.host != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _manageAgent(widget.host!, SshAgentMaintenance.reinstall);
+      });
+    }
     final h = _saved;
     if (h != null) {
       _name.text = '${h['name']}';

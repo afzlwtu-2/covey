@@ -21,6 +21,7 @@ import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
 import 'acl_screen.dart';
+import 'device_software.dart';
 import 'remote_desktop.dart';
 
 class DeviceDetail extends StatefulWidget {
@@ -364,7 +365,11 @@ class _DeviceDetailState extends State<DeviceDetail>
             caps['usb_adb'] != peerCaps?['usb_adb'];
         if (changed) {
           setState(
-            () => peerCaps = _mergePeerCaps(caps, features: result['features']),
+            () => peerCaps = _mergePeerCaps(
+              caps,
+              features: result['features'],
+              software: result['software'],
+            ),
           );
           await load(background: true);
         }
@@ -664,8 +669,17 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
   }
 
-  Map<String, dynamic> _mergePeerCaps(Map caps, {Object? features}) {
+  Map<String, dynamic> _mergePeerCaps(
+    Map caps, {
+    Object? features,
+    Object? software,
+  }) {
     final merged = Map<String, dynamic>.from(caps);
+    if (software is Map) {
+      merged['software'] = Map<String, dynamic>.from(software);
+    } else if (peerCaps?['software'] is Map) {
+      merged['software'] = peerCaps!['software'];
+    }
     merged['checked_at_utc'] ??= DateTime.now().millisecondsSinceEpoch ~/ 1000;
     _peerCapsCached = false;
     if (features is List) {
@@ -708,7 +722,11 @@ class _DeviceDetailState extends State<DeviceDetail>
           final capsMap = capsRes['capabilities'] is Map
               ? capsRes['capabilities'] as Map
               : (peerCaps ?? const <String, dynamic>{});
-          peerCaps = _mergePeerCaps(capsMap, features: capsRes['features']);
+          peerCaps = _mergePeerCaps(
+            capsMap,
+            features: capsRes['features'],
+            software: capsRes['software'],
+          );
         });
         _savePeerCache();
       }
@@ -1108,11 +1126,16 @@ class _DeviceDetailState extends State<DeviceDetail>
   }) {
     final verifiedCaps = r['capabilities'];
     if (verifiedCaps is Map) {
-      peerCaps = _mergePeerCaps(verifiedCaps, features: r['features']);
+      peerCaps = _mergePeerCaps(
+        verifiedCaps,
+        features: r['features'],
+        software: r['software'],
+      );
     } else if (r['features'] is List) {
       peerCaps = _mergePeerCaps(
         peerCaps ?? const <String, dynamic>{},
         features: r['features'],
+        software: r['software'],
       );
     }
     final reportedIface = interfaceName ?? r['interface'] as String?;
@@ -4373,6 +4396,17 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             }.contains(_linkOperation['stage']) ||
             const {'preparing', 'needs_recovery'}.contains(_localLeaseStage))
           _recoveryCard(),
+        if (!isRevoked && widget.peer['status'] == 'paired')
+          DeviceSoftwareCard(
+            core: widget.core,
+            peer: widget.peer,
+            software: peerCaps?['software'] as Map?,
+            sshHosts: _sshHosts,
+            routeArgs: ({bool bulk = false}) {
+              final path = route == null ? null : _activeReachablePath();
+              return path == null ? null : _controlPrefixArgs(path, bulk: bulk);
+            },
+          ),
         const SizedBox(height: 16),
         Wrap(
           spacing: 12,
@@ -4643,9 +4677,13 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     }
 
     if (_sshMethod.startsWith('ssh:')) {
-      final host = _sshHosts.where((h) =>
-          'ssh:${h['id']}' == _sshMethod &&
-          h['agent_peer_id'] == widget.peer['id']).firstOrNull;
+      final host = _sshHosts
+          .where(
+            (h) =>
+                'ssh:${h['id']}' == _sshMethod &&
+                h['agent_peer_id'] == widget.peer['id'],
+          )
+          .firstOrNull;
       if (host == null) {
         setState(() => _sshMethod = 'auto');
         await _openSelectedSsh(endpoint, transport);
@@ -4672,7 +4710,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         });
         return;
       }
-      if (mounted) setState(() => offlineNote = 'Termux workspace unavailable.');
+      if (mounted) {
+        setState(() => offlineNote = 'Termux workspace unavailable.');
+      }
     }
   }
 

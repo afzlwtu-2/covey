@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.13
+
+- Devices shows each device's app version and Go binary build next to this device's. A phone can update itself from a paired phone with a newer app, offer its newer app to another phone, or upgrade an older Linux agent over a saved SSH login.
+- DeviceBridge stays online in the background: the agent, SSH and app Tailscale keep running after the app leaves the screen or Recents (Settings → Stay online in the background, on by default).
+- HTTP shares get short links you can type, like 192.168.1.5:8780/k7m3pq.
+- Files marks shared items and lets you show their link or stop sharing them; a banner lists what is shared, and Home shows the running HTTP/FTP server.
+- Share this app: serve the installed APK over HTTP/FTP so a nearby phone can install DeviceBridge from a browser.
+- Vaults: Open with password. Each password opens its own vault, and a new password opens an empty vault that is saved only when you add something, so nobody can tell how many vaults exist.
+
 ## 1.0.12
 
 - Remote desktop: see and control Linux (Wayland) desktops and Android phones from the app, in touch, trackpad-mouse or view-only mode, with resolution, frame rate and quality choices. Only screen changes are sent and quality adapts to the network, so a still screen uses almost no data.

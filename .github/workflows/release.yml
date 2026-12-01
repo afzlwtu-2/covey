@@ -123,8 +123,9 @@ jobs:
       - name: Build Go binaries and Syncthing engine
         run: |
           mkdir -p artifacts/linux
-          go build -trimpath -ldflags='-s -w' -o artifacts/linux/bridge-agent ./cmd/bridge-agent
-          go build -trimpath -ldflags='-s -w' -o artifacts/linux/bridge-cli ./cmd/bridge-cli
+          release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
+          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-agent ./cmd/bridge-agent
+          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-cli ./cmd/bridge-cli
           bash scripts/build_syncthing.sh
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh

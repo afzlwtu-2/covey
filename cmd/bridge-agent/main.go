@@ -430,6 +430,9 @@ func run() error {
 		srv.StateDir = *state
 		srv.DisableAgentSSH = *disableAgentSSH
 		srv.SharedFiles = sharedFiles
+		if apk := os.Getenv("DEVICEBRIDGE_APP_PACKAGE"); runtime.GOOS == "android" && filepath.IsAbs(apk) {
+			srv.UpdatePackage = apk
+		}
 		if !*disableActions {
 			srv.ActionState = *state
 		}

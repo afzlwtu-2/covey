@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'device_software.dart';
 import 'public_shares.dart';
 import 'tailnet_panel.dart';
 import 'traffic_details.dart';
@@ -64,6 +65,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   bool _loading = true;
   bool _refreshing = false;
   int _shareInboxCount = 0;
+  List<Map> _updateOffers = const [];
 
   int? _prevRx;
   int? _prevTx;
@@ -154,6 +156,21 @@ class _HomeDashboardState extends State<HomeDashboard>
     super.dispose();
   }
 
+  /// Newer app versions that paired phones offered, still newer than ours.
+  Future<void> _readUpdateOffers() async {
+    try {
+      final offers = (await widget.core.run(['update-offers']) as List)
+          .whereType<Map>()
+          .toList();
+      final mine = await LocalSoftware.read(widget.core);
+      final code = (mine['app_code'] as num?)?.toInt() ?? 0;
+      final current = offers
+          .where((o) => ((o['app_code'] as num?)?.toInt() ?? 0) > code)
+          .toList();
+      if (mounted) setState(() => _updateOffers = current);
+    } catch (_) {}
+  }
+
   Future<void> _refresh() async {
     if (!_monitoring || _refreshing) return;
     _refreshing = true;
@@ -167,6 +184,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (inboxDue) {
         _inboxCheckedAt = now;
         unawaited(PublicShareState.refresh(widget.core));
+        unawaited(_readUpdateOffers());
       }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
@@ -323,6 +341,15 @@ class _HomeDashboardState extends State<HomeDashboard>
           level: TrafficLightLevel.amber,
           title: '$pendingCount pending device pairing request(s)',
           detail: 'Review incoming pairing requests in Devices.',
+          actionLabel: 'Devices',
+          onAction: () => widget.onGoToTab(1),
+        ),
+      for (final offer in _updateOffers)
+        _HomeAlert(
+          level: TrafficLightLevel.green,
+          title: '${offer['name']} offers DeviceBridge ${offer['app']}',
+          detail:
+              'Open ${offer['name']} in Devices and choose “Update this device”.',
           actionLabel: 'Devices',
           onAction: () => widget.onGoToTab(1),
         ),

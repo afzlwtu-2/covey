@@ -11,8 +11,9 @@ case "$host_arch" in
 esac
 
 # Build stripped Linux binaries for bundling inside Flutter apps (SSH bootstrap target upload).
-go build -trimpath -ldflags='-s -w' -o artifacts/linux/bridge-agent ./cmd/bridge-agent
-go build -trimpath -ldflags='-s -w' -o artifacts/linux/bridge-cli ./cmd/bridge-cli
+release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
+go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-agent ./cmd/bridge-agent
+go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/bridge-cli ./cmd/bridge-cli
 
 rm -f app/assets/bin/*.gz "app/assets/bin/${linux_key}-"*.gzbin app/assets/bin/android-aarch64-*.gzbin
 gzip -9 -n -c artifacts/linux/bridge-agent > "app/assets/bin/${linux_key}-bridge-agent.gzbin"

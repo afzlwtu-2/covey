@@ -11,6 +11,7 @@ import (
 	"devicebridge/internal/discovery"
 	"devicebridge/internal/linkctl"
 	"devicebridge/internal/platform"
+	"devicebridge/internal/server"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/tailnetipc"
 	"devicebridge/internal/transfer"
@@ -262,11 +263,12 @@ func run() error {
 	a := flag.Args()
 	if len(a) > 0 && a[0] == "version" {
 		return output(map[string]any{
-			"name":    "bridge-cli",
-			"version": protocol.GoCoreVersion,
-			"go":      runtime.Version(),
-			"os":      runtime.GOOS,
-			"arch":    runtime.GOARCH,
+			"name":     "bridge-cli",
+			"version":  protocol.GoCoreVersion,
+			"go":       runtime.Version(),
+			"os":       runtime.GOOS,
+			"arch":     runtime.GOARCH,
+			"software": protocol.LocalSoftware(),
 		})
 	}
 	if *state == "" || len(a) == 0 {
@@ -599,6 +601,14 @@ func run() error {
 		return output(res)
 	case "public-share":
 		return publicShareCommand(*state, a)
+	case "update-offers":
+		// Newer app versions that paired devices offered to this device.
+		if len(a) == 3 && a[1] == "dismiss" {
+			return outputOr(server.EditUpdateOffers(*state, func(offers []server.UpdateOffer) []server.UpdateOffer {
+				return slices.DeleteFunc(offers, func(o server.UpdateOffer) bool { return o.PeerID == a[2] })
+			}), true)
+		}
+		return output(server.ReadUpdateOffers(*state))
 	case "vault":
 		return vaultCommand(*state, a)
 	case "media-serve":
@@ -1627,7 +1637,7 @@ func run() error {
 	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID}
 	overlayAllowed := *remoteApproved
 	switch a[0] {
-	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control":
+	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer":
 		// Peer authentication and bounded control requests precede bulk consent.
 		overlayAllowed = true
 	}
@@ -1775,8 +1785,10 @@ func run() error {
 		return output(struct {
 			transport.Candidate
 			Capabilities    *protocol.DeviceCapabilities `json:"capabilities,omitempty"`
+			Software        *protocol.Software           `json:"software,omitempty"`
+			Features        []string                     `json:"features,omitempty"`
 			LastHandshakeAt int64                        `json:"last_handshake_at"`
-		}{candidate, c.verifiedDevice.Capabilities, handshake.Unix()})
+		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, handshake.Unix()})
 	case "peer-caps":
 		dev := c.verifiedDevice
 		return output(map[string]any{
@@ -1784,6 +1796,7 @@ func run() error {
 			"name":         dev.Name,
 			"features":     dev.Features,
 			"capabilities": dev.Capabilities,
+			"software":     dev.Software,
 			"rtt":          candidate.RTT,
 			"endpoint":     candidate.Endpoint,
 			"transport":    candidate.Transport,
@@ -1936,6 +1949,28 @@ func run() error {
 			return err
 		}
 		return output(res)
+	case "update-offer":
+		// update-offer PEER VERSION CODE tells the peer that this device has
+		// a newer app; its owner decides whether to install it.
+		if len(a) != 4 {
+			return errors.New("update-offer PEER VERSION CODE")
+		}
+		code, perr := strconv.ParseInt(a[3], 10, 64)
+		if perr != nil || code <= 0 {
+			return errors.New("invalid version code")
+		}
+		var reply map[string]bool
+		if err = cl.PostJSON(ctx, protocol.UpdateOfferPath, map[string]any{"app": a[2], "app_code": code}, &reply); err != nil {
+			return err
+		}
+		return output(reply)
+	case "update-pull":
+		// update-pull PEER DIR downloads the peer's APK and verifies it on
+		// disk after writing.
+		if len(a) != 3 || !filepath.IsAbs(a[2]) {
+			return errors.New("update-pull PEER ABSOLUTE_DIR")
+		}
+		return pullUpdatePackage(ctx, cl, a[2])
 	case "speedtest":
 		secs := 5
 		if len(a) >= 3 {
@@ -2113,4 +2148,63 @@ func main() {
 		_ = json.NewEncoder(os.Stderr).Encode(protocol.Error{Code: "command_failed", Message: err.Error()})
 		os.Exit(1)
 	}
+}
+
+func pullUpdatePackage(ctx context.Context, cl *client.Client, dir string) error {
+	res, err := cl.OpenUpdatePackage(ctx)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	want := strings.ToLower(res.Header.Get("X-DeviceBridge-XXH64"))
+	if len(want) != 16 || res.ContentLength <= 0 || res.ContentLength > 1<<30 {
+		return errors.New("the device sent no verifiable package")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	out, err := os.CreateTemp(dir, "devicebridge-update-*.apk")
+	if err != nil {
+		return err
+	}
+	path := out.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			os.Remove(path)
+		}
+	}()
+	n, err := io.Copy(out, io.LimitReader(res.Body, res.ContentLength+1))
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if n != res.ContentLength {
+		return errors.New("the package download was incomplete")
+	}
+	// Verify the stored bytes, not the stream.
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	h := xxhash.New()
+	_, err = io.Copy(h, f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if got := fmt.Sprintf("%016x", h.Sum64()); got != want {
+		return fmt.Errorf("package XXH64 mismatch: %s, expected %s", got, want)
+	}
+	keep = true
+	code, _ := strconv.ParseInt(res.Header.Get("X-DeviceBridge-App-Code"), 10, 64)
+	return output(map[string]any{
+		"path": path, "xxh64": want, "size": n,
+		"app": res.Header.Get("X-DeviceBridge-App-Version"), "app_code": code,
+	})
 }

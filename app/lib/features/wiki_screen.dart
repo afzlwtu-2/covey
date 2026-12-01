@@ -802,7 +802,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'app-updates',
-                  'app updates github releases version apk install unknown apps permissions root shizuku standard',
+                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -833,11 +833,66 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                     ],
                   ),
+                  _infoCard(
+                    context,
+                    title: 'Versions and upgrades between devices',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Open a device in Devices: Software shows its app version and Go binary '
+                        '(release · commit · build date · OS/arch) next to this device’s.',
+                    rows: const [
+                      (
+                        'Phone to phone',
+                        'If the other phone has a newer app, Update this device downloads its installed APK over the '
+                            'paired mTLS link, checks XXH64 after writing it, then Android checks the package, a higher '
+                            'version and the same signing key. If this phone is newer, Upgrade sends an offer; the other '
+                            'phone shows it on Home and its owner installs it from there. Nothing installs without the '
+                            'receiving owner’s choice.',
+                      ),
+                      (
+                        'Linux agent',
+                        'If a Linux device runs older agent binaries and has a saved SSH login, Upgrade agent reinstalls '
+                            'it over SSH with the x86_64 binaries bundled in this app, keeping its identity and pairings.',
+                      ),
+                      (
+                        'Tiers',
+                        'Root installs a pulled APK without the installer screen. Shizuku and Standard use Android’s '
+                            'installer (one confirmation). Download speed and battery use are the same in all modes.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Staying online in the background',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Settings → Stay online in the background (on by default) keeps the agent, Agent SSH, '
+                        'app Tailscale and WireGuard running after DeviceBridge leaves the screen or is removed from Recents.',
+                    rows: const [
+                      (
+                        'How it works',
+                        'A foreground service with a silent notification keeps the process alive; it is not stopped '
+                            'with the task and Android restarts it if it is killed. Go offline in the notification, or turn '
+                            'the setting off, to stop it. Without it, DeviceBridge goes offline shortly after it leaves the screen.',
+                      ),
+                      (
+                        'Battery',
+                        'Idle connections cost little: the agent waits on sockets, and LAN discovery (the multicast lock) '
+                            'still runs only while the app is visible. Some phones stop background apps anyway; Settings → '
+                            'Unrestricted battery use opens Android’s own exemption dialog.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root behave identically: the foreground service and Android’s battery '
+                            'exemption dialog need no privilege, so Root or Shizuku would add nothing here.',
+                      ),
+                    ],
+                  ),
                 ],
 
                 if (_showSection(
                   'files',
-                  'file manager storage permissions internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename select multiselect zip tar archive extract compress',
+                  'file manager storage permissions password short link apk internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename select multiselect zip tar archive extract compress',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -1149,14 +1204,24 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'How it works',
                         'The running DeviceBridge agent serves every active share: HTTP on port 8780 '
-                            '(an unguessable /s/<token>/ link with a QR code, folder ZIP and resumable downloads) '
+                            '(a short link such as 192.168.1.5:8780/k7m3pq that can be typed by hand, plus a QR code, '
+                            'folder ZIP and resumable downloads) '
                             'and passive FTP on port 2121 (the share user name logs in to that item only). '
                             'Only one agent serves a device, even when several run. On Linux the app serves '
                             'while it is open if the agent service has not been updated yet.',
                       ),
                       (
+                        'Seeing and stopping shares',
+                        'Files marks shared items with a broadcast icon and shows a banner while anything is shared; '
+                            'the item menu shows the link or stops sharing. Home lists the running HTTP/FTP server '
+                            'and each share with a Stop button. Settings → Share this app serves the installed APK '
+                            '(named DeviceBridge-<version>.apk) for 24 hours so a nearby phone can install it from a browser.',
+                      ),
+                      (
                         'Safety',
-                        'Nothing else on the device is reachable. Symbolic links and special files are hidden, '
+                        'Nothing else on the device is reachable. Short codes have 6 characters from a 31-letter '
+                            'alphabet (about 887 million codes); 8 wrong codes or passwords in a minute block that '
+                            'address for a minute, so codes cannot be found by guessing. Symbolic links and special files are hidden, '
                             'uploads, renames and deletions are refused, and repeated wrong passwords are blocked '
                             'for a minute. By default only private LAN, link-local, loopback and Tailscale '
                             'addresses can connect. FTP sends its password unencrypted, so use it on trusted networks.',
@@ -1223,6 +1288,18 @@ class _WikiScreenState extends State<WikiScreen> {
                             'export (decrypt) to a folder, rename and delete. Each encrypted file is read back and '
                             'checked with XXH64, exports are verified on the target, and nothing is overwritten. '
                             'Unlocked keys stay in app memory only and lock after 10 idle minutes.',
+                      ),
+                      (
+                        'Open with password',
+                        'Every password opens its own vault, and the app never lists these vaults. A password that '
+                            'matches none opens an empty vault that is written to disk only when you add a file or folder, '
+                            'so someone trying passwords cannot tell which ones exist or how many vaults there are. '
+                            'The vault folder name is a scrypt hash of the password with a per-store salt, and opening '
+                            'costs the same work whether or not the vault exists. Passwords need 4 or more characters. '
+                            'A typo opens a different, empty vault, so check the password before adding files. '
+                            'Password vaults lock when you leave them. They live in the app’s private folder by default '
+                            '(erased if the app is uninstalled or its data is cleared); Vaults → menu → Password vault folder '
+                            'moves new ones elsewhere. Someone who can read that folder still sees how many vault folders exist.',
                       ),
                       (
                         'Tiers',
