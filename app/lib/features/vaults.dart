@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
@@ -197,6 +198,20 @@ Future<bool> unlockVault(
   return ok == true;
 }
 
+/// The core reports errors as JSON inside a PlatformException; show only
+/// its message.
+String _readableError(Object e) {
+  var text = e is PlatformException ? (e.message ?? e.code) : '$e';
+  try {
+    final decoded = jsonDecode(text);
+    if (decoded is Map && decoded['message'] is String) {
+      text = decoded['message'] as String;
+    }
+  } catch (_) {}
+  text = text.replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
+  return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+}
+
 class _PassphraseDialog extends StatefulWidget {
   const _PassphraseDialog({
     required this.title,
@@ -252,7 +267,7 @@ class _PassphraseDialogState extends State<_PassphraseDialog> {
       if (mounted) {
         setState(() {
           busy = false;
-          error = '$e'.replaceFirst('Exception: ', '');
+          error = _readableError(e);
         });
       }
     }
