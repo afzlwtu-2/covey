@@ -217,6 +217,9 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
 
   // Trackpad state.
   Offset _cursor = const Offset(0.5, 0.5);
+
+  /// Last pointer position sent, for hosts whose video has no pointer.
+  final _pointer = ValueNotifier<Offset?>(null);
   final Map<int, _Touch> _touches = {};
   bool _dragging = false;
   Timer? _holdTimer;
@@ -317,6 +320,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
     unawaited(_link.stop());
     _text.dispose();
     _textFocus.dispose();
+    _pointer.dispose();
     _keyFocus.dispose();
     super.dispose();
   }
@@ -328,15 +332,21 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
 
   int _n(double v) => (v.clamp(0.0, 1.0) * 65535).round();
 
-  void _move(Offset p) => _send({'kind': 'move', 'x': _n(p.dx), 'y': _n(p.dy)});
+  void _move(Offset p) {
+    _pointer.value = p;
+    _send({'kind': 'move', 'x': _n(p.dx), 'y': _n(p.dy)});
+  }
 
-  void _button(int button, bool down, Offset p) => _send({
-    'kind': 'button',
-    'button': button,
-    'down': down,
-    'x': _n(p.dx),
-    'y': _n(p.dy),
-  });
+  void _button(int button, bool down, Offset p) {
+    _pointer.value = p;
+    _send({
+      'kind': 'button',
+      'button': button,
+      'down': down,
+      'x': _n(p.dx),
+      'y': _n(p.dy),
+    });
+  }
 
   void _click(int button, Offset p) {
     _button(button, true, p);
@@ -596,7 +606,14 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
                       },
                       child: texture == null
                           ? const SizedBox.expand()
-                          : Texture(textureId: texture),
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Texture(textureId: texture),
+                                if (_hello['local_cursor'] == true && _control)
+                                  _LocalPointer(pointer: _pointer, size: size),
+                              ],
+                            ),
                     );
                   },
                 ),
@@ -1128,4 +1145,42 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
       ],
     );
   }
+}
+
+/// Draws the remote pointer for hosts that capture the screen without it
+/// (Linux root capture reads the display before the cursor is added).
+class _LocalPointer extends StatelessWidget {
+  const _LocalPointer({required this.pointer, required this.size});
+
+  final ValueNotifier<Offset?> pointer;
+  final Size size;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ValueListenableBuilder<Offset?>(
+      valueListenable: pointer,
+      builder: (context, p, _) {
+        if (p == null) return const SizedBox.shrink();
+        return Stack(
+          children: [
+            Positioned(
+              left: p.dx * size.width - 3,
+              top: p.dy * size.height - 2,
+              // An upward arrow tilted like a desktop pointer.
+              child: Transform.rotate(
+                angle: -0.52,
+                alignment: Alignment.topLeft,
+                child: const Icon(
+                  Icons.navigation,
+                  size: 20,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 2)],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

@@ -1,5 +1,7 @@
 # Implementation status
 
+**2026-12-01T03:35:23Z — Linux root screen capture (`linux-kms-v1`), phone host rotation, input mapping and wheel fixes.** Root capture (KMS dma-buf through a sudo helper, GL import, VA-API) was verified live on this laptop and end to end over mTLS. Phone rotation and taps were verified on Waydroid. Details are in `docs/REMOTE_DESKTOP.md`.
+
 **2026-11-30T20:08:53Z — Remote desktop (Wayland and Android hosts, Android and Linux viewers), ACL desktop levels, Linux desktop layout.** Details and evidence are in `docs/REMOTE_DESKTOP.md`.
 
 - **Verified.** Go unit tests and mTLS end-to-end tests with the VA-API encoder. A Waydroid phone viewer to a laptop host over the LAN at 60 fps; VBR measured at 259 kbps against 9474 kbps with CBR. A headless Linux app viewer at 60 fps with 3 ms RTT. A Waydroid phone host (Standard tier) to a laptop viewer, with a decoded frame matching the phone screen and a remote tap through the accessibility service.

@@ -10,6 +10,8 @@ these notes after an update and when a newer release is offered.
 - Per-device remote desktop access (Off, View or Control) and new desktop:view and desktop:control access rules. Remote desktop is never allowed just because access rules are off.
 - Access rules: rules with more than ten unnamed entries no longer clash, rules cannot name a missing group, and a group in use cannot be deleted.
 - Desktop: a side navigation rail on wide windows, and the remote desktop viewer inside the app.
+- Linux computers where DeviceBridge may use root (passwordless sudo) share their screen straight from the graphics driver: no approval dialog, any desktop or lock screen, GPU-encoded, and nothing is sent while the screen is still.
+- Mouse wheel scrolling on Linux desktops now goes the right way.
 - Shared phone screens follow rotation: turning the phone switches the stream to landscape or portrait without letterboxing, and taps stay exact.
 
 ## 1.0.11

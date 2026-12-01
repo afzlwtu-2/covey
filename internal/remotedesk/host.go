@@ -23,6 +23,7 @@ type SourceInfo struct {
 	Width, Height int      // screen size in pixels
 	Encoder       string   // e.g. vah264lpenc, mediacodec, openh264enc
 	Inputs        []string // supported input groups
+	LocalCursor   bool     // the stream has no pointer; viewers draw their own
 }
 
 // Source is one running capture and encoder for a session.
@@ -218,7 +219,7 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	if err := conn.WriteJSON(MsgHello, Hello{
 		Version: Version, Role: "host", OS: runtime.GOOS, Backend: opts.Backend.ID(), Codecs: []string{"h264"},
 		ScreenWidth: info.Width, ScreenHeight: info.Height, Control: control,
-		Inputs: info.Inputs,
+		Inputs: info.Inputs, LocalCursor: info.LocalCursor,
 	}); err != nil {
 		return err
 	}

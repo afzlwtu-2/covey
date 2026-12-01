@@ -11,7 +11,7 @@ import (
 const (
 	InPointerMove   byte = 1 // x, y
 	InPointerButton byte = 2 // button, down, x, y
-	InWheel         byte = 3 // dx, dy in 1/120 detents
+	InWheel         byte = 3 // dx, dy in 1/120 detents; positive dy scrolls up, positive dx right (evdev)
 	InKey           byte = 4 // Linux evdev key code, down
 	InText          byte = 5 // UTF-8 text to type
 	InTouch         byte = 6 // id, action, x, y

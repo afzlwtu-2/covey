@@ -947,10 +947,10 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Open Devices → a device → Remote desktop to see and control a Linux (Wayland) '
-                            'desktop or an Android phone. Choose Touch, Mouse (trackpad) or View only, plus '
-                            'resolution, frame rate and a quality cap. A device can only see this screen after '
-                            'you allow it: Devices → device → Remote desktop access (Off, View or Control), or an '
-                            'ACL rule for desktop:view or desktop:control.',
+                        'desktop or an Android phone. Choose Touch, Mouse (trackpad) or View only, plus '
+                        'resolution, frame rate and a quality cap. A device can only see this screen after '
+                        'you allow it: Devices → device → Remote desktop access (Off, View or Control), or an '
+                        'ACL rule for desktop:view or desktop:control.',
                     rows: const [
                       (
                         'Protocol',
@@ -962,11 +962,22 @@ class _WikiScreenState extends State<WikiScreen> {
                             'stream resumes at a fresh keyframe, and the bitrate adapts from viewer feedback.',
                       ),
                       (
-                        'Linux host',
-                        'xdg-desktop-portal ScreenCast + RemoteDesktop with PipeWire and VA-API encoding '
-                            '(x264 or OpenH264 otherwise). The first session shows your desktop\'s approval '
-                            'dialog; later ones start without asking until you revoke it. Needs GStreamer with '
-                            'the PipeWire plugin.',
+                        'Linux host · Root',
+                        'Used first when the agent may use root (passwordless sudo, or running as root). A '
+                            'small helper started through sudo reads the display straight from the kernel (KMS) '
+                            'and passes it to the agent without copying; the GPU converts and encodes it. No '
+                            'approval dialog, any compositor, even the lock screen, and frames are sent only '
+                            'when the screen actually changes. Mouse and keyboard go through virtual uinput '
+                            'devices that disappear when the session ends. The hardware pointer is not in the '
+                            'picture, so the viewer draws it. Turn it off with DEVICEBRIDGE_DESKTOP_NO_ROOT=1 '
+                            'in the agent\'s environment.',
+                      ),
+                      (
+                        'Linux host · Portal',
+                        'Without root: xdg-desktop-portal ScreenCast + RemoteDesktop with PipeWire and VA-API '
+                            'encoding (x264 or OpenH264 otherwise). The first session shows your desktop\'s '
+                            'approval dialog; later ones start without asking until you revoke it. Needs '
+                            'GStreamer with the PipeWire plugin.',
                       ),
                       (
                         'Android host · Standard',
@@ -1005,8 +1016,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Speak Urdu and get Roman Urdu text ("aap kaise hain?"). In Terminal choose Voice '
-                            'typing language → Urdu → Roman Urdu. In any other app switch to the DeviceBridge '
-                            'Voice keyboard (Settings → DeviceBridge Voice keyboard → Enable, then Switch).',
+                        'typing language → Urdu → Roman Urdu. In any other app switch to the DeviceBridge '
+                        'Voice keyboard (Settings → DeviceBridge Voice keyboard → Enable, then Switch).',
                     rows: const [
                       (
                         'How it works',

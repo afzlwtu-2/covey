@@ -15,7 +15,7 @@ Frames are a 1-byte type and a 4-byte big-endian length, then the payload. Hello
 1. Viewer → Hello `{version: "db-rd/1", codecs: ["h264"]}`, then Config `{width, height, fps, max_kbps, input_mode}`.
 2. Host → Hello (screen size, backend, control, inputs), then the effective Config (encoder and starting kbps).
 3. Host → Video: flags (bit 0 keyframe), a 64-bit PTS in µs, then an Annex-B access unit. The stream starts with a keyframe that includes SPS/PPS.
-4. Viewer → Input. Pointer and touch positions are normalized to 0..65535. Keys are Linux evdev codes. The rest are text, wheel, relative motion and global actions.
+4. Viewer → Input. Pointer and touch positions are normalized to 0..65535. Keys are Linux evdev codes. The rest are text, wheel (1/120 detents; positive dy scrolls up and positive dx right, as in evdev), relative motion and global actions.
 5. Viewer → Feedback about twice a second (bytes received, decode latency). It may also ask for a Keyframe, and Ping/Pong measures RTT.
 
 Latency and data:
@@ -28,6 +28,7 @@ Latency and data:
 
 | Backend | Capture | Input | Consent |
 | --- | --- | --- | --- |
+| `linux-kms-v1` (priority 110) | A root helper (`bridge-agent desktop-kms-helper`, started with `sudo -n` or directly when the agent is root) reads the scanout framebuffer through DRM (GETFB2 needs CAP_SYS_ADMIN) and passes dma-buf descriptors over a private `unixpacket` socket (peer UID 0 checked, path removed once connected). The agent imports them with GStreamer GL (surfaceless EGL; Mesa reads compressed modifiers such as Intel Gen12 RC CCS-CC that VA cannot), scales and converts to NV12 on the GPU, then encodes with VA-API. Frames only when the compositor flips a new framebuffer, plus a 1 s keepalive; one frame in flight (credit-based) | uinput absolute pointer and keyboard in the helper, created on first input and removed at session end. Touch drives the pointer | None. Needs passwordless sudo or a root agent; `DEVICEBRIDGE_DESKTOP_NO_ROOT=1` turns it off. The hardware cursor plane is not captured, so `Hello.local_cursor` asks viewers to draw the pointer |
 | `wayland-portal-v1` | xdg-desktop-portal ScreenCast → PipeWire → GStreamer (`vapostproc` + `vah264lpenc`/`vah264enc`, else x264/OpenH264), loaded at runtime with purego | RemoteDesktop portal (pointer, keys, touch; ASCII text through US key codes) | Desktop dialog once; restore token kept in `<state>/remote-desktop/portal-restore-token` |
 | `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the DeviceBridge remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
 | `test-pattern-v1` | GStreamer `videotestsrc`, on request only (`DEVICEBRIDGE_DESKTOP_BACKEND` or a request header) | none | none |
@@ -52,8 +53,17 @@ Requested resolution on phone hosts means the short side ("720p" is 720 px wide 
 - Input mapping fix: injectors used the encoded size instead of the screen size, so taps on any scaled stream landed in the wrong place (the "first tap did nothing" of the earlier run). After the fix, the first tap of a scaled landscape session opened the Wiki, and a tap after turning to portrait hit the back arrow.
 - InputServer: as the shell user (the Shizuku identity), touch taps worked; as root (`su`), Back keys and typed text in a native field worked. Typed text into a Flutter field fails on Waydroid for stock `input text` too, because Flutter never takes IME focus there.
 
+## Evidence (2026-12-01, this laptop: Intel Alder Lake, COSMIC, 1920×1080 AB30 with modifier 0x0100000000000008)
+
+- Root capture: session open in 304 ms and the first keyframe at 487 ms, 1280×720 from `vah264lpenc`. About 13 fps while the terminal was updating, and about 80 kbps after the first keyframe. CPU use was about 1% for the helper and negligible for the agent. A decoded keyframe was checked by statistics only (luma spread 22.7), not viewed.
+- End to end over mTLS on loopback, `bridge-cli desktop view --frames 60`: the agent chose `linux-kms-v1` by itself; 60 frames, 404 KB including the keyframe. Helper, socket directory and input devices were gone afterwards.
+- Direct VA import of the compressed 10-bit scanout is refused (not negotiated), which is why GL imports it. `ffmpeg -f kmsgrab` rejects the AB30 format.
+- Input: `bridge-agent desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Live pointer and keyboard injection were not exercised, so the user's desktop was not disturbed. Absolute pointer mapping on multi-monitor layouts is unverified.
+- Wheel direction fix: db-rd/1 wheel values follow evdev (positive dy scrolls up), and the portal path now negates them for Wayland axes. It was inverted before.
+
 ## Open gates
 
 - Real Wayland portal capture on a COSMIC session: the first approval dialog, live input and restore-token reuse.
+- Root capture: live uinput pointer and keyboard on the real desktop, multiple monitors (the largest active plane is captured), and screen mode changes (the session ends and asks to reconnect).
 - Physical phones: hardware encoder low-latency keys, the full Root/Shizuku path from the app's own `su`/Shizuku launch, rotation on real hardware and battery use.
 - Clipboard sync, audio, multiple monitors and HEVC/AV1 negotiation are not implemented.

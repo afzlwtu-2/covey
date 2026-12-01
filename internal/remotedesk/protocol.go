@@ -53,8 +53,9 @@ type Hello struct {
 	// Host only.
 	ScreenWidth  int      `json:"screen_width,omitempty"`
 	ScreenHeight int      `json:"screen_height,omitempty"`
-	Control      bool     `json:"control,omitempty"` // viewer may send input
-	Inputs       []string `json:"inputs,omitempty"`  // pointer, keyboard, touch, actions, text
+	Control      bool     `json:"control,omitempty"`      // viewer may send input
+	Inputs       []string `json:"inputs,omitempty"`       // pointer, keyboard, touch, actions, text
+	LocalCursor  bool     `json:"local_cursor,omitempty"` // the video has no pointer; draw one
 	Message      string   `json:"message,omitempty"`
 }
 

@@ -30,3 +30,9 @@ Implementation references checked: [Go os.Root](https://pkg.go.dev/os#Root), [Go
 - **What an accept replaces.** For share, Sync, Termux and SSH, an accept replaces the per-device toggle. Files still need a folder grant, so the ACL limits which granted folders a device may use rather than exporting new ones. Remote or cellular bulk Sync keeps its separate per-device approval.
 - **Verified Tailscale trust.** A device whose Tailscale `tag:trusted` was verified at pairing gets full access unless a rule matches it, while the policy keeps `tag:trusted` in its Tailscale pairing tags.
 - **Integrity.** Unnamed rules are numbered uniquely, rules naming an undefined group are rejected, a group used by a rule cannot be deleted, and revoking or removing a device deletes its tags, trust, toggles and desktop level.
+
+## Root screen capture helper (Linux)
+
+- `linux-kms-v1` runs only when the agent can already become root without a password (`sudo -n true` succeeds) or runs as root, so it adds no new privilege. It is turned off with `DEVICEBRIDGE_DESKTOP_NO_ROOT=1`.
+- The helper is always the `bridge-agent` binary (the running one, a sibling, or `DEVICEBRIDGE_KMS_HELPER`) with the fixed `desktop-kms-helper` subcommand. It handles one session and exits when the agent's socket closes.
+- The agent listens on a `unixpacket` socket in a fresh 0700 directory under `XDG_RUNTIME_DIR`. It accepts one peer, requires peer UID 0 (SO_PEERCRED), and removes the socket path once connected. The helper sends only framebuffer descriptors and metadata. It accepts only frame credits, a frame rate, and db-rd/1 input already authorized by the session's `desktop:control` check.

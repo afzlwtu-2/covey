@@ -8,6 +8,7 @@ import (
 	"devicebridge/internal/linkctl"
 	"devicebridge/internal/platform"
 	"devicebridge/internal/publicshare"
+	"devicebridge/internal/remotedesk"
 	"devicebridge/internal/server"
 	"devicebridge/internal/storage"
 	"devicebridge/internal/synccontrol"
@@ -514,6 +515,15 @@ func run() error {
 	return newSrv().Serve(ctx, ln)
 }
 func main() {
+	// Privileged helpers (started by the agent itself through sudo) run
+	// before flag parsing and never start the agent.
+	if handled, err := remotedesk.HelperMain(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
