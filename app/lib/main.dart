@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
+import 'features/covey_mark.dart';
 import 'features/network_rules.dart';
 import 'features/registry.dart';
 import 'features/remote_files.dart';
@@ -55,15 +56,15 @@ void main() {
   };
   binding.deferFirstFrame();
   runApp(
-    DeviceBridgeApp(
+    CoveyApp(
       core: LocalCore(),
       onAppearanceReady: binding.allowFirstFrame,
     ),
   );
 }
 
-class DeviceBridgeApp extends StatefulWidget {
-  const DeviceBridgeApp({
+class CoveyApp extends StatefulWidget {
+  const CoveyApp({
     super.key,
     required this.core,
     this.onAppearanceReady,
@@ -71,10 +72,10 @@ class DeviceBridgeApp extends StatefulWidget {
   final CoreBridge core;
   final VoidCallback? onAppearanceReady;
   @override
-  State<DeviceBridgeApp> createState() => _DeviceBridgeAppState();
+  State<CoveyApp> createState() => _CoveyAppState();
 }
 
-class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
+class _CoveyAppState extends State<CoveyApp> {
   String appearance = 'matte';
   List<MatteArtItem> matteItems = defaultMatteItems();
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
@@ -95,6 +96,7 @@ class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
       try {
         final saved = await core.run(['theme']) as Map;
         appearance = saved['theme'] as String? ?? 'matte';
+        unawaited(LauncherIcon.apply(appearance));
       } catch (e) {
         DebugTrace.logCore('Appearance', 'Saved theme unavailable: $e');
       }
@@ -831,7 +833,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               )
             : Row(
                 children: [
-                  const Icon(Icons.hub_outlined),
+                  CoveyMark(appearance: widget.appearance),
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
@@ -948,6 +950,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                       return;
                     }
                     widget.onAppearance(value);
+                    unawaited(LauncherIcon.apply(value));
                     unawaited(() async {
                       try {
                         await widget.core.run(['theme', value]);

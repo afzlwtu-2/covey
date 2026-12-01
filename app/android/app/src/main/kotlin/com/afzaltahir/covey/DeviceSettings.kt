@@ -161,6 +161,7 @@ class DeviceSettings(
             "tsnet_exit_node_id" to (prefs.getString("tsnet_exit_node_id", "") ?: ""),
             "agent_enabled" to prefs.getBoolean("agent_enabled", true),
             BackgroundService.PREF to prefs.getBoolean(BackgroundService.PREF, true),
+            LauncherIcon.PREF to prefs.getBoolean(LauncherIcon.PREF, false),
             "battery_unrestricted" to BackgroundService.ignoringBatteryOptimizations(context),
             "tsnet_ssh_enabled" to prefs.getBoolean("tsnet_ssh_enabled", true),
             "tsnet_openssh_enabled" to prefs.getBoolean("tsnet_openssh_enabled", false),
@@ -208,6 +209,7 @@ class DeviceSettings(
                 "tsnet_socks5_enabled",
                 "agent_enabled",
                 BackgroundService.PREF,
+                LauncherIcon.PREF,
                 "tsnet_ssh_enabled",
                 "tsnet_openssh_enabled" -> value is Boolean
                 else -> false

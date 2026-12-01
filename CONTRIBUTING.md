@@ -1,6 +1,6 @@
-# Contributing to DeviceBridge
+# Contributing to Covey
 
-Thank you for contributing to DeviceBridge! Pull requests, bug reports, security findings, and documentation improvements are welcome.
+Thank you for contributing to Covey! Pull requests, bug reports, security findings, and documentation improvements are welcome.
 
 ## Development Setup
 
@@ -32,3 +32,7 @@ Thank you for contributing to DeviceBridge! Pull requests, bug reports, security
    - The problem solved or feature added
    - Checks/tests run (unit, race, widget, or device tests)
    - Screenshots if your PR changes UI
+
+## App icon aliases
+
+Android launcher entries are activity aliases (`LauncherMatte` and theme variants). `flutter run` starts the first one; if "App icon follows the theme" disabled it on your test device, start the app with `adb shell am start -n com.afzaltahir.covey/.MainActivity` or turn the setting off.

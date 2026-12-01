@@ -893,7 +893,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Recommended order',
-                        '1. Back up Covey data and Termux Home in the old app. 2. Uninstall it, then restart the phone '
+                        'From the old DeviceBridge app (dev.devicebridge.devicebridge, which has no data backup): install '
+                            'Covey next to it, enable Root, and use Settings → Move data from DeviceBridge; Covey runs its own '
+                            'core as the old app to back up and restore everything, then uninstall the old app. Without Root '
+                            'the old data stays private: pair again. Between Covey installs: '
+                            '1. Back up Covey data and Termux Home. 2. Uninstall, then restart the phone '
                             '(on some phones the old agent keeps running and holds port 8731 until a restart; with Root, '
                             'Covey stops it itself). 3. Install the new app and open it once. 4. Restore Covey data '
                             '(Covey restarts). 5. Restore Termux Home from Termux settings.',

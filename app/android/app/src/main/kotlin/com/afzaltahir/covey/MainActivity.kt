@@ -722,6 +722,13 @@ class MainActivity : FlutterActivity() {
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** Home or Recents, not pickers or permission screens: safe to swap the icon. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val context = applicationContext
+        worker.execute { runCatching { LauncherIcon.commit(context) } }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         applyAwakeSetting()
@@ -1036,6 +1043,20 @@ class MainActivity : FlutterActivity() {
                 "appBackupCreate" -> appBackup.create(
                     call.argument<String>("passphrase"), call.argument<Boolean>("received") == true, result,
                 )
+                "applyLauncherIcon" -> {
+                    val variant = call.argument<String>("variant")
+                    worker.execute {
+                        val ok = runCatching { LauncherIcon.apply(applicationContext, variant) }.isSuccess
+                        runOnUiThread { result.success(ok) }
+                    }
+                }
+                "appBackupImportLegacy" -> appBackup.importLegacy(call.argument<Boolean>("termux") == true, result)
+                "legacyAppPresent" -> worker.execute {
+                    val present = runCatching {
+                        packageManager.getPackageInfo(AppBackup.LEGACY_PACKAGE, 0); true
+                    }.getOrDefault(false)
+                    runOnUiThread { result.success(present) }
+                }
                 "appBackupRestore" -> appBackup.restore(
                     call.argument<String>("passphrase"), call.argument<Boolean>("allow_other_device") == true,
                     call.argument<Boolean>("reuse") == true, result,

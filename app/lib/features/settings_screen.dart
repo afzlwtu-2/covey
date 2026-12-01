@@ -631,6 +631,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     onTap: () => backUpAppData(context, widget.core),
                   ),
+                  FutureBuilder<bool>(
+                    future: legacyAppPresent(),
+                    builder: (context, snap) => snap.data != true
+                        ? const SizedBox.shrink()
+                        : ListTile(
+                            key: const ValueKey('legacy-import'),
+                            leading: const Icon(Icons.move_down),
+                            title: const Text('Move data from DeviceBridge'),
+                            subtitle: const Text(
+                              'The old app is installed. Root: bring its identity, pairings and data into Covey',
+                            ),
+                            onTap: () => moveFromOldApp(context),
+                          ),
+                  ),
                   ListTile(
                     key: const ValueKey('app-data-restore'),
                     leading: const Icon(Icons.settings_backup_restore),
@@ -804,6 +818,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                         'keep_awake',
                         'Keep screen awake',
                         'Only while Covey is in the foreground.',
+                      ),
+                      const Divider(height: 1),
+                      toggle(
+                        'theme_icon',
+                        'App icon follows the theme',
+                        'Matte, light, dark, green or red Covey icon. It changes when you leave Covey. Some launchers remove the home-screen shortcut then; add it again from the app list.',
                       ),
                       const Divider(height: 1),
                       toggle(

@@ -341,3 +341,90 @@ class _RestoreDialogState extends State<_RestoreDialog> {
     ],
   );
 }
+
+/// Whether the old DeviceBridge app (dev.devicebridge.devicebridge) is
+/// installed on this Android device.
+Future<bool> legacyAppPresent() async {
+  if (!Platform.isAndroid) return false;
+  try {
+    return await LocalCore.channel.invokeMethod<bool>('legacyAppPresent') ??
+        false;
+  } on PlatformException {
+    return false;
+  }
+}
+
+/// Root: moves identity, pairings, settings, vaults, network state and
+/// optionally Termux Home from the old DeviceBridge app into Covey.
+Future<void> moveFromOldApp(BuildContext context) async {
+  var termux = true;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        key: const ValueKey('legacy-import-dialog'),
+        title: const Text('Move data from DeviceBridge'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Covey copies the old app’s identity, pairings, access rules, '
+                'SSH logins, settings, vaults, shares and network state, so '
+                'paired devices keep working. The old app is stopped first. '
+                'Needs Root, because Android keeps each app’s data private. '
+                'Covey’s current data is kept in a .pre-restore folder, and '
+                'Covey restarts when done. Then uninstall the old app.',
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: termux,
+                onChanged: (v) => setState(() => termux = v == true),
+                title: const Text('Also move Termux Home'),
+                subtitle: const Text(
+                  'Home folder files; reinstall Termux packages afterwards.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('legacy-import-start'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Move data'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.showSnackBar(
+    const SnackBar(content: Text('Moving data from DeviceBridge…')),
+  );
+  try {
+    final result = await LocalCore.channel.invokeMapMethod<String, dynamic>(
+      'appBackupImportLegacy',
+      {'termux': termux},
+    );
+    if (result == null) return;
+    messenger?.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(
+          'Moved${result['termux_moved'] == true ? ', including Termux Home' : ''}. '
+          'Covey restarts now. Uninstall the old DeviceBridge app afterwards.',
+        ),
+      ),
+    );
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text(_message(e))));
+  }
+}
