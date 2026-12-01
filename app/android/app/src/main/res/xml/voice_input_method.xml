@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Covey Voice: Urdu (as Roman Urdu) or English speech typed into any app. -->
-<input-method xmlns:android="http://schemas.android.com/apk/res/android">
-    <subtype
-        android:label="@string/voice_keyboard_subtype"
-        android:imeSubtypeLocale="ur_PK"
-        android:imeSubtypeMode="voice"
-        android:isAuxiliary="false" />
-</input-method>

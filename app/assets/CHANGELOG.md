@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 1.0.17
+
+- Voice typing stays inside Covey: the separate Covey Voice system keyboard is removed. In Termux, swipe up on Enter to open the voice box (Urdu → Roman Urdu included), as in termux-launcher. If you had switched to Covey Voice, Android returns to your usual keyboard.
+
 ## 1.0.16
 
 - Move data from DeviceBridge: with the old app still installed and Root enabled, Settings → Move data from DeviceBridge brings its identity, pairings, access rules, SSH logins, settings, vaults, network state and (optionally) Termux Home into Covey, so paired devices keep working. Then uninstall the old app. Without Root, Android keeps the old app's data private: pair the devices again instead.

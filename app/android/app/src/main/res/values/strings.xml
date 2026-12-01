@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="voice_keyboard_name">Covey Voice</string>
-    <string name="voice_keyboard_subtype">Urdu → Roman Urdu</string>
     <string name="desktop_accessibility_label">Covey remote control</string>
     <string name="desktop_accessibility_description">Lets devices you paired with Covey and allowed to control this phone tap, swipe, press Back, Home and Recents, and type into the focused field during a remote desktop session. It only reads the focused text field (to add typed text), ignores everything else on screen and sends nothing elsewhere. Root or Shizuku control works without it.</string>
 </resources>

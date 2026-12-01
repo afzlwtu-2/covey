@@ -95,7 +95,7 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 ### Remote desktop, terminal and voice
 - Remote desktop for Linux (Wayland portal or root KMS capture, VA-API) and Android (MediaProjection) with touch, trackpad or view-only control, adaptive bitrate, Opus sound, shared clipboard and the real host cursor.
-- Built-in terminal with app-private Termux, tmux workspaces that survive the app, three SSH entry points (Agent SSH over mTLS, Tailscale SSH, LAN OpenSSH), voice typing and the **Covey Voice** keyboard (Urdu speech → Roman Urdu).
+- Built-in terminal with app-private Termux, tmux workspaces that survive the app, three SSH entry points (Agent SSH over mTLS, Tailscale SSH, LAN OpenSSH), and voice typing by swiping up on Enter (on-device speech, Urdu speech → Roman Urdu).
 
 ### Backup and moving
 - **Back up Covey data:** one encrypted file (scrypt + AES-256-GCM, XXH64-checked) with identity, pairings, settings, vaults and network state. Restore verifies everything first, keeps the replaced data aside and restarts Covey, so a reinstall keeps every pairing.

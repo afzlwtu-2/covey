@@ -119,14 +119,6 @@ class MainActivity : FlutterActivity() {
     }
     private val pdfDocuments by lazy { PdfDocuments(this) }
 
-    private fun voiceKeyboardStatus(): Map<String, Boolean> {
-        val id = "$packageName/.VoiceInputService"
-        val full = "$packageName/${VoiceInputService::class.java.name}"
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_INPUT_METHODS).orEmpty()
-            .split(':').any { it == id || it == full }
-        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-        return mapOf("enabled" to enabled, "selected" to (current == id || current == full))
-    }
     private val speechTyping by lazy { SpeechTyping(this) }
     private var desktopViewer: DesktopViewer? = null
     @Volatile private var desktopEvents: EventChannel.EventSink? = null
@@ -921,7 +913,6 @@ class MainActivity : FlutterActivity() {
                 "speechStart" -> result.success(speechTyping.start(
                     call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
                     call.argument<String>("engine") ?: "system", call.argument<Boolean>("roman_urdu") == true))
-                "voiceKeyboardStatus" -> result.success(voiceKeyboardStatus())
                 "desktopStart" -> {
                     val args = call.argument<List<String>>("args").orEmpty()
                     val viewer = desktopViewer
@@ -971,19 +962,6 @@ class MainActivity : FlutterActivity() {
                 }
                 "desktopStop" -> {
                     desktopViewer?.stop(call.argument<Number>("id")?.toLong() ?: -1)
-                    result.success(true)
-                }
-                "voiceKeyboardEnable" -> worker.execute {
-                    val enabled = permissionManager.runPrivileged("ime enable $packageName/.VoiceInputService")
-                    runOnUiThread {
-                        if (!voiceKeyboardStatus().getValue("enabled")) {
-                            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                        }
-                        result.success(voiceKeyboardStatus() + ("privileged" to enabled))
-                    }
-                }
-                "voiceKeyboardPick" -> {
-                    (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showInputMethodPicker()
                     result.success(true)
                 }
                 "speechModel" -> result.success(speechTyping.model(call.argument<String>("action") ?: "status"))

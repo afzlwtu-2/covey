@@ -888,7 +888,7 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Paths inside the old app folder (for example /data/user/0/dev.devicebridge.devicebridge) are '
                             'rewritten to the new one in settings, the database, and Termux Home text files and links. '
                             'A backup from another device asks first: restoring it gives this device that identity, so '
-                            'retire the old device. Root and Shizuku grants, the Voice keyboard, accessibility, battery '
+                            'retire the old device. Root and Shizuku grants, accessibility, battery '
                             'exemption and folder access granted through Android’s picker must be granted again.',
                       ),
                       (
@@ -1122,49 +1122,41 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
-                    title: 'Urdu speech → Roman Urdu, everywhere',
+                    title: 'Voice typing and Urdu → Roman Urdu',
                     badges: const [
                       ('Standard · Shizuku · Root', false),
                       ('Offline conversion', true),
                     ],
                     summary:
-                        'Speak Urdu and get Roman Urdu text ("aap kaise hain?"). In Terminal choose Voice '
-                        'typing language → Urdu → Roman Urdu. In any other app switch to the Covey '
-                        'Voice keyboard (Settings → Covey Voice keyboard → Enable, then Switch).',
+                        'In Termux, swipe up on Enter (as in termux-launcher) to open the voice box. Speak, check '
+                        'the text, then Insert or Insert & Run. For Urdu, choose Voice typing language → Urdu → '
+                        'Roman Urdu to get text like "aap kaise hain?". Covey installs no system keyboard: voice '
+                        'stays inside the app.',
                     rows: const [
                       (
-                        'How it works',
-                        'The Android speech service recognizes Urdu (Parakeet has no Urdu), then Covey '
-                            'converts the Urdu script on the phone: about 270 common words and phrases use their '
-                            'usual chat spellings, other words are spelled phonetically, and English words, '
-                            'commands and digits pass through. Nothing is capitalised, so dictated commands stay '
-                            'lowercase. Rare words can come out differently than you would spell them.',
-                      ),
-                      (
-                        'Voice keyboard',
-                        'Listens as soon as it opens and types each phrase with a trailing space. Buttons: '
-                            'Urdu → Roman / English mode, Speak or Done, ⌫, ↵ (runs the field action or a new '
-                            'line) and ⌨ Keyboard to return to your usual keyboard. It runs in its own small '
-                            'process and only listens while it is on screen.',
+                        'Engines',
+                        'The Android speech service (on-device when available) or the Parakeet TDT 0.6B v3 model '
+                            'downloaded in the app. Urdu uses the Android service (Parakeet has no Urdu), then Covey '
+                            'converts the Urdu script on the phone: about 270 common words and phrases use their usual '
+                            'chat spellings, other words are spelled phonetically, and English words, commands and '
+                            'digits pass through. Nothing is capitalised, so dictated commands stay lowercase.',
                       ),
                       (
                         'Needs',
-                        'The microphone permission and a speech service with Urdu, such as Speech Services by '
-                            'Google. For offline Urdu, download Urdu under Android Settings → Speech or Languages; '
-                            'otherwise recognition needs a connection.',
+                        'The microphone permission and, for Urdu, a speech service with Urdu such as Speech '
+                            'Services by Google. For offline Urdu, download Urdu under Android Settings → Speech or '
+                            'Languages.',
                       ),
                       (
                         'Tiers',
-                        'Standard: Enable opens Android\'s keyboard list, where you turn on Covey Voice once '
-                            'and accept Android\'s keyboard warning. Shizuku and Root: Enable runs ime enable '
-                            'directly with no settings screen. Switching keyboards always uses Android\'s picker, and '
-                            'recognition speed, accuracy and battery use are the same in every tier.',
+                        'Standard, Shizuku and Root work the same way with the same speed, accuracy and battery use; '
+                            'recognition needs no privilege.',
                       ),
                       (
                         'Device keyboard in Termux',
-                        'Settings → Use device keyboard in Termux (also in Termux & Keyboard Settings) types with '
-                            'Gboard, SwiftKey or Covey Voice instead of the built-in keyboard; mic and keyboard '
-                            'buttons stay on screen. Built-in gestures such as Enter ↑ need the built-in keyboard.',
+                        'Settings → Use device keyboard in Termux types with your phone keyboard instead of the '
+                            'built-in one; a mic button then opens the same voice box, because Enter ↑ needs the '
+                            'built-in keyboard.',
                       ),
                     ],
                   ),
