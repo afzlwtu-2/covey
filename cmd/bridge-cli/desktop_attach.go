@@ -227,6 +227,8 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 			_ = out.Write(remotedesk.MsgConfig, p)
 		case remotedesk.MsgClip:
 			_ = out.Write(remotedesk.MsgClip, p)
+		case remotedesk.MsgCursor:
+			_ = out.Write(remotedesk.MsgCursor, p)
 		case remotedesk.MsgBye:
 			_ = out.Write(remotedesk.MsgBye, p)
 			var bye remotedesk.Bye

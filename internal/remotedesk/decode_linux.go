@@ -265,5 +265,8 @@ func (r *ShmRenderer) release() {
 	if r.mem != nil {
 		_ = syscall.Munmap(r.mem)
 	}
+	// The viewer keeps its own mapping; removing the name here also cleans
+	// up when the app died without closing the session.
+	_ = os.Remove(r.file.Name())
 	_ = r.file.Close()
 }

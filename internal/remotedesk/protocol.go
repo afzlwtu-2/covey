@@ -41,6 +41,7 @@ const (
 	MsgPing     byte = 8  // 8-byte token
 	MsgPong     byte = 9  // echoes the ping token
 	MsgBye      byte = 10 // JSON Bye, either side, then close
+	MsgCursor   byte = 11 // JSON Cursor, host → viewer (pointer drawn by the viewer)
 )
 
 // Hello describes one side's capabilities.
@@ -81,6 +82,21 @@ type Feedback struct {
 	LastPTS       int64 `json:"last_pts"`
 	DecodeMs      int   `json:"decode_ms"` // viewer decode+render queue latency
 	Dropped       int64 `json:"dropped"`
+}
+
+// Cursor reports the host pointer for viewers to draw, like a hardware
+// cursor: the video carries no pointer and moving it costs a few bytes.
+// X and Y place the image's top-left corner in screen pixels, so no
+// hotspot is needed. PNG is sent only when the shape changes; Serial
+// names the current shape.
+type Cursor struct {
+	Visible bool   `json:"visible"`
+	X       int32  `json:"x"`
+	Y       int32  `json:"y"`
+	ScreenW int    `json:"sw"`
+	ScreenH int    `json:"sh"`
+	Serial  uint32 `json:"serial"`
+	PNG     []byte `json:"png,omitempty"`
 }
 
 // Bye ends a session with a reason shown to the user.

@@ -81,9 +81,14 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 	}
 	// One session at a time: each one may raise an approval dialog on the
 	// host, and two encoders would compete for the GPU and the uplink.
-	if !desktopBusy.CompareAndSwap(false, true) {
-		fail(w, http.StatusConflict, "desktop_busy")
-		return
+	// A viewer that reconnects right away may arrive while the previous
+	// session is still releasing its encoder: wait briefly for it.
+	for wait := 0; !desktopBusy.CompareAndSwap(false, true); wait++ {
+		if wait >= 40 || r.Context().Err() != nil {
+			fail(w, http.StatusConflict, "desktop_busy")
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	defer desktopBusy.Store(false)
 	conn, rw, err := http.NewResponseController(w).Hijack()

@@ -160,8 +160,21 @@ func (s *clipSource) Close() error {
 
 // withDesktopClipboard shares the Wayland clipboard when available.
 func withDesktopClipboard(src Source) Source {
-	if c := startWlClipboard(); c != nil {
-		return &clipSource{Source: src, clip: c}
+	c := startWlClipboard()
+	if c == nil {
+		return src
 	}
-	return src
+	cs := &clipSource{Source: src, clip: c}
+	if cur, ok := src.(CursorSource); ok {
+		return &clipCursorSource{clipSource: cs, cur: cur}
+	}
+	return cs
 }
+
+// clipCursorSource keeps a wrapped source's cursor updates visible.
+type clipCursorSource struct {
+	*clipSource
+	cur CursorSource
+}
+
+func (s *clipCursorSource) CursorUpdates() <-chan Cursor { return s.cur.CursorUpdates() }

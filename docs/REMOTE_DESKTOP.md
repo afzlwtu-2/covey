@@ -35,6 +35,13 @@ Latency and data:
 
 Requested resolution on phone hosts means the short side ("720p" is 720 px wide on a portrait phone), so the stream keeps the same detail in both orientations. When the phone turns, the host restarts the encoder at the new orientation and resizes the virtual display. The first new frame is a keyframe carrying the new size, and viewers resize from it. Input always maps to real screen pixels.
 
+## Cursor
+
+Hosts whose video has no pointer (`Hello.local_cursor`) can send `MsgCursor` (JSON): visibility, the image's top-left corner in screen pixels, the screen size, and a PNG only when the shape changes (`serial` names it). Like a hardware cursor, it costs a few bytes per move, needs no video bits, and stays sharp at any stream resolution. Viewers draw the image scaled to the picture, and fall back to a plain arrow at their own pointer until a shape arrives. View-only viewers receive it too.
+
+- `linux-kms-v1`: the helper reads the cursor plane (atomic `CRTC_X`/`CRTC_Y`, so the hotspot is already applied) each tick, and reads the 64×64 linear ARGB image when the cursor framebuffer changes (sent only if the pixels differ).
+- `test-pattern-v1`: a synthetic arrow follows the viewer's pointer, for testing viewers without showing a real screen.
+
 ## Clipboard
 
 Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only in sessions with control, because clipboards often hold passwords. `Hello.clipboard` tells the viewer it is on. Each side remembers the last text exchanged, so nothing echoes back.
@@ -76,6 +83,13 @@ Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only i
 - Waydroid phone host: viewer text appeared in Android's clipboard preview. A clipboard change made on the phone while the app was in front reached another session; the session that set it got no echo.
 - Session tests: view-only sessions neither receive nor change the clipboard, and invalid UTF-8 is ignored.
 - Live root input on this laptop's COSMIC desktop (`TestUinputPointerLive`, as root): a 100 px move through the uinput absolute pointer moved the cursor plane exactly 100 px, and the pointer was moved back. No clicks or keys were sent.
+
+## Evidence (2026-12-01, cursor)
+
+- Root capture on this laptop: the first update carried a 64×64 arrow (637-byte PNG) at the plane position. Moving the pointer 100 px through the session's own input produced updates at +100 px and back. The first input of a session now lands, because the helper creates its input devices at start whenever control is possible; before that, the compositor dropped the first events.
+- Through the agent and `desktop attach`: Hello had `local_cursor`, and one cursor message with the PNG arrived.
+- Linux app (headless Xvfb, test pattern): the host cursor was drawn at the centre, and after the viewer moved its pointer to 25%/25%, the drawn cursor followed the host's update (61–64 fps, 262–273 kbps, 1 ms RTT).
+- Reconnecting right after closing no longer fails with `desktop_busy`; the host waits up to 2 s for the previous session to release. The CLI renderer now removes its shared-memory file on exit, so a killed app leaves nothing behind.
 
 ## Open gates
 

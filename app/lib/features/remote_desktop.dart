@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -220,6 +221,45 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
 
   /// Last pointer position sent, for hosts whose video has no pointer.
   final _pointer = ValueNotifier<Offset?>(null);
+
+  /// The host's own cursor (shape and position), when it reports one.
+  final _hostCursor = ValueNotifier<_HostCursor?>(null);
+  ui.Image? _cursorImage;
+  int _cursorSerial = 0;
+
+  Future<void> _onCursor(Map<String, dynamic> e) async {
+    final sw = (e['sw'] as num?)?.toDouble() ?? 0;
+    final sh = (e['sh'] as num?)?.toDouble() ?? 0;
+    if (sw <= 0 || sh <= 0) return;
+    final serial = (e['serial'] as num?)?.toInt() ?? 0;
+    final png = e['png'];
+    if (png is String && png.isNotEmpty && serial != _cursorSerial) {
+      try {
+        final codec = await ui.instantiateImageCodec(base64Decode(png));
+        final frame = await codec.getNextFrame();
+        if (!mounted) {
+          frame.image.dispose();
+          return;
+        }
+        _cursorImage?.dispose();
+        _cursorImage = frame.image;
+        _cursorSerial = serial;
+      } catch (_) {
+        return;
+      }
+    }
+    final img = _cursorImage;
+    if (img == null) return;
+    _hostCursor.value = _HostCursor(
+      image: img,
+      visible: e['visible'] == true,
+      x: ((e['x'] as num?)?.toDouble() ?? 0) / sw,
+      y: ((e['y'] as num?)?.toDouble() ?? 0) / sh,
+      w: img.width / sw,
+      h: img.height / sh,
+    );
+  }
+
   final Map<int, _Touch> _touches = {};
   bool _dragging = false;
   Timer? _holdTimer;
@@ -308,6 +348,8 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
           if (w > 0 && h > 0) _video = Size(w, h);
         case 'status':
           _status = e;
+        case 'cursor':
+          unawaited(_onCursor(e));
         case 'clip':
           final text = '${e['text'] ?? ''}';
           if (text.isNotEmpty && text != _clipText) {
@@ -353,6 +395,8 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
     _text.dispose();
     _textFocus.dispose();
     _pointer.dispose();
+    _hostCursor.dispose();
+    _cursorImage?.dispose();
     _keyFocus.dispose();
     super.dispose();
   }
@@ -642,8 +686,12 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
                               fit: StackFit.expand,
                               children: [
                                 Texture(textureId: texture),
-                                if (_hello['local_cursor'] == true && _control)
-                                  _LocalPointer(pointer: _pointer, size: size),
+                                if (_hello['local_cursor'] == true)
+                                  _LocalPointer(
+                                    pointer: _control ? _pointer : null,
+                                    host: _hostCursor,
+                                    size: size,
+                                  ),
                               ],
                             ),
                     );
@@ -1037,6 +1085,8 @@ class _LinuxDesktopLink implements _DesktopLink {
         _events.add({'type': 'status', ...json()});
       case 7:
         _events.add({'type': 'clip', 'text': utf8.decode(payload)});
+      case 11:
+        _events.add({'type': 'cursor', ...json()});
       case 65:
         final f = json();
         final w = f['width'] as int? ?? 0, h = f['height'] as int? ?? 0;
@@ -1188,38 +1238,87 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
   }
 }
 
-/// Draws the remote pointer for hosts that capture the screen without it
-/// (Linux root capture reads the display before the cursor is added).
-class _LocalPointer extends StatelessWidget {
-  const _LocalPointer({required this.pointer, required this.size});
+class _HostCursor {
+  const _HostCursor({
+    required this.image,
+    required this.visible,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+  });
 
-  final ValueNotifier<Offset?> pointer;
+  final ui.Image image;
+  final bool visible;
+
+  /// Top-left corner and size, as fractions of the screen.
+  final double x, y, w, h;
+}
+
+/// Draws the pointer for hosts whose video has none (Linux root capture
+/// reads the display before the cursor is added). The host's real cursor
+/// shape and position are used when it sends them; otherwise an arrow
+/// follows the pointer this viewer sends.
+class _LocalPointer extends StatelessWidget {
+  const _LocalPointer({
+    required this.pointer,
+    required this.host,
+    required this.size,
+  });
+
+  final ValueNotifier<Offset?>? pointer;
+  final ValueNotifier<_HostCursor?> host;
   final Size size;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: ValueListenableBuilder<Offset?>(
-      valueListenable: pointer,
-      builder: (context, p, _) {
-        if (p == null) return const SizedBox.shrink();
-        return Stack(
-          children: [
-            Positioned(
-              left: p.dx * size.width - 3,
-              top: p.dy * size.height - 2,
-              // An upward arrow tilted like a desktop pointer.
-              child: Transform.rotate(
-                angle: -0.52,
-                alignment: Alignment.topLeft,
-                child: const Icon(
-                  Icons.navigation,
-                  size: 20,
-                  color: Colors.white,
-                  shadows: [Shadow(blurRadius: 2)],
+    child: ValueListenableBuilder<_HostCursor?>(
+      valueListenable: host,
+      builder: (context, c, _) {
+        if (c != null) {
+          if (!c.visible) return const SizedBox.shrink();
+          return Stack(
+            children: [
+              Positioned(
+                left: c.x * size.width,
+                top: c.y * size.height,
+                width: c.w * size.width,
+                height: c.h * size.height,
+                child: RawImage(
+                  image: c.image,
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
                 ),
               ),
-            ),
-          ],
+            ],
+          );
+        }
+        final local = pointer;
+        if (local == null) return const SizedBox.shrink();
+        return ValueListenableBuilder<Offset?>(
+          valueListenable: local,
+          builder: (context, p, _) {
+            if (p == null) return const SizedBox.shrink();
+            return Stack(
+              children: [
+                Positioned(
+                  left: p.dx * size.width - 3,
+                  top: p.dy * size.height - 2,
+                  // An upward arrow tilted like a desktop pointer.
+                  child: Transform.rotate(
+                    angle: -0.52,
+                    alignment: Alignment.topLeft,
+                    child: const Icon(
+                      Icons.navigation,
+                      size: 20,
+                      color: Colors.white,
+                      shadows: [Shadow(blurRadius: 2)],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     ),

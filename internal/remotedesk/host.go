@@ -48,6 +48,12 @@ type ClipboardSource interface {
 	SetClipboard(text string) error
 }
 
+// CursorSource is implemented by sources that report the host pointer
+// separately from the video.
+type CursorSource interface {
+	CursorUpdates() <-chan Cursor
+}
+
 // MaxClipboard bounds clipboard text in either direction.
 const MaxClipboard = 1 << 20
 
@@ -253,6 +259,9 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	if clip != nil {
 		go s.clipboard(ctx)
 	}
+	if cur, ok := src.(CursorSource); ok {
+		go s.cursor(ctx, cur.CursorUpdates())
+	}
 	go func() { errs <- s.pump(ctx) }()
 	go func() { errs <- s.send(ctx) }()
 	go func() { errs <- s.receive(ctx) }()
@@ -396,6 +405,24 @@ func (s *hostSession) receive(ctx context.Context) error {
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+	}
+}
+
+// cursor forwards pointer updates; they are small and never queued
+// behind video for long, so the pointer stays responsive.
+func (s *hostSession) cursor(ctx context.Context, updates <-chan Cursor) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case c, ok := <-updates:
+			if !ok {
+				return
+			}
+			if err := s.conn.WriteJSON(MsgCursor, c); err != nil {
+				return
+			}
 		}
 	}
 }

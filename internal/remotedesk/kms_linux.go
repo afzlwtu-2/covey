@@ -3,11 +3,14 @@
 package remotedesk
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/png"
 	"net"
 	"os"
 	"os/exec"
@@ -143,11 +146,12 @@ func openKMSCardForPlanes() (*kmsCard, error) {
 
 // kmsMsg travels between agent and helper; frames carry descriptors.
 type kmsMsg struct {
-	T     string    `json:"t"` // frame | err (helper); next | in | fps (agent)
-	Frame *kmsFrame `json:"frame,omitempty"`
-	Err   string    `json:"err,omitempty"`
-	In    []byte    `json:"in,omitempty"` // EncodeInput payload
-	FPS   int       `json:"fps,omitempty"`
+	T      string    `json:"t"` // frame | err (helper); next | in | fps (agent)
+	Frame  *kmsFrame `json:"frame,omitempty"`
+	Cursor *Cursor   `json:"cursor,omitempty"`
+	Err    string    `json:"err,omitempty"`
+	In     []byte    `json:"in,omitempty"` // EncodeInput payload
+	FPS    int       `json:"fps,omitempty"`
 }
 
 func sendKMS(c *net.UnixConn, m kmsMsg, fds []int) error {
@@ -208,6 +212,7 @@ func runKMSHelper(args []string) error {
 	fps := fs.Int("fps", 30, "maximum frame rate")
 	probe := fs.Bool("probe", false, "print the scanout and exit")
 	probeInput := fs.Bool("probe-input", false, "create the input devices, check them and exit")
+	withInput := fs.Bool("input", false, "create the input devices now (the session may control)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -246,6 +251,13 @@ func runKMSHelper(args []string) error {
 			input.Close()
 		}
 	}()
+	// A new input device takes the compositor a moment to pick up; create
+	// them before the first frame so the viewer's first click is not lost.
+	if *withInput {
+		if input, err = newUinputInput(); err != nil {
+			_ = sendKMS(conn, kmsMsg{T: "err", Err: "remote input: " + err.Error()}, nil)
+		}
+	}
 	inputs := make(chan []byte, 256)
 	go func() {
 		for {
@@ -287,6 +299,7 @@ func runKMSHelper(args []string) error {
 					_ = sendKMS(conn, kmsMsg{T: "err", Err: "remote input: " + err.Error()}, nil)
 					return
 				}
+				time.Sleep(500 * time.Millisecond) // let the compositor add it
 			}
 			_ = input.Inject(e)
 		}
@@ -298,6 +311,8 @@ func runKMSHelper(args []string) error {
 	var lastFB uint32
 	var lastSent time.Time
 	var crtc uint32
+	var screenW, screenH int
+	var cursor cursorTracker
 	for {
 		select {
 		case err := <-done:
@@ -308,6 +323,13 @@ func runKMSHelper(args []string) error {
 		case f := <-rate:
 			tick.Reset(time.Second / time.Duration(max(1, min(f, 60))))
 		case <-tick.C:
+		}
+		if crtc != 0 {
+			if m, changed := cursor.poll(card, crtc, screenW, screenH); changed {
+				if sendKMS(conn, m, nil) != nil {
+					return nil
+				}
+			}
 		}
 		select {
 		case <-credits:
@@ -320,7 +342,7 @@ func runKMSHelper(args []string) error {
 			credits <- struct{}{}
 			continue
 		}
-		crtc = plane.CrtcID
+		crtc, screenW, screenH = plane.CrtcID, int(plane.Width), int(plane.Height)
 		// Frames only when the compositor flipped, plus a 1 s keepalive.
 		if plane.FbID == lastFB && time.Since(lastSent) < time.Second {
 			credits <- struct{}{}
@@ -338,6 +360,62 @@ func runKMSHelper(args []string) error {
 		}
 		lastFB, lastSent = plane.FbID, time.Now()
 	}
+}
+
+// cursorTracker reports the hardware cursor when it moves, hides or
+// changes shape.
+type cursorTracker struct {
+	last    Cursor
+	known   bool
+	fb      uint32
+	imgHash uint64
+}
+
+func (t *cursorTracker) poll(card *kmsCard, crtc uint32, sw, sh int) (kmsMsg, bool) {
+	cur, visible := card.cursor(crtc)
+	next := Cursor{Visible: visible, X: cur.X, Y: cur.Y, ScreenW: sw, ScreenH: sh, Serial: t.last.Serial}
+	if !visible {
+		next.X, next.Y = t.last.X, t.last.Y
+	}
+	if visible && cur.FbID != t.fb {
+		t.fb = cur.FbID
+		if w, h, rgba, ok := card.cursorImage(cur.FbID); ok {
+			if hash := fnv64(rgba); hash != t.imgHash || !t.known {
+				t.imgHash = hash
+				if png, err := encodePNG(w, h, rgba); err == nil {
+					next.Serial++
+					next.PNG = png
+				}
+			}
+		}
+	}
+	changed := !t.known || next.PNG != nil || next.Visible != t.last.Visible ||
+		(next.Visible && (next.X != t.last.X || next.Y != t.last.Y)) ||
+		next.ScreenW != t.last.ScreenW || next.ScreenH != t.last.ScreenH
+	t.known = true
+	png := next.PNG
+	next.PNG = nil
+	t.last = next
+	next.PNG = png
+	return kmsMsg{T: "cursor", Cursor: &next}, changed
+}
+
+func fnv64(b []byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, v := range b {
+		h ^= uint64(v)
+		h *= 1099511628211
+	}
+	return h
+}
+
+func encodePNG(w, h int, rgba []byte) ([]byte, error) {
+	img := &image.NRGBA{Pix: rgba, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 type kmsBackend struct{}
@@ -362,6 +440,9 @@ func (kmsBackend) Open(ctx context.Context, cfg Config) (Source, error) {
 		return nil, err
 	}
 	helperArgs := []string{kmsHelperArg, "--socket", sock, "--fps", fmt.Sprint(cfg.FPS)}
+	if cfg.InputMode != "view" { // Sanitize already applied the access level
+		helperArgs = append(helperArgs, "--input")
+	}
 	var cmd *exec.Cmd
 	if os.Geteuid() == 0 {
 		cmd = exec.Command(helper, helperArgs...)
@@ -439,7 +520,7 @@ func (kmsBackend) Open(ctx context.Context, cfg Config) (Source, error) {
 	}
 	d, _ := loadGstDmabuf()
 	src := g.api.binGetByName(g.pipe, "src")
-	s := &kmsSource{gstSource: g, conn: conn, src: src, dma: d,
+	s := &kmsSource{gstSource: g, conn: conn, src: src, dma: d, cursors: make(chan Cursor, 8),
 		mode: kmsFrame{Width: f.Width, Height: f.Height, Fourcc: f.Fourcc, Modifier: f.Modifier}}
 	g.inject = s.inject
 	g.onClose = func() {
@@ -460,11 +541,12 @@ func (kmsBackend) Open(ctx context.Context, cfg Config) (Source, error) {
 
 type kmsSource struct {
 	*gstSource
-	conn *net.UnixConn
-	src  unsafe.Pointer
-	dma  *gstDmabufAPI
-	mode kmsFrame // size and layout the pipeline was built for
-	wmu  sync.Mutex
+	conn    *net.UnixConn
+	src     unsafe.Pointer
+	dma     *gstDmabufAPI
+	mode    kmsFrame // size and layout the pipeline was built for
+	cursors chan Cursor
+	wmu     sync.Mutex
 }
 
 // feed pushes helper frames into the pipeline, one at a time.
@@ -483,6 +565,17 @@ func (s *kmsSource) feed() {
 			if !strings.HasPrefix(m.Err, "remote input:") {
 				s.stopPipeline()
 				return
+			}
+		case m.T == "cursor" && m.Cursor != nil:
+			closeFDs(fds)
+			select {
+			case s.cursors <- *m.Cursor:
+			default:
+				// The session is slow: keep the newest position but
+				// never lose a shape.
+				if m.Cursor.PNG != nil {
+					s.cursors <- *m.Cursor
+				}
 			}
 		case m.T == "frame" && m.Frame != nil:
 			f := *m.Frame
@@ -504,6 +597,8 @@ func (s *kmsSource) feed() {
 		}
 	}
 }
+
+func (s *kmsSource) CursorUpdates() <-chan Cursor { return s.cursors }
 
 // stopPipeline ends the stream so the session reports the error.
 func (s *kmsSource) stopPipeline() {
