@@ -106,9 +106,9 @@ func kek(passphrase string, salt []byte, cost, blockSize int) ([]byte, error) {
 	return scrypt.Key([]byte(passphrase), salt, cost, blockSize, 1, 32)
 }
 
-func sealMasterkey(keys *Keys, passphrase string) ([]byte, error) {
-	if len([]rune(passphrase)) < minPassphrase {
-		return nil, fmt.Errorf("use a passphrase of at least %d characters", minPassphrase)
+func sealMasterkey(keys *Keys, passphrase string, minimum int) ([]byte, error) {
+	if len([]rune(passphrase)) < minimum {
+		return nil, fmt.Errorf("use a passphrase of at least %d characters", minimum)
 	}
 	salt := make([]byte, 8)
 	if _, err := rand.Read(salt); err != nil {

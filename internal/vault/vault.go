@@ -38,7 +38,9 @@ type Entry struct {
 }
 
 // Create initializes an empty or missing folder as a new vault.
-func Create(dir, passphrase string) error {
+func Create(dir, passphrase string) error { return create(dir, passphrase, minPassphrase) }
+
+func create(dir, passphrase string, minimum int) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -59,7 +61,7 @@ func Create(dir, passphrase string) error {
 		return err
 	}
 	defer keys.Wipe()
-	masterkey, err := sealMasterkey(keys, passphrase)
+	masterkey, err := sealMasterkey(keys, passphrase, minimum)
 	if err != nil {
 		return err
 	}
@@ -135,12 +137,16 @@ func Unlock(dir, passphrase string) (*Keys, error) {
 
 // ChangePassphrase rewraps the same master keys; vault contents are untouched.
 func ChangePassphrase(dir, current, next string) error {
+	return changePassphrase(dir, current, next, minPassphrase, true)
+}
+
+func changePassphrase(dir, current, next string, minimum int, backup bool) error {
 	keys, err := Unlock(dir, current)
 	if err != nil {
 		return err
 	}
 	defer keys.Wipe()
-	masterkey, err := sealMasterkey(keys, next)
+	masterkey, err := sealMasterkey(keys, next, minimum)
 	if err != nil {
 		return err
 	}
@@ -149,10 +155,10 @@ func ChangePassphrase(dir, current, next string) error {
 		return err
 	}
 	defer root.Close()
-	backup := MasterkeyName + ".bkup"
-	_ = root.Remove(backup)
-	if old, err := root.ReadFile(MasterkeyName); err == nil {
-		_ = writeNew(root, backup, old)
+	backupName := MasterkeyName + ".bkup"
+	_ = root.Remove(backupName)
+	if old, err := root.ReadFile(MasterkeyName); err == nil && backup {
+		_ = writeNew(root, backupName, old)
 	}
 	tmp := ".devicebridge-masterkey-" + randomName()
 	if err := writeNew(root, tmp, masterkey); err != nil {

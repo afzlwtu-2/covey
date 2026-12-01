@@ -12,16 +12,34 @@ import 'media_viewer.dart';
 class VaultSession {
   static const idleLock = Duration(minutes: 10);
   static final Map<String, String> _keys = {};
+
+  /// Password vaults that are open but not written to disk yet, by session
+  /// ID. They hold the password until something is added to them.
+  static final Map<String, String> _pending = {};
+
+  /// A pending session ID maps to the real vault ID once it is written.
+  static final Map<String, String> _aliases = {};
+  static int _sessions = 0;
   static Timer? _timer;
   static final ValueNotifier<int> changes = ValueNotifier(0);
 
+  static String resolve(String id) {
+    for (var i = 0; i < 8 && _aliases.containsKey(id); i++) {
+      id = _aliases[id]!;
+    }
+    return id;
+  }
+
   static String? key(String id) {
-    final k = _keys[id];
+    final k = _keys[resolve(id)];
     if (k != null) touch();
     return k;
   }
 
-  static bool isUnlocked(String id) => _keys.containsKey(id);
+  static bool isPending(String id) => _pending.containsKey(resolve(id));
+
+  static bool isUnlocked(String id) =>
+      _keys.containsKey(resolve(id)) || isPending(id);
 
   static void store(String id, String key) {
     _keys[id] = key;
@@ -29,20 +47,52 @@ class VaultSession {
     changes.value++;
   }
 
+  /// Opens a password vault that is not on disk yet.
+  static String storePending(String password) {
+    final id = 'pending-${++_sessions}';
+    _pending[id] = password;
+    touch();
+    changes.value++;
+    return id;
+  }
+
+  static String? pendingPassword(String id) => _pending[resolve(id)];
+
+  static void replacePendingPassword(String id, String password) {
+    if (_pending.containsKey(resolve(id))) _pending[resolve(id)] = password;
+  }
+
+  /// Moves an open session to the vault's new ID: after a pending vault is
+  /// written, or after a password change renames its folder.
+  static void materialized(String previousId, String id, String key) {
+    _pending.remove(previousId);
+    _keys.remove(previousId);
+    if (previousId != id) _aliases[previousId] = id;
+    _keys[id] = key;
+    touch();
+  }
+
   static void touch() {
     _timer?.cancel();
-    if (_keys.isNotEmpty) _timer = Timer(idleLock, lockAll);
+    if (_keys.isNotEmpty || _pending.isNotEmpty) {
+      _timer = Timer(idleLock, lockAll);
+    }
   }
 
   static void lock(String id) {
-    _keys.remove(id);
-    MediaUrls.onVaultLock?.call(id);
-    if (_keys.isEmpty) _timer?.cancel();
+    final real = resolve(id);
+    _keys.remove(real);
+    _pending.remove(real);
+    _aliases.removeWhere((k, _) => resolve(k) == real);
+    MediaUrls.onVaultLock?.call(real);
+    if (_keys.isEmpty && _pending.isEmpty) _timer?.cancel();
     changes.value++;
   }
 
   static void lockAll() {
     _keys.clear();
+    _pending.clear();
+    _aliases.clear();
     MediaUrls.onVaultLock?.call(null);
     _timer?.cancel();
     changes.value++;
@@ -61,11 +111,48 @@ class VaultApi {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
 
-  /// Calls an operation that needs the unlocked key.
-  Future<dynamic> unlocked(String id, String op, Map<String, dynamic> body) {
+  /// Calls an operation that needs the unlocked key. A password vault that
+  /// is not on disk yet lists as empty and is written by its first change.
+  Future<dynamic> unlocked(
+    String id,
+    String op,
+    Map<String, dynamic> body,
+  ) async {
+    if (VaultSession.isPending(id)) {
+      switch (op) {
+        case 'ls':
+          return {'entries': const []};
+        case 'import' || 'mkdir':
+          await _materialize(id);
+        default:
+          throw StateError('That item no longer exists.');
+      }
+    }
     final key = VaultSession.key(id);
     if (key == null) throw StateError('The vault is locked.');
-    return call(op, {...body, 'id': id, 'key': key});
+    return call(op, {...body, 'id': VaultSession.resolve(id), 'key': key});
+  }
+
+  Future<void> _materialize(String pendingId) async {
+    final password = VaultSession.pendingPassword(pendingId);
+    if (password == null) throw StateError('The vault is locked.');
+    final result = await call('materialize', {'passphrase': password}) as Map;
+    VaultSession.materialized(
+      VaultSession.resolve(pendingId),
+      result['id'] as String,
+      result['key'] as String,
+    );
+  }
+
+  /// Opens the password vault for [password]: its contents when it exists,
+  /// otherwise an empty vault that is created when something is added.
+  /// Returns the session ID.
+  Future<String> openWithPassword(String password) async {
+    final result = await call('open', {'passphrase': password}) as Map;
+    final id = '${result['id'] ?? ''}';
+    if (id.isEmpty) return VaultSession.storePending(password);
+    VaultSession.store(id, result['key'] as String);
+    return id;
   }
 
   Future<List<Map<String, dynamic>>> ls(String id, String path) async {
@@ -118,10 +205,12 @@ class _PassphraseDialog extends StatefulWidget {
     this.confirm = false,
     this.current = false,
     this.intro,
+    this.minLength = 8,
   });
   final String title, action;
   final String? intro;
   final bool confirm, current;
+  final int minLength;
   final Future<void> Function(String passphrase, String current) onSubmit;
 
   @override
@@ -144,8 +233,8 @@ class _PassphraseDialogState extends State<_PassphraseDialog> {
   }
 
   Future<void> submit() async {
-    if (widget.confirm && pass.text.length < 8) {
-      setState(() => error = 'Use at least 8 characters.');
+    if (widget.confirm && pass.text.length < widget.minLength) {
+      setState(() => error = 'Use at least ${widget.minLength} characters.');
       return;
     }
     if (widget.confirm && pass.text != again.text) {
@@ -552,6 +641,81 @@ class _VaultsScreenState extends State<VaultsScreen> {
     }
   }
 
+  /// Any password opens a vault: the existing one for that password, or an
+  /// empty one that is saved only when something is added to it. The list
+  /// never shows password vaults, so their number stays hidden.
+  Future<void> openWithPassword() async {
+    String? session;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _PassphraseDialog(
+        title: 'Open vault',
+        action: 'Open',
+        intro: 'Enter a vault password.',
+        onSubmit: (password, _) async {
+          session = await api.openWithPassword(password);
+        },
+      ),
+    );
+    if (ok != true || session == null || !mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VaultBrowser(
+          core: widget.core,
+          vault: {'id': session, 'name': 'Vault', 'password': true},
+        ),
+      ),
+    );
+  }
+
+  Future<void> passwordVaultFolder() async {
+    String current = '';
+    try {
+      current = '${(await api.call('store', {}) as Map)['dir']}';
+    } catch (e) {
+      snack('$e');
+      return;
+    }
+    if (!mounted) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Password vault folder'),
+        content: Text(
+          'Password vaults are stored in:\n$current\n\n'
+          'The default app folder is private, but uninstalling the app or '
+          'clearing its data erases it. Changing the folder does not move '
+          'existing vaults; move their folders yourself.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'change'),
+            child: const Text('Choose folder…'),
+          ),
+        ],
+      ),
+    );
+    if (choice != 'change' || !mounted) return;
+    final picked = await LocalPathPicker.show(
+      context,
+      widget.core,
+      title: 'Store password vaults in',
+      pickFolder: true,
+    );
+    if (picked == null) return;
+    try {
+      await api.call('store', {'path': picked.first});
+      snack('Password vaults now use ${picked.first}');
+    } catch (e) {
+      snack('$e');
+    }
+  }
+
   Future<void> addExisting() async {
     final picked = await LocalPathPicker.show(
       context,
@@ -641,6 +805,15 @@ class _VaultsScreenState extends State<VaultsScreen> {
             icon: const Icon(Icons.create_new_folder_outlined),
             onPressed: addExisting,
           ),
+          PopupMenuButton<String>(
+            onSelected: (_) => passwordVaultFolder(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'store',
+                child: Text('Password vault folder…'),
+              ),
+            ],
+          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -658,6 +831,21 @@ class _VaultsScreenState extends State<VaultsScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
               children: [
+                Card(
+                  child: ListTile(
+                    key: const ValueKey('vault-open-password'),
+                    leading: const Icon(Icons.password),
+                    title: const Text('Open with password'),
+                    subtitle: const Text(
+                      'Every password opens its own vault. A new password '
+                      'opens an empty vault that is saved once you add files. '
+                      'Check the password before adding: a typo opens a '
+                      'different vault.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: openWithPassword,
+                  ),
+                ),
                 const Card(
                   child: ListTile(
                     leading: Icon(Icons.shield_outlined),
@@ -908,14 +1096,83 @@ class _VaultBrowserState extends State<VaultBrowser> {
     load();
   }
 
+  bool get passwordVault => widget.vault['password'] == true;
+
   @override
   void dispose() {
     VaultSession.changes.removeListener(_changed);
+    // A password vault stays open only while it is on screen.
+    if (passwordVault) VaultSession.lock(id);
     super.dispose();
   }
 
   void _changed() {
     if (!VaultSession.isUnlocked(id) && mounted) Navigator.pop(context);
+  }
+
+  Future<void> changePassword() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _PassphraseDialog(
+        title: 'Change password',
+        action: 'Change',
+        confirm: true,
+        minLength: 4,
+        current: true,
+        onSubmit: (next, current) async {
+          if (VaultSession.isPending(id)) {
+            if (current != VaultSession.pendingPassword(id)) {
+              throw StateError('The current password is wrong.');
+            }
+            VaultSession.replacePendingPassword(id, next);
+            return;
+          }
+          final result = await api.call('passphrase', {
+            'id': VaultSession.resolve(id),
+            'passphrase': current,
+            'new_passphrase': next,
+          }) as Map;
+          VaultSession.materialized(
+            VaultSession.resolve(id),
+            result['id'] as String,
+            VaultSession.key(id)!,
+          );
+        },
+      ),
+    );
+    if (ok == true && mounted) setState(() => notice = 'Password changed.');
+  }
+
+  Future<void> destroy() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this vault?'),
+        content: const Text(
+          'Everything in it is erased from this device. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('vault-destroy-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete vault'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      if (!VaultSession.isPending(id)) {
+        await api.unlocked(id, 'destroy', {});
+      }
+      VaultSession.lock(id);
+    } catch (e) {
+      if (mounted) setState(() => notice = '$e');
+    }
   }
 
   String child(String name) => path == '/' ? '/$name' : '$path/$name';
@@ -1086,7 +1343,7 @@ class _VaultBrowserState extends State<VaultBrowser> {
   Future<String> mediaUrl(String itemPath) {
     final key = VaultSession.key(id);
     if (key == null) return Future.error(StateError('The vault is locked.'));
-    return media.vault(id, key, itemPath);
+    return media.vault(VaultSession.resolve(id), key, itemPath);
   }
 
   void openEntry(Map<String, dynamic> e) {
@@ -1181,6 +1438,22 @@ class _VaultBrowserState extends State<VaultBrowser> {
               icon: const Icon(Icons.lock_outline),
               onPressed: () => VaultSession.lock(id),
             ),
+            if (passwordVault)
+              PopupMenuButton<String>(
+                key: const ValueKey('vault-password-menu'),
+                onSelected: (value) =>
+                    value == 'password' ? changePassword() : destroy(),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'password',
+                    child: Text('Change password'),
+                  ),
+                  PopupMenuItem(
+                    value: 'destroy',
+                    child: Text('Delete this vault'),
+                  ),
+                ],
+              ),
           ],
         ),
         floatingActionButton: selecting
@@ -1380,14 +1653,9 @@ Future<void> addToVault(
     return;
   }
   if (!context.mounted) return;
-  if (vaults.isEmpty) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Create a vault first (Files → Vaults).')),
-    );
-    return;
-  }
-  final vault = vaults.length == 1
-      ? vaults.first
+  const byPassword = {'id': '', 'name': 'Vault'};
+  var vault = vaults.isEmpty
+      ? byPassword
       : await showDialog<Map<String, dynamic>>(
           context: context,
           builder: (context) => SimpleDialog(
@@ -1398,11 +1666,33 @@ Future<void> addToVault(
                   onPressed: () => Navigator.pop(context, v),
                   child: Text('${v['name']}'),
                 ),
+              SimpleDialogOption(
+                key: const ValueKey('add-to-password-vault'),
+                onPressed: () => Navigator.pop(context, byPassword),
+                child: const Text('Vault by password…'),
+              ),
             ],
           ),
         );
   if (vault == null || !context.mounted) return;
-  if (!await unlockVault(context, core, vault)) return;
+  var session = '';
+  if (identical(vault, byPassword)) {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _PassphraseDialog(
+        title: 'Add to vault',
+        action: 'Add',
+        intro: 'Enter the vault password. A new password creates a vault.',
+        onSubmit: (password, _) async {
+          session = await api.openWithPassword(password);
+        },
+      ),
+    );
+    if (ok != true || session.isEmpty || !context.mounted) return;
+    vault = {'id': session, 'name': 'the vault'};
+  } else if (!await unlockVault(context, core, vault)) {
+    return;
+  }
   messenger.showSnackBar(
     SnackBar(content: Text('Encrypting into ${vault['name']}…')),
   );
@@ -1420,5 +1710,7 @@ Future<void> addToVault(
     );
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text('$e')));
+  } finally {
+    if (session.isNotEmpty) VaultSession.lock(session);
   }
 }

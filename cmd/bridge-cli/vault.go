@@ -20,7 +20,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const vaultRegistryFile = "vaults.json"
+const (
+	vaultRegistryFile = "vaults.json"
+	passwordStoreFile = "password-vaults.json"
+)
+
+// passwordStore returns where password vaults live: app-private state by
+// default, or a folder the owner chose.
+func passwordStore(state string) vault.Store {
+	dir := filepath.Join(state, "password-vaults")
+	if raw, err := os.ReadFile(filepath.Join(state, passwordStoreFile)); err == nil {
+		var config struct {
+			Dir string `json:"dir"`
+		}
+		if json.Unmarshal(raw, &config) == nil && filepath.IsAbs(config.Dir) {
+			dir = filepath.Clean(config.Dir)
+		}
+	}
+	return vault.Store{Dir: dir}
+}
 
 type vaultRecord struct {
 	ID        string `json:"id"`
@@ -47,7 +65,7 @@ type vaultRequest struct {
 // only on stdin, never in arguments.
 func vaultCommand(state string, args []string) error {
 	if len(args) != 2 {
-		return errors.New("vault list|create|add|forget|unlock|passphrase|ls|mkdir|import|export|remove|move")
+		return errors.New("vault list|open|materialize|store|create|add|forget|unlock|passphrase|destroy|ls|mkdir|import|export|remove|move")
 	}
 	op := args[1]
 	if op == "list" {
@@ -68,6 +86,43 @@ func vaultCommand(state string, args []string) error {
 	}
 	defer clear(raw)
 	switch op {
+	case "open":
+		// A password that matches no vault opens an empty one; nothing is
+		// written until materialize. The reply looks the same either way.
+		id, keys, err := passwordStore(state).Open(req.Passphrase)
+		if err != nil {
+			return err
+		}
+		reply := map[string]string{"id": id, "name": "Vault"}
+		if keys != nil {
+			raw := keys.Raw()
+			reply["key"] = base64.StdEncoding.EncodeToString(raw)
+			clear(raw)
+			keys.Wipe()
+		}
+		return output(reply)
+	case "materialize":
+		id, keys, err := passwordStore(state).Materialize(req.Passphrase)
+		if err != nil {
+			return err
+		}
+		defer keys.Wipe()
+		raw := keys.Raw()
+		defer clear(raw)
+		return output(map[string]string{"id": id, "name": "Vault", "key": base64.StdEncoding.EncodeToString(raw)})
+	case "store":
+		if req.Path == "" {
+			return output(map[string]string{"dir": passwordStore(state).Dir})
+		}
+		dir := filepath.Clean(req.Path)
+		if !filepath.IsAbs(dir) {
+			return errors.New("choose an absolute folder")
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		raw, _ := json.Marshal(map[string]string{"dir": dir})
+		return outputOr(writeFileAtomic(filepath.Join(state, passwordStoreFile), raw), map[string]string{"dir": dir})
 	case "create":
 		name := strings.TrimSpace(req.Name)
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
@@ -124,6 +179,10 @@ func vaultCommand(state string, args []string) error {
 		defer clear(raw)
 		return output(map[string]string{"key": base64.StdEncoding.EncodeToString(raw)})
 	case "passphrase":
+		if vault.IsPasswordID(record.ID) {
+			id, err := passwordStore(state).ChangePassphrase(record.ID, req.Passphrase, req.NewPassphrase)
+			return outputOr(err, map[string]string{"id": id})
+		}
 		if err := vault.ChangePassphrase(record.Path, req.Passphrase, req.NewPassphrase); err != nil {
 			return err
 		}
@@ -139,6 +198,12 @@ func vaultCommand(state string, args []string) error {
 		return errors.New("unlock the vault first")
 	}
 	defer keys.Wipe()
+	if op == "destroy" {
+		if !vault.IsPasswordID(record.ID) {
+			return errors.New("only password vaults can be destroyed here")
+		}
+		return outputOr(passwordStore(state).Destroy(record.ID, keys), true)
+	}
 	v, err := vault.Open(record.Path, keys)
 	if err != nil {
 		return err
@@ -253,6 +318,10 @@ func readVaults(state string) ([]vaultRecord, error) {
 }
 
 func findVault(state, id string) (vaultRecord, error) {
+	if vault.IsPasswordID(id) {
+		dir, err := passwordStore(state).Path(id)
+		return vaultRecord{ID: id, Name: "Vault", Path: dir}, err
+	}
 	records, err := readVaults(state)
 	if err != nil {
 		return vaultRecord{}, err
@@ -324,4 +393,20 @@ func editVaults(state string, edit func([]vaultRecord) ([]vaultRecord, error), p
 		return output(true)
 	}
 	return nil
+}
+
+func writeFileAtomic(path string, raw []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
