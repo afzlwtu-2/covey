@@ -63,14 +63,13 @@ class CoveyPalette {
     _ => 'matte',
   };
 
-  static CoveyPalette of(String appearance) =>
-      switch (variantFor(appearance)) {
-        'light' => light,
-        'dark' => dark,
-        'green' => green,
-        'red' => red,
-        _ => matte,
-      };
+  static CoveyPalette of(String appearance) => switch (variantFor(appearance)) {
+    'light' => light,
+    'dark' => dark,
+    'green' => green,
+    'red' => red,
+    _ => matte,
+  };
 }
 
 /// The Covey mark (a small flock rising across a sun), drawn natively so it
@@ -86,7 +85,17 @@ class CoveyMark extends StatelessWidget {
     image: true,
     child: SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _CoveyPainter(CoveyPalette.of(appearance))),
+      child: CustomPaint(
+        painter: _CoveyPainter(
+          // Matte at night uses the dark mark.
+          CoveyPalette.of(
+            appearance == 'matte' &&
+                    Theme.of(context).brightness == Brightness.dark
+                ? 'dark'
+                : appearance,
+          ),
+        ),
+      ),
     ),
   );
 }

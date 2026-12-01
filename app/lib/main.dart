@@ -73,6 +73,7 @@ class CoveyApp extends StatefulWidget {
 class _CoveyAppState extends State<CoveyApp> {
   String appearance = 'matte';
   List<MatteArtItem> matteItems = defaultMatteItems();
+  bool matteNight = false;
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
   bool _appearanceReady = false;
   final _homeKey = GlobalKey<_BridgeHomeState>();
@@ -105,6 +106,7 @@ class _CoveyAppState extends State<CoveyApp> {
       if (rawMatte != null && rawMatte.isNotEmpty) {
         matteItems = decodeMatteItems(rawMatte);
       }
+      matteNight = values['matte_night'] == true;
       amoledConfig = decodeAmoledConfig(
         values['amoled_config'] as String?,
         appearance: appearance,
@@ -145,7 +147,7 @@ class _CoveyAppState extends State<CoveyApp> {
       navigatorObservers: [DebugNavigatorObserver()],
       themeAnimationDuration: Duration.zero,
       theme: appearance == 'matte'
-          ? mattePaperTheme()
+          ? mattePaperTheme(night: matteNight)
           : ThemeData(
               colorScheme: ColorScheme.fromSeed(
                 seedColor: const Color(0xff176b62),
@@ -157,6 +159,7 @@ class _CoveyAppState extends State<CoveyApp> {
       builder: (context, child) => AppearanceSurface(
         appearance: appearance,
         matteItems: matteItems,
+        matteNight: matteNight,
         amoledConfig: amoledConfig,
         child: TerminalWorkspaceScope(
           openRemote: (target) =>
@@ -174,15 +177,19 @@ class _CoveyAppState extends State<CoveyApp> {
         core: widget.core,
         appearance: appearance,
         matteItems: matteItems,
+        matteNight: matteNight,
         amoledConfig: amoledConfig,
         onAppearance: (value) {
           if (mounted) {
             setState(() => appearance = value);
           }
         },
-        onMatteItems: (items) {
+        onMatteItems: (items, night) {
           if (mounted) {
-            setState(() => matteItems = items);
+            setState(() {
+              matteItems = items;
+              matteNight = night;
+            });
           }
         },
         onAmoledConfig: (cfg) {
@@ -201,6 +208,7 @@ class BridgeHome extends StatefulWidget {
     required this.core,
     required this.appearance,
     required this.matteItems,
+    this.matteNight = false,
     required this.amoledConfig,
     required this.onAppearance,
     required this.onMatteItems,
@@ -209,9 +217,10 @@ class BridgeHome extends StatefulWidget {
   final CoreBridge core;
   final String appearance;
   final List<MatteArtItem> matteItems;
+  final bool matteNight;
   final AmoledStyleConfig amoledConfig;
   final ValueChanged<String> onAppearance;
-  final ValueChanged<List<MatteArtItem>> onMatteItems;
+  final void Function(List<MatteArtItem> items, bool night) onMatteItems;
   final ValueChanged<AmoledStyleConfig> onAmoledConfig;
   @override
   State<BridgeHome> createState() => _BridgeHomeState();
@@ -972,13 +981,15 @@ class _BridgeHomeState extends State<BridgeHome> {
                           MaterialPageRoute<void>(
                             builder: (_) => MatteThemeEditor(
                               initialItems: widget.matteItems,
-                              onSave: (items) async {
-                                widget.onMatteItems(items);
+                              initialNight: widget.matteNight,
+                              onSave: (items, night) async {
+                                widget.onMatteItems(items, night);
                                 unawaited(() async {
                                   try {
                                     await widget.core.appSettings(
                                       update: {
                                         'matte_items': encodeMatteItems(items),
+                                        'matte_night': night,
                                       },
                                     );
                                   } catch (_) {}

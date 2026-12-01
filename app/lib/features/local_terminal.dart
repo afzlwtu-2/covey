@@ -66,7 +66,7 @@ class _TerminalVisualPalette {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    if (appearance == 'matte') {
+    if (appearance == 'matte' && theme.brightness == Brightness.light) {
       const ink = Color(0xff1b1e14);
       const cream = Color(0xfff7f3dd);
       const parchment = Color(0xffede9c9);

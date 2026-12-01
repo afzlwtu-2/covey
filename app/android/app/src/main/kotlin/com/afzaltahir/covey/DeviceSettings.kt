@@ -87,6 +87,7 @@ class DeviceSettings(
     fun startupSettings(): Map<String, Any?> = mapOf(
         "debug_mode" to prefs.getBoolean("debug_mode", true),
         "matte_items" to (prefs.getString("matte_items", "") ?: ""),
+        "matte_night" to prefs.getBoolean("matte_night", false),
         "amoled_config" to (prefs.getString("amoled_config", "") ?: ""),
         "terminal_keyboard_config" to (
             prefs.getString("terminal_keyboard_config", null)
@@ -197,6 +198,7 @@ class DeviceSettings(
                 "show_hidden",
                 "verbose_logging",
                 "debug_mode",
+                "matte_night",
                 "permissions_wizard_done",
                 "root_enabled",
                 "root_feature_direct_link",

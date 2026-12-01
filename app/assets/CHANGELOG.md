@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.3
+
+- Android: one Covey core. The app no longer lists or updates separate "cli" and "agent" binaries; Settings → Go core libraries shows a single core next to the sync, Tailscale and WireGuard engines.
+- Releases contain only the apps: the Android APKs and the Linux app for x86_64 and arm64. The separate CLI and Android core archives are gone.
+- Matte theme: a Night option in the Matte editor (Day / Night). Night turns the meadow into a jungle at night: dark leaf cards with moss-glow edges, moonlight, fireflies, and flowers and birds that glow.
+
 ## 0.0.2
 
 - One Covey core instead of two programs: covey-core runs both the commands and the background agent (covey-core agent), about 15 MB smaller per platform. Add-ons are covey-sync, covey-tailnet and covey-wg.

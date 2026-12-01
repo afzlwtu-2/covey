@@ -90,7 +90,8 @@ class AmoledStyleConfig {
       popupBorderColor:
           (map['popup_border_color'] as num?)?.toInt() ?? base.popupBorderColor,
       selectedTextColor:
-          (map['selected_text_color'] as num?)?.toInt() ?? base.selectedTextColor,
+          (map['selected_text_color'] as num?)?.toInt() ??
+          base.selectedTextColor,
     );
   }
 }
@@ -170,16 +171,96 @@ class MatteArtItem {
 }
 
 List<MatteArtItem> defaultMatteItems() => const [
-  MatteArtItem(kind: 'flower', x: 0.54, y: 0.06, scale: 0.66, tilt: 0.0, color: 0xfff7f3dd, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.62, y: 0.073, scale: 0.5, tilt: 0.0, color: 0xffe5b93c, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.95, y: 0.36, scale: 0.9, tilt: 0.0, color: 0xfff7f3dd, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.14307681224385246, y: 0.4393474146262887, scale: 1.3821195913461535, tilt: -0.6678527555774365, color: 0xffe5b93c, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.4108910732581967, y: 0.276371662013173, scale: 0.96, tilt: 0.0, color: 0xfff7f3dd, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.22770315701844263, y: 0.8566131067439863, scale: 0.74, tilt: 0.0, color: 0xffe5b93c, foreground: false),
-  MatteArtItem(kind: 'bird', x: 0.8029817174692623, y: 0.6783882132373998, scale: 1.0, tilt: 0.0, color: 0xff20231c, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.8140464907786885, y: 0.7160809528923254, scale: 0.78, tilt: 0.0, color: 0xfff7f3dd, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.6890528944672131, y: 0.6667908344072165, scale: 0.94, tilt: 0.0, color: 0xffe5b93c, foreground: false),
-  MatteArtItem(kind: 'flower', x: 0.7372574602971311, y: 0.9576274788802979, scale: 1.18, tilt: 0.7853981633974483, color: 0xfff7f3dd, foreground: false),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.54,
+    y: 0.06,
+    scale: 0.66,
+    tilt: 0.0,
+    color: 0xfff7f3dd,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.62,
+    y: 0.073,
+    scale: 0.5,
+    tilt: 0.0,
+    color: 0xffe5b93c,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.95,
+    y: 0.36,
+    scale: 0.9,
+    tilt: 0.0,
+    color: 0xfff7f3dd,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.14307681224385246,
+    y: 0.4393474146262887,
+    scale: 1.3821195913461535,
+    tilt: -0.6678527555774365,
+    color: 0xffe5b93c,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.4108910732581967,
+    y: 0.276371662013173,
+    scale: 0.96,
+    tilt: 0.0,
+    color: 0xfff7f3dd,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.22770315701844263,
+    y: 0.8566131067439863,
+    scale: 0.74,
+    tilt: 0.0,
+    color: 0xffe5b93c,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'bird',
+    x: 0.8029817174692623,
+    y: 0.6783882132373998,
+    scale: 1.0,
+    tilt: 0.0,
+    color: 0xff20231c,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.8140464907786885,
+    y: 0.7160809528923254,
+    scale: 0.78,
+    tilt: 0.0,
+    color: 0xfff7f3dd,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.6890528944672131,
+    y: 0.6667908344072165,
+    scale: 0.94,
+    tilt: 0.0,
+    color: 0xffe5b93c,
+    foreground: false,
+  ),
+  MatteArtItem(
+    kind: 'flower',
+    x: 0.7372574602971311,
+    y: 0.9576274788802979,
+    scale: 1.18,
+    tilt: 0.7853981633974483,
+    color: 0xfff7f3dd,
+    foreground: false,
+  ),
 ];
 
 List<MatteArtItem> decodeMatteItems(String? raw) {
@@ -207,11 +288,15 @@ class AppearanceSurface extends StatelessWidget {
     required this.child,
     this.matteItems,
     this.amoledConfig,
+    this.matteNight = false,
   });
   final String appearance;
   final Widget child;
   final List<MatteArtItem>? matteItems;
   final AmoledStyleConfig? amoledConfig;
+
+  /// Matte at night: a dark jungle where the birds and flowers glow.
+  final bool matteNight;
   @override
   Widget build(BuildContext context) {
     final items = matteItems ?? defaultMatteItems();
@@ -240,14 +325,20 @@ class AppearanceSurface extends StatelessWidget {
         children: [
           if (appearance == 'matte')
             ColoredBox(
-              color: const Color(0xffa3ad4c),
-              child: CustomPaint(painter: _MattePaperArt(items: items)),
+              color: matteNight
+                  ? matteNightBackground
+                  : const Color(0xffa3ad4c),
+              child: CustomPaint(
+                painter: _MattePaperArt(items: items, night: matteNight),
+              ),
             ),
           child,
           if (appearance == 'matte' && items.any((e) => e.foreground))
             Positioned.fill(
               child: IgnorePointer(
-                child: CustomPaint(painter: _MatteForegroundArt(items: items)),
+                child: CustomPaint(
+                  painter: _MatteForegroundArt(items: items, night: matteNight),
+                ),
               ),
             ),
           if (isAmoledTheme(appearance))
@@ -362,12 +453,14 @@ Widget amoledNavIcon(
   if (!isAmoledTheme(appearance)) {
     return Icon(icon);
   }
-  final cfg = config ?? AmoledStyleConfig.defaults(red: appearance == 'amoled-red');
+  final cfg =
+      config ?? AmoledStyleConfig.defaults(red: appearance == 'amoled-red');
   final tabColor = Color(cfg.selectedTabColor);
   final darkText =
       ThemeData.estimateBrightnessForColor(tabColor) == Brightness.light;
   final selCandidate = Color(cfg.selectedTextColor);
-  final darkIcon = ThemeData.estimateBrightnessForColor(selCandidate) == Brightness.dark
+  final darkIcon =
+      ThemeData.estimateBrightnessForColor(selCandidate) == Brightness.dark
       ? selCandidate
       : Colors.black;
   final isPureWhite = tabColor.toARGB32() == 0xffffffff;
@@ -395,17 +488,13 @@ Widget amoledNavIcon(
         ),
       ],
     ),
-    child: Center(
-      child: Icon(
-        icon,
-        color: darkText ? darkIcon : Colors.white,
-      ),
-    ),
+    child: Center(child: Icon(icon, color: darkText ? darkIcon : Colors.white)),
   );
 }
 
 ThemeData amoledTheme(String appearance, {AmoledStyleConfig? config}) {
-  final cfg = config ?? AmoledStyleConfig.defaults(red: appearance == 'amoled-red');
+  final cfg =
+      config ?? AmoledStyleConfig.defaults(red: appearance == 'amoled-red');
   final btn = Color(cfg.buttonColor);
   final tab = Color(cfg.selectedTabColor);
   final popupBorder = Color(cfg.popupBorderColor);
@@ -416,8 +505,8 @@ ThemeData amoledTheme(String appearance, {AmoledStyleConfig? config}) {
   final selCandidate = Color(cfg.selectedTextColor);
   final selDark =
       ThemeData.estimateBrightnessForColor(selCandidate) == Brightness.dark
-          ? selCandidate
-          : Colors.black;
+      ? selCandidate
+      : Colors.black;
   final neon = btn;
   final scheme =
       ColorScheme.fromSeed(
@@ -644,7 +733,10 @@ ThemeData amoledTheme(String appearance, {AmoledStyleConfig? config}) {
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: popupBorder.withValues(alpha: 0.8), width: 1.3),
+            side: BorderSide(
+              color: popupBorder.withValues(alpha: 0.8),
+              width: 1.3,
+            ),
           ),
         ),
       ),
@@ -656,7 +748,10 @@ ThemeData amoledTheme(String appearance, {AmoledStyleConfig? config}) {
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: popupBorder.withValues(alpha: 0.8), width: 1.3),
+            side: BorderSide(
+              color: popupBorder.withValues(alpha: 0.8),
+              width: 1.3,
+            ),
           ),
         ),
       ),
@@ -680,12 +775,23 @@ ThemeData amoledTheme(String appearance, {AmoledStyleConfig? config}) {
   );
 }
 
+/// The Matte night sky behind the art.
+const matteNightBackground = Color(0xff0c1710);
+
 class _MattePaperArt extends CustomPainter {
-  const _MattePaperArt({required this.items});
+  const _MattePaperArt({required this.items, this.night = false});
   final List<MatteArtItem> items;
+  final bool night;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (night) {
+      paintMatteNight(canvas, size);
+      for (final item in items) {
+        if (!item.foreground) drawMatteItem(canvas, size, item, night: true);
+      }
+      return;
+    }
     // Soft olive-moss watercolor washes so the edges evoke the reference meadow
     // while keeping center text high-contrast against the matte sage paper.
     final wash = Paint()
@@ -727,29 +833,139 @@ class _MattePaperArt extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MattePaperArt oldDelegate) =>
-      oldDelegate.items != items;
+      oldDelegate.items != items || oldDelegate.night != night;
 }
 
 class _MatteForegroundArt extends CustomPainter {
-  const _MatteForegroundArt({required this.items});
+  const _MatteForegroundArt({required this.items, this.night = false});
   final List<MatteArtItem> items;
+  final bool night;
 
   @override
   void paint(Canvas canvas, Size size) {
     for (final item in items) {
       if (item.foreground) {
-        drawMatteItem(canvas, size, item);
+        drawMatteItem(canvas, size, item, night: night);
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant _MatteForegroundArt oldDelegate) =>
-      oldDelegate.items != items;
+      oldDelegate.items != items || oldDelegate.night != night;
 }
 
-void drawMatteItem(Canvas canvas, Size size, MatteArtItem item) {
+/// A jungle at night: deep leaf-dark sky, moonlight from the upper right,
+/// canopy shadows along the edges and still fireflies. Static, like the day
+/// paper: no animation or timer.
+void paintMatteNight(Canvas canvas, Size size) {
+  final rect = Offset.zero & size;
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xff08110c), Color(0xff0c1a12), Color(0xff112619)],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(rect),
+  );
+  // Moonlight.
+  // In the open middle of the top bar, clear of the title and the actions.
+  final moon = Offset(size.width * 0.40, size.height * 0.04);
+  canvas.drawCircle(
+    moon,
+    math.max(size.width, size.height) * 0.42,
+    Paint()
+      ..shader =
+          RadialGradient(
+            colors: [
+              const Color(0xffcfe8d2).withValues(alpha: 0.16),
+              const Color(0xff9fd4b0).withValues(alpha: 0.05),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.35, 1.0],
+          ).createShader(
+            Rect.fromCircle(
+              center: moon,
+              radius: math.max(size.width, size.height) * 0.42,
+            ),
+          ),
+  );
+  canvas.drawCircle(
+    moon,
+    12,
+    Paint()
+      ..color = const Color(0xffeef6e4).withValues(alpha: 0.6)
+      ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5),
+  );
+  // Canopy shadows.
+  final canopy = Paint()
+    ..color = const Color(0xcc040905)
+    ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 42);
+  canvas.drawCircle(Offset(size.width * 0.04, size.height * 0.10), 170, canopy);
+  canvas.drawCircle(Offset(size.width * 0.30, -40), 150, canopy);
+  canvas.drawOval(
+    Rect.fromLTWH(-60, size.height * 0.78, size.width + 120, size.height * 0.4),
+    canopy,
+  );
+  // Fireflies.
+  var value = 913337;
+  double next() {
+    value = (value * 48271) % 2147483647;
+    return value / 2147483647;
+  }
+
+  final glow = Paint()
+    ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 7);
+  final core = Paint();
+  final count = (size.width * size.height / 26000).clamp(18, 70).round();
+  for (var i = 0; i < count; i++) {
+    final p = Offset(next() * size.width, next() * size.height);
+    final bright = 0.45 + 0.55 * next();
+    final r = 1.2 + 1.6 * next();
+    glow.color = const Color(0xffdff77a).withValues(alpha: 0.42 * bright);
+    core.color = const Color(0xfff6ffc8).withValues(alpha: 0.9 * bright);
+    canvas.drawCircle(p, r * 4.2, glow);
+    canvas.drawCircle(p, r, core);
+  }
+}
+
+/// Glow color for a matte item at night: flowers glow in their petal color,
+/// birds in pale moonlight.
+Color _matteGlow(MatteArtItem item) {
+  if (item.kind == 'bird') return const Color(0xff9fe8d0);
+  final petal = Color(item.color);
+  return petal.computeLuminance() < 0.08 ? const Color(0xffe9f7a0) : petal;
+}
+
+void drawMatteItem(
+  Canvas canvas,
+  Size size,
+  MatteArtItem item, {
+  bool night = false,
+}) {
   final center = Offset(size.width * item.x, size.height * item.y);
+  if (night) {
+    final glow = _matteGlow(item);
+    final bird = item.kind == 'bird';
+    final radius = (bird ? 46.0 : 26.0) * item.scale;
+    final focus = bird ? center : center + Offset(0, -6 * item.scale);
+    canvas.drawCircle(
+      focus,
+      radius * 1.9,
+      Paint()
+        ..color = glow.withValues(alpha: bird ? 0.16 : 0.22)
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, radius),
+    );
+    canvas.drawCircle(
+      focus,
+      radius,
+      Paint()
+        ..color = glow.withValues(alpha: bird ? 0.30 : 0.45)
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, radius * 0.45),
+    );
+  }
   if (item.kind == 'bird') {
     _drawCoolCrow(
       canvas,
@@ -759,13 +975,7 @@ void drawMatteItem(Canvas canvas, Size size, MatteArtItem item) {
       tilt: item.tilt,
     );
   } else {
-    _drawFlower(
-      canvas,
-      center,
-      Color(item.color),
-      item.scale,
-      tilt: item.tilt,
-    );
+    _drawFlower(canvas, center, Color(item.color), item.scale, tilt: item.tilt);
   }
 }
 
@@ -951,35 +1161,61 @@ void _drawCoolCrow(
   canvas.restore();
 }
 
-ThemeData mattePaperTheme() {
-  const ink = Color(0xff1b1e14),
-      cream = Color(0xfff7f3dd),
-      olive = Color(0xff4e5c1f),
-      gold = Color(0xffe5b93c);
-  final scheme = ColorScheme.fromSeed(seedColor: olive).copyWith(
-    primary: olive,
-    onPrimary: cream,
-    primaryContainer: const Color(0xffdbe4a0),
-    onPrimaryContainer: ink,
-    secondary: gold,
-    onSecondary: ink,
-    secondaryContainer: const Color(0xfff0dda1),
-    onSecondaryContainer: ink,
-    tertiary: const Color(0xff69753b),
-    onTertiary: cream,
-    tertiaryContainer: const Color(0xffd7dec1),
-    onTertiaryContainer: ink,
-    surface: cream,
-    onSurface: ink,
-    onSurfaceVariant: const Color(0xff4b503a),
-    surfaceContainerLow: const Color(0xffede9c9),
-    surfaceContainer: const Color(0xffede9c9),
-    surfaceContainerHighest: const Color(0xffe6e6c7),
-    inverseSurface: cream,
-    onInverseSurface: ink,
-    outline: ink,
-  );
-  const border = BorderSide(color: ink, width: 2.0);
+/// The Matte theme. [night] turns the meadow into a jungle at night: dark
+/// leaf cards with moss-glow edges, pale moonlit text and firefly-gold
+/// buttons.
+ThemeData mattePaperTheme({bool night = false}) {
+  // "ink" is text and outlines, "cream" the card surface, "olive" the
+  // primary accent, "gold" the filled buttons and "onGold" their text.
+  final ink = night ? const Color(0xffe4ecd2) : const Color(0xff1b1e14);
+  final cream = night ? const Color(0xff142219) : const Color(0xfff7f3dd);
+  final olive = night ? const Color(0xffa9d46a) : const Color(0xff4e5c1f);
+  final gold = night ? const Color(0xfff0c94e) : const Color(0xffe5b93c);
+  final onGold = night ? const Color(0xff10170f) : ink;
+  final line = night ? const Color(0xff4f8457) : ink;
+  final shadow = night ? const Color(0xff5fd08a) : ink;
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: olive,
+        brightness: night ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        primary: olive,
+        onPrimary: night ? const Color(0xff0e160d) : cream,
+        primaryContainer: night
+            ? const Color(0xff27462b)
+            : const Color(0xffdbe4a0),
+        onPrimaryContainer: ink,
+        secondary: gold,
+        onSecondary: onGold,
+        secondaryContainer: night
+            ? const Color(0xff4a3e14)
+            : const Color(0xfff0dda1),
+        onSecondaryContainer: ink,
+        tertiary: night ? const Color(0xff86c08a) : const Color(0xff69753b),
+        onTertiary: night ? const Color(0xff0e160d) : cream,
+        tertiaryContainer: night
+            ? const Color(0xff213a27)
+            : const Color(0xffd7dec1),
+        onTertiaryContainer: ink,
+        surface: cream,
+        onSurface: ink,
+        onSurfaceVariant: night
+            ? const Color(0xffa7b898)
+            : const Color(0xff4b503a),
+        surfaceContainerLow: night
+            ? const Color(0xff1a2b1f)
+            : const Color(0xffede9c9),
+        surfaceContainer: night
+            ? const Color(0xff1a2b1f)
+            : const Color(0xffede9c9),
+        surfaceContainerHighest: night
+            ? const Color(0xff233829)
+            : const Color(0xffe6e6c7),
+        inverseSurface: night ? ink : cream,
+        onInverseSurface: night ? cream : ink,
+        outline: line,
+      );
+  final border = BorderSide(color: line, width: 2.0);
   final pillShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(18),
     side: border,
@@ -1005,10 +1241,10 @@ ThemeData mattePaperTheme() {
         ),
       },
     ),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       foregroundColor: ink,
-      actionsIconTheme: IconThemeData(color: cream),
+      actionsIconTheme: IconThemeData(color: night ? ink : cream),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -1018,7 +1254,7 @@ ThemeData mattePaperTheme() {
       indicatorColor: cream,
       indicatorShape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: ink, width: 1.8),
+        side: BorderSide(color: line, width: 1.8),
       ),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -1026,7 +1262,7 @@ ThemeData mattePaperTheme() {
     cardTheme: CardThemeData(
       color: cream,
       elevation: 3,
-      shadowColor: ink,
+      shadowColor: shadow,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
@@ -1037,20 +1273,24 @@ ThemeData mattePaperTheme() {
       backgroundColor: cream,
       surfaceTintColor: Colors.transparent,
       elevation: 4,
-      shadowColor: ink,
+      shadowColor: shadow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: ink, width: 2.2),
+        side: BorderSide(color: line, width: 2.2),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: gold,
-        foregroundColor: ink,
-        disabledBackgroundColor: const Color(0xffd7cf9e),
-        disabledForegroundColor: const Color(0xff6b6e56),
+        foregroundColor: onGold,
+        disabledBackgroundColor: night
+            ? const Color(0xff2b3a2c)
+            : const Color(0xffd7cf9e),
+        disabledForegroundColor: night
+            ? const Color(0xff7d8a74)
+            : const Color(0xff6b6e56),
         elevation: 2,
-        shadowColor: ink,
+        shadowColor: shadow,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         shape: pillShape,
       ),
@@ -1061,7 +1301,7 @@ ThemeData mattePaperTheme() {
         foregroundColor: ink,
         side: border,
         elevation: 2,
-        shadowColor: ink,
+        shadowColor: shadow,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         shape: pillShape,
       ),
@@ -1085,10 +1325,10 @@ ThemeData mattePaperTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: ink, width: 2.5),
+        borderSide: BorderSide(color: night ? olive : ink, width: 2.5),
       ),
     ),
-    bannerTheme: const MaterialBannerThemeData(
+    bannerTheme: MaterialBannerThemeData(
       backgroundColor: cream,
       surfaceTintColor: Colors.transparent,
     ),
@@ -1111,7 +1351,7 @@ ThemeData mattePaperTheme() {
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(
-        backgroundColor: const WidgetStatePropertyAll(cream),
+        backgroundColor: WidgetStatePropertyAll(cream),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
@@ -1123,7 +1363,7 @@ ThemeData mattePaperTheme() {
     ),
     dropdownMenuTheme: DropdownMenuThemeData(
       menuStyle: MenuStyle(
-        backgroundColor: const WidgetStatePropertyAll(cream),
+        backgroundColor: WidgetStatePropertyAll(cream),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
@@ -1133,6 +1373,6 @@ ThemeData mattePaperTheme() {
         ),
       ),
     ),
-    dividerColor: const Color(0xff7f8a36),
+    dividerColor: night ? const Color(0xff345339) : const Color(0xff7f8a36),
   );
 }
