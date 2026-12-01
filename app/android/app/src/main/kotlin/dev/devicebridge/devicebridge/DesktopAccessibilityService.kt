@@ -31,7 +31,12 @@ class DesktopAccessibilityService : AccessibilityService() {
             for (p in points.drop(1)) lineTo(p[0], p[1])
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(1, 59_000))
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), object : GestureResultCallback() {
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                android.util.Log.i("DeviceBridge.DesktopHost", "gesture cancelled")
+            }
+        }, null)
+        if (!ok) android.util.Log.w("DeviceBridge.DesktopHost", "gesture rejected")
     }
 
     fun action(code: Int) {

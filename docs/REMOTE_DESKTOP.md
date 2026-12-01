@@ -32,6 +32,8 @@ Latency and data:
 | `android-app-v1` | MediaProjection → MediaCodec in the app; the agent connects over the abstract socket `@devicebridge-desktop-host` (peer UID must match) | Root/Shizuku: `app_process` InputServer (InputManager injection). Standard: the DeviceBridge remote control accessibility service | Standard: system dialog each session. Root/Shizuku: PROJECT_MEDIA pre-allowed |
 | `test-pattern-v1` | GStreamer `videotestsrc`, on request only (`DEVICEBRIDGE_DESKTOP_BACKEND` or a request header) | none | none |
 
+Requested resolution on phone hosts means the short side ("720p" is 720 px wide on a portrait phone), so the stream keeps the same detail in both orientations. When the phone turns, the host restarts the encoder at the new orientation and resizes the virtual display. The first new frame is a keyframe carrying the new size, and viewers resize from it. Input always maps to real screen pixels.
+
 ## Viewers
 
 - `bridge-cli desktop attach PEER` runs the viewer side of the protocol. Android (`DesktopViewer.kt`) gets framed video on stdout and decodes it with MediaCodec into a Flutter texture. Linux uses `--render shm:PATH`: the CLI decodes with VA-API through GStreamer into a double-buffered RGBA file, and the runner's pixel-buffer texture maps it. Dart only relays status and input lines.
@@ -42,10 +44,16 @@ Latency and data:
 - Go: protocol, session, drop/keyframe, AIMD, malformed-input and version tests. The mTLS end-to-end, attach and shared-memory render tests pass with `-race` against the real VA-API encoder.
 - Waydroid phone viewer → laptop test host over the LAN: 60 fps.
 - Linux app (headless Xvfb) → loopback host: 60 fps, 263 kbps, 3 ms RTT. Closing it removes the process and shared memory.
-- Waydroid phone host (Standard) → laptop CLI: consent dialog, OMX.google.h264.encoder 1280×720, and a decoded frame showing the phone screen. A remote tap through the accessibility service pressed a button (an earlier tap sent at session start had no effect; the cause is not yet known).
+- Waydroid phone host (Standard) → laptop CLI: consent dialog, OMX.google.h264.encoder 1280×720, and a decoded frame showing the phone screen. A remote tap through the accessibility service pressed a button.
+
+## Evidence (2026-12-01, Waydroid 720×1280, a probe running the `android-app-v1` backend under the app UID)
+
+- Rotation: a 640×1136 portrait session switched to a 1136×640 landscape keyframe after rotating, and back to 640×1136 when turned again mid-session. Decoded keyframes were upright and full-frame. The first frame captured during the turn can still show the old layout sideways; the next frames are correct.
+- Input mapping fix: injectors used the encoded size instead of the screen size, so taps on any scaled stream landed in the wrong place (the "first tap did nothing" of the earlier run). After the fix, the first tap of a scaled landscape session opened the Wiki, and a tap after turning to portrait hit the back arrow.
+- InputServer: as the shell user (the Shizuku identity), touch taps worked; as root (`su`), Back keys and typed text in a native field worked. Typed text into a Flutter field fails on Waydroid for stock `input text` too, because Flutter never takes IME focus there.
 
 ## Open gates
 
 - Real Wayland portal capture on a COSMIC session: the first approval dialog, live input and restore-token reuse.
-- Physical phones: hardware encoder low-latency keys, Root/Shizuku InputServer injection, rotation (the encoder keeps the size the session started with) and battery use.
+- Physical phones: hardware encoder low-latency keys, the full Root/Shizuku path from the app's own `su`/Shizuku launch, rotation on real hardware and battery use.
 - Clipboard sync, audio, multiple monitors and HEVC/AV1 negotiation are not implemented.

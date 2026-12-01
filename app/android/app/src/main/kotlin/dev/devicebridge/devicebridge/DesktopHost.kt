@@ -12,9 +12,12 @@ import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.KeyEvent
 import android.view.WindowManager
 import org.json.JSONObject
@@ -79,12 +82,21 @@ object DesktopHost {
     private class Session(private val context: Context, private val sock: LocalSocket) {
         private val input = DataInputStream(sock.inputStream.buffered())
         private val output = DataOutputStream(sock.outputStream.buffered())
-        private var codec: MediaCodec? = null
+        @Volatile private var codec: MediaCodec? = null
         private var display: VirtualDisplay? = null
         private var injector: Injector? = null
         @Volatile private var closed = false
         private var width = 0
         private var height = 0
+        private var cfg = JSONObject()
+        private val start = SystemClock.elapsedRealtimeNanos() / 1000
+        private val displays = context.getSystemService(DisplayManager::class.java)
+        private var watcher: HandlerThread? = null
+        private val rotation = object : DisplayManager.DisplayListener {
+            override fun onDisplayChanged(id: Int) { if (id == Display.DEFAULT_DISPLAY) onRotation() }
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+        }
 
         private fun write(kind: Int, payload: ByteArray) = synchronized(output) {
             output.writeByte(kind)
@@ -99,16 +111,19 @@ object DesktopHost {
             try {
                 val (kind, payload) = read()
                 if (kind != MSG_CONFIG) return
-                val cfg = JSONObject(String(payload))
+                cfg = JSONObject(String(payload))
                 val mp = obtainProjection() ?: return
-                startEncoder(mp, cfg)
-                injector = Injector.create(context, width, height)
+                startEncoder(mp)
+                // Input lands in real screen pixels, whatever the encoded size.
+                val screen = realMetrics()
+                injector = Injector.create(context, screen.widthPixels, screen.heightPixels)
+                watchRotation()
                 write(MSG_HELLO, JSONObject()
                     .put("screen_width", width).put("screen_height", height)
                     .put("encoder", codec?.name ?: "mediacodec")
                     .put("inputs", org.json.JSONArray(injector?.inputs ?: emptyList<String>()))
                     .toString().toByteArray())
-                Thread({ drain() }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start()
+                codec?.let { c -> Thread({ drain(c) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start() }
                 while (!closed) {
                     val (k, p) = read()
                     when (k) {
@@ -122,9 +137,10 @@ object DesktopHost {
                     }
                 }
             } catch (e: Exception) {
-                if (!closed) {
-                    Log.i(TAG, "session ended: ${e.message}")
-                    if (e !is java.io.EOFException) bye("Screen capture failed on the phone: ${e.message}")
+                // EOF is a normal end (viewer left, or an availability check).
+                if (!closed && e !is java.io.EOFException) {
+                    Log.i(TAG, "session ended: $e")
+                    bye("Screen capture failed on the phone: ${e.message}")
                 }
             } finally {
                 close()
@@ -158,18 +174,47 @@ object DesktopHost {
             }
         }
 
-        private fun startEncoder(mp: MediaProjection, cfg: JSONObject) {
-            val metrics = DisplayMetrics()
+        private fun realMetrics() = DisplayMetrics().also {
             @Suppress("DEPRECATION")
-            (context.getSystemService(WindowManager::class.java)).defaultDisplay.getRealMetrics(metrics)
+            context.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(it)
+        }
+
+        /**
+         * Encoded size for the current orientation. A requested height means
+         * the short side ("720p" stays 720 px tall on a landscape screen and
+         * 720 px wide on a portrait phone); a requested width is the long side.
+         */
+        private fun encodedSize(metrics: DisplayMetrics): Pair<Int, Int> {
             var w = metrics.widthPixels
             var h = metrics.heightPixels
-            val wantH = cfg.optInt("height")
-            val wantW = cfg.optInt("width")
-            if (wantH in 1 until h) { w = w * wantH / h; h = wantH }
-            else if (wantW in 1 until w) { h = h * wantW / w; w = wantW }
-            width = w and 7.inv()   // encoders want multiples of 8
-            height = h and 7.inv()
+            val short = minOf(w, h)
+            val long = maxOf(w, h)
+            val wantShort = cfg.optInt("height")
+            val wantLong = cfg.optInt("width")
+            val scale = when {
+                wantShort in 1 until short -> wantShort.toDouble() / short
+                wantLong in 1 until long -> wantLong.toDouble() / long
+                else -> 1.0
+            }
+            w = (w * scale).toInt()
+            h = (h * scale).toInt()
+            return (w and 7.inv()) to (h and 7.inv()) // encoders want multiples of 8
+        }
+
+        private fun startEncoder(mp: MediaProjection) {
+            val metrics = realMetrics()
+            val (w, h) = encodedSize(metrics)
+            width = w
+            height = h
+            val c = newEncoder(w, h)
+            val surface = c.createInputSurface()
+            c.start()
+            codec = c
+            display = mp.createVirtualDisplay("DeviceBridge remote desktop", width, height, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+        }
+
+        private fun newEncoder(width: Int, height: Int): MediaCodec {
             val fps = cfg.optInt("fps", 60).coerceIn(1, 60)
             val kbps = cfg.optInt("kbps", 6000).coerceIn(300, 100_000)
             // Full low-latency settings first; some encoders (software,
@@ -192,33 +237,64 @@ object DesktopHost {
                 }
             }
             var c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            var configured = false
             for (level in 2 downTo 0) {
                 try {
                     c.configure(format(level), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                    configured = true
-                    break
+                    return c
                 } catch (e: Exception) {
                     Log.i(TAG, "encoder rejected settings level $level: ${e.message}")
                     runCatching { c.release() }
                     c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 }
             }
-            check(configured) { "no H.264 encoder accepted the screen size ${width}x$height" }
-            val surface = c.createInputSurface()
-            c.start()
-            codec = c
-            display = mp.createVirtualDisplay("DeviceBridge remote desktop", width, height, metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+            runCatching { c.release() }
+            error("no H.264 encoder accepted the screen size ${width}x$height")
         }
 
-        private fun drain() {
-            val c = codec ?: return
+        private fun watchRotation() {
+            val t = HandlerThread("DeviceBridge desktop rotation").apply { start() }
+            watcher = t
+            displays.registerDisplayListener(rotation, Handler(t.looper))
+        }
+
+        /**
+         * The phone turned: restart the encoder at the new orientation so the
+         * picture is not letterboxed and touch coordinates stay exact. The new
+         * encoder starts with a keyframe carrying the new size; viewers resize
+         * from the SPS.
+         */
+        private fun onRotation() {
+            if (closed) return
+            val metrics = realMetrics()
+            val (w, h) = encodedSize(metrics)
+            if (w == width && h == height) return
+            val vd = display ?: return
+            try {
+                val next = newEncoder(w, h)
+                val surface = next.createInputSurface()
+                next.start()
+                val old = codec
+                codec = next
+                vd.resize(w, h, metrics.densityDpi)
+                vd.surface = surface
+                width = w
+                height = h
+                injector?.resize(metrics.widthPixels, metrics.heightPixels)
+                old?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                Thread({ drain(next) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start()
+                Log.i(TAG, "rotated: now ${w}x$h")
+            } catch (e: Exception) {
+                Log.w(TAG, "rotation", e)
+                bye("Screen capture failed after rotation: ${e.message}")
+                close()
+            }
+        }
+
+        private fun drain(c: MediaCodec) {
             val info = MediaCodec.BufferInfo()
             var config: ByteArray? = null
-            val start = SystemClock.elapsedRealtimeNanos() / 1000
             try {
-                while (!closed) {
+                while (!closed && codec === c) {
                     val index = c.dequeueOutputBuffer(info, 100_000)
                     if (index < 0) continue
                     val buf = c.getOutputBuffer(index)
@@ -241,7 +317,8 @@ object DesktopHost {
                     write(MSG_VIDEO, payload)
                 }
             } catch (e: Exception) {
-                if (!closed) {
+                // A replaced encoder (rotation) fails here once it is released.
+                if (!closed && codec === c) {
                     bye("Screen capture stopped: ${e.message}")
                     close()
                 }
@@ -260,6 +337,8 @@ object DesktopHost {
         fun close() {
             if (closed) return
             closed = true
+            runCatching { displays.unregisterDisplayListener(rotation) }
+            watcher?.quitSafely()
             runCatching { display?.release() }
             codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
             injector?.close()
@@ -270,10 +349,12 @@ object DesktopHost {
     }
 
     /** Turns db-rd/1 input into events on this phone. */
-    internal abstract class Injector(val width: Int, val height: Int) {
+    internal abstract class Injector(@Volatile var width: Int, @Volatile var height: Int) {
         abstract val inputs: List<String>
         abstract fun inject(payload: ByteArray)
         open fun close() {}
+
+        fun resize(w: Int, h: Int) { width = w; height = h }
 
         protected fun px(v: Int, size: Int) = v.toFloat() / 65535f * size
         protected fun u16(p: ByteArray, at: Int) = ((p[at].toInt() and 0xff) shl 8) or (p[at + 1].toInt() and 0xff)

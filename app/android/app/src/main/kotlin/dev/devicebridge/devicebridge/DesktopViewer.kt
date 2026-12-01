@@ -69,8 +69,14 @@ class DesktopViewer(
             width = w
             height = h
             entry.surfaceTexture().setDefaultBufferSize(w, h)
-            fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-                if (lowLatency) {
+            // Level 2: low latency; level 1: room for the host to rotate
+            // (adaptive playback up to the long side both ways); level 0: plain.
+            fun format(level: Int) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                if (level >= 1) {
+                    setInteger(MediaFormat.KEY_MAX_WIDTH, maxOf(w, h))
+                    setInteger(MediaFormat.KEY_MAX_HEIGHT, maxOf(w, h))
+                }
+                if (level >= 2) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
                     setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
                 }
@@ -103,16 +109,19 @@ class DesktopViewer(
                 }
             }
             c.setCallback(callback, android.os.Handler(codecThread.looper))
-            try {
-                c.configure(format(true), surface, null, 0)
-            } catch (e: Exception) {
-                // Some decoders (software, emulators) reject the low-latency
-                // keys; they still render immediately because we release each
-                // frame as soon as it is decoded.
-                Log.i(TAG, "decoder rejected low-latency mode: ${e.message}")
-                c.reset()
-                c.setCallback(callback, android.os.Handler(codecThread.looper))
-                c.configure(format(false), surface, null, 0)
+            // Some decoders (software, emulators) reject optional keys; they
+            // still render immediately because each frame is released as soon
+            // as it is decoded.
+            for (level in 2 downTo 0) {
+                try {
+                    c.configure(format(level), surface, null, 0)
+                    break
+                } catch (e: Exception) {
+                    if (level == 0) throw e
+                    Log.i(TAG, "decoder rejected settings level $level: ${e.message}")
+                    c.reset()
+                    c.setCallback(callback, android.os.Handler(codecThread.looper))
+                }
             }
             c.start()
             codec = c
