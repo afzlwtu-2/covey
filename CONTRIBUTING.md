@@ -36,3 +36,7 @@ Thank you for contributing to Covey! Pull requests, bug reports, security findin
 ## App icon aliases
 
 Android launcher entries are activity aliases (`LauncherMatte` and theme variants). `flutter run` starts the first one; if "App icon follows the theme" disabled it on your test device, start the app with `adb shell am start -n com.afzaltahir.covey/.MainActivity` or turn the setting off.
+
+## Signing
+
+`app/android/key.properties` (never committed) points Gradle at the release keystore. When it is present, both release and debug builds use the release certificate, so `flutter run` can update a release Covey on a phone without uninstalling it. Without it, builds use the Android debug key and cannot install over a release build.

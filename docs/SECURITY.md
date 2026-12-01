@@ -12,7 +12,7 @@
 
 ## Limits to retain visibly
 
-- No external security review yet. `govulncheck` reported no known Go vulnerabilities on 2026-11-18; this is not a security audit. APKs use a development signing key, including the optimized build.
+- No external security review yet. `govulncheck` reported no known Go vulnerabilities on 2026-11-18; this is not a security audit. Release APKs are signed with the persistent release key (certificate SHA-256 `4791cf75…aa42c3c9`, pinned in `scripts/verify_release_apks.py`). On the maintainer machine, debug builds use the same key through `app/android/key.properties`, so a debug build installs over a release install; builds without that file fall back to the Android debug key.
 - Route cost is an explicit user declaration, not independent OS-proven metering on Linux/Termux. The current direct provider binds its source IP and denies off-subnet endpoints. OS routing/VPN interference is not yet independently attested; do not claim protection against hostile routes or same-UID local compromise. Android observes Wi-Fi loss and address changes. Installed-app foreground transfer and normal-UID operation passed; background/doze/hotspot acceptance remains pending.
 - IPv4 DNS-SD only; multicast filtering can still make a new peer unavailable. Bounded retries and short authenticated caches do not bypass network approval. No public registry or silent remote fallback.
 - Certificate rotation, renewal UX, rejection/removal/re-pair UX, audit retention, per-peer rate limits and transfer-history persistence are unfinished. Server concurrency, body/header sizes, transfer sizes and manifest time are bounded.

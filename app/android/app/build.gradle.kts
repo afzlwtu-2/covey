@@ -55,6 +55,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // With the release key on this machine (key.properties), debug builds
+            // share the GitHub release certificate, so `flutter run` can install
+            // over a release Covey on a phone and keep its data.
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
+        }
         release {
             // Use the persistent release keystore when configured; fall back to debug for unconfigured forks/PRs.
             signingConfig = signingConfigs.findByName("release")

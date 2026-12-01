@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 1.0.15
+## 1.0.16
 
 - Move data from DeviceBridge: with the old app still installed and Root enabled, Settings → Move data from DeviceBridge brings its identity, pairings, access rules, SSH logins, settings, vaults, network state and (optionally) Termux Home into Covey, so paired devices keep working. Then uninstall the old app. Without Root, Android keeps the old app's data private: pair the devices again instead.
 - App icon follows the theme (optional, Settings → App behavior): matte, light, dark, green or red Covey icon.

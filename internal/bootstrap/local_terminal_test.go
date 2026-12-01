@@ -44,6 +44,16 @@ func TestRunLocalTerminalRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected first frame: %s (%v)", scanner.Text(), err)
 	}
 
+	// Type only after the shell printed its prompt: input that arrives while
+	// the shell is still starting can be discarded, which made this flaky.
+	var output bytes.Buffer
+	for output.Len() == 0 && scanner.Scan() {
+		var f TerminalFrame
+		if err := json.Unmarshal(scanner.Bytes(), &f); err != nil {
+			t.Fatalf("decode output frame: %v", err)
+		}
+		output.Write(f.Data)
+	}
 	cmdFrame, _ := json.Marshal(TerminalFrame{
 		Data:    []byte("echo LOCAL_PTY_OK_42; exit\n"),
 		Columns: 100,
@@ -53,7 +63,6 @@ func TestRunLocalTerminalRoundTrip(t *testing.T) {
 		t.Fatalf("write input frame: %v", err)
 	}
 
-	var output bytes.Buffer
 	for scanner.Scan() {
 		var f TerminalFrame
 		if err := json.Unmarshal(scanner.Bytes(), &f); err != nil {

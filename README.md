@@ -55,7 +55,17 @@ Covey turns your own devices into a fast, private, cryptographically verified pe
 
 ---
 
-## Why Covey?
+## Why the name Covey?
+
+A **covey** is a small flock of birds that live and fly together and move as one group. That is what this app makes of your own devices: a phone, a laptop, a Termux environment and a desktop, each a separate bird, staying together as one private flock. Files, folders, screens, terminals and vaults move between them as if they were one machine, and outsiders are not part of the flock unless you let them in.
+
+The old name, DeviceBridge, described one link between two devices. The app grew well beyond that: sync, remote desktop, vaults, sharing and moving between installs, across many devices at once. "Covey" names the group rather than a single bridge. It is also short, easy to say and type, and distinct from other tools in this space.
+
+The icon shows the same idea: three birds of different sizes rising together across a gold sun, like devices of different kinds travelling as one.
+
+---
+
+## What makes Covey different
 
 - **Your devices, one private flock.** Phones, Termux and Linux machines pair with Ed25519 identities and talk over mutually authenticated **TLS 1.3**. Pairing uses single-use QR/code invitations with fingerprint confirmation; IP addresses and mDNS names never grant trust.
 - **Direct first, never cloud.** Files stream over Wi-Fi/LAN/Ethernet/USB with **XXH64** verification (`xxhsum -H1`) after every copy, resumable staging and atomic no-overwrite publication. Tailscale (app-private `tsnet`, no VPN slot) and WireGuard are fallbacks; relayed or cellular bulk data needs per-device approval.
