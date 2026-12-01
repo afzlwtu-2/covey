@@ -496,10 +496,10 @@ jobs:
                   raise SystemExit(f"Missing data or GitHub size limit exceeded: {artifact}")
           with open("CHECKSUMS.xxh64", "w") as checksums:
               subprocess.run(["xxhsum", "-H1", *files], stdout=checksums, check=True)
-          print("## DeviceBridge Release Artifacts\n")
+          print("## Covey (formerly DeviceBridge) Release Artifacts\n")
           print("All binaries are built in parallel across Linux (`amd64`, `arm64`) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`).")
           print("File integrity is verified with **XXH64** (`xxhsum -H1`).\n")
-          print("> **Signing:** Release APKs are signed with DeviceBridge's persistent release key for seamless in-place upgrades across releases.\n")
+          print("> **Signing:** Release APKs are signed with the persistent release key for seamless in-place upgrades across releases.\n")
           print("| Artifact | Size | XXH64 (`xxhsum -H1`) |")
           print("| --- | ---: | --- |")
           for p in files:
@@ -535,7 +535,7 @@ jobs:
               exit 1
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "DeviceBridge $RELEASE_TAG" \
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Covey $RELEASE_TAG" \
               --notes-file RELEASE_NOTES.md --generate-notes
           fi
           gh release upload "$RELEASE_TAG" release-assets/* --clobber
