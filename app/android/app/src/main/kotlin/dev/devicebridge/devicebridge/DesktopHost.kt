@@ -44,6 +44,7 @@ object DesktopHost {
     private const val MSG_INPUT = 4
     private const val MSG_KEYFRAME = 6
     private const val MSG_CLIP = 7
+    private const val MSG_AUDIO = 12
     private const val MAX_CLIP = 1 shl 20
     private const val MSG_BYE = 10
 
@@ -87,6 +88,7 @@ object DesktopHost {
         @Volatile private var codec: MediaCodec? = null
         private var display: VirtualDisplay? = null
         private var injector: Injector? = null
+        private var audio: DesktopAudioShare? = null
         @Volatile private var closed = false
         private var width = 0
         private var height = 0
@@ -128,6 +130,14 @@ object DesktopHost {
                 cfg = JSONObject(String(payload))
                 val mp = obtainProjection() ?: return
                 startEncoder(mp)
+                if (cfg.optBoolean("audio")) {
+                    audio = DesktopAudioShare.start(context, mp, cfg.optInt("audio_kbps", 32)) { pts, packet ->
+                        val payload = ByteArray(8 + packet.size)
+                        for (i in 0 until 8) payload[i] = (pts shr (56 - 8 * i)).toByte()
+                        System.arraycopy(packet, 0, payload, 8, packet.size)
+                        runCatching { write(MSG_AUDIO, payload) }
+                    }
+                }
                 // Input lands in real screen pixels, whatever the encoded size.
                 val screen = realMetrics()
                 injector = Injector.create(context, screen.widthPixels, screen.heightPixels)
@@ -138,6 +148,7 @@ object DesktopHost {
                     .put("encoder", codec?.name ?: "mediacodec")
                     .put("inputs", org.json.JSONArray(injector?.inputs ?: emptyList<String>()))
                     .put("clipboard", clipboard != null)
+                    .put("audio", audio != null)
                     .toString().toByteArray())
                 codec?.let { c -> Thread({ drain(c) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start() }
                 while (!closed) {
@@ -366,6 +377,7 @@ object DesktopHost {
             runCatching { display?.release() }
             codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
             injector?.close()
+            audio?.close()
             runCatching { sock.close() }
             // Keep the projection for the next session only while hosting stays on.
             if (!enabled) projection.getAndSet(null)?.stop()

@@ -33,6 +33,7 @@ class DesktopViewer(
         const val MSG_VIDEO = 3
         const val MSG_CLIP = 7
         const val MSG_CURSOR = 11
+        const val MSG_AUDIO = 12
         const val MSG_BYE = 10
         const val MSG_STATUS = 64
         const val MAX_PAYLOAD = 8 shl 20
@@ -154,11 +155,15 @@ class DesktopViewer(
             }
         }
 
+        /** Created on the first sound packet. */
+        @Volatile var audio: OpusPlayer? = null
+
         fun close() {
             if (closed) return
             send("{\"t\":\"bye\"}")
             closed = true
             stopDecoder()
+            audio?.close()
             runCatching { process.outputStream.close() }
             runCatching { process.destroy() }
             codecThread.quitSafely()
@@ -245,6 +250,10 @@ class DesktopViewer(
                     MSG_STATUS -> s.event("status", jsonMap(JSONObject(String(buf, 0, len))))
                     MSG_CLIP -> s.event("clip", mapOf("text" to String(buf, 0, len, Charsets.UTF_8)))
                     MSG_CURSOR -> s.event("cursor", jsonMap(JSONObject(String(buf, 0, len))))
+                    MSG_AUDIO -> if (len > 8) {
+                        val player = s.audio ?: OpusPlayer().also { s.audio = it }
+                        player.push(buf.copyOfRange(8, len))
+                    }
                     MSG_BYE -> {
                         reason = JSONObject(String(buf, 0, len)).optString("reason")
                         break

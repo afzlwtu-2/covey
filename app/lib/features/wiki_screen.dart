@@ -973,6 +973,14 @@ class _WikiScreenState extends State<WikiScreen> {
                             'in the agent\'s environment.',
                       ),
                       (
+                        'Sound',
+                        'Choose Sound when connecting (Off, 32 or 64 kbps). Opus, 20 ms packets, sent ahead '
+                            'of the picture; silence sends nothing. Linux shares what its speakers play. Android '
+                            '10+ shares what apps play (not calls or apps that block capture) and needs the '
+                            'microphone permission for that: Root and Shizuku grant it automatically, Standard '
+                            'asks in Settings → Share sound. Nothing is recorded from the microphone.',
+                      ),
+                      (
                         'Clipboard',
                         'Text copied on either side is pasted on the other, only for devices allowed to '
                             'control (clipboards often hold passwords). Linux hosts need wl-clipboard. On an '

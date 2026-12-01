@@ -35,6 +35,14 @@ Latency and data:
 
 Requested resolution on phone hosts means the short side ("720p" is 720 px wide on a portrait phone), so the stream keeps the same detail in both orientations. When the phone turns, the host restarts the encoder at the new orientation and resizes the virtual display. The first new frame is a keyframe carrying the new size, and viewers resize from it. Input always maps to real screen pixels.
 
+## Sound
+
+Viewers ask for sound in Config (`audio`, `audio_kbps`, clamped to 16–128 and 32 by default in the app). The host confirms it in Hello and Config, then sends `MsgAudio`: an 8-byte PTS and one Opus packet (48 kHz stereo, 20 ms). Packets are sent as they come and never queued behind video. View-only viewers get sound too, since it is part of what they watch.
+
+- Linux hosts (portal and root capture): `pulsesrc` on the default output's monitor (PipeWire's Pulse server) → `opusenc` with constrained VBR and DTX. Silence produces no packets. `DEVICEBRIDGE_AUDIO_DEVICE` picks another source.
+- Android hosts (Android 10+): AudioPlaybackCapture through the screen-sharing grant (media, game and unknown usages; apps that opt out and calls are never heard) → platform Opus encoder. Silent 20 ms frames are not encoded. It needs RECORD_AUDIO: Root and Shizuku grant it when sharing is turned on, and Standard asks in Settings → Share sound. If capture is unavailable, the session continues without sound.
+- Viewers: `bridge-cli desktop attach --audio play` decodes and plays on Linux (`opusdec` with packet-loss concealment → `pulsesink`, 60 ms buffer). `--audio relay` passes packets to the Android app, which decodes them with MediaCodec into a low-latency AudioTrack and drops audio when more than 150 ms is waiting, so sound never drifts behind the picture.
+
 ## Cursor
 
 Hosts whose video has no pointer (`Hello.local_cursor`) can send `MsgCursor` (JSON): visibility, the image's top-left corner in screen pixels, the screen size, and a PNG only when the shape changes (`serial` names it). Like a hardware cursor, it costs a few bytes per move, needs no video bits, and stays sharp at any stream resolution. Viewers draw the image scaled to the picture, and fall back to a plain arrow at their own pointer until a shape arrives. View-only viewers receive it too.
@@ -91,9 +99,16 @@ Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only i
 - Linux app (headless Xvfb, test pattern): the host cursor was drawn at the centre, and after the viewer moved its pointer to 25%/25%, the drawn cursor followed the host's update (61–64 fps, 262–273 kbps, 1 ms RTT).
 - Reconnecting right after closing no longer fails with `desktop_busy`; the host waits up to 2 s for the previous session to release. The CLI renderer now removes its shared-memory file on exit, so a killed app leaves nothing behind.
 
+## Evidence (2026-12-01, sound)
+
+- Linux host end to end over mTLS, with two temporary PipeWire null sinks (so the real speakers and audio were never touched): a 440 Hz tone captured by the agent was played by `desktop attach --audio play` into the second sink, and the recording measured 437 Hz at full level.
+- Data: with sound, 50 packets/s. Opus payload was 64.4 kbps at the 64 target and 27.3 kbps at 32 on pink noise (constrained VBR; plain VBR overshot to about 82 kbps on a pure tone). In silence: 0 packets/s and 0 kbps.
+- Session tests: sound is sent only when asked for (view-only included), and the bitrate is clamped.
+- Waydroid phone host: Waydroid has no audio policy ("could not register audio policy"), so capture is unavailable there. The session reported sound off and kept streaming the picture. Physical-phone sound (capture and the Android viewer's playback) is unverified.
+
 ## Open gates
 
 - Real Wayland portal capture on a COSMIC session: the first approval dialog, live input and restore-token reuse.
 - Root capture: keyboard injection and clicks on the real desktop (only pointer motion was exercised), multiple monitors (the largest active plane is captured; the absolute pointer spans what the compositor maps it to), and screen mode changes (the session ends and asks to reconnect).
 - Physical phones: hardware encoder low-latency keys, the full Root/Shizuku path from the app's own `su`/Shizuku launch, rotation on real hardware and battery use.
-- Audio, images in the clipboard, multiple monitors and HEVC/AV1 negotiation are not implemented.
+- Sound on a physical phone (capture and playback). Images in the clipboard, multiple monitors and HEVC/AV1 negotiation are not implemented.

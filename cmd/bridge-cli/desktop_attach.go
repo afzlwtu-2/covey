@@ -70,9 +70,16 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 	if mode == "" {
 		mode = "mouse"
 	}
+	// --audio play: this process plays the sound (Linux); relay: sound
+	// packets go to the app on stdout (Android); off: no sound.
+	audioMode := opts["--audio"]
+	if audioMode == "" {
+		audioMode = "off"
+	}
 	cfg := remotedesk.Config{
 		Width: atoiOr(opts["--width"], 0), Height: atoiOr(opts["--height"], 0),
 		FPS: atoiOr(opts["--fps"], 60), MaxKbps: atoiOr(opts["--kbps"], 20000), InputMode: mode,
+		Audio: audioMode != "off", AudioKbps: atoiOr(opts["--audio-kbps"], 0),
 	}
 	if err := c.WriteJSON(remotedesk.MsgConfig, cfg); err != nil {
 		return err
@@ -99,6 +106,13 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 	}
 	if err := c.ReadJSON(remotedesk.MsgConfig, &cfg); err != nil {
 		return err
+	}
+	var player *remotedesk.AudioPlayer
+	if cfg.Audio && audioMode == "play" {
+		if p, err := remotedesk.NewAudioPlayer(); err == nil {
+			player = p
+			defer p.Close()
+		}
 	}
 	if err := out.WriteJSON(remotedesk.MsgHello, hello); err != nil {
 		return err
@@ -229,6 +243,15 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 			_ = out.Write(remotedesk.MsgClip, p)
 		case remotedesk.MsgCursor:
 			_ = out.Write(remotedesk.MsgCursor, p)
+		case remotedesk.MsgAudio:
+			received.Add(int64(len(p)))
+			if player != nil {
+				if pkt, err := remotedesk.DecodeAudio(p); err == nil {
+					player.Push(pkt)
+				}
+			} else if audioMode == "relay" {
+				_ = out.Write(remotedesk.MsgAudio, p)
+			}
 		case remotedesk.MsgBye:
 			_ = out.Write(remotedesk.MsgBye, p)
 			var bye remotedesk.Bye

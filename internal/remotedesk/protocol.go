@@ -42,6 +42,7 @@ const (
 	MsgPong     byte = 9  // echoes the ping token
 	MsgBye      byte = 10 // JSON Bye, either side, then close
 	MsgCursor   byte = 11 // JSON Cursor, host → viewer (pointer drawn by the viewer)
+	MsgAudio    byte = 12 // host → viewer: 8-byte PTS (µs), one Opus packet (48 kHz stereo, 20 ms)
 )
 
 // Hello describes one side's capabilities.
@@ -58,6 +59,7 @@ type Hello struct {
 	Inputs       []string `json:"inputs,omitempty"`       // pointer, keyboard, touch, actions, text
 	LocalCursor  bool     `json:"local_cursor,omitempty"` // the video has no pointer; draw one
 	Clipboard    bool     `json:"clipboard,omitempty"`    // text clipboard sync (control only)
+	Audio        bool     `json:"audio,omitempty"`        // the host sends Opus audio
 	Message      string   `json:"message,omitempty"`
 }
 
@@ -73,6 +75,10 @@ type Config struct {
 	Encoder    string `json:"encoder,omitempty"`
 	Monitor    string `json:"monitor,omitempty"`
 	ShowCursor bool   `json:"show_cursor"`
+	// Audio asks for the host's sound (viewer) or confirms it is sent
+	// (host). Opus with silence suppression: about nothing when quiet.
+	Audio     bool `json:"audio,omitempty"`
+	AudioKbps int  `json:"audio_kbps,omitempty"`
 }
 
 // Feedback is sent by the viewer about twice a second.
@@ -82,6 +88,28 @@ type Feedback struct {
 	LastPTS       int64 `json:"last_pts"`
 	DecodeMs      int   `json:"decode_ms"` // viewer decode+render queue latency
 	Dropped       int64 `json:"dropped"`
+}
+
+// AudioPacket is one encoded Opus frame.
+type AudioPacket struct {
+	PTS  int64 // microseconds on the host's clock
+	Data []byte
+}
+
+// EncodeAudio frames an audio packet for MsgAudio.
+func EncodeAudio(p AudioPacket) []byte {
+	b := make([]byte, 8+len(p.Data))
+	binary.BigEndian.PutUint64(b, uint64(p.PTS))
+	copy(b[8:], p.Data)
+	return b
+}
+
+// DecodeAudio parses a MsgAudio payload.
+func DecodeAudio(b []byte) (AudioPacket, error) {
+	if len(b) < 9 {
+		return AudioPacket{}, errors.New("short audio packet")
+	}
+	return AudioPacket{PTS: int64(binary.BigEndian.Uint64(b)), Data: b[8:]}, nil
 }
 
 // Cursor reports the host pointer for viewers to draw, like a hardware

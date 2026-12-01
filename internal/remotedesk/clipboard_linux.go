@@ -145,36 +145,60 @@ func (c *wlClipboard) Close() {
 	}
 }
 
-// clipSource adds the desktop clipboard to a capture source.
-type clipSource struct {
+// desktopSource adds what a Linux desktop offers beside the picture: the
+// Wayland clipboard and the sound. Missing parts report nil channels.
+type desktopSource struct {
 	Source
-	clip *wlClipboard
+	clip  *wlClipboard
+	audio *gstAudio
 }
 
-func (s *clipSource) ClipboardChanges() <-chan string { return s.clip.ClipboardChanges() }
-func (s *clipSource) SetClipboard(t string) error     { return s.clip.SetClipboard(t) }
-func (s *clipSource) Close() error {
-	s.clip.Close()
+func (s *desktopSource) ClipboardChanges() <-chan string {
+	if s.clip == nil {
+		return nil
+	}
+	return s.clip.ClipboardChanges()
+}
+
+func (s *desktopSource) SetClipboard(t string) error {
+	if s.clip == nil {
+		return ErrInputUnsupported
+	}
+	return s.clip.SetClipboard(t)
+}
+
+func (s *desktopSource) AudioPackets() <-chan AudioPacket {
+	if s.audio == nil {
+		return nil
+	}
+	return s.audio.packets
+}
+
+func (s *desktopSource) CursorUpdates() <-chan Cursor {
+	if c, ok := s.Source.(CursorSource); ok {
+		return c.CursorUpdates()
+	}
+	return nil
+}
+
+func (s *desktopSource) Close() error {
+	if s.clip != nil {
+		s.clip.Close()
+	}
+	if s.audio != nil {
+		s.audio.Close()
+	}
 	return s.Source.Close()
 }
 
-// withDesktopClipboard shares the Wayland clipboard when available.
-func withDesktopClipboard(src Source) Source {
-	c := startWlClipboard()
-	if c == nil {
-		return src
+// withDesktopExtras attaches the clipboard and, when the viewer asked,
+// the desktop sound. Either may be unavailable; the picture still works.
+func withDesktopExtras(src Source, cfg Config) Source {
+	d := &desktopSource{Source: src, clip: startWlClipboard()}
+	if cfg.Audio {
+		if a, err := startGstAudio(max(cfg.AudioKbps, 16)); err == nil {
+			d.audio = a
+		}
 	}
-	cs := &clipSource{Source: src, clip: c}
-	if cur, ok := src.(CursorSource); ok {
-		return &clipCursorSource{clipSource: cs, cur: cur}
-	}
-	return cs
+	return d
 }
-
-// clipCursorSource keeps a wrapped source's cursor updates visible.
-type clipCursorSource struct {
-	*clipSource
-	cur CursorSource
-}
-
-func (s *clipCursorSource) CursorUpdates() <-chan Cursor { return s.cur.CursorUpdates() }

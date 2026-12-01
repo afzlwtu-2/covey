@@ -20,6 +20,7 @@ class DesktopViewSettings {
     this.fps = 60,
     this.maxKbps = 20000,
     this.mode = 'touch',
+    this.audioKbps = 32,
   });
 
   /// Encoded height; 0 keeps the host's screen size.
@@ -30,16 +31,21 @@ class DesktopViewSettings {
   /// touch: direct touch; mouse: trackpad with a cursor; view: no input.
   final String mode;
 
+  /// Opus sound from the host; 0 is off. Silence costs nothing.
+  final int audioKbps;
+
   DesktopViewSettings copyWith({
     int? height,
     int? fps,
     int? maxKbps,
     String? mode,
+    int? audioKbps,
   }) => DesktopViewSettings(
     height: height ?? this.height,
     fps: fps ?? this.fps,
     maxKbps: maxKbps ?? this.maxKbps,
     mode: mode ?? this.mode,
+    audioKbps: audioKbps ?? this.audioKbps,
   );
 
   /// Remembered for the rest of the app session.
@@ -163,8 +169,15 @@ class _DesktopSettingsSheetState extends State<_DesktopSettingsSheet> {
             s.maxKbps,
             (v) => s = s.copyWith(maxKbps: v),
           ),
+          _choices<int>(
+            'Sound',
+            const {0: 'Off', 32: 'On (32 kbps)', 64: 'High quality (64 kbps)'},
+            s.audioKbps,
+            (v) => s = s.copyWith(audioKbps: v),
+          ),
           Text(
-            'Only screen changes are sent, and quality adapts to the network. '
+            'Only screen changes are sent, quality adapts to the network, and '
+            'silence sends no sound data. '
             'The first connection may need approval on the other device.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -315,6 +328,11 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
         '${s.maxKbps}',
         '--mode',
         s.mode,
+        // Linux plays the sound in the CLI; Android decodes it natively.
+        '--audio',
+        s.audioKbps <= 0 ? 'off' : (Platform.isAndroid ? 'relay' : 'play'),
+        '--audio-kbps',
+        '${s.audioKbps}',
       ]);
       if (mounted) setState(() => _texture = id);
     } on PlatformException catch (e) {
@@ -1231,6 +1249,37 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
                       'desktopAccessibilitySettings',
                     ),
                     child: const Text('Enable'),
+                  ),
+          ),
+        if (on && status['sound_supported'] == true)
+          ListTile(
+            key: const ValueKey('settings-desktop-sound'),
+            leading: Icon(
+              status['sound'] == true
+                  ? Icons.volume_up_outlined
+                  : Icons.volume_off_outlined,
+            ),
+            title: const Text('Share sound'),
+            subtitle: Text(
+              status['sound'] == true
+                  ? 'Viewers who turn on sound hear what apps play (not calls, '
+                        'and not apps that block capture).'
+                  : 'Needs the microphone permission, which Android uses for '
+                        'sharing app sound. Nothing is recorded from the microphone.',
+            ),
+            trailing: status['sound'] == true
+                ? null
+                : TextButton(
+                    onPressed: () async {
+                      try {
+                        await LocalCore.channel.invokeMethod(
+                          'requestAppPermission',
+                          {'id': 'microphone'},
+                        );
+                      } on PlatformException catch (_) {}
+                      await _call();
+                    },
+                    child: const Text('Allow'),
                   ),
           ),
       ],

@@ -126,3 +126,65 @@ func TestCursorUpdatesForwarded(t *testing.T) {
 		t.Fatalf("cursor %+v", got)
 	}
 }
+
+type audioFake struct {
+	*fakeSource
+	packets chan AudioPacket
+}
+
+func (a *audioFake) AudioPackets() <-chan AudioPacket { return a.packets }
+
+type audioBackend struct{ src *audioFake }
+
+func (b audioBackend) ID() string                                   { return "audio-v1" }
+func (b audioBackend) Open(context.Context, Config) (Source, error) { return b.src, nil }
+
+func startAudioSession(t *testing.T, want bool) (*Conn, *audioFake, Hello, Config) {
+	t.Helper()
+	hostSide, viewSide := net.Pipe()
+	src := &audioFake{fakeSource: &fakeSource{frames: make(chan Frame, 4)}, packets: make(chan AudioPacket, 4)}
+	go func() {
+		_ = Serve(context.Background(), NewConn(hostSide), HostOptions{Backend: audioBackend{src}, Control: false})
+		hostSide.Close()
+	}()
+	t.Cleanup(func() { viewSide.Close() })
+	v := NewConn(viewSide)
+	_ = v.WriteJSON(MsgHello, Hello{Version: Version, Role: "viewer", Codecs: []string{"h264"}})
+	_ = v.WriteJSON(MsgConfig, Config{InputMode: "view", Audio: want, AudioKbps: 999})
+	var hello Hello
+	var cfg Config
+	if err := v.ReadJSON(MsgHello, &hello); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.ReadJSON(MsgConfig, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	return v, src, hello, cfg
+}
+
+// Sound is sent only when asked for, view-only viewers included, at a
+// clamped bitrate.
+func TestAudioForwarding(t *testing.T) {
+	v, src, hello, cfg := startAudioSession(t, true)
+	if !hello.Audio || !cfg.Audio || cfg.AudioKbps != 128 {
+		t.Fatalf("hello=%+v cfg=%+v", hello, cfg)
+	}
+	src.packets <- AudioPacket{PTS: 20000, Data: []byte{0xfc, 1, 2, 3}}
+	kind, p, err := v.Read()
+	if err != nil || kind != MsgAudio {
+		t.Fatalf("kind %d err %v", kind, err)
+	}
+	if pkt, err := DecodeAudio(p); err != nil || pkt.PTS != 20000 || len(pkt.Data) != 4 {
+		t.Fatalf("packet %+v %v", pkt, err)
+	}
+
+	v2, src2, hello2, cfg2 := startAudioSession(t, false)
+	if hello2.Audio || cfg2.Audio || cfg2.AudioKbps != 0 {
+		t.Fatalf("unrequested audio: hello=%+v cfg=%+v", hello2, cfg2)
+	}
+	src2.packets <- AudioPacket{PTS: 1, Data: []byte{1, 2, 3, 4}}
+	_ = v2.Write(MsgPing, []byte("12345678"))
+	if kind, _, _ := v2.Read(); kind != MsgPong {
+		t.Fatalf("got message %d before pong", kind)
+	}
+}

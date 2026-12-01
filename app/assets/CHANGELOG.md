@@ -13,6 +13,7 @@ these notes after an update and when a newer release is offered.
 - Linux computers where DeviceBridge may use root (passwordless sudo) share their screen straight from the graphics driver: no approval dialog, any desktop or lock screen, GPU-encoded, and nothing is sent while the screen is still.
 - Mouse wheel scrolling on Linux desktops now goes the right way.
 - The real mouse pointer of a shared Linux screen (its shape and position) is drawn by the viewer, so it moves smoothly and stays sharp at any quality.
+- Sound in remote desktop: hear the other device (Off, 32 or 64 kbps, Opus). Silence sends nothing, and sound never lags behind the picture.
 - Shared clipboard: copy on one side and paste on the other in remote desktop sessions that allow control. Android viewers have a Send clipboard button.
 - Shared phone screens follow rotation: turning the phone switches the stream to landscape or portrait without letterboxing, and taps stay exact.
 

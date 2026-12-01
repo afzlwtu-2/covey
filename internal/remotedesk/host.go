@@ -54,6 +54,12 @@ type CursorSource interface {
 	CursorUpdates() <-chan Cursor
 }
 
+// AudioSource is implemented by sources that can send the host's sound;
+// AudioPackets is nil when audio is off or unavailable.
+type AudioSource interface {
+	AudioPackets() <-chan AudioPacket
+}
+
 // MaxClipboard bounds clipboard text in either direction.
 const MaxClipboard = 1 << 20
 
@@ -190,6 +196,14 @@ func Sanitize(c Config, control bool) Config {
 	if !control {
 		c.InputMode = "view"
 	}
+	if c.Audio {
+		if c.AudioKbps == 0 {
+			c.AudioKbps = 64
+		}
+		c.AudioKbps = clamp(c.AudioKbps, 16, 128)
+	} else {
+		c.AudioKbps = 0
+	}
 	return c
 }
 
@@ -237,13 +251,23 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	// Clipboards often hold secrets: share them only with viewers that may
 	// also control this device.
 	clip, _ := src.(ClipboardSource)
-	if !control {
+	if !control || (clip != nil && clip.ClipboardChanges() == nil) {
 		clip = nil
+	}
+	// Sound is part of what a viewer sees and hears, so view-only viewers
+	// get it too when they asked.
+	var audio <-chan AudioPacket
+	if as, ok := src.(AudioSource); ok && cfg.Audio {
+		audio = as.AudioPackets()
+	}
+	cfg.Audio = audio != nil
+	if !cfg.Audio {
+		cfg.AudioKbps = 0
 	}
 	if err := conn.WriteJSON(MsgHello, Hello{
 		Version: Version, Role: "host", OS: runtime.GOOS, Backend: opts.Backend.ID(), Codecs: []string{"h264"},
 		ScreenWidth: info.Width, ScreenHeight: info.Height, Control: control,
-		Inputs: info.Inputs, LocalCursor: info.LocalCursor, Clipboard: clip != nil,
+		Inputs: info.Inputs, LocalCursor: info.LocalCursor, Clipboard: clip != nil, Audio: audio != nil,
 	}); err != nil {
 		return err
 	}
@@ -259,8 +283,11 @@ func Serve(ctx context.Context, conn *Conn, opts HostOptions) error {
 	if clip != nil {
 		go s.clipboard(ctx)
 	}
-	if cur, ok := src.(CursorSource); ok {
+	if cur, ok := src.(CursorSource); ok && cur.CursorUpdates() != nil {
 		go s.cursor(ctx, cur.CursorUpdates())
+	}
+	if audio != nil {
+		go s.audio(ctx, audio)
 	}
 	go func() { errs <- s.pump(ctx) }()
 	go func() { errs <- s.send(ctx) }()
@@ -421,6 +448,24 @@ func (s *hostSession) cursor(ctx context.Context, updates <-chan Cursor) {
 				return
 			}
 			if err := s.conn.WriteJSON(MsgCursor, c); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// audio forwards Opus packets as they come: they are small and late
+// audio is worse than a short gap, so nothing is queued.
+func (s *hostSession) audio(ctx context.Context, packets <-chan AudioPacket) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case p, ok := <-packets:
+			if !ok {
+				return
+			}
+			if err := s.conn.Write(MsgAudio, EncodeAudio(p)); err != nil {
 				return
 			}
 		}

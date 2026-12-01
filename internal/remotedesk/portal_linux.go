@@ -103,7 +103,7 @@ func (b *waylandBackend) Open(ctx context.Context, cfg Config) (Source, error) {
 		p.close()
 		return nil, err
 	}
-	return withDesktopClipboard(src), nil
+	return withDesktopExtras(src, cfg), nil
 }
 
 type portalSession struct {

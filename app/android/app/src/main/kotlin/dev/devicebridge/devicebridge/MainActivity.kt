@@ -898,13 +898,17 @@ class MainActivity : FlutterActivity() {
                     worker.execute {
                         val on = prefs.getBoolean("desktop_host_enabled", false)
                         // Root/Shizuku: let screen capture start without the
-                        // consent dialog, and from the background.
+                        // consent dialog, and from the background, and let the
+                        // sound of apps be shared with it.
                         val privileged = on && permissionManager.runPrivileged(
-                            "appops set $packageName PROJECT_MEDIA allow; appops set $packageName SYSTEM_ALERT_WINDOW allow")
+                            "appops set $packageName PROJECT_MEDIA allow; appops set $packageName SYSTEM_ALERT_WINDOW allow; " +
+                                "pm grant $packageName android.permission.RECORD_AUDIO")
                         val status = mapOf(
                             "enabled" to on,
                             "privileged" to privileged,
                             "accessibility" to (DesktopAccessibilityService.instance != null),
+                            "sound" to DesktopAudioShare.canCapture(applicationContext),
+                            "sound_supported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
                         )
                         runOnUiThread { result.success(status) }
                     }
