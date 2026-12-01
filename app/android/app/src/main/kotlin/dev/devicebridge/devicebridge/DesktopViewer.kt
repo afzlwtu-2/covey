@@ -51,7 +51,7 @@ class DesktopViewer(
         var lastDecodeReport = 0L
         val inputs = java.util.concurrent.LinkedBlockingQueue<Int>()
         // Codec callbacks run here, not on the busy Flutter main thread.
-        val codecThread = android.os.HandlerThread("DeviceBridge desktop codec").apply { start() }
+        val codecThread = android.os.HandlerThread("Covey desktop codec").apply { start() }
 
         fun send(line: String) {
             if (closed) return
@@ -189,14 +189,14 @@ class DesktopViewer(
         }
         val session = Session(entry.id(), entry, process)
         sessions[session.id] = session
-        Thread({ readLoop(session) }, "DeviceBridge desktop ${session.id}").apply { isDaemon = true }.start()
+        Thread({ readLoop(session) }, "Covey desktop ${session.id}").apply { isDaemon = true }.start()
         Thread({
             val err = runCatching { process.errorStream.bufferedReader().readText() }.getOrDefault("")
             if (err.isNotBlank()) {
                 Log.w(TAG, "attach: ${err.takeLast(1000)}")
                 session.event("log", mapOf("text" to err.takeLast(2000)))
             }
-        }, "DeviceBridge desktop log").apply { isDaemon = true }.start()
+        }, "Covey desktop log").apply { isDaemon = true }.start()
         return session.id
     }
 

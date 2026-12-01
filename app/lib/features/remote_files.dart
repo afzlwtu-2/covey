@@ -3011,7 +3011,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             builder: (context) => AlertDialog(
               title: Text('Set up $label manually'),
               content: Text(
-                'There is no authenticated control path to coordinate the two devices. On the chosen host, enable $label in network settings. Join its network on the other device, then return and retry. DeviceBridge will verify the paired identity before using the new path.',
+                'There is no authenticated control path to coordinate the two devices. On the chosen host, enable $label in network settings. Join its network on the other device, then return and retry. Covey will verify the paired identity before using the new path.',
               ),
               actions: [
                 TextButton(

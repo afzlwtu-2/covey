@@ -22,7 +22,7 @@ class AppUpdates {
         {'manual': manual},
       );
       if (!context.mounted) return null;
-      if (release == null) return manual ? 'DeviceBridge is up to date.' : null;
+      if (release == null) return manual ? 'Covey is up to date.' : null;
       final notes = await _notes(release);
       if (!context.mounted) return null;
       await showDialog<void>(
@@ -110,7 +110,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     return PopScope(
       canPop: !_installing,
       child: AlertDialog(
-        title: Text('DeviceBridge ${widget.version} is available'),
+        title: Text('Covey ${widget.version} is available'),
         content: _installing
             ? const Column(
                 mainAxisSize: MainAxisSize.min,

@@ -99,7 +99,7 @@ internal class DetachedTerminal(private val context: Context) {
 
     private fun launch(id: String) {
         val cli = GoBinaryManager.bundled(context, "cli")
-        check(cli.canExecute()) { "The bundled DeviceBridge CLI is unavailable." }
+        check(cli.canExecute()) { "The bundled Covey CLI is unavailable." }
         val uid = Process.myUid().toString()
         val gid = Os.getgid().toString()
         val seLinuxPresent = File("/sys/fs/selinux").exists()
@@ -144,6 +144,6 @@ internal class DetachedTerminal(private val context: Context) {
                 child.destroyForcibly()
             }
         }
-        error("Root could not start the terminal with DeviceBridge's original sandbox permissions.")
+        error("Root could not start the terminal with Covey's original sandbox permissions.")
     }
 }

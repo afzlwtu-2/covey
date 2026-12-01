@@ -61,6 +61,7 @@ class SshTransportSelector extends StatelessWidget {
       children: [
         DropdownButtonFormField<String>(
           key: const ValueKey('ssh-transport-dropdown'),
+          isExpanded: true,
           initialValue: current,
           decoration: const InputDecoration(labelText: 'Transport'),
           items: items,

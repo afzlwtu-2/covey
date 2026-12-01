@@ -148,7 +148,7 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
     );
     unawaited(widget.core.run(['update-offers', 'dismiss', peerId]));
     return installed == true
-        ? 'Installed ${pulled['app']}. Restart DeviceBridge if it did not restart.'
+        ? 'Installed ${pulled['app']}. Restart Covey if it did not restart.'
         : 'Installation ended without changes.';
   }
 

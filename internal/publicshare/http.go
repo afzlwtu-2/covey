@@ -60,7 +60,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		s.page(w, http.StatusOK, "DeviceBridge", "Type the share code after this address, for example "+r.Host+"/k7m3pq", nil)
+		s.page(w, http.StatusOK, "Covey", "Type the share code after this address, for example "+r.Host+"/k7m3pq", nil)
 		return
 	}
 	peer := remoteAddr(stringAddr(r.RemoteAddr))
@@ -105,7 +105,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			if ok {
 				s.limits.fail(peer, s.now())
 			}
-			h.Set("WWW-Authenticate", `Basic realm="DeviceBridge share", charset="UTF-8"`)
+			h.Set("WWW-Authenticate", `Basic realm="Covey share", charset="UTF-8"`)
 			http.Error(w, "This share needs its password. Any user name is accepted.", http.StatusUnauthorized)
 			return
 		}
@@ -295,7 +295,7 @@ func humanSize(n int64) string {
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · DeviceBridge</title>
+<title>{{.Title}} · Covey</title>
 <style>
 :root{--ink:#1b1e14;--paper:#f7f3dd;--sage:#e6e6c7;--olive:#4e5c1f;--gold:#e5b93c}
 *{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--sage);color:var(--ink)}
@@ -310,7 +310,7 @@ a.e{color:var(--ink);text-decoration:none;font-weight:600}a.e:hover{text-decorat
 .icon{display:inline-block;width:1.4em}
 @media (max-width:560px){td.m{display:none}}
 </style></head><body><main><div class="card">
-<div class="brand">DeviceBridge share</div>
+<div class="brand">Covey share</div>
 <h1>{{.Title}}</h1>
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{with .Data}}

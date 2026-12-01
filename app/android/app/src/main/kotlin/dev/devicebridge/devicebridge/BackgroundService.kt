@@ -79,14 +79,14 @@ class BackgroundService : Service() {
         }
         val channel = "background-online"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "DeviceBridge online", NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(channel, "Covey online", NotificationManager.IMPORTANCE_MIN)
         )
         val open = PendingIntent.getActivity(this, 5, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val offline = PendingIntent.getService(
             this, 5, Intent(this, BackgroundService::class.java).setAction("offline"), PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(this, channel)
-            .setContentTitle("DeviceBridge is online")
+            .setContentTitle("Covey is online")
             .setContentText("Paired devices, SSH and Tailscale stay reachable")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)

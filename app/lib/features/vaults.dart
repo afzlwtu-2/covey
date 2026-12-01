@@ -208,8 +208,7 @@ String _readableError(Object e) {
       text = decoded['message'] as String;
     }
   } catch (_) {}
-  text = text.replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
-  return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+  return text.replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
 }
 
 class _PassphraseDialog extends StatefulWidget {

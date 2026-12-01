@@ -43,7 +43,7 @@ void main() {
 
     await tester.tap(find.text('Check'));
     await tester.pumpAndSettle();
-    expect(find.text('DeviceBridge 1.10.0 is available'), findsOneWidget);
+    expect(find.text('Covey 1.10.0 is available'), findsOneWidget);
     expect(requestedVersions, isEmpty);
     await tester.tap(find.text('Later'));
     await tester.pumpAndSettle();

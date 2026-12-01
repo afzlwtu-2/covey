@@ -136,12 +136,12 @@ class _TrafficDetailsState extends State<TrafficDetails> {
           padding: const EdgeInsets.all(12),
           children: [
             if (_loading) const LinearProgressIndicator(),
-            _section('DeviceBridge app & agents', [
+            _section('Covey app & agents', [
               ListTile(
                 title: Text(
                   _snapshot['os'] == 'linux'
                       ? 'Host network interfaces'
-                      : 'DeviceBridge UID',
+                      : 'Covey UID',
                 ),
                 subtitle: Text(
                   _traffic(traffic, rx: 'uid_rx_bytes', tx: 'uid_tx_bytes'),
@@ -149,7 +149,7 @@ class _TrafficDetailsState extends State<TrafficDetails> {
               ),
               if (agent.isNotEmpty)
                 ListTile(
-                  title: const Text('DeviceBridge agent'),
+                  title: const Text('Covey agent'),
                   subtitle: Text(
                     [
                       if ('${agent['endpoint'] ?? ''}'.isNotEmpty)
@@ -163,7 +163,7 @@ class _TrafficDetailsState extends State<TrafficDetails> {
             _section('SSH traffic', [
               if ((agent['active_ssh'] as num? ?? 0) > 0)
                 ListTile(
-                  title: const Text('DeviceBridge agent SSH (mTLS)'),
+                  title: const Text('Covey agent SSH (mTLS)'),
                   subtitle: Text('${agent['active_ssh']} active sessions'),
                 ),
               for (final session
@@ -231,7 +231,7 @@ class _TrafficDetailsState extends State<TrafficDetails> {
                 ),
             ]),
             _section(
-              'Other DeviceBridge binaries',
+              'Other Covey binaries',
               _processRows(processes, 'bundled'),
             ),
             _section('Termux binaries', _processRows(processes, 'termux')),

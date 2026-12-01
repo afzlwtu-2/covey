@@ -29,7 +29,7 @@ class OpusPlayer {
 
     private val packets = ArrayBlockingQueue<ByteArray>(32)
     @Volatile private var running = true
-    private val thread = Thread({ run() }, "DeviceBridge desktop audio").apply { isDaemon = true; start() }
+    private val thread = Thread({ run() }, "Covey desktop audio").apply { isDaemon = true; start() }
 
     /** Queues one packet; drops it if the player is behind. */
     fun push(packet: ByteArray) {

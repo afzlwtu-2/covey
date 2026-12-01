@@ -1,6 +1,10 @@
 <div align="center">
 
-# DeviceBridge
+<img src="docs/branding/covey-icon-512.png" width="128" alt="Covey icon">
+
+# Covey
+
+*Formerly DeviceBridge. Your devices, moving as one flock.*
 
 **Zero-cloud, mTLS-authenticated file transfers, remote shell & terminal, Quick Share, and Git-aware folder synchronization across Android, Termux, and Linux.**
 

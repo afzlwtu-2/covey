@@ -95,7 +95,7 @@ func (f *ftpSession) run() {
 	stop := context.AfterFunc(f.ctx, func() { f.conn.Close() })
 	defer stop()
 	f.reader = bufio.NewReaderSize(f.conn, ftpLineLimit)
-	f.reply(220, "DeviceBridge read-only FTP. Log in with the share user name.")
+	f.reply(220, "Covey read-only FTP. Log in with the share user name.")
 	for {
 		f.conn.SetReadDeadline(time.Now().Add(ftpIdle))
 		line, err := f.reader.ReadSlice('\n')

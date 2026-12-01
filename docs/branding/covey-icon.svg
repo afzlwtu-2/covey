@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <defs>
+    <path id="bird" d="M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z"/>
+  </defs>
+  <rect width="108" height="108" fill="#26331B"/>
+  <circle cx="60" cy="48" r="24" fill="#F2C14E"/>
+  <circle cx="60" cy="48" r="24" fill="none" stroke="#10140A" stroke-width="2.4"/>
+  <g fill="#10140A" transform="translate(2.2 2.2)">
+    <use href="#bird" transform="translate(63 45) rotate(-12) scale(17)"/>
+    <use href="#bird" transform="translate(45 62) rotate(-12) scale(12)"/>
+    <use href="#bird" transform="translate(32 74) rotate(-12) scale(8.5)"/>
+  </g>
+  <g stroke="#10140A" stroke-width="0.13" stroke-linejoin="round">
+    <use href="#bird" transform="translate(63 45) rotate(-12) scale(17)" fill="#26331B"/>
+    <use href="#bird" transform="translate(45 62) rotate(-12) scale(12)" fill="#F7F3DD"/>
+    <use href="#bird" transform="translate(32 74) rotate(-12) scale(8.5)" fill="#A9C95B"/>
+  </g>
+</svg>

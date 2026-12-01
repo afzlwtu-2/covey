@@ -114,10 +114,10 @@ Future<Map<String, dynamic>?> appPackage() async {
 }
 
 String appPackageName(Map package) =>
-    'DeviceBridge-${package['version'] ?? 'app'}.apk';
+    'Covey-${package['version'] ?? 'app'}.apk';
 
 /// Shares the installed APK over HTTP and FTP so that a nearby phone can
-/// install DeviceBridge from a browser without pairing or internet access.
+/// install Covey from a browser without pairing or internet access.
 Future<void> shareAppPackage(BuildContext context, CoreBridge core) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final package = await appPackage();
@@ -133,7 +133,7 @@ Future<void> shareAppPackage(BuildContext context, CoreBridge core) async {
     final share = await PublicShareApi(core).create({
       'key': appPackageKey,
       'path': package['path'],
-      'name': 'DeviceBridge app',
+      'name': 'Covey app',
       'alias': appPackageName(package),
       'http': true,
       'ftp': true,
@@ -739,7 +739,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
                         running
                             ? '${listenerText('http', 'HTTP')} · ${listenerText('ftp', 'FTP')}\n'
                                   '${(data!['addresses'] as List? ?? const []).join(', ')}'
-                            : 'Shares become reachable when the DeviceBridge agent is running. '
+                            : 'Shares become reachable when the Covey agent is running. '
                                   'On Linux, update or restart the agent service if this persists.',
                       ),
                       isThreeLine: true,

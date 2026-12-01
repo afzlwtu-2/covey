@@ -347,7 +347,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       for (final offer in _updateOffers)
         _HomeAlert(
           level: TrafficLightLevel.green,
-          title: '${offer['name']} offers DeviceBridge ${offer['app']}',
+          title: '${offer['name']} offers Covey ${offer['app']}',
           detail:
               'Open ${offer['name']} in Devices and choose “Update this device”.',
           actionLabel: 'Devices',
@@ -372,7 +372,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
             child: Text(
-              widget.identity?['name'] as String? ?? 'Starting DeviceBridge…',
+              widget.identity?['name'] as String? ?? 'Starting Covey…',
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w700,
               ),

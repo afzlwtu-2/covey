@@ -662,7 +662,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     return [
       NetworkCard(
         icon: Icons.memory_outlined,
-        title: 'DeviceBridge agent',
+        title: 'Covey agent',
         status: _settings['agent_enabled'] == false
             ? (running ? 'Stopping' : 'Off')
             : running
@@ -877,7 +877,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                       ? 'Uses the shared LAN selection. Android may keep Wi-Fi for the tunnel while hosting a direct link.'
                       : 'The system routes traffic to the WireGuard endpoint.',
                 ].join('\n')
-              : 'Import a configuration for DeviceBridge tunnel routes.',
+              : 'Import a configuration for Covey tunnel routes.',
           actions: [
             FilledButton.tonal(
               onPressed: _busy ? null : _importWireguard,
@@ -1239,7 +1239,7 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Imports your server .conf purely for internal DeviceBridge tunnel connections. Default routes (0.0.0.0/0, ::/0) and DNS overrides are stripped so general mobile traffic never routes through WireGuard.',
+              'Imports your server .conf purely for internal Covey tunnel connections. Default routes (0.0.0.0/0, ::/0) and DNS overrides are stripped so general mobile traffic never routes through WireGuard.',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 12),

@@ -594,7 +594,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     leading: const Icon(Icons.new_releases_outlined),
                     title: const Text('What’s new'),
                     subtitle: const Text(
-                      'Changes in each DeviceBridge release',
+                      'Changes in each Covey release',
                     ),
                     onTap: () => Navigator.push<void>(
                       context,
@@ -610,7 +610,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     subtitle: Text(
                       appVersion == null
                           ? 'GitHub Releases'
-                          : 'DeviceBridge $appVersion',
+                          : 'Covey $appVersion',
                     ),
                     enabled: !saving,
                     onTap: () => action(() async {
@@ -627,7 +627,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       leading: const Icon(Icons.share_outlined),
                       title: const Text('Share this app'),
                       subtitle: const Text(
-                        'Serve the DeviceBridge APK over HTTP/FTP for 24 hours',
+                        'Serve the Covey APK over HTTP/FTP for 24 hours',
                       ),
                       onTap: () => shareAppPackage(context, widget.core),
                     ),
@@ -684,7 +684,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   (
                                     'root_feature_keep_terminal',
                                     'Keep Termux running',
-                                    'Keep new sessions running after closing DeviceBridge, without a notification. Turn off to end background sessions.',
+                                    'Keep new sessions running after closing Covey, without a notification. Turn off to end background sessions.',
                                   ),
                                 ],
                               ),
@@ -713,7 +713,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       toggle(
                         'shizuku_enabled',
                         'Shizuku access',
-                        '${values['shizuku_status'] ?? 'Service not running'}. Enable to request permission for DeviceBridge.',
+                        '${values['shizuku_status'] ?? 'Service not running'}. Enable to request permission for Covey.',
                       ),
                       const Divider(height: 1),
                       ListTile(
@@ -777,20 +777,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ],
                 section(
                   'App behavior',
-                  'Applies across DeviceBridge',
+                  'Applies across Covey',
                   Icons.phone_android_outlined,
                   [
                     if (android) ...[
                       toggle(
                         'keep_awake',
                         'Keep screen awake',
-                        'Only while DeviceBridge is in the foreground.',
+                        'Only while Covey is in the foreground.',
                       ),
                       const Divider(height: 1),
                       toggle(
                         'stay_online_background',
                         'Stay online in the background',
-                        'Keep the agent, SSH and app Tailscale running after DeviceBridge leaves the screen or Recents. Shows a silent notification.',
+                        'Keep the agent, SSH and app Tailscale running after Covey leaves the screen or Recents. Shows a silent notification.',
                       ),
                       if (values['stay_online_background'] != false)
                         ListTile(
@@ -806,7 +806,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           title: const Text('Unrestricted battery use'),
                           subtitle: Text(
                             values['battery_unrestricted'] == true
-                                ? 'Allowed. Android will not pause DeviceBridge in the background.'
+                                ? 'Allowed. Android will not pause Covey in the background.'
                                 : 'Recommended: some phones stop background apps despite the notification.',
                           ),
                           onTap: values['battery_unrestricted'] == true
@@ -897,7 +897,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         vertical: 6,
                       ),
                       leading: const Icon(Icons.menu_book_outlined),
-                      title: const Text('DeviceBridge Wiki'),
+                      title: const Text('Covey Wiki'),
                       subtitle: const Text(
                         'Permissions, battery & efficiency rankings, Termux targetSdk & binaries',
                       ),
@@ -1142,7 +1142,7 @@ class _ResourceDiagnosticsDialogState
                     trailing: Text('${current.toStringAsFixed(0)} mA'),
                   ),
                 ListTile(
-                  title: const Text('DeviceBridge CPU'),
+                  title: const Text('Covey CPU'),
                   trailing: Text(_cpu(data['app_cpu_percent'])),
                 ),
                 ListTile(

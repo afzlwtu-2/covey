@@ -1240,7 +1240,7 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
             subtitle: Text(
               a11y
                   ? 'Enabled: allowed devices can tap, swipe and use Back, Home and Recents.'
-                  : 'View only until you enable "DeviceBridge remote control" in Accessibility.',
+                  : 'View only until you enable "Covey remote control" in Accessibility.',
             ),
             trailing: a11y
                 ? null

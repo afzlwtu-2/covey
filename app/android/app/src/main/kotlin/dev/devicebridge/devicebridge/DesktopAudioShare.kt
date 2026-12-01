@@ -72,7 +72,7 @@ class DesktopAudioShare private constructor(
     }
 
     @Volatile private var running = true
-    private val thread = Thread({ loop() }, "DeviceBridge audio share").apply { isDaemon = true }
+    private val thread = Thread({ loop() }, "Covey audio share").apply { isDaemon = true }
 
     private fun loop() {
         val pcm = ByteArray(FRAME_BYTES)

@@ -211,7 +211,7 @@ class _WikiScreenState extends State<WikiScreen> {
     };
 
     return Scaffold(
-      appBar: AppBar(title: const Text('DeviceBridge Wiki')),
+      appBar: AppBar(title: const Text('Covey Wiki')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -295,7 +295,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     context,
                     Icons.admin_panel_settings_outlined,
                     'Privilege Modes & Required Permissions',
-                    'How DeviceBridge adapts to Root, Shizuku, or unprivileged Android',
+                    'How Covey adapts to Root, Shizuku, or unprivileged Android',
                   ),
                   _infoCard(
                     context,
@@ -304,11 +304,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Highest Link Control', true),
                       ('Live su -c id -u Check', false),
                     ],
-                    summary: 'When enabled in Settings, DeviceBridge verifies live root on every Settings/capability read and automatically disables the toggle if root is removed.',
+                    summary: 'When enabled in Settings, Covey verifies live root on every Settings/capability read and automatically disables the toggle if root is removed.',
                     rows: const [
                       (
                         'Permissions & auto-grant',
-                        'Superuser grant (Magisk / KernelSU / APatch). On launch or when Root access is enabled, DeviceBridge automatically grants runtime and special app permissions (MANAGE_EXTERNAL_STORAGE, ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES, POST_NOTIFICATIONS, CAMERA, REQUEST_INSTALL_PACKAGES) via su. Android Nearby/Location prompts are bypassed for shell link control.',
+                        'Superuser grant (Magisk / KernelSU / APatch). On launch or when Root access is enabled, Covey automatically grants runtime and special app permissions (MANAGE_EXTERNAL_STORAGE, ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES, POST_NOTIFICATIONS, CAMERA, REQUEST_INSTALL_PACKAGES) via su. Android Nearby/Location prompts are bypassed for shell link control.',
                       ),
                       (
                         'Connection strategy',
@@ -320,7 +320,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Notification-free Termux sessions',
-                        'Open tmux tabs keep Termux, SSH and enabled agent connections active after removing DeviceBridge from Recents. Reopen Termux to attach again or use Stop Termux in the notification to close the workspace. Standard, Shizuku and Root use the same foreground service without a wake lock. The optional Root supervisor can also preserve the terminal client and recent output under its original app UID and security context. Android force-stop ends the app and its sessions.',
+                        'Open tmux tabs keep Termux, SSH and enabled agent connections active after removing Covey from Recents. Reopen Termux to attach again or use Stop Termux in the notification to close the workspace. Standard, Shizuku and Root use the same foreground service without a wake lock. The optional Root supervisor can also preserve the terminal client and recent output under its original app UID and security context. Android force-stop ends the app and its sessions.',
                       ),
                       (
                         'Package-adaptive Termux & sudo/tsu',
@@ -339,7 +339,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Permissions & auto-grant',
-                        'Shizuku service running (via Wireless Debugging / USB ADB) + user permission grant inside Shizuku app. When Shizuku access is active, DeviceBridge automatically grants runtime permissions (pm grant) and All Files / Install Unknown Apps app-ops (appops set) without root.',
+                        'Shizuku service running (via Wireless Debugging / USB ADB) + user permission grant inside Shizuku app. When Shizuku access is active, Covey automatically grants runtime permissions (pm grant) and All Files / Install Unknown Apps app-ops (appops set) without root.',
                       ),
                       (
                         'Connection strategy',
@@ -363,7 +363,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Permissions & startup wizard',
-                        'On first launch in Standard mode, DeviceBridge opens the Permissions setup wizard (also in Settings → Permissions & setup wizard) to request runtime permissions (ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES on Android 13+, POST_NOTIFICATIONS, optional CAMERA for QR pairing) and open Android settings for All Files Access (MANAGE_EXTERNAL_STORAGE on Android 11+, or storage runtime permissions on Android 9–10).',
+                        'On first launch in Standard mode, Covey opens the Permissions setup wizard (also in Settings → Permissions & setup wizard) to request runtime permissions (ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES on Android 13+, POST_NOTIFICATIONS, optional CAMERA for QR pairing) and open Android settings for All Files Access (MANAGE_EXTERNAL_STORAGE on Android 11+, or storage runtime permissions on Android 9–10).',
                       ),
                       (
                         'Connection strategy',
@@ -512,7 +512,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Standard hotspot setup',
-                        'When Android cannot preserve a control link or accept custom hotspot credentials, DeviceBridge shows the actual network name/password for the peer to join manually. It verifies the paired identity before committing. Root/Shizuku can automate only the operations their live grants permit.',
+                        'When Android cannot preserve a control link or accept custom hotspot credentials, Covey shows the actual network name/password for the peer to join manually. It verifies the paired identity before committing. Root/Shizuku can automate only the operations their live grants permit.',
                       ),
                       (
                         'Timed restoration',
@@ -524,7 +524,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'ACL rules & device groups',
-                        'Assign device tags (such as tag:trusted or tag:guest) and groups (group:<name>) in Devices → ACL & Groups or Settings. When ACL enforcement is enabled, DeviceBridge applies Tailscale-style default-deny: unmatched devices are blocked from Files, Agent SSH, Quick Share, Folder Sync, Termux files, Agent actions, and Link setup. Explicit Deny rules override Allow rules.',
+                        'Assign device tags (such as tag:trusted or tag:guest) and groups (group:<name>) in Devices → ACL & Groups or Settings. When ACL enforcement is enabled, Covey applies Tailscale-style default-deny: unmatched devices are blocked from Files, Agent SSH, Quick Share, Folder Sync, Termux files, Agent actions, and Link setup. Explicit Deny rules override Allow rules.',
                       ),
                       (
                         'Bluetooth',
@@ -540,7 +540,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Services · L7',
-                        'Inspect the DeviceBridge agent, mTLS agent SSH, and local SSH listeners. Paired devices can open a direct Termux/shell SSH session over the DeviceBridge mTLS agent on any verified transport without enabling port 8022 or Tailscale SSH, with identical speed and battery cost in Standard, Shizuku and Root. Tailscale SSH uses Tailscale. Termux OpenSSH binds non-loopback, non-Tailscale interfaces on port 8022 with public/private key auth only. The paired device’s Overview has verified route selection and Speed test. Use Connections for SSH access and manual ADB reverse, hotspot, and Wi-Fi Direct setup.',
+                        'Inspect the Covey agent, mTLS agent SSH, and local SSH listeners. Paired devices can open a direct Termux/shell SSH session over the Covey mTLS agent on any verified transport without enabling port 8022 or Tailscale SSH, with identical speed and battery cost in Standard, Shizuku and Root. Tailscale SSH uses Tailscale. Termux OpenSSH binds non-loopback, non-Tailscale interfaces on port 8022 with public/private key auth only. The paired device’s Overview has verified route selection and Speed test. Use Connections for SSH access and manual ADB reverse, hotspot, and Wi-Fi Direct setup.',
                       ),
                       (
                         'Transports · L3/L4',
@@ -560,11 +560,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Battery & CPU',
-                        'Open Battery & CPU diagnostics in Settings to sample usage on demand. Standard, Shizuku and Root use the same app CPU counter, Android UID traffic counters, device battery readings and readable process CPU samples. Root shell diagnostics adds Android’s available UID battery estimates, wakeup alarms and partial wake lock duration. Android does not attribute network-triggered device wakeups to individual DeviceBridge requests or shell tools here.',
+                        'Open Battery & CPU diagnostics in Settings to sample usage on demand. Standard, Shizuku and Root use the same app CPU counter, Android UID traffic counters, device battery readings and readable process CPU samples. Root shell diagnostics adds Android’s available UID battery estimates, wakeup alarms and partial wake lock duration. Android does not attribute network-triggered device wakeups to individual Covey requests or shell tools here.',
                       ),
                       (
                         'Local SOCKS5 proxy',
-                        'Enable it under Networks → Tailscale and configure the other app to use the displayed loopback address. In all three privilege tiers an Android foreground service keeps the proxy available after leaving DeviceBridge. The service requests no CPU wake lock. Doze can restrict network access. Use Stop proxy in its notification to end proxy sessions.',
+                        'Enable it under Networks → Tailscale and configure the other app to use the displayed loopback address. In all three privilege tiers an Android foreground service keeps the proxy available after leaving Covey. The service requests no CPU wake lock. Doze can restrict network access. Use Stop proxy in its notification to end proxy sessions.',
                       ),
                       (
                         'Termux by privilege tier',
@@ -576,7 +576,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Pairing & adding devices',
-                        'Keep DeviceBridge open on both devices. Devices separates Direct (DeviceBridge agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, and an Add Device menu with Agent, Agent via SSH, and SSH Only Device. Agent connects to a running DeviceBridge agent. Agent via SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH Only Device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby DeviceBridge devices, Pair via Tailscale appears when the receiver’s DeviceBridge key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → ACL & Groups → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when DeviceBridge is included. Incoming tag verification uses the DeviceBridge app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
+                        'Keep Covey open on both devices. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, and an Add Device menu with Agent, Agent via SSH, and SSH Only Device. Agent connects to a running Covey agent. Agent via SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH Only Device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → ACL & Groups → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
                       ),
                       (
                         'Pairing permissions and efficiency',
@@ -713,11 +713,11 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Battery note',
-                        'Hosting p2p-p2p0-* or ap0 keeps the phone Wi-Fi radio transmitting beacons continuously. Always tap Stop when finished so DeviceBridge restores wlan0.',
+                        'Hosting p2p-p2p0-* or ap0 keeps the phone Wi-Fi radio transmitting beacons continuously. Always tap Stop when finished so Covey restores wlan0.',
                       ),
                       (
                         'Strategy',
-                        'Uses Root, Shizuku, or the Standard API to start the link. DeviceBridge normally tells the peer what to join first. When Android can keep router Wi-Fi while hosting a hotspot, it starts the hotspot first and sends the credentials Android actually chose.',
+                        'Uses Root, Shizuku, or the Standard API to start the link. Covey normally tells the peer what to join first. When Android can keep router Wi-Fi while hosting a hotspot, it starts the hotspot first and sends the credentials Android actually chose.',
                       ),
                       (
                         'Linux and router Wi-Fi',
@@ -815,18 +815,18 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Installing a GitHub release',
                     badges: const [],
                     summary:
-                        'DeviceBridge asks before downloading. It selects a compatible APK '
+                        'Covey asks before downloading. It selects a compatible APK '
                         'and verifies its XXH64, Android package, version and signing key.',
                     rows: const [
                       (
                         'Standard and Shizuku',
                         'Both use Android’s package installer. On first use, Android may ask '
-                            'you to allow DeviceBridge to install unknown apps. Shizuku requires '
+                            'you to allow Covey to install unknown apps. Shizuku requires '
                             'the same steps and uses the same download and verification.',
                       ),
                       (
                         'Root',
-                        'With Root mode enabled and UID 0 verified, DeviceBridge sends the APK '
+                        'With Root mode enabled and UID 0 verified, Covey sends the APK '
                             'directly to Android’s package manager after you approve the download. '
                             'This saves installer taps. Download speed and battery use are the '
                             'same in all three modes.',
@@ -867,13 +867,13 @@ class _WikiScreenState extends State<WikiScreen> {
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
                         'Settings → Stay online in the background (on by default) keeps the agent, Agent SSH, '
-                        'app Tailscale and WireGuard running after DeviceBridge leaves the screen or is removed from Recents.',
+                        'app Tailscale and WireGuard running after Covey leaves the screen or is removed from Recents.',
                     rows: const [
                       (
                         'How it works',
                         'A foreground service with a silent notification keeps the process alive; it is not stopped '
                             'with the task and Android restarts it if it is killed. Go offline in the notification, or turn '
-                            'the setting off, to stop it. Without it, DeviceBridge goes offline shortly after it leaves the screen.',
+                            'the setting off, to stop it. Without it, Covey goes offline shortly after it leaves the screen.',
                       ),
                       (
                         'Battery',
@@ -916,7 +916,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Settings → Termux backup',
                         'Back up hidden files, projects, configs and installed package names. '
-                            'Links are stored as links. DeviceBridge verifies the saved archive '
+                            'Links are stored as links. Covey verifies the saved archive '
                             'and reports unreadable or disappearing entries. Restore validates '
                             'the archive before switching Homes, keeps the previous Home and '
                             'saves a package install command. Standard, Shizuku and Root use '
@@ -1040,7 +1040,7 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Text copied on either side is pasted on the other, only for devices allowed to '
                             'control (clipboards often hold passwords). Linux hosts need wl-clipboard. On an '
                             'Android viewer, tap Send clipboard (Android shows a notice on every background '
-                            'clipboard read). Android hosts send copies made while DeviceBridge is in front.',
+                            'clipboard read). Android hosts send copies made while Covey is in front.',
                       ),
                       (
                         'Linux host · Portal',
@@ -1052,7 +1052,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Android host · Standard',
                         'Settings → Share this phone\'s screen. Each session asks for permission on the '
-                            'phone (Android rule). Control needs the "DeviceBridge remote control" accessibility '
+                            'phone (Android rule). Control needs the "Covey remote control" accessibility '
                             'service: taps and swipes are replayed as gestures when the finger lifts, plus Back, '
                             'Home, Recents and text into the focused field. Without it the phone is view-only.',
                       ),
@@ -1086,12 +1086,12 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Speak Urdu and get Roman Urdu text ("aap kaise hain?"). In Terminal choose Voice '
-                        'typing language → Urdu → Roman Urdu. In any other app switch to the DeviceBridge '
-                        'Voice keyboard (Settings → DeviceBridge Voice keyboard → Enable, then Switch).',
+                        'typing language → Urdu → Roman Urdu. In any other app switch to the Covey '
+                        'Voice keyboard (Settings → Covey Voice keyboard → Enable, then Switch).',
                     rows: const [
                       (
                         'How it works',
-                        'The Android speech service recognizes Urdu (Parakeet has no Urdu), then DeviceBridge '
+                        'The Android speech service recognizes Urdu (Parakeet has no Urdu), then Covey '
                             'converts the Urdu script on the phone: about 270 common words and phrases use their '
                             'usual chat spellings, other words are spelled phonetically, and English words, '
                             'commands and digits pass through. Nothing is capitalised, so dictated commands stay '
@@ -1112,7 +1112,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Tiers',
-                        'Standard: Enable opens Android\'s keyboard list, where you turn on DeviceBridge Voice once '
+                        'Standard: Enable opens Android\'s keyboard list, where you turn on Covey Voice once '
                             'and accept Android\'s keyboard warning. Shizuku and Root: Enable runs ime enable '
                             'directly with no settings screen. Switching keyboards always uses Android\'s picker, and '
                             'recognition speed, accuracy and battery use are the same in every tier.',
@@ -1120,7 +1120,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Device keyboard in Termux',
                         'Settings → Use device keyboard in Termux (also in Termux & Keyboard Settings) types with '
-                            'Gboard, SwiftKey or DeviceBridge Voice instead of the built-in keyboard; mic and keyboard '
+                            'Gboard, SwiftKey or Covey Voice instead of the built-in keyboard; mic and keyboard '
                             'buttons stay on screen. Built-in gestures such as Enter ↑ need the built-in keyboard.',
                       ),
                     ],
@@ -1129,7 +1129,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     context,
                     title: 'Terminal setup and backups',
                     badges: const [('Standard · Shizuku · Root', false)],
-                    summary: 'The built-in Terminal uses DeviceBridge’s app-private Home. It can be set up from Terminal or Networks and does not require the standalone Termux app.',
+                    summary: 'The built-in Terminal uses Covey’s app-private Home. It can be set up from Terminal or Networks and does not require the standalone Termux app.',
                     rows: const [
                       (
                         'SSH',
@@ -1203,7 +1203,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'How it works',
-                        'The running DeviceBridge agent serves every active share: HTTP on port 8780 '
+                        'The running Covey agent serves every active share: HTTP on port 8780 '
                             '(a short link such as 192.168.1.5:8780/k7m3pq that can be typed by hand, plus a QR code, '
                             'folder ZIP and resumable downloads) '
                             'and passive FTP on port 2121 (the share user name logs in to that item only). '
@@ -1215,7 +1215,7 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Files marks shared items with a broadcast icon and shows a banner while anything is shared; '
                             'the item menu shows the link or stops sharing. Home lists the running HTTP/FTP server '
                             'and each share with a Stop button. Settings → Share this app serves the installed APK '
-                            '(named DeviceBridge-<version>.apk) for 24 hours so a nearby phone can install it from a browser.',
+                            '(named Covey-<version>.apk) for 24 hours so a nearby phone can install it from a browser.',
                       ),
                       (
                         'Safety',
@@ -1244,7 +1244,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Switch any Files pane or vault folder between list and grid. Photos, videos, '
-                        'audio and PDFs open in DeviceBridge.',
+                        'audio and PDFs open in Covey.',
                     rows: const [
                       (
                         'How it streams',
@@ -1325,7 +1325,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Why Termux runs unpacked binaries without APK rebuilds',
                     badges: const [
                       ('Termux: targetSdk 28', true),
-                      ('DeviceBridge: targetSdk 28', true),
+                      ('Covey: targetSdk 28', true),
                     ],
                     summary: 'Android enforces strict SELinux W^X rules based on an app\'s targetSdkVersion, not whether the phone has internet or Play Store.',
                     rows: const [
@@ -1334,11 +1334,11 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Apps targeting SDK 29+ run in the untrusted_app SELinux domain where execve() on writable app_data_file directories (filesDir) is denied by the kernel (Permission denied / error=13). Only nativeLibraryDir executables inside the APK (apk_data_file) may be execve()d directly.',
                       ),
                       (
-                        'targetSdk 28 (Termux & DeviceBridge hot-swap)',
-                        'Both Termux and DeviceBridge (build.gradle.kts) pin targetSdk = 28, placing the process in untrusted_app_28 where app_data_file retains execute rights. That allows GoBinaryManager to extract, verify, and execute updated Go binaries directly in filesDir/devicebridge/hotbin without rebuilding the APK.',
+                        'targetSdk 28 (Termux & Covey hot-swap)',
+                        'Both Termux and Covey (build.gradle.kts) pin targetSdk = 28, placing the process in untrusted_app_28 where app_data_file retains execute rights. That allows GoBinaryManager to extract, verify, and execute updated Go binaries directly in filesDir/devicebridge/hotbin without rebuilding the APK.',
                       ),
                       (
-                        'DeviceBridge GoBinaryManager & Hot Iteration',
+                        'Covey GoBinaryManager & Hot Iteration',
                         'GoBinaryManager (Settings -> Go core libraries) tracks loaded versions & XXH64, replaces and deletes old binaries cleanly on Flutter Hot Restart or Reload, and falls back safely to bundled libbridge_*.so if needed. Keep flutter run -d <serial> -v attached for ~1s Dart UI Hot Reload.',
                       ),
                     ],

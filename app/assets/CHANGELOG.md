@@ -1,15 +1,16 @@
-# DeviceBridge changelog
+# Covey changelog (formerly DeviceBridge)
 
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
 ## 1.0.13
 
+- DeviceBridge is now **Covey**, with a new icon: a small flock rising across a gold sun. Pairings, settings and updates carry over unchanged.
 - Devices shows each device's app version and Go binary build next to this device's. A phone can update itself from a paired phone with a newer app, offer its newer app to another phone, or upgrade an older Linux agent over a saved SSH login.
-- DeviceBridge stays online in the background: the agent, SSH and app Tailscale keep running after the app leaves the screen or Recents (Settings → Stay online in the background, on by default).
+- Covey stays online in the background: the agent, SSH and app Tailscale keep running after the app leaves the screen or Recents (Settings → Stay online in the background, on by default).
 - HTTP shares get short links you can type, like 192.168.1.5:8780/k7m3pq.
 - Files marks shared items and lets you show their link or stop sharing them; a banner lists what is shared, and Home shows the running HTTP/FTP server.
-- Share this app: serve the installed APK over HTTP/FTP so a nearby phone can install DeviceBridge from a browser.
+- Share this app: serve the installed APK over HTTP/FTP so a nearby phone can install Covey from a browser.
 - Vaults: Open with password. Each password opens its own vault, and a new password opens an empty vault that is saved only when you add something, so nobody can tell how many vaults exist.
 
 ## 1.0.12

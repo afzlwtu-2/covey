@@ -704,7 +704,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 ),
               const SizedBox(height: 10),
               const Text(
-                'Pairs the existing DeviceBridge app on Android. Linux setup uses sudo or a root login to enable the user service.',
+                'Pairs the existing Covey app on Android. Linux setup uses sudo or a root login to enable the user service.',
               ),
               if (hostFingerprint case final String fingerprint) ...[
                 const SizedBox(height: 8),
@@ -744,9 +744,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     final dialog = AlertDialog(
       title: Text(
         uninstallSaved
-            ? 'Uninstall DeviceBridge agent?'
+            ? 'Uninstall Covey agent?'
             : reinstall
-            ? 'Reinstall DeviceBridge agent'
+            ? 'Reinstall Covey agent'
             : uninstall
             ? 'Remove ${widget.deviceName ?? 'laptop'}?'
             : widget.termuxCompanion
@@ -763,15 +763,15 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
               if (busy) const LinearProgressIndicator(),
               if (uninstallSaved)
                 Text(
-                  'Uninstall the managed Linux agent on ${widget.initialHost}? This stops the service and deletes its DeviceBridge configuration, pairing identity, and grants for every paired device. The saved SSH account remains available.',
+                  'Uninstall the managed Linux agent on ${widget.initialHost}? This stops the service and deletes its Covey configuration, pairing identity, and grants for every paired device. The saved SSH account remains available.',
                 )
               else if (reinstall)
                 const Text(
-                  'Replace DeviceBridge binaries and restart the managed Linux agent. Existing pairings and settings stay in place. An older system service is moved to the SSH user and may require sudo.',
+                  'Replace Covey binaries and restart the managed Linux agent. Existing pairings and settings stay in place. An older system service is moved to the SSH user and may require sudo.',
                 )
               else if (uninstall)
                 const Text(
-                  'Remove this pairing from this device only (for offline, wiped, or uninstalled devices), or verify SSH below to also stop and uninstall the DeviceBridge daemon, binaries, and configuration on the remote device.',
+                  'Remove this pairing from this device only (for offline, wiped, or uninstalled devices), or verify SSH below to also stop and uninstall the Covey daemon, binaries, and configuration on the remote device.',
                 )
               else if (widget.termuxCompanion)
                 const Text(
@@ -925,9 +925,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   contentPadding: EdgeInsets.zero,
                   value: updateBinaries,
                   onChanged: (v) => setState(() => updateBinaries = v ?? true),
-                  title: const Text('Install or update DeviceBridge binaries'),
+                  title: const Text('Install or update Covey binaries'),
                   subtitle: const Text(
-                    'Includes the folder sync engine on supported machines, in DeviceBridge-owned storage.',
+                    'Includes the folder sync engine on supported machines, in Covey-owned storage.',
                   ),
                 ),
               if (widget.termuxCompanion && autoPair)

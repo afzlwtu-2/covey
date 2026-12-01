@@ -183,7 +183,7 @@ class WhatsNew {
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('whats-new-dialog'),
-        title: Text('What’s new in DeviceBridge $newest'),
+        title: Text('What’s new in Covey $newest'),
         content: SizedBox(
           width: 420,
           child: ChangelogView(releases: fresh, shrink: true),

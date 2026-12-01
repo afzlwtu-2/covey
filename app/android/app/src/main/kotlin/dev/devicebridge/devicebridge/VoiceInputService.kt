@@ -126,7 +126,7 @@ class VoiceInputService : InputMethodService() {
     private fun restart() {
         stopListening()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            status.text = "Allow the microphone in DeviceBridge (Settings → Permissions)."
+            status.text = "Allow the microphone in Covey (Settings → Permissions)."
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {

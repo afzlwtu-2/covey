@@ -116,7 +116,7 @@ internal class PermissionManager(
             mapOf(
                 "id" to "camera",
                 "title" to "Camera (QR pairing)",
-                "description" to "Scan DeviceBridge pairing QR codes with the camera.",
+                "description" to "Scan Covey pairing QR codes with the camera.",
                 "granted" to cameraOk,
                 "required" to false,
                 "kind" to "runtime",
@@ -132,7 +132,7 @@ internal class PermissionManager(
             mapOf(
                 "id" to "install_packages",
                 "title" to "Install app updates",
-                "description" to "Optional for installing verified DeviceBridge releases in Standard mode.",
+                "description" to "Optional for installing verified Covey releases in Standard mode.",
                 "granted" to installOk,
                 "required" to false,
                 "kind" to "special",

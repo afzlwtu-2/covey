@@ -79,7 +79,7 @@ internal class ResourceUsage {
             visible = runRootRead("test \"\$(id -u)\" = 0 && ss -H -tunaipe", collect) == true
         }
         val termuxPath = File(filesDir, "terminal").absolutePath + "/"
-        val processes = (children.mapValues { it.value.name } + (pid to "DeviceBridge"))
+        val processes = (children.mapValues { it.value.name } + (pid to "Covey"))
             .entries.sortedBy { it.key }.take(128).map { (owner, name) ->
                 val exe = runCatching { Os.readlink("/proc/$owner/exe") }.getOrDefault("")
                 val cwd = runCatching { Os.readlink("/proc/$owner/cwd") }.getOrDefault("")
@@ -216,7 +216,7 @@ internal class ResourceUsage {
         val process = runCatching { ProcessBuilder(args).redirectErrorStream(true).start() }
             .getOrNull() ?: return null
         val output = java.util.concurrent.FutureTask { process.inputStream.use(read) }
-        val reader = Thread(output, "DeviceBridge diagnostics").apply { isDaemon = true; start() }
+        val reader = Thread(output, "Covey diagnostics").apply { isDaemon = true; start() }
         return try {
             if (process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() == 0) {
                 output.get(250, TimeUnit.MILLISECONDS)

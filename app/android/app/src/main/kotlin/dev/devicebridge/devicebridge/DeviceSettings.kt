@@ -273,7 +273,7 @@ class DeviceSettings(
             }
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 if (Shizuku.shouldShowRequestPermissionRationale()) {
-                    result.error("shizuku_denied", "Allow DeviceBridge in Shizuku's authorized applications", null)
+                    result.error("shizuku_denied", "Allow Covey in Shizuku's authorized applications", null)
                     return
                 }
                 pending = result
@@ -296,7 +296,7 @@ class DeviceSettings(
                 else -> editor.putBoolean(key, value as Boolean)
             }
         }
-        if (values["root_enabled"] == false) editor.putString("root_status", "Disabled in DeviceBridge")
+        if (values["root_enabled"] == false) editor.putString("root_status", "Disabled in Covey")
         editor.apply()
         worker.execute {
             if (values["shizuku_enabled"] == true) onPrivilegedAccess()

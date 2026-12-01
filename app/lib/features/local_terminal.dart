@@ -1939,7 +1939,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             'tab': 'Send Tab',
             'esc': 'Send Esc',
             'ctrl_c': 'Send Ctrl+C',
-            'app_settings': 'DeviceBridge App Settings',
+            'app_settings': 'Covey App Settings',
             'voice_typing': 'Voice Typing (speech to text)',
             'font_preset': 'Cycle Font Size Preset',
           };

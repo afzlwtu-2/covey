@@ -315,8 +315,8 @@ class _TailnetPanelState extends State<TailnetPanel>
           const SizedBox(height: 12),
           Text(
             system
-                ? 'DeviceBridge uses the existing laptop agent. Its settings and credentials are managed by Tailscale.'
-                : 'DeviceBridge runs its own Tailscale node. The local SOCKS5 proxy lets configured apps use that node and keeps it active in the background.',
+                ? 'Covey uses the existing laptop agent. Its settings and credentials are managed by Tailscale.'
+                : 'Covey runs its own Tailscale node. The local SOCKS5 proxy lets configured apps use that node and keeps it active in the background.',
           ),
           const SizedBox(height: 20),
           if (status != null) ...[
@@ -356,7 +356,7 @@ class _TailnetPanelState extends State<TailnetPanel>
           if (login != null && login.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text(
-              'Log in to authorize this DeviceBridge node. No passwords or permanent auth keys are stored in the interface.',
+              'Log in to authorize this Covey node. No passwords or permanent auth keys are stored in the interface.',
             ),
             const SizedBox(height: 12),
             FilledButton.icon(

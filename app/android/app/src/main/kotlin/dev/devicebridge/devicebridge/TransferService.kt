@@ -15,10 +15,10 @@ class TransferService : Service() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("transfers", "DeviceBridge transfers", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("transfers", "Covey transfers", NotificationManager.IMPORTANCE_LOW))
         val cancel = PendingIntent.getService(this, 2, Intent(this, TransferService::class.java).setAction("cancel"), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, "transfers").setContentTitle("DeviceBridge transfer")
+        val notification = Notification.Builder(this, "transfers").setContentTitle("Covey transfer")
             .setContentText("Transferring and verifying files")
             .setSmallIcon(android.R.drawable.stat_sys_download).setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Cancel", cancel).build()).build()

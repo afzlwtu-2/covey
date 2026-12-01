@@ -521,7 +521,7 @@ class _ParakeetModelTileState extends State<ParakeetModelTile> {
 }
 
 /// Global Settings: the device-keyboard switch for Termux (stored in the
-/// shared terminal configuration) and the DeviceBridge Voice keyboard for
+/// shared terminal configuration) and the Covey Voice keyboard for
 /// Urdu → Roman Urdu typing in any app.
 class KeyboardVoiceSettings extends StatefulWidget {
   const KeyboardVoiceSettings({super.key, required this.core});
@@ -595,7 +595,7 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings>
           voiceKeyboard = status;
           message = status?['enabled'] == true
               ? null
-              : 'Turn on “DeviceBridge Voice” in the list, then come back.';
+              : 'Turn on “Covey Voice” in the list, then come back.';
         });
       }
     } on PlatformException catch (e) {
@@ -625,7 +625,7 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings>
           ListTile(
             key: const ValueKey('settings-voice-keyboard'),
             leading: const Icon(Icons.record_voice_over_outlined),
-            title: const Text('DeviceBridge Voice keyboard'),
+            title: const Text('Covey Voice keyboard'),
             subtitle: Text(
               message ??
                   (selected

@@ -47,7 +47,7 @@ class ProxyService : Service() {
         node = AndroidTailnet.coordinator(this)
         val channel = "local-proxy"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "DeviceBridge proxy", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(channel, "Covey proxy", NotificationManager.IMPORTANCE_LOW)
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, ProxyService::class.java).setAction("stop"),
@@ -57,7 +57,7 @@ class ProxyService : Service() {
             this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         notification = Notification.Builder(this, channel)
-            .setContentTitle("DeviceBridge SOCKS5")
+            .setContentTitle("Covey SOCKS5")
             .setContentText("Background proxy is enabled")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setOngoing(true)

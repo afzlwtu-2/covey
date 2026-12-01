@@ -1171,7 +1171,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('open-live-traffic')));
     await tester.pumpAndSettle();
-    expect(find.text('DeviceBridge app & agents'), findsOneWidget);
+    expect(find.text('Covey app & agents'), findsOneWidget);
     final trafficScroll = find
         .descendant(
           of: find.byType(TrafficDetails),
@@ -1182,7 +1182,7 @@ void main() {
       'SSH traffic',
       'tsnet peer traffic',
       'SOCKS5 traffic',
-      'Other DeviceBridge binaries',
+      'Other Covey binaries',
       'Termux binaries',
     ]) {
       await tester.scrollUntilVisible(
@@ -1336,7 +1336,7 @@ void main() {
   });
 
   testWidgets(
-    'Devices lists nearby DeviceBridge peers automatically and invites show the compact QR and copy control',
+    'Devices lists nearby Covey peers automatically and invites show the compact QR and copy control',
     (tester) async {
       final core = _NearbyPairingCore();
       await tester.pumpWidget(DeviceBridgeApp(core: core));
@@ -1344,7 +1344,7 @@ void main() {
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
       expect(find.text('Discover'), findsNothing);
-      expect(find.text('Nearby DeviceBridge devices'), findsOneWidget);
+      expect(find.text('Nearby Covey devices'), findsOneWidget);
       expect(find.text('Nearby phone'), findsOneWidget);
       expect(find.text('192.168.50.5:42231 · Unpaired'), findsOneWidget);
       await tester.tap(find.text('Nearby phone'));
@@ -1524,7 +1524,7 @@ void main() {
       expect(find.widgetWithText(AppBar, 'Networks'), findsOneWidget);
       expect(find.text('Agent and SSH services'), findsOneWidget);
       expect(find.text('Tailscale SSH'), findsOneWidget);
-      expect(find.text('DeviceBridge agent'), findsOneWidget);
+      expect(find.text('Covey agent'), findsOneWidget);
       final sshTransport = find.byKey(const ValueKey('networks-transports'));
       await tester.ensureVisible(sshTransport);
       await tester.tap(sshTransport);
@@ -2363,7 +2363,7 @@ void mainAdditionalTests() {
   );
 
   testWidgets(
-    'DeviceBridge Wiki shows privilege strategies, battery efficiency badges, file access, channel guide, and Termux targetSdk guide',
+    'Covey Wiki shows privilege strategies, battery efficiency badges, file access, channel guide, and Termux targetSdk guide',
     (tester) async {
       final core = FakeCore();
       await tester.pumpWidget(DeviceBridgeApp(core: core));
@@ -2374,7 +2374,7 @@ void mainAdditionalTests() {
       await tester.tap(find.text('Wiki'));
       await tester.pumpAndSettle();
 
-      expect(find.text('DeviceBridge Wiki'), findsOneWidget);
+      expect(find.text('Covey Wiki'), findsOneWidget);
       expect(
         find.text('Privilege Modes & Required Permissions'),
         findsOneWidget,
@@ -2466,7 +2466,7 @@ void mainAdditionalTests() {
         scrollable: wikiScroll,
       );
       expect(find.text('Termux: targetSdk 28'), findsOneWidget);
-      expect(find.text('DeviceBridge: targetSdk 28'), findsOneWidget);
+      expect(find.text('Covey: targetSdk 28'), findsOneWidget);
     },
   );
 
@@ -2726,7 +2726,7 @@ void mainAdditionalTests() {
       await tester.tap(find.text('Activate'));
       await tester.pumpAndSettle();
 
-      expect(find.text('DeviceBridge'), findsOneWidget);
+      expect(find.text('Covey'), findsOneWidget);
       expect(find.byTooltip('Appearance'), findsOneWidget);
 
       // Second AMOLED selection -> back without editing
@@ -2738,7 +2738,7 @@ void mainAdditionalTests() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      expect(find.text('DeviceBridge'), findsOneWidget);
+      expect(find.text('Covey'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-dashboard')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -2814,7 +2814,7 @@ void mainAdditionalTests() {
 
       // Scroll down to App behavior -> Debug & flow tracker
       await tester.scrollUntilVisible(
-        find.text('DeviceBridge Wiki'),
+        find.text('Covey Wiki'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -5476,7 +5476,7 @@ void registerNetworkRefactorTests() {
     );
     await tester.tap(find.byKey(const ValueKey('ssh-host-reinstall-agent')));
     await tester.pumpAndSettle();
-    expect(find.text('Reinstall DeviceBridge agent'), findsOneWidget);
+    expect(find.text('Reinstall Covey agent'), findsOneWidget);
     await tester.tap(find.text('Reinstall agent').last);
     await tester.pumpAndSettle();
     expect(core.maintenanceRequest?['ssh_host_id'], 'saved-lab');
@@ -5519,7 +5519,7 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('SSH Only Device'));
       await tester.pumpAndSettle();
-      expect(find.text('Install DeviceBridge agent'), findsNothing);
+      expect(find.text('Install Covey agent'), findsNothing);
       await tester.enterText(
         find.widgetWithText(TextField, 'SSH host'),
         '192.168.50.10',
@@ -5600,7 +5600,7 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Direct'));
       await tester.pumpAndSettle();
-      expect(find.text('DeviceBridge devices'), findsOneWidget);
+      expect(find.text('Covey devices'), findsOneWidget);
     },
   );
   testWidgets(

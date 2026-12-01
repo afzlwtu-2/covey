@@ -143,7 +143,7 @@ class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
   Widget build(BuildContext context) {
     if (!_appearanceReady) return const SizedBox.shrink();
     return MaterialApp(
-      title: 'DeviceBridge',
+      title: 'Covey',
       debugShowCheckedModeBanner: false,
       navigatorObservers: [DebugNavigatorObserver()],
       themeAnimationDuration: Duration.zero,
@@ -618,7 +618,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     final choice = await showDialog<bool>(
       context: context,
       builder: (dialog) => SimpleDialog(
-        title: Text('Add ${match?['name'] ?? name ?? 'DeviceBridge device'}'),
+        title: Text('Add ${match?['name'] ?? name ?? 'Covey device'}'),
         children: [
           SimpleDialogOption(
             key: const ValueKey('nearby-pair-tailnet'),
@@ -676,7 +676,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     final route = invitation.tailnetEndpoint;
     final value = decodePairInvitation(code);
     if (value == null) {
-      setState(() => error = 'Enter a valid DeviceBridge invitation code.');
+      setState(() => error = 'Enter a valid Covey invitation code.');
       return;
     }
     if (!DateTime.now().isBefore(value.expires)) {
@@ -835,7 +835,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
-                      ['DeviceBridge', 'Devices', 'Share'][tab.clamp(0, 2)],
+                      ['Covey', 'Devices', 'Share'][tab.clamp(0, 2)],
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1442,7 +1442,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             'add-device-agent',
             Icons.devices,
             'Agent',
-            'Pair with a running DeviceBridge agent',
+            'Pair with a running Covey agent',
           ),
           (
             'add-device-ssh-agent',
@@ -1569,7 +1569,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         if (_devicesTab == 0) ...[
           if (activePeers.isNotEmpty)
             Text(
-              'DeviceBridge devices',
+              'Covey devices',
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ...activePeers.map(_peerCard),
@@ -1583,7 +1583,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           if (nearby.isNotEmpty) ...[
             const SizedBox(height: 24),
             Text(
-              'Nearby DeviceBridge devices',
+              'Nearby Covey devices',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             for (final entry in nearby.entries)
@@ -1592,7 +1592,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 leading: const Icon(Icons.wifi),
                 title: Text(
                   entry.value['device_name'] as String? ??
-                      'DeviceBridge device',
+                      'Covey device',
                 ),
                 subtitle: Text('${entry.value['endpoint']} · Unpaired'),
                 trailing: const Icon(Icons.chevron_right),

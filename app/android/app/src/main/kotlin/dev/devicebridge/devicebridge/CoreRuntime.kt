@@ -113,7 +113,7 @@ object CoreRuntime {
             android.util.Log.d("DeviceBridge.Core", "cli exec ${binary.path} args=${arguments.joinToString(" ")}")
         }
         val wifi = context.getSystemService(WifiManager::class.java)
-        val multicast = wifi.createMulticastLock("DeviceBridge discovery").apply { setReferenceCounted(false) }
+        val multicast = wifi.createMulticastLock("Covey discovery").apply { setReferenceCounted(false) }
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val cidrIndex = arguments.lastIndexOf("--lan-cidr")
         val cidr = if (cidrIndex >= 0 && cidrIndex + 1 < arguments.size) arguments[cidrIndex + 1] else null

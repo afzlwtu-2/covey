@@ -79,14 +79,14 @@ class TerminalService : Service() {
 
         val channel = "terminal-workspace"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "DeviceBridge Termux", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(channel, "Covey Termux", NotificationManager.IMPORTANCE_LOW)
         )
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(
             this, 0, Intent(this, TerminalService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(this, channel)
-            .setContentTitle("DeviceBridge Termux")
+            .setContentTitle("Covey Termux")
             .setContentText("Termux and SSH tabs can run in the background")
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setOngoing(true)

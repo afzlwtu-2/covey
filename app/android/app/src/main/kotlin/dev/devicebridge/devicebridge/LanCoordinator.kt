@@ -28,7 +28,7 @@ class LanCoordinator(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = context.getSharedPreferences("devicebridge-lan", Context.MODE_PRIVATE)
-    private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("DeviceBridge visible discovery").apply { setReferenceCounted(false) }
+    private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
     private var visible = false
     private var terminalActive = false
     private var initialized = false
@@ -437,7 +437,7 @@ class LanCoordinator(
             if (!File(proc, "cmdline").exists() || try { File(proc, "cmdline").length() == 0L && File(proc, "cmdline").readBytes().isEmpty() } catch (_: Exception) { true }) return
             Thread.sleep(25)
         }
-        error("Previous DeviceBridge agent is still stopping")
+        error("Previous Covey agent is still stopping")
     }
 
     private fun refresh() {

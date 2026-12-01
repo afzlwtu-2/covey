@@ -210,7 +210,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Text(
-                        'DeviceBridge tries the selected mode first. Standard uses Android’s setup prompts where needed.',
+                        'Covey tries the selected mode first. Standard uses Android’s setup prompts where needed.',
                       ),
                     ),
                   ],

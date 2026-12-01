@@ -28,7 +28,7 @@ class DocumentsGateway(context: Context) {
                     try { workers.execute { handle(socket) } } catch (_: Exception) { socket.close() }
                 } catch (_: Exception) { if (closed) break }
             }
-        }, "DeviceBridge documents accept").apply { isDaemon = true }.start()
+        }, "Covey documents accept").apply { isDaemon = true }.start()
     }
     fun environment(): Map<String, String> {
         if (local.roots().none { it["id"] == "saf" && it["available"] == true }) return emptyMap()

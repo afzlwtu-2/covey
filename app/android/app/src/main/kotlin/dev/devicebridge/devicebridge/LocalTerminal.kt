@@ -97,7 +97,7 @@ internal class LocalTerminal(
                         Session(socket.inputStream.bufferedReader(), socket.outputStream.bufferedWriter(), socket::close)
                     } catch (failure: Exception) {
                         if (reattach) throw failure
-                        val message = "\r\nBackground terminal unavailable. This session runs while DeviceBridge is open.\r\n"
+                        val message = "\r\nBackground terminal unavailable. This session runs while Covey is open.\r\n"
                         val frame = JSONObject().put("session_id", sessionId).put("data",
                             Base64.encodeToString(message.toByteArray(), Base64.NO_WRAP))
                         activity.runOnUiThread { if (!closed) emit(frame.toString()) }

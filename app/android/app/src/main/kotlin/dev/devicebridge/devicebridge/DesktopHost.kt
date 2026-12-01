@@ -71,9 +71,9 @@ object DesktopHost {
                     runCatching { sock.close() }
                     continue
                 }
-                Thread({ Session(app, sock).run() }, "DeviceBridge desktop host").apply { isDaemon = true }.start()
+                Thread({ Session(app, sock).run() }, "Covey desktop host").apply { isDaemon = true }.start()
             }
-        }, "DeviceBridge desktop listener").apply { isDaemon = true }.start()
+        }, "Covey desktop listener").apply { isDaemon = true }.start()
     }
 
     fun stop() {
@@ -150,7 +150,7 @@ object DesktopHost {
                     .put("clipboard", clipboard != null)
                     .put("audio", audio != null)
                     .toString().toByteArray())
-                codec?.let { c -> Thread({ drain(c) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start() }
+                codec?.let { c -> Thread({ drain(c) }, "Covey desktop encoder").apply { isDaemon = true }.start() }
                 while (!closed) {
                     val (k, p) = read()
                     when (k) {
@@ -159,7 +159,7 @@ object DesktopHost {
                             val text = String(p, Charsets.UTF_8)
                             lastClip = text
                             mainHandler.post {
-                                runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("DeviceBridge", text)) }
+                                runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Covey", text)) }
                             }
                         }
                         MSG_KEYFRAME -> codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
@@ -244,7 +244,7 @@ object DesktopHost {
             val surface = c.createInputSurface()
             c.start()
             codec = c
-            display = mp.createVirtualDisplay("DeviceBridge remote desktop", width, height, metrics.densityDpi,
+            display = mp.createVirtualDisplay("Covey remote desktop", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
         }
 
@@ -286,7 +286,7 @@ object DesktopHost {
         }
 
         private fun watchRotation() {
-            val t = HandlerThread("DeviceBridge desktop rotation").apply { start() }
+            val t = HandlerThread("Covey desktop rotation").apply { start() }
             watcher = t
             displays.registerDisplayListener(rotation, Handler(t.looper))
         }
@@ -315,7 +315,7 @@ object DesktopHost {
                 height = h
                 injector?.resize(metrics.widthPixels, metrics.heightPixels)
                 old?.let { runCatching { it.stop() }; runCatching { it.release() } }
-                Thread({ drain(next) }, "DeviceBridge desktop encoder").apply { isDaemon = true }.start()
+                Thread({ drain(next) }, "Covey desktop encoder").apply { isDaemon = true }.start()
                 Log.i(TAG, "rotated: now ${w}x$h")
             } catch (e: Exception) {
                 Log.w(TAG, "rotation", e)

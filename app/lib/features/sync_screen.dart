@@ -480,7 +480,7 @@ class _SyncScreenState extends State<SyncScreen> {
         if (peers.isEmpty) {
           if (mounted) {
             setState(
-              () => _message = 'Pair a DeviceBridge peer before a full pull.',
+              () => _message = 'Pair a Covey peer before a full pull.',
             );
           }
           return;
@@ -849,11 +849,11 @@ class _SyncScreenState extends State<SyncScreen> {
         if (profile != null && !installed)
           Text(
             Platform.isAndroid
-                ? 'The app sync engine is unavailable. Update DeviceBridge to a build with the sync engine. Termux and root are not required for phone-storage sync.'
-                : 'Install Syncthing separately to prepare a DeviceBridge profile.',
+                ? 'The app sync engine is unavailable. Update Covey to a build with the sync engine. Termux and root are not required for phone-storage sync.'
+                : 'Install Syncthing separately to prepare a Covey profile.',
           ),
         if (installed && !prepared) ...[
-          const Text('DeviceBridge uses a dedicated local Syncthing profile.'),
+          const Text('Covey uses a dedicated local Syncthing profile.'),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,

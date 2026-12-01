@@ -328,7 +328,7 @@ class _SshHostScreenState extends State<SshHostScreen> {
         if (maintenance == SshAgentMaintenance.uninstall) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('DeviceBridge agent removed. SSH account kept.'),
+              content: Text('Covey agent removed. SSH account kept.'),
             ),
           );
         }

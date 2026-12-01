@@ -95,7 +95,7 @@ class DirectLinkController(
                     if (closed) break
                 }
             }
-        }, "DeviceBridge direct-link ctl").apply { isDaemon = true }.start()
+        }, "Covey direct-link ctl").apply { isDaemon = true }.start()
     }
 
     private fun logVerbose(msg: String) {

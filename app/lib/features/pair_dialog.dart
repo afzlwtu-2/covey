@@ -124,7 +124,7 @@ class SharePairInvitationDialog extends StatelessWidget {
                   key: const ValueKey('pair-invitation-qr'),
                   data: invitation,
                   backgroundColor: Colors.white,
-                  semanticsLabel: 'DeviceBridge pairing QR code',
+                  semanticsLabel: 'Covey pairing QR code',
                 ),
               ),
             ),
@@ -368,7 +368,7 @@ class _ScanPairInvitationState extends State<_ScanPairInvitation> {
             padding: const EdgeInsets.all(16),
             child: Text(
               _invalidCode
-                  ? 'That QR is not a DeviceBridge invitation.'
+                  ? 'That QR is not a Covey invitation.'
                   : 'Point the camera at the invitation on your other device.',
             ),
           ),
