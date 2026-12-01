@@ -60,21 +60,40 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		s.page(w, http.StatusOK, "DeviceBridge", "Open the full share link you received.", nil)
-		return
-	}
-	rest, ok := strings.CutPrefix(r.URL.Path, "/s/")
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	token, virtual, hasSlash := strings.Cut(rest, "/")
-	share := s.byToken(token)
-	if share == nil {
-		s.page(w, http.StatusNotFound, "Share not found", "This link is not active. It may have expired or been stopped.", nil)
+		s.page(w, http.StatusOK, "DeviceBridge", "Type the share code after this address, for example "+r.Host+"/k7m3pq", nil)
 		return
 	}
 	peer := remoteAddr(stringAddr(r.RemoteAddr))
+	var (
+		share          *Share
+		token, virtual string
+		hasSlash       bool
+		prefix         string
+	)
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/s/"); ok {
+		token, virtual, hasSlash = strings.Cut(rest, "/")
+		share, prefix = s.byToken(token), "/s/"+token
+	} else {
+		// A short code is the first path segment. Unknown well-formed codes
+		// count as failures so that guessing is limited like passwords;
+		// other paths, such as icons browsers probe for, just do not exist.
+		token, virtual, hasSlash = strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		if ValidCode(strings.ToLower(token)) {
+			if s.limits.blocked(peer, s.now()) {
+				h.Set("Retry-After", "60")
+				http.Error(w, "Too many failed attempts. Try again in a minute.", http.StatusTooManyRequests)
+				return
+			}
+			share, prefix = s.byCode(token), "/"+strings.ToLower(token)
+			if share == nil {
+				s.limits.fail(peer, s.now())
+			}
+		}
+	}
+	if share == nil {
+		s.page(w, http.StatusNotFound, "Share not found", "This link is not active. Check the code; the share may have expired or been stopped.", nil)
+		return
+	}
 	if share.Password != "" {
 		if s.limits.blocked(peer, s.now()) {
 			h.Set("Retry-After", "60")
@@ -91,8 +110,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !hasSlash {
-		http.Redirect(w, r, "/s/"+token+"/", http.StatusMovedPermanently)
+	if !hasSlash || !strings.HasPrefix(r.URL.Path, prefix+"/") {
+		http.Redirect(w, r, prefix+"/"+escapePath(virtual), http.StatusMovedPermanently)
 		return
 	}
 	rel, err := clean(virtual)
@@ -111,7 +130,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	base := "/s/" + token + "/"
+	base := prefix + "/"
 	if info.IsDir() {
 		if !strings.HasSuffix(r.URL.Path, "/") {
 			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)

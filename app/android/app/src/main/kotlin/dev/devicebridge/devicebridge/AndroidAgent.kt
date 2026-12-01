@@ -2,7 +2,7 @@ package dev.devicebridge.devicebridge
 
 import android.content.Context
 
-/** The agent and its network adapters outlive the activity while tmux is active. */
+/** The agent and its network adapters outlive the activity while a holder needs them. */
 internal class AndroidAgent private constructor(context: Context) {
     companion object {
         private var instance: AndroidAgent? = null
@@ -46,9 +46,21 @@ internal class AndroidAgent private constructor(context: Context) {
         screenChanged?.invoke(value)
     }
 
-    fun terminalActive(value: Boolean) {
-        lan.terminalActive(value)
-        tailnet.terminalActive(value)
-        wireguard.terminalActive(value)
+    private val holders = mutableSetOf<String>()
+
+    /**
+     * Keeps the agent and its network adapters running without a visible
+     * activity while any holder (Terminal tabs, the background service)
+     * needs them.
+     */
+    @Synchronized
+    fun keepAlive(holder: String, value: Boolean) {
+        val before = holders.isNotEmpty()
+        if (value) holders.add(holder) else holders.remove(holder)
+        val after = holders.isNotEmpty()
+        if (before == after) return
+        lan.terminalActive(after)
+        tailnet.terminalActive(after)
+        wireguard.terminalActive(after)
     }
 }

@@ -160,6 +160,8 @@ class DeviceSettings(
             "tsnet_socks5_port" to prefs.getInt("tsnet_socks5_port", 1055).coerceIn(1024, 65535),
             "tsnet_exit_node_id" to (prefs.getString("tsnet_exit_node_id", "") ?: ""),
             "agent_enabled" to prefs.getBoolean("agent_enabled", true),
+            BackgroundService.PREF to prefs.getBoolean(BackgroundService.PREF, true),
+            "battery_unrestricted" to BackgroundService.ignoringBatteryOptimizations(context),
             "tsnet_ssh_enabled" to prefs.getBoolean("tsnet_ssh_enabled", true),
             "tsnet_openssh_enabled" to prefs.getBoolean("tsnet_openssh_enabled", false),
         ) + startupSettings()
@@ -205,6 +207,7 @@ class DeviceSettings(
                 "shizuku_feature_wifi_join",
                 "tsnet_socks5_enabled",
                 "agent_enabled",
+                BackgroundService.PREF,
                 "tsnet_ssh_enabled",
                 "tsnet_openssh_enabled" -> value is Boolean
                 else -> false

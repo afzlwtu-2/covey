@@ -796,6 +796,7 @@ class MainActivity : FlutterActivity() {
         CoreRuntime.directNetworkProvider = { directLink.joinedNetworkBinding() }
         AndroidAgent.directEnvironment = { directLink.environment() }
         AndroidAgent.screenChanged = lanScreenChanged
+        BackgroundService.sync(applicationContext)
         networkStatus = lan.statusSnapshot()
         worker.execute {
             try {
@@ -869,6 +870,8 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success(appUpdates.version())
+                "appPackage" -> result.success(appUpdates.packageFile())
+                "requestBatteryExemption" -> result.success(BackgroundService.requestBatteryExemption(this))
                 "speechCapabilities" -> result.success(speechTyping.capabilities())
                 "speechStart" -> result.success(speechTyping.start(
                     call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
@@ -1116,6 +1119,9 @@ class MainActivity : FlutterActivity() {
                     }
                     applyAwakeSetting()
                     if (args.containsKey("agent_enabled")) lan.forceRestart()
+                    if (args.containsKey("agent_enabled") || args.containsKey(BackgroundService.PREF)) {
+                        BackgroundService.sync(applicationContext)
+                    }
                     if (::tailnet.isInitialized) {
                         val config = deviceSettings.tsnetConfig()
                         tailnet.syncPrefs(config)

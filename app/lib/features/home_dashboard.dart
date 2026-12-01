@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'public_shares.dart';
 import 'tailnet_panel.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
@@ -103,6 +104,11 @@ class _HomeDashboardState extends State<HomeDashboard>
     _networkSub = widget.core.networkEvents.listen((_) {
       unawaited(_refresh());
     });
+    PublicShareState.data.addListener(_sharesChanged);
+  }
+
+  void _sharesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -140,6 +146,7 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   @override
   void dispose() {
+    PublicShareState.data.removeListener(_sharesChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     unawaited(_transferSub?.cancel());
@@ -157,7 +164,10 @@ class _HomeDashboardState extends State<HomeDashboard>
       final inboxDue =
           _inboxCheckedAt == null ||
           now.difference(_inboxCheckedAt!) >= const Duration(seconds: 15);
-      if (inboxDue) _inboxCheckedAt = now;
+      if (inboxDue) {
+        _inboxCheckedAt = now;
+        unawaited(PublicShareState.refresh(widget.core));
+      }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
         if (inboxDue)
@@ -543,6 +553,11 @@ class _HomeDashboardState extends State<HomeDashboard>
               ),
             ),
           ),
+          if (PublicShareState.active.isNotEmpty ||
+              PublicShareState.serverRunning) ...[
+            const SizedBox(height: 8),
+            _PublicSharesCard(core: widget.core),
+          ],
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -616,6 +631,107 @@ class _HomeDashboardState extends State<HomeDashboard>
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Running HTTP/FTP servers and what they share, with links and Stop.
+class _PublicSharesCard extends StatelessWidget {
+  const _PublicSharesCard({required this.core});
+  final CoreBridge core;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final data = PublicShareState.data.value ?? const {};
+    final server = Map<String, dynamic>.from(data['server'] as Map? ?? {});
+    final running = server['running'] == true;
+    String listener(String key, String label) {
+      final l = server[key] as Map?;
+      if (l == null || l['port'] == 0) return '';
+      return l['running'] == true
+          ? '$label :${l['port']}'
+          : '$label stopped (${l['error'] ?? 'error'})';
+    }
+
+    final listeners = [
+      listener('http', 'HTTP'),
+      listener('ftp', 'FTP'),
+    ].where((t) => t.isNotEmpty).join(' · ');
+    final active = PublicShareState.active;
+    return Card(
+      key: const ValueKey('home-public-shares'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  running ? Icons.wifi_tethering : Icons.portable_wifi_off,
+                  size: 20,
+                  color: running
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        running
+                            ? 'HTTP & FTP server running'
+                            : 'HTTP & FTP server not running',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      if (listeners.isNotEmpty)
+                        Text(listeners, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PublicSharesScreen(core: core),
+                    ),
+                  ).then((_) => PublicShareState.refresh(core)),
+                  child: const Text('Manage'),
+                ),
+              ],
+            ),
+            for (final share in active)
+              ListTile(
+                key: ValueKey('home-public-share-${share['id']}'),
+                dense: true,
+                contentPadding: const EdgeInsets.only(left: 28),
+                title: Text(
+                  '${share['name']}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    if ((share['http_urls'] as List?)?.firstOrNull
+                        case final String url)
+                      ?typedShareLink(url),
+                    '${share['path']}',
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => showPublicShareLinks(context, core, share),
+                trailing: IconButton(
+                  tooltip: 'Stop sharing',
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  onPressed: () => PublicShareState.stop(core, share),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

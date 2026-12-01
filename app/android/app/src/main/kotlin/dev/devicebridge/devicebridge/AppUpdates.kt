@@ -39,6 +39,21 @@ internal class AppUpdates(
         return "${installed.versionName.orEmpty()} (${installed.longVersionCode})"
     }
 
+    /** The installed APK, which other devices can download or install. */
+    fun packageFile(): Map<String, Any?> {
+        val installed = installedPackage()
+        val info = activity.applicationInfo
+        return mapOf(
+            "path" to info.sourceDir,
+            "version" to installed.versionName.orEmpty(),
+            "version_code" to installed.longVersionCode,
+            // A split install cannot be shared as one file.
+            "complete" to info.splitSourceDirs.isNullOrEmpty(),
+            "abis" to Build.SUPPORTED_ABIS.toList(),
+            "debuggable" to (info.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0),
+        )
+    }
+
     fun check(manual: Boolean, reply: MethodChannel.Result) {
         if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             if (manual) reply.error("debug_build", "GitHub updates require the release-signed app.", null)

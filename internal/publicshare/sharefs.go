@@ -15,7 +15,8 @@ import (
 // root folder that contains only the shared file.
 type shareFS struct {
 	root   *os.Root
-	single string
+	single string // visible name of a shared file
+	real   string // its name on disk, which an alias can hide
 }
 
 var errNotFound = fs.ErrNotExist
@@ -32,8 +33,11 @@ func openShareFS(s *Share) (*shareFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	fsys := &shareFS{root: root, single: filepath.Base(s.Path)}
-	info, err := root.Lstat(fsys.single)
+	fsys := &shareFS{root: root, single: filepath.Base(s.Path), real: filepath.Base(s.Path)}
+	if s.Alias != "" {
+		fsys.single = s.Alias
+	}
+	info, err := root.Lstat(fsys.real)
 	if err != nil || !info.Mode().IsRegular() {
 		root.Close()
 		return nil, errNotFound
@@ -60,6 +64,29 @@ func (f *shareFS) allowed(rel string) bool {
 	return f.single == "" || rel == "." || rel == f.single
 }
 
+// onDisk maps the visible name of a shared file to its real name.
+func (f *shareFS) onDisk(rel string) string {
+	if f.single != "" && rel == f.single {
+		return f.real
+	}
+	return rel
+}
+
+// named shows a file under its alias.
+type named struct {
+	fs.FileInfo
+	name string
+}
+
+func (n named) Name() string { return n.name }
+
+func (f *shareFS) visible(info fs.FileInfo) fs.FileInfo {
+	if f.single != "" && f.single != f.real {
+		return named{info, f.single}
+	}
+	return info
+}
+
 func (f *shareFS) Stat(rel string) (fs.FileInfo, error) {
 	if !f.allowed(rel) {
 		return nil, errNotFound
@@ -67,14 +94,14 @@ func (f *shareFS) Stat(rel string) (fs.FileInfo, error) {
 	if f.single != "" && rel == "." {
 		return virtualDir{}, nil
 	}
-	info, err := f.root.Lstat(rel)
+	info, err := f.root.Lstat(f.onDisk(rel))
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return nil, errNotFound
 	}
-	return info, nil
+	return f.visible(info), nil
 }
 
 // ReadDir lists regular files and folders. Symbolic links and special files are hidden.
@@ -83,11 +110,11 @@ func (f *shareFS) ReadDir(rel string) ([]fs.FileInfo, error) {
 		if rel != "." {
 			return nil, errNotFound
 		}
-		info, err := f.root.Lstat(f.single)
+		info, err := f.root.Lstat(f.real)
 		if err != nil {
 			return nil, err
 		}
-		return []fs.FileInfo{info}, nil
+		return []fs.FileInfo{f.visible(info)}, nil
 	}
 	dir, err := f.root.Open(rel)
 	if err != nil {
@@ -122,10 +149,11 @@ func (f *shareFS) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 	if !f.allowed(rel) || rel == "." {
 		return nil, nil, errNotFound
 	}
-	if info, err := f.root.Lstat(rel); err != nil || !info.Mode().IsRegular() {
+	disk := f.onDisk(rel)
+	if info, err := f.root.Lstat(disk); err != nil || !info.Mode().IsRegular() {
 		return nil, nil, errNotFound
 	}
-	file, err := f.root.Open(rel)
+	file, err := f.root.Open(disk)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -134,7 +162,7 @@ func (f *shareFS) OpenFile(rel string) (*os.File, fs.FileInfo, error) {
 		file.Close()
 		return nil, nil, errNotFound
 	}
-	return file, info, nil
+	return file, f.visible(info), nil
 }
 
 // Walk visits regular files below rel in lexical order without following links.
@@ -147,11 +175,11 @@ func (f *shareFS) Walk(rel string, visit func(rel string, info fs.FileInfo) erro
 		return visit(rel, info)
 	}
 	if f.single != "" {
-		single, err := f.root.Lstat(f.single)
+		single, err := f.root.Lstat(f.real)
 		if err != nil {
 			return err
 		}
-		return visit(f.single, single)
+		return visit(f.single, f.visible(single))
 	}
 	return fs.WalkDir(f.root.FS(), rel, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

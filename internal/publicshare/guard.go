@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -111,6 +112,24 @@ func (s *Server) byToken(token string) *Share {
 		share := &shares[i]
 		if share.HTTP && share.Active(now) &&
 			subtle.ConstantTimeCompare([]byte(share.Token), []byte(token)) == 1 {
+			return share
+		}
+	}
+	return nil
+}
+
+// byCode matches a short link code without regard to letter case.
+func (s *Server) byCode(code string) *Share {
+	code = strings.ToLower(code)
+	if !ValidCode(code) {
+		return nil
+	}
+	now := s.now()
+	shares := s.Config().Shares
+	for i := range shares {
+		share := &shares[i]
+		if share.HTTP && share.Active(now) && share.Code != "" &&
+			subtle.ConstantTimeCompare([]byte(share.Code), []byte(code)) == 1 {
 			return share
 		}
 	}

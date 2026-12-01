@@ -33,11 +33,19 @@ const (
 )
 
 type Share struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	Kind      string `json:"kind"`
-	Token     string `json:"token"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Kind  string `json:"kind"`
+	Token string `json:"token"`
+	// Code is a short, case-insensitive link path that can be typed by hand
+	// after the address and port, as in http://192.168.1.5:8780/k7m3pq.
+	Code string `json:"code,omitempty"`
+	// Alias names a shared file for downloaders, for example an installed
+	// APK whose real name is base.apk.
+	Alias string `json:"alias,omitempty"`
+	// Key marks a share the app maintains itself, such as its own package.
+	Key       string `json:"key,omitempty"`
 	User      string `json:"user"`
 	Password  string `json:"password,omitempty"`
 	HTTP      bool   `json:"http"`
@@ -92,12 +100,27 @@ func (c *Config) Validate() error {
 	if len(c.Shares) > maxShares {
 		return fmt.Errorf("at most %d public shares are supported", maxShares)
 	}
-	ids, tokens, users := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	ids, tokens, users, codes, keys := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, s := range c.Shares {
 		if s.ID == "" || ids[s.ID] || len(s.Token) < 16 || tokens[s.Token] || !validUser(s.User) || users[s.User] {
 			return errors.New("public share identifiers must be unique")
 		}
 		ids[s.ID], tokens[s.Token], users[s.User] = true, true, true
+		if s.Code != "" {
+			if !ValidCode(s.Code) || codes[s.Code] {
+				return errors.New("public share codes must be unique")
+			}
+			codes[s.Code] = true
+		}
+		if s.Key != "" {
+			if keys[s.Key] || len(s.Key) > 32 {
+				return errors.New("public share keys must be unique")
+			}
+			keys[s.Key] = true
+		}
+		if s.Alias != "" && (s.Kind != "file" || !validAlias(s.Alias)) {
+			return fmt.Errorf("share %q has an invalid file name", s.Name)
+		}
 		if !filepath.IsAbs(s.Path) || filepath.Clean(s.Path) != s.Path {
 			return fmt.Errorf("share %q needs an absolute path", s.Name)
 		}
@@ -196,6 +219,10 @@ func NewShare(config *Config, path, name, password string, http, ftp bool, expir
 	if _, err := rand.Read(token); err != nil {
 		return Share{}, err
 	}
+	code, err := NewCode(config)
+	if err != nil {
+		return Share{}, err
+	}
 	user := uniqueUser(config, name)
 	if ftp && password == "" {
 		// Without a password the FTP user name is the only secret, so make it
@@ -211,11 +238,79 @@ func NewShare(config *Config, path, name, password string, http, ftp bool, expir
 	}
 	share := Share{
 		ID: id, Name: name, Path: path, Kind: kind,
-		Token: base64.RawURLEncoding.EncodeToString(token),
-		User:  user, Password: password,
+		Token: base64.RawURLEncoding.EncodeToString(token), Code: code,
+		User: user, Password: password,
 		HTTP: http, FTP: ftp, CreatedAt: time.Now().UnixMilli(), ExpiresAt: expiresAt,
 	}
 	return share, nil
+}
+
+// codeAlphabet omits 0, 1, i, l and o, which are easy to misread or mistype.
+const (
+	codeAlphabet = "23456789abcdefghjkmnpqrstuvwxyz"
+	CodeLength   = 6
+)
+
+// ValidCode reports whether code is a well-formed short link code.
+func ValidCode(code string) bool {
+	if len(code) != CodeLength {
+		return false
+	}
+	for _, r := range code {
+		if !strings.ContainsRune(codeAlphabet, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// NewCode returns an unused short code. 31^6 (about 887 million) codes and
+// the per-peer failure limit keep a code from being found by guessing.
+func NewCode(config *Config) (string, error) {
+	taken := map[string]bool{}
+	for _, s := range config.Shares {
+		taken[s.Code] = true
+	}
+	limit := byte(256 - 256%len(codeAlphabet))
+	for {
+		raw := make([]byte, 0, CodeLength)
+		buf := make([]byte, 16)
+		for len(raw) < CodeLength {
+			if _, err := rand.Read(buf); err != nil {
+				return "", err
+			}
+			for _, b := range buf {
+				if b < limit && len(raw) < CodeLength {
+					raw = append(raw, codeAlphabet[int(b)%len(codeAlphabet)])
+				}
+			}
+		}
+		if code := string(raw); !taken[code] {
+			return code, nil
+		}
+	}
+}
+
+// AssignCodes gives shares created before short links a code. It reports
+// whether anything changed.
+func AssignCodes(config *Config) (bool, error) {
+	changed := false
+	for i := range config.Shares {
+		if config.Shares[i].Code != "" {
+			continue
+		}
+		code, err := NewCode(config)
+		if err != nil {
+			return changed, err
+		}
+		config.Shares[i].Code = code
+		changed = true
+	}
+	return changed, nil
+}
+
+func validAlias(name string) bool {
+	return len(name) <= 255 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00\r\n")
 }
 
 // GeneratePassword returns a readable random password of the requested length.

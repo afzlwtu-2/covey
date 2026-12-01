@@ -419,3 +419,76 @@ func TestLookupsSurviveConcurrentConfigSwap(t *testing.T) {
 	}
 	<-done
 }
+
+func TestShortCodeLinks(t *testing.T) {
+	f := newFixture(t)
+	h := f.server.HTTPHandler()
+	if !ValidCode(f.folder.Code) || f.folder.Code == f.file.Code {
+		t.Fatalf("codes: %q %q", f.folder.Code, f.file.Code)
+	}
+	rec := get(t, h, "/"+f.folder.Code)
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/"+f.folder.Code+"/" {
+		t.Fatalf("redirect: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = get(t, h, "/"+strings.ToUpper(f.folder.Code)+"/a.txt")
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/"+f.folder.Code+"/a.txt" {
+		t.Fatalf("upper case: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = get(t, h, "/"+f.folder.Code+"/a.txt")
+	if rec.Code != 200 || rec.Body.String() != "alpha" {
+		t.Fatalf("file: %d %q", rec.Code, rec.Body)
+	}
+	if rec = get(t, h, "/"+f.folder.Code+"/"); !strings.Contains(rec.Body.String(), `href="/`+f.folder.Code+`/sub%20dir/"`) {
+		t.Fatalf("listing links must keep the short prefix: %s", rec.Body)
+	}
+	// Probes that are not codes never lock a browser out.
+	for i := 0; i < 20; i++ {
+		get(t, h, "/apple-touch-icon.png")
+	}
+	if rec = get(t, h, "/"+f.folder.Code+"/a.txt"); rec.Code != 200 {
+		t.Fatalf("icon probes blocked the peer: %d", rec.Code)
+	}
+	// Guessing well-formed codes is limited per peer.
+	for i := 0; i < maxFailures; i++ {
+		if rec = get(t, h, "/zzzzzz/"); rec.Code != 404 {
+			t.Fatalf("unknown code: %d", rec.Code)
+		}
+	}
+	if rec = get(t, h, "/"+f.folder.Code+"/a.txt"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("guessing must be limited: %d", rec.Code)
+	}
+	other := func(r *http.Request) { r.RemoteAddr = "192.168.1.21:5000" }
+	if rec = get(t, h, "/"+f.folder.Code+"/a.txt", other); rec.Code != 200 {
+		t.Fatalf("another peer: %d", rec.Code)
+	}
+}
+
+func TestAliasNamesSharedFile(t *testing.T) {
+	dir := t.TempDir()
+	apk := filepath.Join(dir, "base.apk")
+	must(t, os.WriteFile(apk, []byte("package"), 0o644))
+	config := DefaultConfig()
+	share, err := NewShare(config, apk, "DeviceBridge app", "", true, false, 0)
+	must(t, err)
+	share.Alias = "DeviceBridge-1.0.13.apk"
+	config.Shares = append(config.Shares, share)
+	must(t, config.Validate())
+	h := NewServer(config).HTTPHandler()
+	base := "/" + share.Code + "/"
+	rec := get(t, h, base)
+	if !strings.Contains(rec.Body.String(), "DeviceBridge-1.0.13.apk") || strings.Contains(rec.Body.String(), "base.apk") {
+		t.Fatalf("listing must show the alias: %s", rec.Body)
+	}
+	if rec = get(t, h, base+"DeviceBridge-1.0.13.apk"); rec.Code != 200 || rec.Body.String() != "package" {
+		t.Fatalf("alias download: %d %q", rec.Code, rec.Body)
+	}
+	if rec = get(t, h, base+"base.apk"); rec.Code != 404 {
+		t.Fatalf("the real name stays hidden: %d", rec.Code)
+	}
+	bad := *config
+	bad.Shares = []Share{share}
+	bad.Shares[0].Alias = "../x"
+	if bad.Validate() == nil {
+		t.Fatal("an alias with a slash must be rejected")
+	}
+}

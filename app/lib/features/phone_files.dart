@@ -64,10 +64,17 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       panes[0].path = '.';
     }
     initialize();
+    PublicShareState.data.addListener(_sharesChanged);
+    PublicShareState.refresh(widget.core);
+  }
+
+  void _sharesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    PublicShareState.data.removeListener(_sharesChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -76,6 +83,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !transferring) {
       initialize();
+      PublicShareState.refresh(widget.core);
     }
   }
 
@@ -1348,6 +1356,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     final cs = Theme.of(context).colorScheme;
     final selecting = pane.selecting && !inTrash;
     final isSelected = pane.selected.contains('${entry['path']}');
+    final publicShare = inTrash
+        ? null
+        : PublicShareState.forPath(nativePathOf(pane, '${entry['path']}'));
     void toggle() => setState(() {
       if (!pane.selected.remove('${entry['path']}')) {
         pane.selected.add('${entry['path']}');
@@ -1369,11 +1380,34 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     activity: syncActivity(pane, '${entry['path']}'),
                   ))
           : Icon(mediaIcon(mediaKindOf('${entry['name']}')), size: 18),
-      title: Text(
-        '${entry['name']}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              '${entry['name']}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          if (publicShare != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Tooltip(
+                message: publicShare['active'] == true
+                    ? 'Shared over HTTP/FTP'
+                    : 'HTTP/FTP share paused or expired',
+                child: Icon(
+                  Icons.wifi_tethering,
+                  key: ValueKey('file-shared-badge-${entry['path']}'),
+                  size: 14,
+                  color: publicShare['active'] == true
+                      ? cs.primary
+                      : cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
       ),
       subtitle: isDir && !inTrash
           ? null
@@ -1458,6 +1492,10 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 isDirectory: isDir,
                 name: '${entry['name']}',
               );
+            case 'public-manage':
+              if (publicShare != null) {
+                manageSharedItem(context, widget.core, publicShare);
+              }
             case 'copy':
               transfer(index, entry, move: false);
             case 'move':
@@ -1518,7 +1556,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     value: 'open',
                     child: Text('Open / live preview'),
                   ),
-                if (pane.device == 'local' &&
+                if (publicShare != null)
+                  const PopupMenuItem(
+                    value: 'public-manage',
+                    child: Text('Shared via HTTP / FTP: link or stop…'),
+                  )
+                else if (pane.device == 'local' &&
                     nativePathOf(pane, '${entry['path']}') != null)
                   const PopupMenuItem(
                     value: 'public',
@@ -1548,9 +1591,14 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         key: ValueKey('file-grid-$index-${entry['path']}'),
         name: '${entry['name']}',
         isDirectory: isDir,
-        subtitle: isDir || inTrash
-            ? null
-            : humanBytes((entry['size'] as num? ?? 0).toInt()),
+        subtitle: switch ([
+          if (publicShare != null) 'Shared',
+          if (!isDir && !inTrash)
+            humanBytes((entry['size'] as num? ?? 0).toInt()),
+        ].join(' · ')) {
+          '' => null,
+          final text => text,
+        },
         thumbnail: !isDir && !inTrash
             ? thumbnailFor(pane, '${entry['path']}', '${entry['name']}')
             : null,
@@ -2059,7 +2107,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       value: 'sync',
                       child: Text('Sync this folder'),
                     ),
-                  if (pane.device == 'local' &&
+                  if (PublicShareState.forPath(nativePathOf(pane, pane.path)) !=
+                      null)
+                    const PopupMenuItem(
+                      value: 'public-manage',
+                      child: Text('This folder is shared: link or stop…'),
+                    )
+                  else if (pane.device == 'local' &&
                       nativePathOf(pane, pane.path) != null)
                     const PopupMenuItem(
                       value: 'public',
@@ -2082,6 +2136,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     emptyRecycleBin(pane);
                   case 'public':
                     shareViaServer(pane, pane.path, isDirectory: true);
+                  case 'public-manage':
+                    final share = PublicShareState.forPath(
+                      nativePathOf(pane, pane.path),
+                    );
+                    if (share != null) {
+                      manageSharedItem(context, widget.core, share);
+                    }
                   case 'vaults':
                     Navigator.push<void>(
                       context,
@@ -2120,6 +2181,36 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         if (transferring) const LinearProgressIndicator(),
         if (notice != null)
           Padding(padding: const EdgeInsets.all(12), child: Text(notice!)),
+        if (PublicShareState.active case final active when active.isNotEmpty)
+          Material(
+            key: const ValueKey('files-public-share-banner'),
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.wifi_tethering),
+              title: Text(
+                active.length == 1
+                    ? 'Sharing “${active.first['name']}” over HTTP/FTP'
+                    : 'Sharing ${active.length} items over HTTP/FTP',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                active.map((s) => '${s['path']}').join(', '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PublicSharesScreen(core: widget.core),
+                  ),
+                ).then((_) => PublicShareState.refresh(widget.core)),
+                child: const Text('Manage'),
+              ),
+            ),
+          ),
         Expanded(
           child: Row(
             children: [

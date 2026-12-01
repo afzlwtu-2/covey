@@ -45,12 +45,26 @@ func publicShareCommand(state string, args []string) error {
 		if err != nil {
 			return err
 		}
+		if changed, _ := publicshare.AssignCodes(config); changed {
+			// Shares made before short links get a code once.
+			if err := editPublicShares(state, func(c *publicshare.Config) error {
+				_, err := publicshare.AssignCodes(c)
+				return err
+			}); err != nil {
+				return err
+			}
+			if config, _, err = publicshare.Load(state); err != nil {
+				return err
+			}
+		}
 		return output(publicShareListing(state, config))
 	}
 	var request struct {
 		ID               string  `json:"id"`
 		Path             string  `json:"path"`
 		Name             *string `json:"name"`
+		Alias            string  `json:"alias"`
+		Key              string  `json:"key"`
 		Password         *string `json:"password"`
 		GeneratePassword bool    `json:"generate_password"`
 		HTTP             *bool   `json:"http"`
@@ -93,6 +107,31 @@ func publicShareCommand(state string, args []string) error {
 		}
 		switch args[1] {
 		case "create":
+			if request.Key != "" {
+				// An app-maintained share is replaced in place, keeping its
+				// links, so that a new path (an updated APK) stays reachable.
+				for i := range config.Shares {
+					share := &config.Shares[i]
+					if share.Key != request.Key {
+						continue
+					}
+					fresh, err := publicshare.NewShare(&publicshare.Config{}, request.Path, share.Name, "", true, true, 0)
+					if err != nil {
+						return err
+					}
+					share.Path, share.Kind, share.Alias, share.Disabled = fresh.Path, fresh.Kind, request.Alias, false
+					if request.Name != nil && *request.Name != "" {
+						share.Name = *request.Name
+					}
+					if request.ExpiresInHours != nil {
+						if share.ExpiresAt, err = expires(0); err != nil {
+							return err
+						}
+					}
+					result = share.ID
+					return nil
+				}
+			}
 			pw, err := password("")
 			if err != nil {
 				return err
@@ -110,6 +149,7 @@ func publicShareCommand(state string, args []string) error {
 			if err != nil {
 				return err
 			}
+			share.Alias, share.Key = request.Alias, request.Key
 			config.Shares = append(config.Shares, share)
 			result = share.ID
 		case "update":
@@ -238,7 +278,12 @@ func publicShareListing(state string, config *publicshare.Config) map[string]any
 		}
 		for _, address := range addresses {
 			if share.HTTP {
-				view.HTTPURLs = append(view.HTTPURLs, fmt.Sprintf("http://%s/s/%s/", net.JoinHostPort(address, strconv.Itoa(config.HTTPPort)), share.Token))
+				host := net.JoinHostPort(address, strconv.Itoa(config.HTTPPort))
+				if share.Code != "" {
+					view.HTTPURLs = append(view.HTTPURLs, fmt.Sprintf("http://%s/%s", host, share.Code))
+				} else {
+					view.HTTPURLs = append(view.HTTPURLs, fmt.Sprintf("http://%s/s/%s/", host, share.Token))
+				}
 			}
 			if share.FTP {
 				view.FTPURLs = append(view.FTPURLs, fmt.Sprintf("ftp://%s@%s/", share.User, net.JoinHostPort(address, strconv.Itoa(config.FTPPort))))

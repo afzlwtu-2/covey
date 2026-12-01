@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'remote_desktop.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
 import 'permission_wizard.dart';
+import 'public_shares.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
 
@@ -619,6 +621,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                       if (mounted) setState(() => notice = message);
                     }),
                   ),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      key: const ValueKey('share-app-package'),
+                      leading: const Icon(Icons.share_outlined),
+                      title: const Text('Share this app'),
+                      subtitle: const Text(
+                        'Serve the DeviceBridge APK over HTTP/FTP for 24 hours',
+                      ),
+                      onTap: () => shareAppPackage(context, widget.core),
+                    ),
                   section(
                     'Root',
                     'Verified live on launch; disabled automatically if root is removed',
@@ -769,6 +781,37 @@ class _SettingsScreenState extends State<SettingsScreen>
                   Icons.phone_android_outlined,
                   [
                     if (android) ...[
+                      toggle(
+                        'stay_online_background',
+                        'Stay online in the background',
+                        'Keep the agent, SSH and app Tailscale running after DeviceBridge leaves the screen or Recents. Shows a silent notification.',
+                      ),
+                      if (values['stay_online_background'] != false)
+                        ListTile(
+                          key: const ValueKey('battery-unrestricted'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
+                          leading: Icon(
+                            values['battery_unrestricted'] == true
+                                ? Icons.battery_charging_full
+                                : Icons.battery_alert_outlined,
+                          ),
+                          title: const Text('Unrestricted battery use'),
+                          subtitle: Text(
+                            values['battery_unrestricted'] == true
+                                ? 'Allowed. Android will not pause DeviceBridge in the background.'
+                                : 'Recommended: some phones stop background apps despite the notification.',
+                          ),
+                          onTap: values['battery_unrestricted'] == true
+                              ? null
+                              : () => action(() async {
+                                  await LocalCore.channel.invokeMethod<bool>(
+                                    'requestBatteryExemption',
+                                  );
+                                }),
+                        ),
+                      const Divider(height: 1),
                       toggle(
                         'keep_awake',
                         'Keep screen awake',

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,6 +29,192 @@ class PublicShareApi {
   Future<void> settings(Map<String, dynamic> body) => _edit('settings', body);
 }
 
+/// The latest share listing, shared by Files, Home and the shares screen so
+/// that every place shows which items are shared and can stop them.
+class PublicShareState {
+  static final ValueNotifier<Map<String, dynamic>?> data = ValueNotifier(null);
+  static Future<void>? _loading;
+
+  static Future<void> refresh(CoreBridge core) =>
+      _loading ??= _load(core).whenComplete(() => _loading = null);
+
+  static Future<void> _load(CoreBridge core) async {
+    try {
+      var next = await PublicShareApi(core).list();
+      if (await _refreshAppPackage(core, next)) {
+        next = await PublicShareApi(core).list();
+      }
+      data.value = next;
+    } catch (_) {
+      // Keep the previous listing; screens show their own errors.
+    }
+  }
+
+  /// An app update installs the APK at a new path; keep its share working.
+  static Future<bool> _refreshAppPackage(
+    CoreBridge core,
+    Map<String, dynamic> listing,
+  ) async {
+    final share = (listing['shares'] as List? ?? const [])
+        .whereType<Map>()
+        .where((s) => s['key'] == appPackageKey)
+        .firstOrNull;
+    if (share == null || !Platform.isAndroid) return false;
+    final package = await appPackage();
+    if (package == null) return false;
+    final alias = appPackageName(package);
+    if (share['path'] == package['path'] && share['alias'] == alias) {
+      return false;
+    }
+    await PublicShareApi(
+      core,
+    ).create({'key': appPackageKey, 'path': package['path'], 'alias': alias});
+    return true;
+  }
+
+  static List<Map<String, dynamic>> get shares =>
+      (data.value?['shares'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+  /// Shares that are serving now (not paused or expired).
+  static List<Map<String, dynamic>> get active =>
+      shares.where((s) => s['active'] == true).toList();
+
+  static bool get serverRunning =>
+      (data.value?['server'] as Map?)?['running'] == true;
+
+  /// The share whose path is exactly [nativePath], active or paused.
+  static Map<String, dynamic>? forPath(String? nativePath) {
+    if (nativePath == null) return null;
+    final clean = nativePath.length > 1 && nativePath.endsWith('/')
+        ? nativePath.substring(0, nativePath.length - 1)
+        : nativePath;
+    return shares.where((s) => s['path'] == clean).firstOrNull;
+  }
+
+  static Future<void> stop(CoreBridge core, Map share) async {
+    await PublicShareApi(core).remove('${share['id']}');
+    await refresh(core);
+  }
+}
+
+const appPackageKey = 'app-package';
+
+/// The installed APK (Android only).
+Future<Map<String, dynamic>?> appPackage() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await LocalCore.channel.invokeMapMethod<String, dynamic>(
+      'appPackage',
+    );
+  } on PlatformException {
+    return null;
+  }
+}
+
+String appPackageName(Map package) =>
+    'DeviceBridge-${package['version'] ?? 'app'}.apk';
+
+/// Shares the installed APK over HTTP and FTP so that a nearby phone can
+/// install DeviceBridge from a browser without pairing or internet access.
+Future<void> shareAppPackage(BuildContext context, CoreBridge core) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final package = await appPackage();
+  if (package == null || package['complete'] != true) {
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text('This installation cannot be shared as a single APK.'),
+      ),
+    );
+    return;
+  }
+  try {
+    final share = await PublicShareApi(core).create({
+      'key': appPackageKey,
+      'path': package['path'],
+      'name': 'DeviceBridge app',
+      'alias': appPackageName(package),
+      'http': true,
+      'ftp': true,
+      'expires_in_hours': 24,
+    });
+    await core.startPublicShareServer();
+    unawaited(PublicShareState.refresh(core));
+    if (context.mounted) await showPublicShareLinks(context, core, share);
+  } catch (e) {
+    messenger?.showSnackBar(SnackBar(content: Text('$e')));
+  }
+}
+
+/// A short address such as 192.168.1.5:8780/k7m3pq that is easy to type.
+String? typedShareLink(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return null;
+  final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+  final path = uri.path.endsWith('/') && uri.path.length > 1
+      ? uri.path.substring(0, uri.path.length - 1)
+      : uri.path;
+  return '$host:${uri.port}$path';
+}
+
+/// Shows the links of an existing share, or offers to stop it.
+Future<void> manageSharedItem(
+  BuildContext context,
+  CoreBridge core,
+  Map<String, dynamic> share,
+) async {
+  final action = await showModalBottomSheet<String>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.wifi_tethering),
+            title: Text('${share['name']}'),
+            subtitle: Text(
+              [
+                [
+                  if (share['http'] == true) 'HTTP',
+                  if (share['ftp'] == true) 'FTP',
+                ].join(' + '),
+                if (share['active'] != true)
+                  share['disabled'] == true ? 'Paused' : 'Expired',
+                '${share['downloads'] ?? 0} downloads',
+              ].join(' · '),
+            ),
+          ),
+          ListTile(
+            key: const ValueKey('shared-item-links'),
+            leading: const Icon(Icons.qr_code_2),
+            title: const Text('Show link and password'),
+            onTap: () => Navigator.pop(context, 'links'),
+          ),
+          ListTile(
+            key: const ValueKey('shared-item-stop'),
+            leading: const Icon(Icons.stop_circle_outlined),
+            title: const Text('Stop sharing'),
+            onTap: () => Navigator.pop(context, 'stop'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (action == 'links') await showPublicShareLinks(context, core, share);
+  if (action == 'stop') {
+    try {
+      await PublicShareState.stop(core, share);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+}
+
 /// Opens the create flow for a local file or folder, then shows its links.
 Future<void> sharePublicly(
   BuildContext context,
@@ -47,6 +234,7 @@ Future<void> sharePublicly(
   );
   if (created == null || !context.mounted) return;
   await core.startPublicShareServer();
+  unawaited(PublicShareState.refresh(core));
   if (!context.mounted) return;
   await showPublicShareLinks(context, core, created);
 }
@@ -256,12 +444,13 @@ Future<void> showPublicShareLinks(
   Map<String, dynamic> share,
 ) => showDialog<void>(
   context: context,
-  builder: (_) => _PublicShareLinksDialog(share: share),
+  builder: (_) => _PublicShareLinksDialog(share: share, core: core),
 );
 
 class _PublicShareLinksDialog extends StatefulWidget {
-  const _PublicShareLinksDialog({required this.share});
+  const _PublicShareLinksDialog({required this.share, required this.core});
   final Map<String, dynamic> share;
+  final CoreBridge core;
   @override
   State<_PublicShareLinksDialog> createState() =>
       _PublicShareLinksDialogState();
@@ -269,6 +458,20 @@ class _PublicShareLinksDialog extends StatefulWidget {
 
 class _PublicShareLinksDialogState extends State<_PublicShareLinksDialog> {
   int selected = 0;
+  bool stopping = false;
+
+  Future<void> stop() async {
+    setState(() => stopping = true);
+    try {
+      await PublicShareState.stop(widget.core, widget.share);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => stopping = false);
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
 
   void copy(String text, String what) {
     Clipboard.setData(ClipboardData(text: text));
@@ -337,6 +540,21 @@ class _PublicShareLinksDialogState extends State<_PublicShareLinksDialog> {
                         ),
                     ],
                   ),
+                if (typedShareLink(httpUrls[index]) case final typed?) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Type this in any browser',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  SelectableText(
+                    typed,
+                    key: const ValueKey('public-share-typed-link'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 copyRow(
                   'Web link',
                   httpUrls[index],
@@ -369,6 +587,13 @@ class _PublicShareLinksDialogState extends State<_PublicShareLinksDialog> {
         ),
       ),
       actions: [
+        if (share['id'] != null)
+          TextButton.icon(
+            key: const ValueKey('public-share-links-stop'),
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: const Text('Stop sharing'),
+            onPressed: stopping ? null : stop,
+          ),
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Done'),
@@ -415,6 +640,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
         await Future<void>.delayed(const Duration(milliseconds: 2500));
         next = await api.list();
       }
+      PublicShareState.data.value = next;
       if (mounted) {
         setState(() {
           data = next;
@@ -467,6 +693,14 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
       appBar: AppBar(
         title: const Text('HTTP & FTP shares'),
         actions: [
+          if (Platform.isAndroid)
+            IconButton(
+              key: const ValueKey('public-share-app'),
+              tooltip: 'Share this app (APK)',
+              icon: const Icon(Icons.android),
+              onPressed: () =>
+                  shareAppPackage(context, widget.core).then((_) => load()),
+            ),
           IconButton(
             tooltip: 'Server settings',
             icon: const Icon(Icons.tune),
@@ -545,6 +779,9 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
                                 if (share['active'] == true)
                                   _expiryLabel(share),
                                 '${share['downloads'] ?? 0} downloads',
+                                if ((share['http_urls'] as List?)?.firstOrNull
+                                    case final String url)
+                                  ?typedShareLink(url),
                                 '${share['path']}',
                               ].join(' · '),
                             ),

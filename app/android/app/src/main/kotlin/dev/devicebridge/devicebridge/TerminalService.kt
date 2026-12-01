@@ -100,7 +100,7 @@ class TerminalService : Service() {
         }
         if (!keepingWorkspace) {
             keepingWorkspace = true
-            AndroidAgent.get(this).terminalActive(true)
+            AndroidAgent.get(this).keepAlive("terminal", true)
         }
         startupDeadline = SystemClock.elapsedRealtime() + 20_000L
         main.postDelayed(checkWorkspace, 4_000L)
@@ -113,7 +113,7 @@ class TerminalService : Service() {
         worker.shutdownNow()
         if (keepingWorkspace) {
             keepingWorkspace = false
-            AndroidAgent.get(this).terminalActive(false)
+            AndroidAgent.get(this).keepAlive("terminal", false)
         }
         super.onDestroy()
     }
