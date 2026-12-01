@@ -132,8 +132,7 @@ internal class AppBackup(
                 check(child.exitValue() == 0) { failure(diagnostic) }
                 val report = JSONObject(diagnostic)
                 // Read the saved document back: what Android stored must match.
-                val actual = activity.contentResolver.openInputStream(uri)?.use(checksum)
-                    ?: error("Cannot read the saved backup.")
+                val actual = readDocument(uri, checksum)
                 check(actual == report.getString("xxh64")) { "The saved backup failed XXH64 verification." }
                 return mapOf("files" to report.optInt("files"), "bytes" to report.optLong("bytes"), "size" to written, "xxh64" to actual)
             } finally {
@@ -182,8 +181,7 @@ internal class AppBackup(
                 val copy = runCatching {
                     child.outputStream.use { out ->
                         out.write((job.passphrase + "\n").toByteArray())
-                        activity.contentResolver.openInputStream(uri)?.use { it.copyTo(out, 128 * 1024) }
-                            ?: error("Cannot read the selected backup.")
+                        readDocument(uri) { it.copyTo(out, 128 * 1024) }
                     }
                 }
                 val response = child.inputStream.bufferedReader().use { it.readText() }
@@ -197,6 +195,19 @@ internal class AppBackup(
         } finally {
             errors.delete()
         }
+    }
+
+    private fun <T> readDocument(uri: Uri, read: (InputStream) -> T): T {
+        val resolver = activity.contentResolver
+        val input = try {
+            resolver.openInputStream(uri)
+        } catch (error: NullPointerException) {
+            // Some ExternalStorageProvider builds fail on a read-only open;
+            // a read/write descriptor opens the same document untruncated.
+            if (uri.authority != "com.android.externalstorage.documents") throw error
+            resolver.openFileDescriptor(uri, "rw")?.let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it) }
+        } ?: error("Cannot read the backup document.")
+        return input.use(read)
     }
 
     private fun failure(diagnostic: String): String {

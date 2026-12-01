@@ -320,6 +320,16 @@ class _HomeDashboardState extends State<HomeDashboard>
           actionLabel: 'Networks',
           onAction: () => unawaited(widget.onOpenNetworks()),
         ),
+      if (listenerState == 'stale_agent')
+        _HomeAlert(
+          level: TrafficLightLevel.red,
+          title: 'An old agent is still running',
+          detail:
+              'An agent from an uninstalled DeviceBridge or Covey keeps port 8731, so this one cannot start. '
+              'Restart the phone, or enable Root to stop it automatically.',
+          actionLabel: 'Networks',
+          onAction: () => unawaited(widget.onOpenNetworks()),
+        ),
       if (listenerState == 'approval_required')
         _HomeAlert(
           level: TrafficLightLevel.amber,

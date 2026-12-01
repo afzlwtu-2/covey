@@ -31,6 +31,7 @@ class LanCoordinator(
     private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
     private var visible = false
     private var terminalActive = false
+    @Volatile private var staleRetries = 0
     private var initialized = false
     private var watching = false
     private var signature = ""
@@ -499,9 +500,18 @@ class LanCoordinator(
                         try { process.inputStream.bufferedReader().use { r -> while (r.readLine() != null) {} } } catch (_: Exception) {}
                     }.start()
                     Thread {
-                        try { process.errorStream.bufferedReader().use { r -> while (r.readLine() != null) {} } } catch (_: Exception) {}
+                        val error = StringBuilder()
+                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
                         try { process.waitFor() } catch (_: Exception) {}
-                        main.post { if (owner == generation) signature = "" }
+                        val stale = StaleAgents.portInUse(error.toString())
+                        val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
+                        main.post {
+                            if (owner != generation) return@post
+                            signature = ""
+                            if (stopped > 0) refresh()
+                            else if (stale) emitState("stale_agent", mapOf("state" to "stale_agent",
+                                "error" to "An agent from an uninstalled DeviceBridge or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                        }
                     }.start()
                 } catch (_: Exception) { main.post { if (owner == generation) signature = "" } }
             }
@@ -558,6 +568,18 @@ class LanCoordinator(
                         }
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }
+                    if (StaleAgents.portInUse(error)) {
+                        // An agent left behind by an uninstalled install holds the port.
+                        val stopped = if (staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
+                        main.post {
+                            if (owner != generation) return@post
+                            signature = ""; updateDiscoveryLock()
+                            if (stopped > 0) refresh()
+                            else emitState("stale_agent", mapOf("state" to "stale_agent", "network" to selected,
+                                "error" to "An agent from an uninstalled DeviceBridge or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                        }
+                        return@Thread
+                    }
                     main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to "Listener stopped ($code). ${error.takeLast(1024)}")) } }
                 }.start()
             } catch (e: Exception) { main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to e.message)) } } }

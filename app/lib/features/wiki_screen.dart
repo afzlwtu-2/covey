@@ -893,8 +893,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Recommended order',
-                        '1. Back up Covey data and Termux Home in the old app. 2. Uninstall it. 3. Install the new app '
-                            'and open it once. 4. Restore Covey data (Covey restarts). 5. Restore Termux Home from Termux settings.',
+                        '1. Back up Covey data and Termux Home in the old app. 2. Uninstall it, then restart the phone '
+                            '(on some phones the old agent keeps running and holds port 8731 until a restart; with Root, '
+                            'Covey stops it itself). 3. Install the new app and open it once. 4. Restore Covey data '
+                            '(Covey restarts). 5. Restore Termux Home from Termux settings.',
                       ),
                     ],
                   ),
