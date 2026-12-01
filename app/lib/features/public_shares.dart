@@ -18,8 +18,16 @@ class PublicShareApi {
     await core.run(['public-share', 'list']) as Map,
   );
 
-  Future<dynamic> _edit(String op, Map<String, dynamic> body) =>
-      core.run(['public-share', op], input: jsonEncode(body));
+  Future<dynamic> _edit(String op, Map<String, dynamic> body) async {
+    final result = await core.run([
+      'public-share',
+      op,
+    ], input: jsonEncode(body));
+    // The desktop server exits when nothing is shared; start it again after
+    // any change. Android agents always watch the configuration.
+    await core.startPublicShareServer();
+    return result;
+  }
 
   Future<Map<String, dynamic>> create(Map<String, dynamic> body) async =>
       Map<String, dynamic>.from(await _edit('create', body) as Map);

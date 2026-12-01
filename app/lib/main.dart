@@ -75,7 +75,7 @@ class DeviceBridgeApp extends StatefulWidget {
 }
 
 class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
-  String appearance = 'system';
+  String appearance = 'matte';
   List<MatteArtItem> matteItems = defaultMatteItems();
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
   bool _appearanceReady = false;
@@ -94,7 +94,7 @@ class _DeviceBridgeAppState extends State<DeviceBridgeApp> {
       if (core is LocalCore) await core.prepare();
       try {
         final saved = await core.run(['theme']) as Map;
-        appearance = saved['theme'] as String? ?? 'system';
+        appearance = saved['theme'] as String? ?? 'matte';
       } catch (e) {
         DebugTrace.logCore('Appearance', 'Saved theme unavailable: $e');
       }

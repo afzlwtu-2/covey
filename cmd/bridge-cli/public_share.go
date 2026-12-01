@@ -37,7 +37,9 @@ func publicShareCommand(state string, args []string) error {
 	if args[1] == "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		publicshare.Run(ctx, state, nil)
+		// The desktop app starts this on demand; it exits once nothing is
+		// shared or when the agent already serves.
+		publicshare.ServeUntilIdle(ctx, state)
 		return nil
 	}
 	if args[1] == "list" {

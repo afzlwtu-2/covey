@@ -359,24 +359,63 @@ func TestRunElectsOneServer(t *testing.T) {
 	if string(body) != "alpha" {
 		t.Fatalf("live body %q", body)
 	}
-	// Disabling every share stops both listeners.
+	// Disabling every share stops the server completely: no listener and no
+	// status heartbeat until the configuration changes again.
 	for i := range f.config.Shares {
 		f.config.Shares[i].Disabled = true
 	}
 	must(t, Save(state, f.config))
 	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if status = ReadStatus(state); status != nil && !status.HTTP.Running && !status.FTP.Running && status.HTTP.Port == 0 {
-			break
-		}
+	for time.Now().Before(deadline) && ReadStatus(state) != nil {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if status.HTTP.Running || status.FTP.Running {
-		t.Fatalf("listeners still running: %+v", status)
+	if status = ReadStatus(state); status != nil {
+		t.Fatalf("idle server still reports: %+v", status)
+	}
+	if conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", f.config.HTTPPort), time.Second); err == nil {
+		conn.Close()
+		t.Fatal("HTTP port still open while nothing is shared")
+	}
+	// The desktop helper exits at once while another server holds the lock
+	// and when nothing is shared.
+	idleDone := make(chan struct{})
+	go func() { ServeUntilIdle(ctx, state); close(idleDone) }()
+	select {
+	case <-idleDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ServeUntilIdle kept running")
+	}
+	// Sharing again wakes the idle server.
+	f.config.Shares[0].Disabled = false
+	must(t, Save(state, f.config))
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if status = ReadStatus(state); status != nil && status.HTTP.Running {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if status == nil || !status.HTTP.Running {
+		t.Fatalf("server did not wake: %+v", status)
 	}
 	cancel()
 	<-done
 	<-done
+}
+
+func TestServeUntilIdleExitsWithoutShares(t *testing.T) {
+	state := t.TempDir()
+	must(t, Save(state, DefaultConfig()))
+	done := make(chan struct{})
+	go func() { ServeUntilIdle(context.Background(), state); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ServeUntilIdle kept running with nothing shared")
+	}
+	if ReadStatus(state) != nil {
+		t.Fatal("no status should be written while idle")
+	}
 }
 
 func TestPasswordlessFTPUserIsNotGuessable(t *testing.T) {

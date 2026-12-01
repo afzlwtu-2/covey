@@ -94,17 +94,49 @@ func (l *listener) stop() {
 // Run serves public shares while ctx lives. Several agents may share one state
 // directory; an exclusive lock elects one server and the others stay idle.
 // addresses returns extra local addresses known to the caller for links.
+//
+// With nothing shared, no listener, timer or status heartbeat runs: the
+// server sleeps until the share configuration changes.
 func Run(ctx context.Context, stateDir string, addresses func() []netip.Addr) {
+	run(ctx, stateDir, addresses, false)
+}
+
+// ServeUntilIdle serves like Run but returns as soon as nothing is shared,
+// or at once when another process (the agent) already serves this state.
+// The desktop app starts it on demand.
+func ServeUntilIdle(ctx context.Context, stateDir string) {
+	run(ctx, stateDir, nil, true)
+}
+
+func run(ctx context.Context, stateDir string, addresses func() []netip.Addr, untilIdle bool) {
 	lockFile, err := os.OpenFile(filepath.Join(stateDir, LockFile), os.O_CREATE|os.O_RDWR|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return
 	}
 	defer lockFile.Close()
+	for unix.Flock(int(lockFile.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		if untilIdle {
+			return
+		}
+		// Another agent serves; wait for it to exit without polling.
+		if !waitForLock(ctx, lockFile) {
+			return
+		}
+	}
+	defer unix.Flock(int(lockFile.Fd()), unix.LOCK_UN)
+	m := &manager{stateDir: stateDir, addresses: addresses}
+	defer m.shutdown()
+	watch := newConfigWatch(stateDir)
+	defer watch.close()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
-		if unix.Flock(int(lockFile.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
-			break
+		if active := m.reconcile(ctx); !active {
+			m.idle()
+			if untilIdle || !watch.wait(ctx) {
+				return
+			}
+			continue
 		}
 		select {
 		case <-ctx.Done():
@@ -112,16 +144,30 @@ func Run(ctx context.Context, stateDir string, addresses func() []netip.Addr) {
 		case <-ticker.C:
 		}
 	}
-	defer unix.Flock(int(lockFile.Fd()), unix.LOCK_UN)
-	m := &manager{stateDir: stateDir, addresses: addresses}
-	defer m.shutdown()
-	for {
-		m.reconcile(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+}
+
+// waitForLock blocks in flock until the current server releases the lock or
+// ctx ends.
+func waitForLock(ctx context.Context, lockFile *os.File) bool {
+	// The waiter owns a duplicate descriptor, so the caller may close the
+	// file while the wait is still blocked.
+	fd, err := unix.Dup(int(lockFile.Fd()))
+	if err != nil {
+		return false
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer unix.Close(fd)
+		if unix.Flock(fd, unix.LOCK_EX) == nil {
+			unix.Flock(fd, unix.LOCK_UN)
 		}
+	}()
+	select {
+	case <-done:
+		return ctx.Err() == nil
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -136,7 +182,20 @@ type manager struct {
 	lastBody  []byte
 }
 
-func (m *manager) reconcile(ctx context.Context) {
+// idle closes the listeners and withdraws the status so that nothing runs
+// while no share is active.
+func (m *manager) idle() {
+	m.http.stop()
+	m.ftp.stop()
+	m.http, m.ftp = nil, nil
+	if m.lastBody != nil {
+		os.Remove(filepath.Join(m.stateDir, StatusFile))
+		m.lastBody, m.lastWrite = nil, time.Time{}
+	}
+}
+
+// reconcile applies the configuration and reports whether any share is active.
+func (m *manager) reconcile(ctx context.Context) bool {
 	config, raw, err := Load(m.stateDir)
 	if err != nil {
 		m.loadErr = err.Error()
@@ -165,9 +224,13 @@ func (m *manager) reconcile(ctx context.Context) {
 			wantFTP = wantFTP || config.Shares[i].FTP
 		}
 	}
+	if !wantHTTP && !wantFTP {
+		return false
+	}
 	m.http = m.ensure(ctx, m.http, wantHTTP, config.HTTPPort, m.startHTTP)
 	m.ftp = m.ensure(ctx, m.ftp, wantFTP, config.FTPPort, m.startFTP)
 	m.writeStatus(now)
+	return true
 }
 
 func (m *manager) ensure(ctx context.Context, current *listener, want bool, port int, start func(context.Context, int) *listener) *listener {
