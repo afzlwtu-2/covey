@@ -34,7 +34,9 @@ void main() {
     final releases = Changelog.parse(
       File('assets/CHANGELOG.md').readAsStringSync(),
     );
-    expect(releases.length, greaterThan(3));
+    expect(releases, isNotEmpty);
+    // 1.0.x history stays in the file under 'Pre-beta' headings, unparsed.
+    expect(releases.every((r) => !r.version.startsWith('1.0.')), isTrue);
     for (var i = 1; i < releases.length; i++) {
       expect(
         Changelog.compare(releases[i - 1].version, releases[i].version),

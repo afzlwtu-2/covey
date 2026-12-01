@@ -1,12 +1,12 @@
 # Implementation status
 
-**2026-12-01T14:10:25Z — Covey 1.0.18 (Linux): tray icon, self-update, desktop Settings parity, Wayland freeze fix.**
+**2026-12-01T14:10:25Z — Covey 0.0.1 beta (built as 1.0.18 first; Linux): tray icon, self-update, desktop Settings parity, Wayland freeze fix.**
 
 - **Verified (Go).** `internal/linuxtray` against a private D-Bus bus with a fake panel host: registration with a late host, menu layout, clicks, attention status. `bridge-cli` tray routing flags, `tray autostart on --app …` (flags after the positional word; this failed live before the fix), and `app-update` against a fake release server (XXH64 checks, bundle swap with `.previous`). `scripts/check.sh` passed.
 - **Verified (this laptop, COSMIC).** The tray registered with COSMIC's StatusNotifierWatcher and served the live menu (POCO X6 Pro 5G with Send files, Send clipboard, Browse files, Remote desktop, Terminal and Device details; Quick share; Received; agent controls; Settings; login and hide toggles). Settings and Browse files clicked through D-Bus opened the right pages in the running app. The autostart entry was written to `~/.config/autostart/covey-tray.desktop`.
 - **Fixed: Linux window froze at "Starting Covey…" on Wayland.** The installed 1.0.11 bundle froze too, so the tray work didn't cause it. gdb showed the GTK main thread in FlView size-allocate waiting for a frame and the raster thread in Mesa 26.3.1's EGL `wl_display_roundtrip_queue`. Turning off Impeller, a separate UI thread, `vblank_mode=0` and `GDK_DEBUG=gl-disable` did not help; GDK X11 (XWayland) did. The runner now puts `x11` first in `GDK_BACKEND` during GTK startup and restores the session value for child processes; a single forced backend or `COVEY_WAYLAND=1` is respected. Verified: launches are responsive, the tray child sees the original `GDK_BACKEND=wayland,x11`, and forced `wayland` still reproduces the freeze.
 - **Checks.** Flutter analyze clean, 92/92 tests.
-- **Not yet verified.** The updater against a real GitHub release (no 1.0.18 release yet); the tray on KDE Plasma and GNOME with the AppIndicator extension; whether native Wayland also freezes on GNOME/KDE with this Mesa.
+- **Not yet verified.** The updater against a real GitHub release (before the first 0.0.1 release); the tray on KDE Plasma and GNOME with the AppIndicator extension; whether native Wayland also freezes on GNOME/KDE with this Mesa.
 
 **2026-12-01T09:36:17Z — Covey 1.0.14: package com.afzaltahir.covey, encrypted data backup/restore, idle share server, matte default.**
 

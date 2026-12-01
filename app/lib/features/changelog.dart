@@ -175,7 +175,15 @@ class WhatsNew {
     } on FileSystemException {
       return;
     }
-    final fresh = Changelog.between(releases, after: seen);
+    // A seen version above the newest one means the numbering restarted
+    // (1.0.x before the 0.x beta): show the newest notes.
+    final restarted =
+        seen != null &&
+        Changelog.parts(seen) != null &&
+        Changelog.compare(seen, newest) > 0;
+    final fresh = restarted
+        ? [releases.first]
+        : Changelog.between(releases, after: seen);
     if (seen == null || seen.isEmpty || fresh.isEmpty || !context.mounted) {
       return;
     }

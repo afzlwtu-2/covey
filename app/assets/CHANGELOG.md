@@ -3,26 +3,27 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 1.0.18
+## 0.0.1
 
+- Covey is now a beta: versions restart at 0.0.1 in the new github.com/afzlwtu-2/covey repository. Earlier 1.0.x installs update to it in place, but they cannot find it by themselves: install this release once by hand.
 - Linux: a Covey tray icon for COSMIC, KDE Plasma and GNOME (with the AppIndicator extension). Per device: Send files, Send clipboard, Browse files, Remote desktop and Terminal. Also Quick share, received texts to copy, pairing-request alerts, agent start/stop/restart and Settings. Turn it off in Settings → Tray icon.
 - Linux: Covey updates itself from GitHub releases (XXH64-verified), including the agent service, and Settings now has What’s new, Check for updates, and Back up/Restore Covey data as on Android.
 - Linux: opening Covey again raises the running window instead of starting a second copy.
 - Linux: the terminal can show CPU and RAM use.
 - Linux: fixed the window freezing at “Starting Covey…” on Wayland (COSMIC with Mesa 26.3). Covey now draws through XWayland when it is available; set COVEY_WAYLAND=1 to use native Wayland.
 
-## 1.0.17
+## Pre-beta 1.0.17
 
 - Voice typing stays inside Covey: the separate Covey Voice system keyboard is removed. In Termux, swipe up on Enter to open the voice box (Urdu → Roman Urdu included), as in termux-launcher. If you had switched to Covey Voice, Android returns to your usual keyboard.
 
-## 1.0.16
+## Pre-beta 1.0.16
 
 - Move data from DeviceBridge: with the old app still installed and Root enabled, Settings → Move data from DeviceBridge brings its identity, pairings, access rules, SSH logins, settings, vaults, network state and (optionally) Termux Home into Covey, so paired devices keep working. Then uninstall the old app. Without Root, Android keeps the old app's data private: pair the devices again instead.
 - App icon follows the theme (optional, Settings → App behavior): matte, light, dark, green or red Covey icon.
 - The top bar shows the Covey mark instead of the old network icon, in the theme's colours.
 - The DeviceBridge name is gone from the app, documentation and releases: release files are now `covey-android-*.apk`, `covey-linux-*.tar.gz` and `covey-cli-linux-*.tar.gz`.
 
-## 1.0.14
+## Pre-beta 1.0.14
 
 - New package name: Covey is now `com.afzaltahir.covey`. Android installs it as a new app, next to the old DeviceBridge. Covey's own backups (Settings → Back up Covey data) carry identity, pairings, settings, vaults and network state to a later reinstall.
 - Back up Covey data: one encrypted file (scrypt + AES-256-GCM, XXH64-verified) with identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync setup and Tailscale/WireGuard state. Restore checks the passphrase and the whole file before changing anything and keeps the replaced data aside.
@@ -31,7 +32,7 @@ these notes after an update and when a newer release is offered.
 - The HTTP/FTP server stops completely when nothing is shared: no listener, timer or status updates until you share something again.
 - Matte is the theme on first start.
 
-## 1.0.13
+## Pre-beta 1.0.13
 
 - DeviceBridge is now **Covey**, with a new icon: a small flock rising across a gold sun. Pairings, settings and updates carry over unchanged.
 - Devices shows each device's app version and Go binary build next to this device's. A phone can update itself from a paired phone with a newer app, offer its newer app to another phone, or upgrade an older Linux agent over a saved SSH login.
@@ -41,7 +42,7 @@ these notes after an update and when a newer release is offered.
 - Share this app: serve the installed APK over HTTP/FTP so a nearby phone can install Covey from a browser.
 - Vaults: Open with password. Each password opens its own vault, and a new password opens an empty vault that is saved only when you add something, so nobody can tell how many vaults exist.
 
-## 1.0.12
+## Pre-beta 1.0.12
 
 - Remote desktop: see and control Linux (Wayland) desktops and Android phones from the app, in touch, trackpad-mouse or view-only mode, with resolution, frame rate and quality choices. Only screen changes are sent and quality adapts to the network, so a still screen uses almost no data.
 - Share this phone's screen: allowed devices can watch it, and control it with Shizuku or Root (live touch and keys) or with the new DeviceBridge remote control accessibility service.
@@ -55,7 +56,7 @@ these notes after an update and when a newer release is offered.
 - Shared clipboard: copy on one side and paste on the other in remote desktop sessions that allow control. Android viewers have a Send clipboard button.
 - Shared phone screens follow rotation: turning the phone switches the stream to landscape or portrait without letterboxing, and taps stay exact.
 
-## 1.0.11
+## Pre-beta 1.0.11
 
 - Parakeet on-device AI for Terminal voice typing: choose NVIDIA Parakeet TDT 0.6B v3 in Termux & Keyboard Settings. It runs fully offline after a one-time 586 MiB download (verified before use) and recognizes 25 European languages automatically.
 - Faster releases: the build pipeline now builds APKs in parallel and caches Gradle.
@@ -68,7 +69,7 @@ these notes after an update and when a newer release is offered.
 - DeviceBridge Voice keyboard: ↵ adds a new line in multi-line fields instead of sending.
 - Fixed text boxes in several dialogs (new vault, SSH host, access rules) that could stop responding after closing, and the Terminal no longer takes focus from a text box opened over it.
 
-## 1.0.10
+## Pre-beta 1.0.10
 
 - Share any file or folder with devices that are not paired, over a web link with a QR code or over FTP. Shares are read-only, can have a password and an expiry, and accept only local, private and Tailscale networks by default.
 - Encrypted vaults: create as many as you like, keep them in a cloud-synced folder and open them with Cryptomator-compatible apps. Add files from Files, preview, export, rename and delete inside a vault.
@@ -82,38 +83,38 @@ these notes after an update and when a newer release is offered.
 - Voice typing in Terminal: swipe up on Enter, review the recognized text, then Insert or Insert & Run. Uses on-device recognition when available.
 - Font size presets: tap Aa in the Termux bar to cycle sizes, long-press to choose; presets are editable in Termux & Keyboard Settings.
 
-## 1.0.9
+## Pre-beta 1.0.9
 
 - Pair Android agents through a saved SSH account and keep their identity.
 - Compact `db1-` invitation codes for QR and clipboard pairing.
 - Saved SSH devices open as named tmux tabs in the shared Terminal, which keeps running in the background.
 
-## 1.0.8
+## Pre-beta 1.0.8
 
 - Simpler Add Device flow: scan or enter an invitation, show your invitation, or add an Agent, Agent via SSH or SSH-only device.
 - Tailscale device picker for SSH setup, and sudo or root-assisted Linux agent setup with an unprivileged service.
 - Terminal paths refresh after app or core updates.
 
-## 1.0.7
+## Pre-beta 1.0.7
 
 - Nearby devices can pair over Tailscale after their DeviceBridge key and Tailscale tags are verified.
 
-## 1.0.6
+## Pre-beta 1.0.6
 
 - Reinstall or uninstall a Linux agent from its saved SSH device.
 - Hardened device connections, Linux SSH deployment and Terminal setup.
 - Terminal backups keep hidden and `.env` files and skip generated build caches.
 
-## 1.0.5
+## Pre-beta 1.0.5
 
 - Live progress while the Terminal sets itself up for the first time.
 - Portrait-friendly fastfetch and selective Terminal Home backups.
 
-## 1.0.4
+## Pre-beta 1.0.4
 
 - Fixed a terminal resize race on 64-bit ARM.
 
-## 1.0.3
+## Pre-beta 1.0.3
 
 - Devices split into Direct and SSH tabs, with an on-demand Tailscale SSH picker.
 - Upgrade a saved SSH device to a full DeviceBridge agent.

@@ -36,11 +36,13 @@ jobs:
           version = re.search(r"^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$",
                               Path("app/pubspec.yaml").read_text(), re.MULTILINE)
           if version is None:
-              raise SystemExit("Expected a stable app version (major.minor.patch+code) in app/pubspec.yaml.")
+              raise SystemExit("Expected an app version (major.minor.patch+code) in app/pubspec.yaml.")
           major, minor, patch, code = map(int, version.groups())
-          if not (1 <= major <= 2099 and minor <= 999 and patch <= 999 and
-                  code == major * 1_000_000 + minor * 1_000 + patch):
-              raise SystemExit("APK build number must be major*1000000 + minor*1000 + patch.")
+          # Builds before the beta used major*1000000+...; the beta restarted at
+          # 0.0.1, so codes are offset by 2000000 to stay above 1.0.x (1000017).
+          if not (0 <= major <= 2000 and minor <= 999 and patch <= 999 and
+                  code == (major + 2) * 1_000_000 + minor * 1_000 + patch):
+              raise SystemExit("APK build number must be (major+2)*1000000 + minor*1000 + patch.")
           tag = os.environ["RELEASE_TAG"]
           if tag and tag != f"v{major}.{minor}.{patch}":
               raise SystemExit(f"Expected release tag v{major}.{minor}.{patch}, got {tag!r}.")
@@ -535,7 +537,7 @@ jobs:
               exit 1
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Covey $RELEASE_TAG" \
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Covey $RELEASE_TAG$( [[ $RELEASE_TAG == v0.* ]] && echo ' (beta)' )" \
               --notes-file RELEASE_NOTES.md --generate-notes
           fi
           gh release upload "$RELEASE_TAG" release-assets/* --clobber
