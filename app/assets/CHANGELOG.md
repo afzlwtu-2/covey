@@ -6,7 +6,9 @@ these notes after an update and when a newer release is offered.
 ## 0.0.8
 
 - Networks → Relays: a paired device that has not been approved yet waits in its own card with one-tap Approve as limited / trusted. A device that is waiting now names the device that approves it.
-- Every remaining DeviceBridge name is gone from commands, files, services and the app. The first start moves the old data folder across; devices must all update to this version together, because the connection protocol names changed.
+- Several relay owners: in Networks → Relays → Owners, an owner can make another device an owner by its device ID, or remove one. Owners approve devices and see every device on the relays, but never pair with each other.
+- Agent alerts from paired devices now show only on a device that has set up agents in its own Agents tab (or when you turn them on with covey-core notify receive on).
+- Every remaining old product name is gone from commands, files, services and the app. The first start moves the old data folder across; devices must all update to this version together, because the connection protocol names changed.
 
 ## 0.0.7
 
