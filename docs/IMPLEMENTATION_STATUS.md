@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-02T09:44:45Z — Agents tab answers agent questions; T3's four permission modes.**
+
+- **Built.** Question card for T3 `user_input_request` (single/multiple choice, typed answer, Send, Dismiss; T3's answer rules), "Waiting for your answer" banner; New thread offers Supervised (default), Auto-accept edits, Auto, Full access.
+- **Verified (Waydroid + laptop T3 over covey-relay).** Fresh Waydroid paired through the relay; a Claude Opus 5.5 thread (Supervised, low effort) asked "Which colour do you prefer?" with Red/Blue; the phone got "Claude has a question · probook-450-g9"; choosing Blue on the phone answered it ("Answered · Colour: Blue") and Claude replied "Blue". Tests: Flutter 132 passed + 1 opt-in skipped (question mapping and answer commands on the recorded stream, card rules, permission choice).
+- **Not yet verified.** Changing a running thread's permission mode from the tab (not offered yet); a physical phone on mobile data.
+
+
 **2026-12-02T08:49:51Z — Agents tab (T3 Code daemon, Covey UI and transport) and agent alerts on paired devices.**
 
 - **Built.** Host route `/v1/t3/*` (mTLS, pairing, `t3 share on` off by default, ACL resource `agents`, revocation ends streams) to the loopback T3 Code server with Covey's bearer; per-agent loopback gateway (`/d/local|<peer>/…`, token, Covey routes incl. relay); `covey-core t3 setup|share|status|gateway|hosts`. Flutter Agents tab (4th destination; T3 protocol client + T3-style UI; "Ask before running commands or changing files" on by default). Alerts: `/v1/notify`, `covey-core notify` (Claude hook, Codex notify, bell), T3 watcher on the host, Android "Agent alerts" channel (AgentAlerts.kt), Linux desktop notifications opt-in. Pair/finish fall back to the relay when no LAN exists.
