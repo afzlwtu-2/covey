@@ -14,9 +14,23 @@ import (
 const relayPreference = "relay-v1"
 
 // RelayEndpoint is one covey-relay server (docs/RELAY.md).
+// URL is normally plain ws:// (Covey's end-to-end mTLS is the only encryption);
+// Fallback is wss:// for networks that break plain WebSocket.
 type RelayEndpoint struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback,omitempty"`
+}
+
+func relayURL(raw string, tlsOnly bool) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("invalid relay URL")
+	}
+	if u.Scheme != "wss" && (tlsOnly || u.Scheme != "ws") {
+		return "", errors.New("relay URL must be ws:// or wss:// (fallback: wss://)")
+	}
+	return u.String(), nil
 }
 
 // RelaySettings is this device's relay configuration. Fleet is the owner device's ID;
@@ -51,15 +65,16 @@ func validateRelaySettings(in RelaySettings) (RelaySettings, error) {
 			return in, fmt.Errorf("invalid or duplicate relay name %q", r.Name)
 		}
 		seen[r.Name] = true
-		u, err := url.Parse(strings.TrimSpace(r.URL))
-		if err != nil || u.Host == "" || u.User != nil {
-			return in, fmt.Errorf("invalid relay URL for %s", r.Name)
+		u, err := relayURL(r.URL, false)
+		if err != nil {
+			return in, fmt.Errorf("relay %s: %w", r.Name, err)
 		}
-		loopback := u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"
-		if u.Scheme != "wss" && !(u.Scheme == "ws" && loopback) {
-			return in, fmt.Errorf("relay %s must use wss://", r.Name)
+		r.URL = u
+		if r.Fallback != "" {
+			if r.Fallback, err = relayURL(r.Fallback, true); err != nil {
+				return in, fmt.Errorf("relay %s fallback: %w", r.Name, err)
+			}
 		}
-		r.URL = u.String()
 		in.Relays[i] = r
 	}
 	peers := map[string]string{}

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -238,5 +240,66 @@ func TestRelayPolicyStreamsAndVisibility(t *testing.T) {
 func TestBuildPolicyRejectsUnknownClass(t *testing.T) {
 	if _, err := BuildPolicy(strings.Repeat("a", 64), map[string]string{strings.Repeat("b", 64): "admin"}, 1); err == nil {
 		t.Fatal("unknown class accepted")
+	}
+}
+
+// net/http sets past read deadlines between keep-alive requests; the stream must survive.
+func TestRelayStreamKeepAliveHTTP(t *testing.T) {
+	owner, peer := signer(t), signer(t)
+	ep := startRelay(t, "dxb", owner.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	oc := &Client{Signer: owner, Fleet: owner.ID, Relays: []Endpoint{ep}}
+	doc, _ := BuildPolicy(owner.ID, map[string]string{peer.ID: ClassTrusted}, 1)
+	if errs := oc.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	l := oc.Listen(ctx)
+	defer l.Close()
+	srv := &http.Server{ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })}
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+	pc := &Client{Signer: peer, Fleet: owner.ID, Relays: []Endpoint{ep}}
+	var conn net.Conn
+	var err error
+	for i := 0; i < 50; i++ {
+		if conn, err = pc.Dial(ctx, owner.ID); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	br := bufio.NewReader(conn)
+	for i := 0; i < 5; i++ {
+		if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: relay.covey\r\n\r\n"); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			t.Fatalf("response %d: %v", i, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if string(b) != "ok" {
+			t.Fatalf("response %d body %q", i, b)
+		}
+	}
+}
+
+func TestRelayFallbackURL(t *testing.T) {
+	owner := signer(t)
+	ep := startRelay(t, "dxb", owner.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c := &Client{Signer: owner, Fleet: owner.ID, Relays: []Endpoint{{Name: "dxb", URL: "ws://127.0.0.1:1" + Path, Fallback: ep.URL}}}
+	if _, failures := c.List(ctx); len(failures) != 0 {
+		t.Fatalf("fallback not used: %v", failures)
+	}
+	if got := c.urls(c.Relays[0]); got[0] != ep.URL {
+		t.Fatalf("fallback not preferred after primary failure: %v", got)
 	}
 }

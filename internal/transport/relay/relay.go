@@ -46,10 +46,18 @@ var (
 )
 
 // Endpoint is one relay. Name is signed into every hello and must match the server's --name.
+//
+// URL is normally plain ws:// so the only encryption is Covey's end-to-end mTLS inside
+// the stream (no TLS-in-TLS). Fallback is a wss:// URL for networks whose middleboxes
+// break plain WebSocket; after a transport failure on URL the client uses Fallback first
+// for fallbackHold.
 type Endpoint struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback,omitempty"`
 }
+
+const fallbackHold = 10 * time.Minute
 
 // Signer proves this device's Covey identity to relays.
 type Signer struct {
@@ -122,6 +130,18 @@ type Client struct {
 	// Parked is the number of idle connections kept per relay when listening;
 	// 0 means the default and a negative value disables parking.
 	Parked int
+
+	preferFallback sync.Map // relay name -> time.Time
+}
+
+func (c *Client) urls(ep Endpoint) []string {
+	if ep.Fallback == "" {
+		return []string{ep.URL}
+	}
+	if t, ok := c.preferFallback.Load(ep.Name); ok && time.Since(t.(time.Time)) < fallbackHold {
+		return []string{ep.Fallback, ep.URL}
+	}
+	return []string{ep.URL, ep.Fallback}
 }
 
 func (c *Client) httpClient() *http.Client {
@@ -141,7 +161,25 @@ func (c *Client) open(ctx context.Context, ep Endpoint, role, to, stream string)
 	if c.Signer == nil || c.Fleet == "" {
 		return nil, serverMsg{}, ErrNotEnabled
 	}
-	ws, _, err := websocket.Dial(ctx, ep.URL, &websocket.DialOptions{HTTPClient: c.httpClient()})
+	var errs []error
+	for _, u := range c.urls(ep) {
+		ws, m, err := c.openURL(ctx, ep, u, role, to, stream)
+		var se *ServerError
+		if err == nil || errors.As(err, &se) || ctx.Err() != nil {
+			return ws, m, err // the relay answered; the other URL would get the same answer
+		}
+		errs = append(errs, err)
+		if u == ep.URL && ep.Fallback != "" {
+			c.preferFallback.Store(ep.Name, time.Now())
+		} else if u == ep.Fallback {
+			c.preferFallback.Delete(ep.Name)
+		}
+	}
+	return nil, serverMsg{}, errors.Join(errs...)
+}
+
+func (c *Client) openURL(ctx context.Context, ep Endpoint, u, role, to, stream string) (*websocket.Conn, serverMsg, error) {
+	ws, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: c.httpClient()})
 	if err != nil {
 		return nil, serverMsg{}, fmt.Errorf("relay %s: %w", ep.Name, err)
 	}
@@ -175,51 +213,7 @@ func readMsg(ctx context.Context, ws *websocket.Conn) (serverMsg, error) {
 	return m, json.Unmarshal(b, &m)
 }
 
-// streamConn wraps a joined stream; Close also stops its keepalive.
-type streamConn struct {
-	net.Conn
-	ws     *websocket.Conn
-	cancel context.CancelFunc
-	relay  string
-	once   sync.Once
-}
-
-// maxWrite keeps each WebSocket message small: under the relay's limit, and short enough
-// that keystrokes are not queued behind a large frame on a slow link.
-const maxWrite = 64 << 10
-
-func (s *streamConn) Write(p []byte) (int, error) {
-	n := 0
-	for len(p) > 0 {
-		chunk := p[:min(len(p), maxWrite)]
-		w, err := s.Conn.Write(chunk)
-		n += w
-		if err != nil {
-			return n, err
-		}
-		p = p[len(chunk):]
-	}
-	return n, nil
-}
-
-func (s *streamConn) Close() error {
-	var err error
-	s.once.Do(func() {
-		err = s.Conn.Close()
-		s.cancel()
-	})
-	return err
-}
-
-// RelayName reports which relay carries the stream.
-func (s *streamConn) RelayName() string { return s.relay }
-
-func wrap(ws *websocket.Conn, relayName string) net.Conn {
-	ctx, cancel := context.WithCancel(context.Background())
-	c := &streamConn{Conn: websocket.NetConn(ctx, ws, websocket.MessageBinary), ws: ws, cancel: cancel, relay: relayName}
-	go keepalive(ctx, ws, c)
-	return c
-}
+func wrap(ws *websocket.Conn, relayName string) net.Conn { return newWSConn(ws, relayName) }
 
 // keepalive pings so carrier NAT mappings stay open and a dead path closes in seconds.
 func keepalive(ctx context.Context, ws *websocket.Conn, c net.Conn) {
