@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-02T10:36:15Z — Built-in ACP agent host: agents run on the phone (Covey Termux) and on computers, without T3.**
+
+- **Built.** `internal/agents` (in-tree ACP subset over stdio, provider registry: qwen, gemini, codex-acp, claude-agent-acp, agy; sessions as children of the agent daemon, journal + seq replay, mode mapping with safer fallback, no fs/terminal capability, no automatic sign-in, alerts). API `covey-agents/1` (`docs/AGENTS_ACP.md`) via gateway `/d/<device>/agents/v1/` and mTLS `/v1/agents/` (paired, `agents share on`, ACL `agents`, revocation). `covey-core agents status|share|providers|hosts|gateway`. App `AcpBackend`; host list shows ACP hosts and T3 hosts (`· T3`). Commit `0fdff26`.
+- **Verified.** `go test ./...`, `-race` on `internal/agents`, Android arm64 build; Flutter 149 passed + 1 skipped. On a fresh Waydroid Covey (debug run): Covey Termux bootstrapped, a scripted ACP test agent installed in Termux as `qwen` showed **Ready** under "this device" (others "Not installed" with install hints); a thread started in the Termux home asked for approval with a diff, "Allow once" completed it, and a reply streamed thinking, a plan and text. Laptop (subagent, real agents): Claude adapter held a command for approval in "Manual" mode; Codex adapter completed a turn (adapter rejects the configured model `gpt-6.1-sol`); Qwen spoke ACP but its quota is exhausted.
+- **Not yet verified.** Real Node agents inside Covey Termux on a phone (qwen/gemini/codex-acp); Claude's native binary in Termux (musl loader); a paired peer's ACP host over the relay end to end in the app.
+
 **2026-12-02T09:44:45Z — Agents tab answers agent questions; T3's four permission modes.**
 
 - **Built.** Question card for T3 `user_input_request` (single/multiple choice, typed answer, Send, Dismiss; T3's answer rules), "Waiting for your answer" banner; New thread offers Supervised (default), Auto-accept edits, Auto, Full access.
