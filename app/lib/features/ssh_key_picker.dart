@@ -124,7 +124,9 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
     return AlertDialog(
       key: const ValueKey('ssh-key-picker-dialog'),
       title: Text(
-        _browsingTermuxHome ? '$homeLabel/${_path.isEmpty ? '' : _path}' : 'Choose SSH private key',
+        _browsingTermuxHome
+            ? '$homeLabel/${_path.isEmpty ? '' : _path}'
+            : 'Choose SSH private key',
       ),
       content: SizedBox(
         width: 420,
@@ -170,7 +172,9 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.terminal_outlined),
                   title: Text('Browse $homeLabel'),
-                  subtitle: const Text('Pick any key file inside Termux storage'),
+                  subtitle: const Text(
+                    'Pick any key file inside Termux storage',
+                  ),
                   onTap: _busy ? null : () => _loadTermuxFolder(''),
                 ),
                 ListTile(
@@ -214,7 +218,8 @@ class _SshKeyPickerDialogState extends State<_SshKeyPickerDialog> {
                     onTap: _busy
                         ? null
                         : () {
-                            final rel = '${entry['path'] ?? entry['name'] ?? ''}';
+                            final rel =
+                                '${entry['path'] ?? entry['name'] ?? ''}';
                             if (entry['kind'] == 'directory') {
                               _loadTermuxFolder(rel);
                             } else {

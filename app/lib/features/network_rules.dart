@@ -25,7 +25,7 @@ class NetworkRules {
     final iface = interfaceName ?? '';
     final observedKind =
         kind ??
-        (iface.startsWith('p2p') || iface.startsWith('dbp2p')
+        (iface.startsWith('p2p') || iface.startsWith('cvp2p')
             ? 'wifi_direct'
             : iface.startsWith('ap') || iface.startsWith('swlan')
             ? 'hotspot'

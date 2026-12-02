@@ -80,7 +80,7 @@ func classifySSHInterfaceKind(iface string, addr netip.Addr) string {
 		return "tailnet"
 	case strings.HasPrefix(low, "wg"):
 		return "wireguard"
-	case strings.HasPrefix(low, "p2p") || strings.HasPrefix(low, "dbp2p"):
+	case strings.HasPrefix(low, "p2p") || strings.HasPrefix(low, "cvp2p"):
 		return "wifi_direct"
 	case strings.HasPrefix(low, "ap") || strings.HasPrefix(low, "swlan"):
 		return "hotspot"

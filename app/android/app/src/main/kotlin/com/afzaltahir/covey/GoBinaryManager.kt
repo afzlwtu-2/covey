@@ -40,16 +40,6 @@ object GoBinaryManager {
     private fun specFor(role: String): Spec =
         specs.firstOrNull { it.role == role } ?: error("Unknown Go binary role: $role")
 
-    /** Installs from before 0.0.3 had separate "cli" and "agent" roles. */
-    private fun forgetLegacyRoles(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val stale = prefs.all.keys.filter { key -> key.endsWith("_cli") || key.endsWith("_agent") }
-        if (stale.isEmpty()) return
-        stale.mapNotNull { if (it.startsWith("active_path_")) prefs.getString(it, null) else null }
-            .forEach { runCatching { File(it).delete() } }
-        prefs.edit().apply { stale.forEach { remove(it) } }.apply()
-    }
-
     fun verboseEnabled(context: Context): Boolean =
         context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
             .getBoolean("verbose_logging", verboseDefault(context))
@@ -62,7 +52,6 @@ object GoBinaryManager {
 
     @Synchronized
     fun pendingAssetRoles(context: Context): List<String> {
-        forgetLegacyRoles(context)
         val stamp = packageStamp(context)
         return specs.filter { needsAsset(context, it.role, stamp) }.map { it.role }
     }

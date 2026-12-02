@@ -89,7 +89,7 @@ func (r Revision) valid() bool {
 }
 
 func proofMessage(r Revision, role string, signed int64) []byte {
-	return []byte(fmt.Sprintf("devicebridge-project/v1/%s/%d/%s", role, signed, r.Hash()))
+	return []byte(fmt.Sprintf("covey-project/v1/%s/%d/%s", role, signed, r.Hash()))
 }
 
 func signProof(id *auth.Identity, r Revision, role string, signed int64) (Proof, error) {

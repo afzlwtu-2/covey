@@ -746,12 +746,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// AgentUnit is the user service that runs the agent; LegacyAgentUnit is the
-// name installs used before the Covey rename.
-const (
-	AgentUnit       = "covey-agent.service"
-	LegacyAgentUnit = "devicebridge-agent.service"
-)
+// AgentUnit is the user service that runs the agent.
+const AgentUnit = "covey-agent.service"
 
 // SystemdUnit returns the user-level systemd unit that runs `covey-core agent`.
 func SystemdUnit(binPath, stateDir, iface, cidr string, port int, withSystemTailnet bool) string {
@@ -835,11 +831,6 @@ func Bootstrap(ctx context.Context, s *storage.Store, id *auth.Identity, req Req
 	probeScript := `
 set -e
 export PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin:$HOME/.local/share/covey/bin:$HOME/.local/bin"
-# TEMPORARY MIGRATION (0.0.8, remove in 0.0.9): an install from before the rename
-# keeps its identity under the former folder name.
-if [ -d "$HOME/.local/share/devicebridge" ] && [ ! -e "$HOME/.local/share/covey" ]; then
-  mv "$HOME/.local/share/devicebridge" "$HOME/.local/share/covey" 2>/dev/null || true
-fi
 echo "HOST=$(hostname)"
 echo "USER=$(id -un 2>/dev/null || echo "$USER")"
 echo "HOME=$HOME"
@@ -869,10 +860,6 @@ if [ -x /system/bin/getprop ] && [ -n "$(/system/bin/getprop ro.build.version.sd
   OS_NAME="Android"
 fi
 echo "TARGET_PLATFORM=${OS_NAME}/$(uname -m 2>/dev/null || echo x86_64)"
-if [ "$OS_NAME" = Linux ] && [ -e /etc/systemd/system/devicebridge-agent.service ] &&
-   (systemctl is-active --quiet devicebridge-agent.service || systemctl is-enabled --quiet devicebridge-agent.service); then
-  echo 'LEGACY_SYSTEM_AGENT=1'
-fi
 # One covey-core binary is both the CLI and the agent (covey-core agent).
 CLI_BIN="$HOME/.local/share/covey/bin/covey-core"
 if [ ! -x "$CLI_BIN" ]; then CLI_BIN="$(command -v covey-core 2>/dev/null || true)"; fi
@@ -909,12 +896,10 @@ fi
 	sshUID := -1
 	agentBin, cliBin := "", ""
 	hasAgent, hasCLI := false, false
-	var companionAgent, companionCLI, companionEngine, legacySystemAgent bool
+	var companionAgent, companionCLI, companionEngine bool
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "LEGACY_SYSTEM_AGENT=1":
-			legacySystemAgent = true
 		case strings.HasPrefix(line, "HOST="):
 			res.RemoteHostname = strings.TrimPrefix(line, "HOST=")
 		case strings.HasPrefix(line, "USER="):
@@ -1007,9 +992,6 @@ fi
 	}
 	remoteState := remoteHome + "/.local/share/covey"
 	isTermux := strings.EqualFold(targetPlatform, "android/aarch64")
-	if legacySystemAgent && !req.Reinstall {
-		return res, errors.New("the host already has a Covey system service; migrate that service to the SSH user's account before deploying")
-	}
 	if req.TermuxCompanion && !isTermux {
 		return res, errors.New("the SSH target is not a supported arm64 Termux installation")
 	}
@@ -1123,12 +1105,6 @@ fi
 		if err := streamUploadSSH(cl, cliArtifact, stagedCLI, wrapUser); err != nil {
 			return res, err
 		}
-		if legacySystemAgent {
-			if _, details, err := runRemoteRoot(cl, sshUser, req.SudoPassword, prepare("prepare-reinstall")); err != nil {
-				return res, fmt.Errorf("prepare migration from the legacy system service: %w (%s)", err, details)
-			}
-			res.Steps = append(res.Steps, "Stopped the legacy system service; restarting under the SSH user")
-		}
 		remoteCLI = remoteBinDir + "/covey-core"
 		remoteAgent = remoteCLI
 		publish := fmt.Sprintf("mv -fT -- %s %s", shellQuote(stagedCLI), shellQuote(remoteCLI))
@@ -1185,11 +1161,7 @@ fi
 
 	if req.InstallSystemd && !isTermux {
 		unit := SystemdUnit(remoteAgent, remoteState, res.LanIface, "auto", req.BridgePort, true)
-		// Replaces the pre-rename devicebridge-agent.service and its
-		// bridge-agent/bridge-cli/bridge-sync binaries (covey-sync was uploaded above).
 		unitCmd := `mkdir -p "$HOME/.config/systemd/user" && cat > "$HOME/.config/systemd/user/` + AgentUnit + `" && ` +
-			`{ systemctl --user disable --now ` + LegacyAgentUnit + ` 2>/dev/null || true; } && rm -f "$HOME/.config/systemd/user/` + LegacyAgentUnit + `" ` +
-			shellQuote(remoteBinDir+"/bridge-agent") + " " + shellQuote(remoteBinDir+"/bridge-cli") + " " + shellQuote(remoteBinDir+"/bridge-sync") + ` && ` +
 			`systemctl --user daemon-reload && systemctl --user enable ` + AgentUnit + ` && systemctl --user restart ` + AgentUnit + ` && systemctl --user is-active ` + AgentUnit
 		if req.PrivilegedSetup || req.ServiceUser != "" {
 			unitCmd = "export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; " + unitCmd

@@ -46,7 +46,7 @@ type Registration struct {
 	Role       string   `json:"role"`
 	Path       string   `json:"path"`
 	Activity   string   `json:"activity,omitempty"`
-	BridgePeer string   `json:"devicebridge_peer,omitempty"`
+	BridgePeer string   `json:"covey_peer,omitempty"`
 	Mode       string   `json:"mode,omitempty"`
 	Filter     string   `json:"filter,omitempty"`
 	Source     string   `json:"source,omitempty"`
@@ -57,10 +57,10 @@ type Registration struct {
 // Keep the legacy signed-project folder ID stable for existing installations.
 func (r Registration) engineFolderID() string {
 	if r.Mode == ModeFull {
-		return "devicebridge-v1.full." + r.Group
+		return "covey-v1.full." + r.Group
 	}
 	if r.Filter == FilterWorking {
-		return "devicebridge-v1.working." + r.Group
+		return "covey-v1.working." + r.Group
 	}
 	return r.Group
 }

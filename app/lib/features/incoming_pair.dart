@@ -22,10 +22,10 @@ class _IncomingPairDialogState extends State<IncomingPairDialog> {
           CheckboxListTile(
             value: downloads,
             onChanged: (v) => setState(() => downloads = v ?? false),
-            title: const Text(
-              'Grant full device storage access',
+            title: const Text('Grant full device storage access'),
+            subtitle: const Text(
+              'Owner full storage · per-device ACLs & guest scopes coming later',
             ),
-            subtitle: const Text('Owner full storage · per-device ACLs & guest scopes coming later'),
           ),
         ],
       ),

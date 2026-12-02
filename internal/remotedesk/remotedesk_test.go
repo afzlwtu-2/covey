@@ -180,7 +180,7 @@ func TestHostRejectsUnknownVersion(t *testing.T) {
 		done <- Serve(context.Background(), NewConn(a), HostOptions{Backend: fakeBackend{&fakeSource{}}})
 	}()
 	v := NewConn(b)
-	_ = v.WriteJSON(MsgHello, Hello{Version: "db-rd/9", Codecs: []string{"h264"}})
+	_ = v.WriteJSON(MsgHello, Hello{Version: "covey-rd/9", Codecs: []string{"h264"}})
 	var h Hello
 	var bye *ByeError
 	if err := v.ReadJSON(MsgHello, &h); !errors.As(err, &bye) {

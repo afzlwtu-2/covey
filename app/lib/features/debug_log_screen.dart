@@ -178,9 +178,9 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
                                   ),
                                   Text(
                                     '$hh:$mm:$ss',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
                                   ),
                                 ],
                               ),

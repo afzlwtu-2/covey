@@ -13,7 +13,7 @@ PACKAGE_ID = "com.afzaltahir.covey"
 RELEASE_SIGNER = "4791cf75e0a6ecc94b068f479cb342b35be458d0192752a52d569082aa42c3c9"
 ABIS = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "x86_64": "amd64"}
 NATIVE = {f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")}
-NATIVE.update(("libdb_termux_adapt.so", "libflutter.so", "libapp.so"))
+NATIVE.update(("libcovey_termux_adapt.so", "libflutter.so", "libapp.so"))
 ASSETS = "assets/flutter_assets/assets/bin/"
 
 

@@ -749,20 +749,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     onTap: () => restoreAppData(context, widget.core),
                   ),
-                  FutureBuilder<bool>(
-                    future: legacyAppPresent(),
-                    builder: (context, snap) => snap.data != true
-                        ? const SizedBox.shrink()
-                        : ListTile(
-                            key: const ValueKey('legacy-import'),
-                            leading: const Icon(Icons.move_down),
-                            title: const Text('Move data from the previous app'),
-                            subtitle: const Text(
-                              'Root: bring the old app\'s identity and pairings',
-                            ),
-                            onTap: () => moveFromOldApp(context),
-                          ),
-                  ),
                   if (Platform.isAndroid)
                     ListTile(
                       key: const ValueKey('share-app-package'),

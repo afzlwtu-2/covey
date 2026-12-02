@@ -546,7 +546,8 @@ func TestBootstrapUploadsBundledPlatformBinaries(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if elevated != 2 || uploaded != 4 || userUploads != 2 {
+	// One upload (covey-core) per account; only the root login wraps it in runuser.
+	if elevated != 2 || uploaded != 2 || userUploads != 1 {
 		t.Fatalf("elevated commands=%d, uploaded=%d, uploads using runuser=%d", elevated, uploaded, userUploads)
 	}
 }

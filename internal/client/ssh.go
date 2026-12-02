@@ -46,7 +46,7 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 	return dialUpgrade(ctx, id, s, p, c, "/v1/ssh", "covey-ssh", nil)
 }
 
-// DialDesktop opens a remote desktop stream (db-rd/1) to a paired peer.
+// DialDesktop opens a remote desktop stream (covey-rd/1) to a paired peer.
 // backend optionally names a capture backend, such as test-pattern-v1.
 func DialDesktop(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, backend string) (net.Conn, error) {
 	headers := map[string]string{}

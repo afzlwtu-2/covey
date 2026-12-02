@@ -98,13 +98,13 @@ func TestStableTermuxAdapterSurvivesNativeDirChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	os.WriteFile(filepath.Join(oldLib, "libdb_termux_adapt.so"), []byte("v1"), 0o755)
-	stable := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libdb_termux_adapt.so"))
-	if stable != filepath.Join(termRoot, "lib", "libdb_termux_adapt.so") {
+	os.WriteFile(filepath.Join(oldLib, "libcovey_termux_adapt.so"), []byte("v1"), 0o755)
+	stable := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libcovey_termux_adapt.so"))
+	if stable != filepath.Join(termRoot, "lib", "libcovey_termux_adapt.so") {
 		t.Fatalf("stable path %s", stable)
 	}
 	before, _ := os.Stat(stable)
-	if got := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libdb_termux_adapt.so")); got != stable {
+	if got := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libcovey_termux_adapt.so")); got != stable {
 		t.Fatal(got)
 	}
 	if after, _ := os.Stat(stable); !os.SameFile(before, after) {
@@ -112,8 +112,8 @@ func TestStableTermuxAdapterSurvivesNativeDirChanges(t *testing.T) {
 	}
 	// An app update moves the native directory and ships a new adapter.
 	os.RemoveAll(oldLib)
-	os.WriteFile(filepath.Join(newLib, "libdb_termux_adapt.so"), []byte("v2"), 0o755)
-	if got := stableTermuxAdapter(termRoot, filepath.Join(newLib, "libdb_termux_adapt.so")); got != stable {
+	os.WriteFile(filepath.Join(newLib, "libcovey_termux_adapt.so"), []byte("v2"), 0o755)
+	if got := stableTermuxAdapter(termRoot, filepath.Join(newLib, "libcovey_termux_adapt.so")); got != stable {
 		t.Fatal(got)
 	}
 	if data, _ := os.ReadFile(stable); string(data) != "v2" {

@@ -147,7 +147,7 @@ internal class AppBackup(
     private fun runRestore(job: Pending, uri: Uri): Map<String, Any?> =
         restoreFrom(job) { out -> readDocument(uri) { it.copyTo(out, 128 * 1024) } }
 
-    private fun restoreFrom(job: Pending, extraPrefs: File? = null, copy: (java.io.OutputStream) -> Unit): Map<String, Any?> {
+    private fun restoreFrom(job: Pending, copy: (java.io.OutputStream) -> Unit): Map<String, Any?> {
         val resume = suspendRuntime()
         var restored = false
         try {
@@ -158,7 +158,6 @@ internal class AppBackup(
                 try {
                     val report = restoreOnce(job, copy)
                     restored = true
-                    if (extraPrefs != null) extraPrefs.copyTo(File(state, PREFS_FILE), overwrite = true)
                     applyPrefs(File(state, PREFS_FILE))
                     return mapOf(
                         "app_version" to report.optJSONObject("manifest")?.optString("app_version"),
@@ -199,137 +198,6 @@ internal class AppBackup(
         } finally {
             errors.delete()
         }
-    }
-
-    /**
-     * Root: moves the data of the previous app (package
-     * dev.devicebridge.devicebridge), which predates data backups, into Covey.
-     * Covey's own core runs under the old app's UID to write an encrypted
-     * backup of its data (and optionally Termux Home); Covey then restores it
-     * like a backup file and imports the old app's Android settings.
-     */
-    fun importLegacy(includeTermux: Boolean, reply: MethodChannel.Result) {
-        if (pending != null) {
-            reply.error("backup_busy", "A backup or restore is already running.", null)
-            return
-        }
-        val passphrase = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
-        val job = Pending(true, passphrase, false, true, reply)
-        pending = job
-        worker.execute {
-            try {
-                val result = runLegacyImport(job, includeTermux)
-                activity.runOnUiThread { finish { it.success(result) } }
-                restartSoon()
-            } catch (error: Exception) {
-                Log.w("Covey.AppBackup", "Import from the old app failed", error)
-                val message = error.message ?: error.javaClass.simpleName
-                val code = message.substringBefore(':').takeIf { it in CODES + setOf("no_root", "no_old_app") } ?: "app_backup_failed"
-                activity.runOnUiThread { finish { it.error(code, message.substringAfter(": ", message), null) } }
-            }
-        }
-    }
-
-    private fun rootShell(vararg command: String, input: ByteArray? = null, output: File? = null, timeoutMinutes: Long = 10): Pair<Int, String> {
-        val builder = ProcessBuilder(*command)
-        if (output != null) builder.redirectOutput(output)
-        val errors = File.createTempFile("legacy-", ".log", activity.cacheDir)
-        builder.redirectError(errors)
-        try {
-            val child = builder.start()
-            try {
-                child.outputStream.use { if (input != null) it.write(input) }
-                val text = if (output == null) child.inputStream.bufferedReader().use { it.readText() } else ""
-                if (!child.waitFor(timeoutMinutes, TimeUnit.MINUTES)) error("The old app did not respond in time.")
-                return child.exitValue() to (text + errors.readText())
-            } finally {
-                if (child.isAlive) child.destroyForcibly()
-            }
-        } finally {
-            errors.delete()
-        }
-    }
-
-    private fun runLegacyImport(job: Pending, includeTermux: Boolean): Map<String, Any?> {
-        val root = rootShell("su", "-c", "id -u").second.trim()
-        if (root != "0" || !activity.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("root_enabled", false)) {
-            error("no_root: Enable Root access in Settings first. Without Root, Android keeps the old app's data private.")
-        }
-        val oldApp = "/data/user/0/$LEGACY_PACKAGE"
-        val oldState = "$oldApp/files/${CoveyApplication.EARLIER_STATE_DIR}"
-        val uid = rootShell("su", "-c", "test -f $oldState/state.db && stat -c %u $oldApp").second.trim().toIntOrNull()
-            ?: error("no_old_app: The previous app or its data was not found on this phone.")
-        // Stop the old app and anything it left running so its data is quiet.
-        rootShell("su", "-c", "am force-stop $LEGACY_PACKAGE")
-        StaleAgents.stopWithRoot(activity.applicationContext)
-        val cli = GoBinaryManager.bundled(activity.applicationContext, "core").path
-        val backup = File(activity.cacheDir, "legacy-import.coveybak")
-        val termux = File(activity.cacheDir, "legacy-termux.tar.gz")
-        val prefs = File(activity.cacheDir, "legacy-prefs.json")
-        try {
-            val (code, log) = rootShell("su", "$uid", "-c", "$cli --state $oldState app-backup create --device legacy",
-                input = (job.passphrase + "\n").toByteArray(), output = backup)
-            if (code != 0 || backup.length() == 0L) error(failure(log))
-            writeLegacyPrefs(oldApp, prefs)
-            var termuxMoved = false
-            if (includeTermux) {
-                val (termuxCode, _) = rootShell("su", "$uid", "-c", "$cli --state $oldState termux-backup create", output = termux)
-                termuxMoved = termuxCode == 0 && termux.length() > 0
-            }
-            val result = restoreFrom(job, prefs) { out -> backup.inputStream().use { it.copyTo(out, 128 * 1024) } }
-            if (termuxMoved) {
-                val own = GoBinaryManager.resolve(activity.applicationContext, "core")
-                val child = ProcessBuilder(own.path, "--state", state.path, "termux-backup", "restore")
-                    .redirectInput(termux).redirectErrorStream(true).start()
-                val text = child.inputStream.bufferedReader().use { it.readText() }
-                if (!child.waitFor(10, TimeUnit.MINUTES) || child.exitValue() != 0) {
-                    Log.w("Covey.AppBackup", "Termux Home was not moved: ${text.take(300)}")
-                    termuxMoved = false
-                }
-            }
-            return result + mapOf("termux_moved" to termuxMoved, "legacy_package" to LEGACY_PACKAGE)
-        } finally {
-            backup.delete()
-            termux.delete()
-            prefs.delete()
-        }
-    }
-
-    /** Reads the old app's settings files (Android XML) with Root. */
-    private fun writeLegacyPrefs(oldApp: String, target: File) {
-        val root = JSONObject()
-        for (name in PREFS) {
-            val (code, xml) = rootShell("su", "-c", "cat $oldApp/shared_prefs/${CoveyApplication.earlierPrefsName(name)}.xml")
-            if (code != 0 || !xml.trimStart().startsWith("<?xml")) continue
-            val values = JSONObject()
-            val parser = android.util.Xml.newPullParser()
-            parser.setInput(java.io.StringReader(xml))
-            var setName: String? = null
-            var setValues: JSONArray? = null
-            while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-                when (parser.eventType) {
-                    org.xmlpull.v1.XmlPullParser.START_TAG -> {
-                        val key = parser.getAttributeValue(null, "name")
-                        val value = parser.getAttributeValue(null, "value")
-                        when (parser.name) {
-                            "boolean" -> values.put(key, JSONObject().put("t", "b").put("v", value == "true"))
-                            "int" -> values.put(key, JSONObject().put("t", "i").put("v", value.toInt()))
-                            "long" -> values.put(key, JSONObject().put("t", "l").put("v", value.toLong()))
-                            "float" -> values.put(key, JSONObject().put("t", "f").put("v", value.toDouble()))
-                            "string" -> if (setName != null) setValues?.put(parser.nextText())
-                                else values.put(key, JSONObject().put("t", "s").put("v", parser.nextText()))
-                            "set" -> { setName = key; setValues = JSONArray() }
-                        }
-                    }
-                    org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name == "set" && setName != null) {
-                        values.put(setName, JSONObject().put("t", "set").put("v", setValues))
-                        setName = null
-                    }
-                }
-            }
-            root.put(name, values)
-        }
-        target.writeText(root.toString())
     }
 
     private fun <T> readDocument(uri: Uri, read: (InputStream) -> T): T {
@@ -378,7 +246,7 @@ internal class AppBackup(
         try {
             val root = JSONObject(file.readText())
             for (name in PREFS) {
-                val values = root.optJSONObject(name) ?: root.optJSONObject(CoveyApplication.earlierPrefsName(name)) ?: continue
+                val values = root.optJSONObject(name) ?: continue
                 val editor = activity.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
                 for (key in values.keys()) {
                     val typed = values.getJSONObject(key)
@@ -425,7 +293,6 @@ internal class AppBackup(
 
     companion object {
         private const val REQUEST = 412
-        const val LEGACY_PACKAGE = "dev.devicebridge.devicebridge"
         private const val PREFS_FILE = "app-prefs.json"
         private val CODES = setOf("other_device", "wrong_passphrase", "not_backup", "agent_running")
         private val PREFS = listOf(

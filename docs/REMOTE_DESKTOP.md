@@ -1,4 +1,4 @@
-# Remote desktop (db-rd/1)
+# Remote desktop (covey-rd/1)
 
 Covey can show and control a paired device's screen: Linux (Wayland) desktops and Android phones, viewed from the Android or Linux app.
 
@@ -12,7 +12,7 @@ Covey can show and control a paired device's screen: Linux (Wayland) desktops an
 
 Frames are a 1-byte type and a 4-byte big-endian length, then the payload. Hello, Config, Feedback and Bye are JSON; Video and Input are binary (`internal/remotedesk/protocol.go`, `input.go`).
 
-1. Viewer → Hello `{version: "db-rd/1", codecs: ["h264"]}`, then Config `{width, height, fps, max_kbps, input_mode}`.
+1. Viewer → Hello `{version: "covey-rd/1", codecs: ["h264"]}`, then Config `{width, height, fps, max_kbps, input_mode}`.
 2. Host → Hello (screen size, backend, control, inputs), then the effective Config (encoder and starting kbps).
 3. Host → Video: flags (bit 0 keyframe), a 64-bit PTS in µs, then an Annex-B access unit. The stream starts with a keyframe that includes SPS/PPS.
 4. Viewer → Input. Pointer and touch positions are normalized to 0..65535. Keys are Linux evdev codes. The rest are text, wheel (1/120 detents; positive dy scrolls up and positive dx right, as in evdev), relative motion and global actions.
@@ -82,7 +82,7 @@ Text clipboard sync (`MsgClip`, UTF-8, at most 1 MiB) runs both ways, but only i
 - End to end over mTLS on loopback, `covey-core desktop view --frames 60`: the agent chose `linux-kms-v1` by itself; 60 frames, 404 KB including the keyframe. Helper, socket directory and input devices were gone afterwards.
 - Direct VA import of the compressed 10-bit scanout is refused (not negotiated), which is why GL imports it. `ffmpeg -f kmsgrab` rejects the AB30 format.
 - Input: `covey-core desktop-kms-helper --probe-input` created and registered both uinput devices and wrote a zero-effect event. Absolute pointer mapping on multi-monitor layouts is unverified.
-- Wheel direction fix: db-rd/1 wheel values follow evdev (positive dy scrolls up), and the portal path now negates them for Wayland axes. It was inverted before.
+- Wheel direction fix: covey-rd/1 wheel values follow evdev (positive dy scrolls up), and the portal path now negates them for Wayland axes. It was inverted before.
 
 ## Evidence (2026-12-01, clipboard and live root input)
 

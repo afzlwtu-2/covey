@@ -221,7 +221,9 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
               Card(
                 child: ExpansionTile(
                   title: const Text('Connection availability'),
-                  subtitle: const Text('Choose usable providers; radio power stays in system settings.'),
+                  subtitle: const Text(
+                    'Choose usable providers; radio power stays in system settings.',
+                  ),
                   children: [
                     for (final item in [
                       ('direct', 'Direct TCP'),

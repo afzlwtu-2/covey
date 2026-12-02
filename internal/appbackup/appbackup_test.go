@@ -35,7 +35,7 @@ func copySnapshot(src string) func(string) error {
 // oldState mimics the old Android package; newState the renamed one.
 func fixture(t *testing.T) (oldState, newState string) {
 	base := t.TempDir()
-	oldState = filepath.Join(base, "a/data/user/0/dev.devicebridge.devicebridge/files/devicebridge")
+	oldState = filepath.Join(base, "a/data/user/0/com.example.old/files/covey")
 	newState = filepath.Join(base, "b/data/user/0/com.afzaltahir.covey/files/covey")
 	must(t, os.MkdirAll(oldState, 0o700))
 	must(t, os.MkdirAll(newState, 0o700))
@@ -99,7 +99,7 @@ func TestBackupRestoresAcrossPackageRename(t *testing.T) {
 	if read("state.db-wal") != "<missing>" {
 		t.Fatal("an old WAL next to the restored database would corrupt it")
 	}
-	if v := read("vaults.json"); !strings.Contains(v, "com.afzaltahir.covey/files/terminal") || strings.Contains(v, "dev.devicebridge") {
+	if v := read("vaults.json"); !strings.Contains(v, "com.afzaltahir.covey/files/terminal") || strings.Contains(v, "com.example.old") {
 		t.Fatalf("paths not rewritten: %s", v)
 	}
 	if read("tailnet/tailnet.sock") != "<missing>" || read("agent-status.json") != "<missing>" {
@@ -116,7 +116,7 @@ func TestBackupRestoresAcrossPackageRename(t *testing.T) {
 	}
 	found := false
 	for _, p := range pairsSeen {
-		if p[0] == "/data/data/dev.devicebridge.devicebridge/" && p[1] == "/data/data/com.afzaltahir.covey/" {
+		if p[0] == "/data/data/com.example.old/" && p[1] == "/data/data/com.afzaltahir.covey/" {
 			found = true
 		}
 	}

@@ -241,14 +241,14 @@ func configureTermuxShellExperience(prefix, home string) error {
 	}
 
 	starshipPath := filepath.Join(configDir, "starship.toml")
-	if existing, err := os.ReadFile(starshipPath); os.IsNotExist(err) || managedPrefix(string(existing), "# COVEY_STARSHIP_V") {
+	if existing, err := os.ReadFile(starshipPath); os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_STARSHIP_V") {
 		if err := writeTermuxConfig(starshipPath, []byte(termuxStarshipConfig()), 0o644); err != nil {
 			return err
 		}
 	}
 
 	fastfetchPath := filepath.Join(fastfetchDir, "config.jsonc")
-	if existing, err := os.ReadFile(fastfetchPath); os.IsNotExist(err) || managedPrefix(string(existing), "// COVEY_FASTFETCH_V") {
+	if existing, err := os.ReadFile(fastfetchPath); os.IsNotExist(err) || strings.HasPrefix(string(existing), "// COVEY_FASTFETCH_V") {
 		if err := writeTermuxConfig(fastfetchPath, []byte(termuxFastfetchConfig()), 0o644); err != nil {
 			return err
 		}
@@ -256,7 +256,7 @@ func configureTermuxShellExperience(prefix, home string) error {
 
 	if prefix != "" {
 		bashrcPath := filepath.Join(home, ".bashrc")
-		if existing, err := os.ReadFile(bashrcPath); os.IsNotExist(err) || managedPrefix(string(existing), "# COVEY_BASH_V") {
+		if existing, err := os.ReadFile(bashrcPath); os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_BASH_V") {
 			bashrc := fmt.Sprintf(`%s
 export PREFIX=%q
 export LD_LIBRARY_PATH=%q
@@ -298,7 +298,7 @@ esac
 		}
 
 		bashProfilePath := filepath.Join(home, ".bash_profile")
-		if existing, err := os.ReadFile(bashProfilePath); os.IsNotExist(err) || managedPrefix(string(existing), "# COVEY_BASH_V") {
+		if existing, err := os.ReadFile(bashProfilePath); os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_BASH_V") {
 			bashProfile := termuxBashSentinel + "\nif [ -r \"$HOME/.bashrc\" ]; then\n  . \"$HOME/.bashrc\"\nfi\n"
 			if err := writeTermuxConfig(bashProfilePath, []byte(bashProfile), 0o644); err != nil {
 				return err
@@ -477,7 +477,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 			"LANG=en_US.UTF-8",
 		}
 		if adaptCtx.AdaptSo != "" {
-			aptEnv = append(aptEnv, "LD_PRELOAD="+adaptCtx.AdaptSo, "DB_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
+			aptEnv = append(aptEnv, "LD_PRELOAD="+adaptCtx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
 		}
 
 		runAPT := func(desc string, args ...string) error {
@@ -550,7 +550,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 				"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin",
 			}
 			if adaptCtx.AdaptSo != "" {
-				kg.Env = append(kg.Env, "LD_PRELOAD="+adaptCtx.AdaptSo, "DB_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
+				kg.Env = append(kg.Env, "LD_PRELOAD="+adaptCtx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
 			}
 			if err := kg.Run(); err != nil {
 				return fmt.Errorf("generate OpenSSH host keys: %w", err)

@@ -18,7 +18,7 @@ func TestConcurrentWifiDirectRequiresStationAPAndGO(t *testing.T) {
 func TestParseIwLinkDetails(t *testing.T) {
 	t.Parallel()
 	linkOut := `Connected to a8:41:f4:70:52:02 (on wlan0)
-	SSID: DIRECT-DB-abbf
+	SSID: DIRECT-CV-abbf
 	freq: 5745.0
 	RX: 20705941 bytes (17523 packets)
 	TX: 4231090 bytes (6112 packets)
@@ -33,7 +33,7 @@ func TestParseIwLinkDetails(t *testing.T) {
 	if got == nil {
 		t.Fatal("expected parsed link details")
 	}
-	if got.Band != "5 GHz" || got.FrequencyMHz != 5745 || got.BandwidthMHz != 80 || got.WifiStandard != "Wi-Fi 6 (802.11ax)" || got.SSID != "DIRECT-DB-abbf" {
+	if got.Band != "5 GHz" || got.FrequencyMHz != 5745 || got.BandwidthMHz != 80 || got.WifiStandard != "Wi-Fi 6 (802.11ax)" || got.SSID != "DIRECT-CV-abbf" {
 		t.Fatalf("unexpected link details: %+v", got)
 	}
 

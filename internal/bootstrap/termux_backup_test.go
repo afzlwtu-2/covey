@@ -226,7 +226,7 @@ func TestTermuxBackupExcludesCachesAndAlwaysPreservesDotEnv(t *testing.T) {
 
 func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	testRoot := t.TempDir()
-	oldApp := filepath.Join(testRoot, "data", "user", "0", "dev.devicebridge.devicebridge")
+	oldApp := filepath.Join(testRoot, "data", "user", "0", "com.example.old")
 	newApp := filepath.Join(testRoot, "data", "user", "0", "com.afzaltahir.covey")
 	sourceState := filepath.Join(oldApp, "files", "covey")
 	targetState := filepath.Join(newApp, "files", "covey")
@@ -240,7 +240,7 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put(filepath.Join(source, ".bashrc"), "export PATH="+oldApp+"/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/dev.devicebridge.devicebridge/files/x\n")
+	put(filepath.Join(source, ".bashrc"), "export PATH="+oldApp+"/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/com.example.old/files/x\n")
 	binary := "\x00ELF " + oldApp + "/files/terminal/files/usr/lib"
 	put(filepath.Join(source, "bin", "tool"), binary)
 	if err := os.Symlink(oldApp+"/files/covey/downloads", filepath.Join(source, "downloads")); err != nil {

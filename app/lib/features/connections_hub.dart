@@ -37,7 +37,7 @@ enum _LinkKind {
       'ethernet' => ethernet,
       'cellular' => cellular,
       'wifi' || null => switch (iface) {
-        _ when iface.startsWith('p2p') || iface.startsWith('dbp2p') =>
+        _ when iface.startsWith('p2p') || iface.startsWith('cvp2p') =>
           wifiDirect,
         _ when iface.startsWith('ap') || iface.startsWith('swlan') => hotspot,
         _ when iface.startsWith('usb') || iface.startsWith('rndis') =>

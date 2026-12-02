@@ -8,19 +8,59 @@ import '../core/bridge.dart';
 import 'folder_pair_sync.dart';
 
 class SyncFolderSelection {
-  const SyncFolderSelection({required this.name, this.localPath, this.peer, this.root, this.path});
+  const SyncFolderSelection({
+    required this.name,
+    this.localPath,
+    this.peer,
+    this.root,
+    this.path,
+  });
   final String name;
   final String? localPath, peer, root, path;
 }
 
-Future<void> openFolderSync(BuildContext context, CoreBridge core, {SyncFolderSelection? folder, bool startFullPull = false}) =>
-    Navigator.push<void>(context, MaterialPageRoute(builder: (_) => Scaffold(
-      appBar: AppBar(title: Text(startFullPull ? 'Full pull' : folder == null ? 'Synced folders' : 'Sync ${folder.name}')),
-      body: SyncScreen(core: core, folder: folder, startFullPull: startFullPull),
-    )));
+Future<void> openFolderSync(
+  BuildContext context,
+  CoreBridge core, {
+  SyncFolderSelection? folder,
+  bool startFullPull = false,
+}) => Navigator.push<void>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => Scaffold(
+      appBar: AppBar(
+        title: Text(
+          startFullPull
+              ? 'Full pull'
+              : folder == null
+              ? 'Synced folders'
+              : 'Sync ${folder.name}',
+        ),
+      ),
+      body: SyncScreen(
+        core: core,
+        folder: folder,
+        startFullPull: startFullPull,
+      ),
+    ),
+  ),
+);
 
-Future<void> openFullFolderPull(BuildContext context,CoreBridge core,SyncLocation location) => openFolderSync(context,core,
-  folder:SyncFolderSelection(name:location.name,peer:location.device,root:location.root,path:location.path),startFullPull:true);
+Future<void> openFullFolderPull(
+  BuildContext context,
+  CoreBridge core,
+  SyncLocation location,
+) => openFolderSync(
+  context,
+  core,
+  folder: SyncFolderSelection(
+    name: location.name,
+    peer: location.device,
+    root: location.root,
+    path: location.path,
+  ),
+  startFullPull: true,
+);
 
 /// Registration is persisted in the managed profile, never inferred from
 /// marker files. Paused folders remain visibly registered after reopening Files.
@@ -33,19 +73,37 @@ class SyncedFolderIcon extends StatelessWidget {
       ? Icon(Icons.folder_outlined, size: size)
       : Tooltip(
           message: 'Synced folder · $activity',
-          child: SizedBox(width: size + 8, height: size + 6, child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Icon(Icons.folder_outlined, size: size),
-              Positioned(right: 0, bottom: 0, child: Icon(Icons.sync, size: 12,
-                color: activity == 'interrupted' ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary)),
-            ],
-          )),
+          child: SizedBox(
+            width: size + 8,
+            height: size + 6,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(Icons.folder_outlined, size: size),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Icon(
+                    Icons.sync,
+                    size: 12,
+                    color: activity == 'interrupted'
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
 }
 
 class SyncScreen extends StatefulWidget {
-  const SyncScreen({super.key, required this.core, this.folder, this.startFullPull = false});
+  const SyncScreen({
+    super.key,
+    required this.core,
+    this.folder,
+    this.startFullPull = false,
+  });
 
   final CoreBridge core;
   final SyncFolderSelection? folder;
@@ -67,8 +125,13 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   void initState() {
     super.initState();
-    if(widget.startFullPull){WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_fullPull());});}
-    else {unawaited(_readStatus());}
+    if (widget.startFullPull) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_fullPull());
+      });
+    } else {
+      unawaited(_readStatus());
+    }
   }
 
   static String _mode(Map entry) => '${entry['mode'] ?? 'non-git'}';
@@ -95,18 +158,38 @@ class _SyncScreenState extends State<SyncScreen> {
         'syncthing',
         prepare ? 'prepare' : 'status',
       ]) as Map;
-      if (mounted) { setState(() {
-        _profile = Map<String, dynamic>.from(result);
-        _running = (result['registered'] as List? ?? []).whereType<Map>().any((entry) => entry['activity'] == 'running');
-      }); }
+      if (mounted) {
+        setState(() {
+          _profile = Map<String, dynamic>.from(result);
+          _running = (result['registered'] as List? ?? []).whereType<Map>().any(
+            (entry) => entry['activity'] == 'running',
+          );
+        });
+      }
       final pairs = await widget.core.run(['sync-pairs']);
-      if (mounted) setState(() => _pairs = pairs is List ? pairs.whereType<Map>().toList() : []);
+      if (mounted) {
+        setState(
+          () => _pairs = pairs is List ? pairs.whereType<Map>().toList() : [],
+        );
+      }
       final peers = await widget.core.run(['peers']) as List;
       final controllers = <Map>[];
-      for (final peer in peers.whereType<Map>().where((peer) => peer['status'] == 'paired')) {
-        final access = await widget.core.run(['sync-control-access', '${peer['id']}']) as Map;
-        final remote = await widget.core.run(['sync-remote-access', '${peer['id']}']) as Map;
-        controllers.add({...peer, 'allowed': access['allowed'] == true, 'remote': remote['allowed'] == true});
+      for (final peer in peers.whereType<Map>().where(
+        (peer) => peer['status'] == 'paired',
+      )) {
+        final access = await widget.core.run([
+          'sync-control-access',
+          '${peer['id']}',
+        ]) as Map;
+        final remote = await widget.core.run([
+          'sync-remote-access',
+          '${peer['id']}',
+        ]) as Map;
+        controllers.add({
+          ...peer,
+          'allowed': access['allowed'] == true,
+          'remote': remote['allowed'] == true,
+        });
       }
       if (mounted) setState(() => _controllers = controllers);
     } catch (error) {
@@ -116,10 +199,21 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
-  Future<void> _controllerAccess(Map peer, bool value, {bool remote = false}) async {
+  Future<void> _controllerAccess(
+    Map peer,
+    bool value, {
+    bool remote = false,
+  }) async {
     setState(() => _busy = true);
-    try {await widget.core.run([remote ? 'sync-remote-access' : 'sync-control-access', '${peer['id']}', value ? 'allow' : 'deny']);}
-    catch (e) {if (mounted) setState(() => _message = '$e');}
+    try {
+      await widget.core.run([
+        remote ? 'sync-remote-access' : 'sync-control-access',
+        '${peer['id']}',
+        value ? 'allow' : 'deny',
+      ]);
+    } catch (e) {
+      if (mounted) setState(() => _message = '$e');
+    }
     if (mounted) await _readStatus();
   }
 
@@ -426,11 +520,17 @@ class _SyncScreenState extends State<SyncScreen> {
                       ? 'Enter the working folder path.'
                       : null,
                 ),
-                StatefulBuilder(builder: (context, setChoice) => CheckboxListTile(
-                  contentPadding: EdgeInsets.zero, value: snapshot,
-                  title: const Text('Keep the previous projection as a snapshot'),
-                  onChanged: (value) => setChoice(() => snapshot = value ?? false),
-                )),
+                StatefulBuilder(
+                  builder: (context, setChoice) => CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: snapshot,
+                    title: const Text(
+                      'Keep the previous projection as a snapshot',
+                    ),
+                    onChanged: (value) =>
+                        setChoice(() => snapshot = value ?? false),
+                  ),
+                ),
               ],
             ),
           ),
@@ -462,7 +562,7 @@ class _SyncScreenState extends State<SyncScreen> {
   /// One-off verified pull of the peer's whole folder, independent of the
   /// registered sync mode and without touching sync revisions.
   Future<void> _fullPull([Map? entry]) async {
-    final bound = widget.folder?.peer ?? entry?['devicebridge_peer'] as String?;
+    final bound = widget.folder?.peer ?? entry?['covey_peer'] as String?;
     var peer = bound ?? '';
     var peerLabel = bound ?? '';
     var peers = <Map<String, dynamic>>[];
@@ -479,9 +579,7 @@ class _SyncScreenState extends State<SyncScreen> {
         peers = all;
         if (peers.isEmpty) {
           if (mounted) {
-            setState(
-              () => _message = 'Pair a Covey peer before a full pull.',
-            );
+            setState(() => _message = 'Pair a Covey peer before a full pull.');
           }
           return;
         }
@@ -495,7 +593,7 @@ class _SyncScreenState extends State<SyncScreen> {
     if (!mounted) return;
     var root = widget.folder?.root ?? 'home';
     var path = widget.folder?.path ?? '';
-    if(widget.folder!=null&&path.isEmpty)path='.';
+    if (widget.folder != null && path.isEmpty) path = '.';
     var includeGit = true;
     final form = GlobalKey<FormState>();
     final choice = await showDialog<Map<String, dynamic>>(
@@ -606,7 +704,10 @@ class _SyncScreenState extends State<SyncScreen> {
     String path,
     bool includeGit,
   ) async {
-    final segments = path.split('/').where((s) => s.isNotEmpty && s!='.').toList();
+    final segments = path
+        .split('/')
+        .where((s) => s.isNotEmpty && s != '.')
+        .toList();
     final name = segments.isEmpty ? 'folder' : segments.last;
     final destination =
         '${widget.core.downloads}/$name-${DateTime.now().millisecondsSinceEpoch}';
@@ -663,7 +764,7 @@ class _SyncScreenState extends State<SyncScreen> {
       return;
     }
     final group = '${entry['group']}';
-    final project = entry['devicebridge_peer'] != null && _isUntracked(entry);
+    final project = entry['covey_peer'] != null && _isUntracked(entry);
     var localPort = '22001';
     var peer = '';
     var digest = '';
@@ -774,8 +875,15 @@ class _SyncScreenState extends State<SyncScreen> {
     final profile = _profile;
     final installed = profile?['installed'] == true;
     final prepared = profile?['prepared'] == true;
-    final allRegistered = (profile?['registered'] as List? ?? []).whereType<Map>();
-    final registered = allRegistered.where((entry) => widget.folder?.localPath == null || entry['source'] == widget.folder!.localPath).toList();
+    final allRegistered = (profile?['registered'] as List? ?? [])
+        .whereType<Map>();
+    final registered = allRegistered
+        .where(
+          (entry) =>
+              widget.folder?.localPath == null ||
+              entry['source'] == widget.folder!.localPath,
+        )
+        .toList();
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -783,7 +891,9 @@ class _SyncScreenState extends State<SyncScreen> {
           children: [
             Expanded(
               child: Text(
-                widget.folder == null ? 'Registered folders' : widget.folder!.name,
+                widget.folder == null
+                    ? 'Registered folders'
+                    : widget.folder!.name,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
             ),
@@ -795,29 +905,90 @@ class _SyncScreenState extends State<SyncScreen> {
           ],
         ),
         if (_busy) const LinearProgressIndicator(),
-        for (final pair in _pairs) Card(child: ListTile(
-          leading: SyncedFolderIcon(activity: '${pair['state'] ?? 'paused'}', size: 24),
-          title: Text('${(pair['source'] as Map)['name']} → ${(pair['target'] as Map)['name']}'),
-          subtitle: Text('${(pair['source'] as Map)['path']} → ${(pair['target'] as Map)['path']}\n${pair['mode'] == 'full' ? 'Full folder' : 'Working files without .git'} · ${pair['state']}'),
-          onTap: _busy ? null : () async {
-            await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => FolderPairSync(core: widget.core,
-              source: SyncLocation.fromJson(pair['source'] as Map), target: SyncLocation.fromJson(pair['target'] as Map), saved: Map<String, dynamic>.from(pair),fullPull:(location)=>openFullFolderPull(context,widget.core,location))));
-            if (mounted) await _readStatus();
-          },
-        )),
-        if (_controllers.isNotEmpty) ExpansionTile(
-          title: const Text('Allow other devices to manage sync here'),
-          children: [for (final peer in _controllers) ...[
-            SwitchListTile(title: Text('${peer['name']}'), subtitle: const Text('Can configure and update sync folders within granted storage.'), value: peer['allowed'] == true, onChanged: _busy ? null : (value) => _controllerAccess(peer, value)),
-            if (peer['allowed'] == true) SwitchListTile(title: Text('Remote sync routes · ${peer['name']}'), subtitle: const Text('Allow approved Tailscale or routed data sessions.'), value: peer['remote'] == true, onChanged: _busy ? null : (value) => _controllerAccess(peer, value, remote: true)),
-          ]],
-        ),
+        for (final pair in _pairs)
+          Card(
+            child: ListTile(
+              leading: SyncedFolderIcon(
+                activity: '${pair['state'] ?? 'paused'}',
+                size: 24,
+              ),
+              title: Text(
+                '${(pair['source'] as Map)['name']} → ${(pair['target'] as Map)['name']}',
+              ),
+              subtitle: Text(
+                '${(pair['source'] as Map)['path']} → ${(pair['target'] as Map)['path']}\n${pair['mode'] == 'full' ? 'Full folder' : 'Working files without .git'} · ${pair['state']}',
+              ),
+              onTap: _busy
+                  ? null
+                  : () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => FolderPairSync(
+                            core: widget.core,
+                            source: SyncLocation.fromJson(
+                              pair['source'] as Map,
+                            ),
+                            target: SyncLocation.fromJson(
+                              pair['target'] as Map,
+                            ),
+                            saved: Map<String, dynamic>.from(pair),
+                            fullPull: (location) => openFullFolderPull(
+                              context,
+                              widget.core,
+                              location,
+                            ),
+                          ),
+                        ),
+                      );
+                      if (mounted) await _readStatus();
+                    },
+            ),
+          ),
+        if (_controllers.isNotEmpty)
+          ExpansionTile(
+            title: const Text('Allow other devices to manage sync here'),
+            children: [
+              for (final peer in _controllers) ...[
+                SwitchListTile(
+                  title: Text('${peer['name']}'),
+                  subtitle: const Text(
+                    'Can configure and update sync folders within granted storage.',
+                  ),
+                  value: peer['allowed'] == true,
+                  onChanged: _busy
+                      ? null
+                      : (value) => _controllerAccess(peer, value),
+                ),
+                if (peer['allowed'] == true)
+                  SwitchListTile(
+                    title: Text('Remote sync routes · ${peer['name']}'),
+                    subtitle: const Text(
+                      'Allow approved Tailscale or routed data sessions.',
+                    ),
+                    value: peer['remote'] == true,
+                    onChanged: _busy
+                        ? null
+                        : (value) =>
+                              _controllerAccess(peer, value, remote: true),
+                  ),
+              ],
+            ],
+          ),
         if (widget.folder case final folder?) ...[
-          SelectableText(folder.localPath ?? '${folder.root ?? ''}/${folder.path ?? ''}'),
+          SelectableText(
+            folder.localPath ?? '${folder.root ?? ''}/${folder.path ?? ''}',
+          ),
           const SizedBox(height: 8),
-          Text(widget.startFullPull ? 'Download a new verified copy to this device without changing sync settings.' : 'Choose full folder sync, including hidden and Git files, or a non-git filter. Sessions run only when you approve them.'),
+          Text(
+            widget.startFullPull
+                ? 'Download a new verified copy to this device without changing sync settings.'
+                : 'Choose full folder sync, including hidden and Git files, or a non-git filter. Sessions run only when you approve them.',
+          ),
           if (folder.peer != null && !widget.startFullPull)
-            const Text('Register matching folders on both devices. Choose a local receiving folder when setting up this side.'),
+            const Text(
+              'Register matching folders on both devices. Choose a local receiving folder when setting up this side.',
+            ),
         ],
         if (_pullProgress case final progress?)
           Padding(
@@ -826,7 +997,11 @@ class _SyncScreenState extends State<SyncScreen> {
           ),
         if (_running)
           TextButton.icon(
-            onPressed: () async { await widget.core.run(['sync-owner-stop']); await widget.core.cancel(); if(mounted)await _readStatus(); },
+            onPressed: () async {
+              await widget.core.run(['sync-owner-stop']);
+              await widget.core.cancel();
+              if (mounted) await _readStatus();
+            },
             icon: const Icon(Icons.stop_outlined),
             label: const Text('Stop sync'),
           ),
@@ -835,17 +1010,19 @@ class _SyncScreenState extends State<SyncScreen> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(message),
           ),
-        if (widget.folder?.localPath == null) Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: _busy ? null : () => _fullPull(),
-            icon: const Icon(Icons.download_outlined),
-            label: const Text('Full pull…'),
+        if (widget.folder?.localPath == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : () => _fullPull(),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Full pull…'),
+            ),
           ),
-        ),
-        if (widget.folder?.localPath == null) const Text(
-          'Copy a paired device’s folder once. No Syncthing setup is required.',
-        ),
+        if (widget.folder?.localPath == null)
+          const Text(
+            'Copy a paired device’s folder once. No Syncthing setup is required.',
+          ),
         if (profile != null && !installed)
           Text(
             Platform.isAndroid
@@ -887,7 +1064,9 @@ class _SyncScreenState extends State<SyncScreen> {
           if (registered.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('No synced folders yet. Open a folder’s Sync action in Files to register it, or register a folder here. Set up the matching folder on the other device too.'),
+              child: Text(
+                'No synced folders yet. Open a folder’s Sync action in Files to register it, or register a folder here. Set up the matching folder on the other device too.',
+              ),
             ),
           for (final entry in registered)
             Card(
@@ -946,14 +1125,13 @@ class _SyncScreenState extends State<SyncScreen> {
                         value: 'build',
                         child: Text('Build working projection…'),
                       ),
-                    if (entry['devicebridge_peer'] != null &&
-                        _isUntracked(entry))
+                    if (entry['covey_peer'] != null && _isUntracked(entry))
                       const PopupMenuItem(
                         value: 'project',
                         child: Text('Project ownership'),
                       ),
                     if (entry['role'] == 'sendonly' &&
-                        (entry['devicebridge_peer'] == null ||
+                        (entry['covey_peer'] == null ||
                             _isFull(entry) ||
                             _isWorking(entry)))
                       const PopupMenuItem(
@@ -964,7 +1142,7 @@ class _SyncScreenState extends State<SyncScreen> {
                       value: 'copy',
                       child: Text('Copy folder path'),
                     ),
-                    if (entry['devicebridge_peer'] == null)
+                    if (entry['covey_peer'] == null)
                       const PopupMenuItem(
                         value: 'forget',
                         child: Text('Unregister folder'),

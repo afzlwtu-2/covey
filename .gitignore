@@ -1,5 +1,4 @@
 .agent-session-lock
-.devicebridge-agent-session.lock
 .work/
 artifacts/
 *.db
@@ -22,8 +21,7 @@ __pycache__/
 
 # Local agent coordination and private development notes
 **/.agent-session-lock*
-**/.devicebridge-agent-session.lock
-**/PROGRESS.md
+**/**/PROGRESS.md
 **/prgress.md
 **/HANDOFF.md
 **/WORKLOG.md

@@ -167,15 +167,15 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 	adaptSo := ""
 	var candidates []string
 	if nativeDir := strings.TrimSpace(os.Getenv("COVEY_NATIVE_LIB_DIR")); nativeDir != "" {
-		candidates = append(candidates, filepath.Join(nativeDir, "libdb_termux_adapt.so"))
+		candidates = append(candidates, filepath.Join(nativeDir, "libcovey_termux_adapt.so"))
 	}
 	if cliBin != "" {
-		candidates = append(candidates, filepath.Join(filepath.Dir(cliBin), "libdb_termux_adapt.so"))
+		candidates = append(candidates, filepath.Join(filepath.Dir(cliBin), "libcovey_termux_adapt.so"))
 	}
-	if inherited := os.Getenv("DB_TERMUX_ADAPT_SO"); filepath.IsAbs(inherited) {
+	if inherited := os.Getenv("COVEY_TERMUX_ADAPT_SO"); filepath.IsAbs(inherited) {
 		candidates = append(candidates, inherited)
 	}
-	candidates = append(candidates, filepath.Join(prefix, "lib", "libdb_termux_adapt.so"))
+	candidates = append(candidates, filepath.Join(prefix, "lib", "libcovey_termux_adapt.so"))
 	for _, cand := range candidates {
 		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
 			adaptSo = cand
@@ -203,7 +203,7 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 // processes keep their mapped version. On failure the source path is used.
 func stableTermuxAdapter(termRoot, source string) string {
 	dir := filepath.Join(termRoot, "lib")
-	stable := filepath.Join(dir, "libdb_termux_adapt.so")
+	stable := filepath.Join(dir, "libcovey_termux_adapt.so")
 	if filepath.Clean(source) == stable {
 		return stable
 	}
@@ -217,7 +217,7 @@ func stableTermuxAdapter(termRoot, source string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return source
 	}
-	tmp, err := os.CreateTemp(dir, ".libdb_termux_adapt-*.so")
+	tmp, err := os.CreateTemp(dir, ".libcovey_termux_adapt-*.so")
 	if err != nil {
 		return source
 	}
@@ -261,11 +261,11 @@ func shellSingleQuote(s string) string {
 }
 
 func termuxFishAdapterBlock(adapter string) string {
-	return fmt.Sprintf(`if not set -q DB_TERMUX_ADAPT_SO; or not test -r "$DB_TERMUX_ADAPT_SO"
-    set -gx DB_TERMUX_ADAPT_SO %q
+	return fmt.Sprintf(`if not set -q COVEY_TERMUX_ADAPT_SO; or not test -r "$COVEY_TERMUX_ADAPT_SO"
+    set -gx COVEY_TERMUX_ADAPT_SO %q
 end
-if test -r "$DB_TERMUX_ADAPT_SO"
-    set -gx LD_PRELOAD "$DB_TERMUX_ADAPT_SO"
+if test -r "$COVEY_TERMUX_ADAPT_SO"
+    set -gx LD_PRELOAD "$COVEY_TERMUX_ADAPT_SO"
 end
 `, adapter)
 }
@@ -273,15 +273,15 @@ end
 func refreshTermuxFishConfig(path string, existing []byte, adapter string) error {
 	original := string(existing)
 	updated := strings.ReplaceAll(original, `set -gx APT_CONFIG "$PREFIX/etc/apt/apt.conf"`, `set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"`)
-	if managedPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
+	if strings.HasPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
 		lines := strings.SplitAfter(updated, "\n")
 		for i, line := range lines {
-			if strings.HasPrefix(line, "    set -gx DB_TERMUX_ADAPT_SO ") {
-				lines[i] = fmt.Sprintf("    set -gx DB_TERMUX_ADAPT_SO %q\n", adapter)
+			if strings.HasPrefix(line, "    set -gx COVEY_TERMUX_ADAPT_SO ") {
+				lines[i] = fmt.Sprintf("    set -gx COVEY_TERMUX_ADAPT_SO %q\n", adapter)
 				break
 			}
 			if strings.HasPrefix(line, "set -gx LD_PRELOAD ") &&
-				i+1 < len(lines) && strings.HasPrefix(lines[i+1], "set -gx DB_TERMUX_ADAPT_SO ") {
+				i+1 < len(lines) && strings.HasPrefix(lines[i+1], "set -gx COVEY_TERMUX_ADAPT_SO ") {
 				lines[i], lines[i+1] = termuxFishAdapterBlock(adapter), ""
 				break
 			}
@@ -295,7 +295,7 @@ func refreshTermuxFishConfig(path string, existing []byte, adapter string) error
 }
 
 func refreshTmuxAdapter(config, adapter string) string {
-	for _, name := range []string{"LD_PRELOAD", "DB_TERMUX_ADAPT_SO"} {
+	for _, name := range []string{"LD_PRELOAD", "COVEY_TERMUX_ADAPT_SO"} {
 		prefix := "set-environment -g " + name + " "
 		lines := strings.SplitAfter(config, "\n")
 		for index, line := range lines {
@@ -405,7 +405,7 @@ esac
 	ldPreloadLine := ""
 	fishLdPreloadLine := ""
 	if ctx.AdaptSo != "" {
-		ldPreloadLine = fmt.Sprintf("set-environment -g LD_PRELOAD %q\nset-environment -g DB_TERMUX_ADAPT_SO %q\n", ctx.AdaptSo, ctx.AdaptSo)
+		ldPreloadLine = fmt.Sprintf("set-environment -g LD_PRELOAD %q\nset-environment -g COVEY_TERMUX_ADAPT_SO %q\n", ctx.AdaptSo, ctx.AdaptSo)
 		fishLdPreloadLine = termuxFishAdapterBlock(ctx.AdaptSo)
 	}
 	existingTmux, tmuxErr := os.ReadFile(tmuxCfgPath)
@@ -532,7 +532,7 @@ setw -g monitor-bell on
 		oldLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", filepath.Join(prefix, "etc", "apt", "apt.conf"))
 		newLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", termuxAPTConfig(prefix))
 		updated := strings.ReplaceAll(string(existingTmux), oldLine, newLine)
-		if managedPrefix(updated, "# COVEY_TMUX_V8") {
+		if strings.HasPrefix(updated, "# COVEY_TMUX_V8") {
 			updated = refreshTmuxAdapter(updated, ctx.AdaptSo)
 		}
 		if updated != string(existingTmux) {
@@ -548,7 +548,7 @@ setw -g monitor-bell on
 
 	fishCfg := filepath.Join(home, ".config", "fish", "config.fish")
 	existingFish, fishErr := os.ReadFile(fishCfg)
-	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q COVEY_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (managedPrefix(string(existingFish), "# Covey integrated Terminal") && !strings.Contains(string(existingFish), "COVEY_FISH_V3")) {
+	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q COVEY_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (strings.HasPrefix(string(existingFish), "# Covey integrated Terminal") && !strings.Contains(string(existingFish), "COVEY_FISH_V3")) {
 		cfg := fmt.Sprintf(`# Covey integrated Terminal (COVEY_FISH_V3: fish + starship + tmux + Nerd Fonts + shared tsnet & OpenSSH)
 set -gx PREFIX %q
 set -gx HOME %q
@@ -741,7 +741,7 @@ if [ "$PRESERVE_HOME" -eq 0 ]; then
 fi
 REAL_TMP=${TMPDIR:-"$REAL_PREFIX/tmp"}
 REAL_CACHE=${TERMUX_CACHE_DIR:-%s}
-REAL_ADAPT=${DB_TERMUX_ADAPT_SO:-%s}
+REAL_ADAPT=${COVEY_TERMUX_ADAPT_SO:-%s}
 REAL_TERM=${TERM:-xterm-256color}
 REAL_PWD=$(pwd 2>/dev/null || printf '%%s' "$REAL_HOME")
 
@@ -767,7 +767,7 @@ append_quoted "PREFIX=$REAL_PREFIX" "HOME=$REAL_HOME" "TMPDIR=$REAL_TMP" "TMUX_T
   "PKG_CONFIG_PATH=$REAL_PREFIX/lib/pkgconfig:$REAL_PREFIX/share/pkgconfig" \
   "PATH=$TERMINAL_HOME/.local/bin:$REAL_PREFIX/bin:/system/bin:/system/xbin"
 if [ -n "$REAL_ADAPT" ] && [ -r "$REAL_ADAPT" ]; then
-  append_quoted "LD_PRELOAD=$REAL_ADAPT" "DB_TERMUX_ADAPT_SO=$REAL_ADAPT"
+  append_quoted "LD_PRELOAD=$REAL_ADAPT" "COVEY_TERMUX_ADAPT_SO=$REAL_ADAPT"
 fi
 INNER="$INNER; cd"
 append_quoted "$REAL_PWD"
@@ -816,13 +816,13 @@ exec "$SU_BIN" -c "$INNER"
 	for _, name := range []string{"sudo", "tsu"} {
 		localTarget := filepath.Join(localBin, name)
 		existing, err := os.ReadFile(localTarget)
-		if os.IsNotExist(err) || managedContains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
+		if os.IsNotExist(err) || strings.Contains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
 			_ = writeTermuxConfig(localTarget, []byte(wrapper), 0o755)
 		}
 		// Also provide in $PREFIX/bin when not already installed by a Termux package.
 		prefixTarget := filepath.Join(ctx.Prefix, "bin", name)
 		existing, err = os.ReadFile(prefixTarget)
-		if os.IsNotExist(err) || managedContains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
+		if os.IsNotExist(err) || strings.Contains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
 			_ = writeTermuxConfig(prefixTarget, []byte(wrapper), 0o755)
 		}
 	}
@@ -1124,14 +1124,14 @@ func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin strin
 	if existingSSH, err := os.ReadFile(sshClientCfg); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingSSH), "COVEY_TSNET_SSH_V5") {
 		var preserved []string
 		inManaged := false
-		bounded := managedContains(string(existingSSH), "# END COVEY_TSNET_SSH")
+		bounded := strings.Contains(string(existingSSH), "# END COVEY_TSNET_SSH")
 		for _, line := range strings.Split(string(existingSSH), "\n") {
 			trimmed := strings.TrimSpace(line)
-			if managedPrefix(trimmed, "# Shared Covey tsnet") || managedPrefix(trimmed, "# COVEY_TSNET_SSH_") {
+			if strings.HasPrefix(trimmed, "# Shared Covey tsnet") || strings.HasPrefix(trimmed, "# COVEY_TSNET_SSH_") {
 				inManaged = true
 				continue
 			}
-			if trimmed == "# END COVEY_TSNET_SSH" || trimmed == legacyMarker("# END COVEY_TSNET_SSH") {
+			if trimmed == "# END COVEY_TSNET_SSH" {
 				inManaged = false
 				continue
 			}
@@ -1179,15 +1179,15 @@ Host *
 		_ = os.WriteFile(globalSSHConfig, []byte(globalCfg), 0o644)
 	}
 
-	dbShellPreload := fmt.Sprintf(`adapt=%q
+	coveyShellPreload := fmt.Sprintf(`adapt=%q
 adapt="${COVEY_SSH_ADAPT_SO:-$adapt}"
 if [ -r "$adapt" ]; then
   export LD_PRELOAD="$adapt"
-  export DB_TERMUX_ADAPT_SO="$adapt"
+  export COVEY_TERMUX_ADAPT_SO="$adapt"
 fi
 `, ctx.AdaptSo)
-	dbShellPath := filepath.Join(prefix, "bin", "db-ssh-shell")
-	dbShell := fmt.Sprintf(`#!/system/bin/sh
+	coveyShellPath := filepath.Join(prefix, "bin", "covey-ssh-shell")
+	coveyShell := fmt.Sprintf(`#!/system/bin/sh
 export PREFIX=%q
 export HOME=%q
 export TMPDIR="%s/tmp"
@@ -1228,11 +1228,11 @@ if [ -n "$SSH_ORIGINAL_COMMAND" ]; then
   exec "$PREFIX/bin/bash" -c "$SSH_ORIGINAL_COMMAND"
 fi
 exec "$SHELL" -l
-`, prefix, home, prefix, prefix, prefix, termuxLDLibraryPath(prefix), dbShellPreload,
+`, prefix, home, prefix, prefix, prefix, termuxLDLibraryPath(prefix), coveyShellPreload,
 		cacheDir, cacheDir, prefix, home, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg,
 		termuxAPTConfig(prefix), prefix, prefix, prefix, prefix, prefix, home, home, cacheDir,
 		stateDir, cliBin, tailnetSock, home, prefix, prefix)
-	_ = os.WriteFile(dbShellPath, []byte(dbShell), 0o755)
+	_ = os.WriteFile(coveyShellPath, []byte(coveyShell), 0o755)
 
 	sshdCfgPath := filepath.Join(prefix, "etc", "ssh", "sshd_config")
 
@@ -1393,7 +1393,7 @@ PubkeyAuthentication yes
 KbdInteractiveAuthentication no
 PidFile %s/var/run/sshd.pid
 Subsystem sftp %s/libexec/sftp-server
-ForceCommand %s/bin/db-ssh-shell
+ForceCommand %s/bin/covey-ssh-shell
 `, address, keyLines.String(), home, prefix, prefix, prefix)
 }
 
@@ -1420,7 +1420,7 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 	}
 	sshdBin := filepath.Join(prefix, "bin", "sshd")
 	if !termuxBasePresent(prefix) || !isExecutableFile(sshdBin) ||
-		!isExecutableFile(filepath.Join(prefix, "bin", "db-ssh-shell")) {
+		!isExecutableFile(filepath.Join(prefix, "bin", "covey-ssh-shell")) {
 		return errors.New("set up OpenSSH in Networks first")
 	}
 	configPath := filepath.Join(prefix, "etc", "ssh", "covey_sshd_config")
@@ -1444,10 +1444,10 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 		"TMPDIR=" + filepath.Join(prefix, "tmp"),
 		"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 		"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin",
-		"DB_TERMUX_SSH_ALIAS=1",
+		"COVEY_TERMUX_SSH_ALIAS=1",
 	}
 	if adapt.AdaptSo != "" {
-		cmd.Env = append(cmd.Env, "LD_PRELOAD="+adapt.AdaptSo, "DB_TERMUX_ADAPT_SO="+adapt.AdaptSo)
+		cmd.Env = append(cmd.Env, "LD_PRELOAD="+adapt.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adapt.AdaptSo)
 	}
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("start LAN OpenSSH on %s: %w", address, err)
@@ -1522,7 +1522,7 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 			"LANG=en_US.UTF-8",
 		}
 		if ctx.AdaptSo != "" {
-			env = append(env, "LD_PRELOAD="+ctx.AdaptSo, "DB_TERMUX_ADAPT_SO="+ctx.AdaptSo)
+			env = append(env, "LD_PRELOAD="+ctx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+ctx.AdaptSo)
 		}
 
 		type shellCandidate struct {
@@ -1594,7 +1594,7 @@ Match host *,!*.*,!*:*,!localhost exec "%s --state %s tsnet-match %%h"
 
 	_ = configureTermuxShellExperience("", home)
 	fishCfg := filepath.Join(home, ".config", "fish", "config.fish")
-	if existing, statErr := os.ReadFile(fishCfg); os.IsNotExist(statErr) || (managedPrefix(string(existing), "# Covey integrated Ghostty-style terminal") && !strings.Contains(string(existing), "COVEY_FISH_V2")) {
+	if existing, statErr := os.ReadFile(fishCfg); os.IsNotExist(statErr) || (strings.HasPrefix(string(existing), "# Covey integrated Ghostty-style terminal") && !strings.Contains(string(existing), "COVEY_FISH_V2")) {
 		cfg := `# Covey integrated Ghostty-style terminal (COVEY_FISH_V2)
 set -gx fish_greeting ""
 set -gx STARSHIP_CONFIG "$HOME/.config/starship.toml"

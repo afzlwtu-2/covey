@@ -793,7 +793,7 @@ func Prepare(ctx context.Context, stateDir string, req protocol.ConnectionPrepar
 func randomHotspotCredentials() (string, string) {
 	var b [18]byte
 	_, _ = rand.Read(b[:])
-	ssid := "DB-AP-" + hex.EncodeToString(b[:2])
+	ssid := "COVEY-AP-" + hex.EncodeToString(b[:2])
 	const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	pass := make([]byte, 16)
 	for i := range pass {

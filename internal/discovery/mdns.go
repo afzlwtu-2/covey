@@ -26,8 +26,8 @@ const service = protocol.Service + ".local."
 var multicast = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
 func records(id, name string, port int, ip net.IP) []dns.RR {
-	instance := "db-" + id[:16] + "." + service
-	host := "db-" + id[:16] + ".local."
+	instance := "covey-" + id[:16] + "." + service
+	host := "covey-" + id[:16] + ".local."
 	txt := []string{"v=1", "id=" + id}
 	if name != "" && len(name) <= 128 && utf8.ValidString(name) {
 		txt = append(txt, "name="+name)

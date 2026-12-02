@@ -22,7 +22,7 @@ func TestTermuxAdaptLDPreloadAndPathTranslation(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	cSrc := filepath.Join("termux_adapt", "db_termux_adapt.c")
+	cSrc := filepath.Join("termux_adapt", "covey_termux_adapt.c")
 	unitSrc := filepath.Join(tmp, "unit.c")
 	unitBin := filepath.Join(tmp, "unit")
 	unitCode := `
@@ -33,7 +33,7 @@ func TestTermuxAdaptLDPreloadAndPathTranslation(t *testing.T) {
 #include <string.h>
 #include <limits.h>
 
-const char *db_adapt_translate_path(const char *path, char *buf, size_t buf_sz, bool for_exec);
+const char *covey_adapt_translate_path(const char *path, char *buf, size_t buf_sz, bool for_exec);
 
 int main(void) {
     char buf[PATH_MAX];
@@ -41,24 +41,24 @@ int main(void) {
     setenv("HOME", "/data/user/0/org.example.customapp/files/terminal/files/home", 1);
     setenv("TERMUX_CACHE_DIR", "/data/user/0/org.example.customapp/files/terminal/cache", 1);
 
-    const char *p1 = db_adapt_translate_path("/data/data/com.termux/files/usr/etc/apt/sources.list", buf, sizeof(buf), false);
+    const char *p1 = covey_adapt_translate_path("/data/data/com.termux/files/usr/etc/apt/sources.list", buf, sizeof(buf), false);
     assert(strcmp(p1, "/data/user/0/org.example.customapp/files/terminal/files/usr/etc/apt/sources.list") == 0);
 
-    const char *p2 = db_adapt_translate_path("/data/user/0/com.termux/files/home/.bashrc", buf, sizeof(buf), false);
+    const char *p2 = covey_adapt_translate_path("/data/user/0/com.termux/files/home/.bashrc", buf, sizeof(buf), false);
     assert(strcmp(p2, "/data/user/0/org.example.customapp/files/terminal/files/home/.bashrc") == 0);
 
-    const char *p3 = db_adapt_translate_path("/data/data/com.termux/cache/apt", buf, sizeof(buf), false);
+    const char *p3 = covey_adapt_translate_path("/data/data/com.termux/cache/apt", buf, sizeof(buf), false);
     assert(strcmp(p3, "/data/user/0/org.example.customapp/files/terminal/cache/apt") == 0);
 
-    const char *p4 = db_adapt_translate_path("/data/data/com.termux.other/files/usr", buf, sizeof(buf), false);
+    const char *p4 = covey_adapt_translate_path("/data/data/com.termux.other/files/usr", buf, sizeof(buf), false);
     assert(strcmp(p4, "/data/data/com.termux.other/files/usr") == 0);
 
-    const char *p5 = db_adapt_translate_path("/data/data/com.termux/files", buf, sizeof(buf), false);
+    const char *p5 = covey_adapt_translate_path("/data/data/com.termux/files", buf, sizeof(buf), false);
     assert(strcmp(p5, "/data/user/0/org.example.customapp/files/terminal/files") == 0);
 
     setenv("TERMUX__HOME", "/data/user/0/org.example.customapp/files/terminal/files/home", 1);
     setenv("HOME", "/different/shell/home", 1);
-    assert(strcmp(db_adapt_translate_path("/data/data/com.termux/files/home/.bashrc", buf, sizeof(buf), false),
+    assert(strcmp(covey_adapt_translate_path("/data/data/com.termux/files/home/.bashrc", buf, sizeof(buf), false),
                   "/data/user/0/org.example.customapp/files/terminal/files/home/.bashrc") == 0);
 
     return 0;
@@ -67,7 +67,7 @@ int main(void) {
 	if err := os.WriteFile(unitSrc, []byte(unitCode), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(cc, "-O2", "-Wall", "-Wextra", "-Werror", "-DDB_TERMUX_ADAPT_TESTING", unitSrc, cSrc, "-o", unitBin).CombinedOutput(); err != nil {
+	if out, err := exec.Command(cc, "-O2", "-Wall", "-Wextra", "-Werror", "-DCOVEY_TERMUX_ADAPT_TESTING", unitSrc, cSrc, "-o", unitBin).CombinedOutput(); err != nil {
 		t.Fatalf("compile unit test failed: %v\n%s", err, string(out))
 	}
 	if out, err := exec.Command(unitBin).CombinedOutput(); err != nil {
@@ -75,7 +75,7 @@ int main(void) {
 	}
 
 	// Build shared library and verify live LD_PRELOAD interception on open/fopen.
-	soPath := filepath.Join(tmp, "libdb_termux_adapt.so")
+	soPath := filepath.Join(tmp, "libcovey_termux_adapt.so")
 	if out, err := exec.Command(cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", cSrc, "-ldl", "-o", soPath).CombinedOutput(); err != nil {
 		t.Fatalf("compile shared lib failed: %v\n%s", err, string(out))
 	}

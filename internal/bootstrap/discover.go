@@ -85,7 +85,7 @@ func subnetScanHosts(cidr string) ([]netip.Addr, netip.Addr, error) {
 }
 
 func sourceInfoForKind(kind, iface string) (string, string) {
-	if kind == "wifi_direct" || strings.HasPrefix(iface, "p2p") || strings.HasPrefix(iface, "dbp2p") {
+	if kind == "wifi_direct" || strings.HasPrefix(iface, "p2p") || strings.HasPrefix(iface, "cvp2p") {
 		return "wifi_direct", "Wi-Fi Direct"
 	}
 	if kind == "hotspot" || kind == "wifi_join" || strings.HasPrefix(iface, "ap") || strings.HasPrefix(iface, "swlan") || strings.HasPrefix(iface, "rndis") {

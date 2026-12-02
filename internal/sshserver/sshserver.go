@@ -35,8 +35,8 @@ func ResolveAppFilesDir(varRoot string) string {
 		cleaned,
 	}
 	for _, cand := range candidates {
-		dbShell := filepath.Join(cand, "terminal", "files", "usr", "bin", "db-ssh-shell")
-		if st, err := os.Stat(dbShell); err == nil && !st.IsDir() {
+		coveyShell := filepath.Join(cand, "terminal", "files", "usr", "bin", "covey-ssh-shell")
+		if st, err := os.Stat(coveyShell); err == nil && !st.IsDir() {
 			return cand
 		}
 	}
@@ -47,12 +47,12 @@ func ResolveAppFilesDir(varRoot string) string {
 func ResolveShell(varRoot string) (string, string) {
 	if runtime.GOOS == "android" {
 		appFilesDir := ResolveAppFilesDir(varRoot)
-		dbShell := filepath.Join(appFilesDir, "terminal", "files", "usr", "bin", "db-ssh-shell")
-		prefix := filepath.Dir(filepath.Dir(dbShell))
+		coveyShell := filepath.Join(appFilesDir, "terminal", "files", "usr", "bin", "covey-ssh-shell")
+		prefix := filepath.Dir(filepath.Dir(coveyShell))
 		for _, shell := range []string{"fish", "bash"} {
 			if st, err := os.Stat(filepath.Join(prefix, "bin", shell)); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
-				if st, err = os.Stat(dbShell); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
-					return dbShell, filepath.Join(appFilesDir, "terminal", "files", "home")
+				if st, err = os.Stat(coveyShell); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
+					return coveyShell, filepath.Join(appFilesDir, "terminal", "files", "home")
 				}
 				break
 			}
@@ -189,7 +189,7 @@ func resolveSFTPServer() string {
 
 func buildCommand(ctx context.Context, shellPath, origCmd string) *exec.Cmd {
 	base := filepath.Base(shellPath)
-	if base == "db-ssh-shell" {
+	if base == "covey-ssh-shell" {
 		return exec.CommandContext(ctx, shellPath)
 	}
 	if origCmd == "internal-sftp" {
@@ -247,10 +247,10 @@ func ServeSessionChannel(
 		cmd.Dir = homeDir
 		env := append(os.Environ(), "TERM="+termEnv)
 		env = append(env, extraEnv...)
-		if origCmd != "" || filepath.Base(shellPath) == "db-ssh-shell" {
+		if origCmd != "" || filepath.Base(shellPath) == "covey-ssh-shell" {
 			env = append(env, "SSH_ORIGINAL_COMMAND="+origCmd)
 		}
-		if runtime.GOOS == "android" && filepath.Base(shellPath) == "db-ssh-shell" {
+		if runtime.GOOS == "android" && filepath.Base(shellPath) == "covey-ssh-shell" {
 			nativeDir := os.Getenv("COVEY_NATIVE_LIB_DIR")
 			if nativeDir == "" {
 				if exe, err := os.Executable(); err == nil {
@@ -258,7 +258,7 @@ func ServeSessionChannel(
 				}
 			}
 			if nativeDir != "" {
-				adapter := filepath.Join(nativeDir, "libdb_termux_adapt.so")
+				adapter := filepath.Join(nativeDir, "libcovey_termux_adapt.so")
 				if st, err := os.Stat(adapter); err == nil && st.Mode().IsRegular() {
 					env = append(env, "COVEY_SSH_ADAPT_SO="+adapter)
 				}

@@ -15,7 +15,7 @@ import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Remote desktop viewer. `covey-core desktop attach` runs the db-rd/1 protocol
+ * Remote desktop viewer. `covey-core desktop attach` runs the covey-rd/1 protocol
  * and writes framed messages; this class decodes video with a low-latency
  * MediaCodec straight into a Flutter texture and forwards status to Dart.
  * Input arrives from Dart as JSON lines for the CLI's stdin. Video never

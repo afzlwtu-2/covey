@@ -26,7 +26,6 @@
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:extractNativeLibs="true"
-        android:name=".CoveyApplication"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -169,8 +168,6 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
-        <!-- The old Covey app, whose data Covey can move in with Root. -->
-        <package android:name="dev.devicebridge.devicebridge" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.termux" />
         <intent>

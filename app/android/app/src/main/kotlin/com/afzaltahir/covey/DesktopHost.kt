@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Shares this phone's screen with paired devices. The Go agent accepts the
  * authenticated /v1/desktop session and connects here over an abstract local
- * socket (peer UID checked); messages use db-rd/1 framing. Capture is
+ * socket (peer UID checked); messages use covey-rd/1 framing. Capture is
  * MediaProjection into a hardware H.264 encoder: VBR, keyframes on request,
  * and only a 1 s keepalive frame while the screen is static.
  */
@@ -384,7 +384,7 @@ object DesktopHost {
         }
     }
 
-    /** Turns db-rd/1 input into events on this phone. */
+    /** Turns covey-rd/1 input into events on this phone. */
     internal abstract class Injector(@Volatile var width: Int, @Volatile var height: Int) {
         abstract val inputs: List<String>
         abstract fun inject(payload: ByteArray)

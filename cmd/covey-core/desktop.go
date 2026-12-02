@@ -31,10 +31,10 @@ type desktopDialArgs struct {
 //	desktop backends                 local capture backends and availability
 //	desktop connect PEER [--backend ID]
 //	                                 stdio proxy for the app's viewer: after the
-//	                                 upgrade, db-rd/1 frames pass through unchanged
+//	                                 upgrade, covey-rd/1 frames pass through unchanged
 //	desktop attach PEER [--width W] [--height H] [--fps F] [--kbps K] [--mode mouse|touch|view]
 //	                                 app viewer: this process runs the protocol; stdout
-//	                                 carries db-rd/1 frames (Hello, Config, Video,
+//	                                 carries covey-rd/1 frames (Hello, Config, Video,
 //	                                 Status, Bye) for the native decoder and stdin
 //	                                 takes JSON lines (input, keyframe, decode_ms, bye)
 //	desktop view PEER [--backend ID] [--width W] [--height H] [--fps F] [--kbps K]

@@ -152,7 +152,8 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
                   color: const Color(0xff080808),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: Color(config.popupBorderColor).withValues(alpha: 0.8),
+                    color: Color(config.popupBorderColor)
+                        .withValues(alpha: 0.8),
                     width: 1.4,
                   ),
                 ),
@@ -272,12 +273,14 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
               _swatchRow(
                 label: 'Side neon edge color',
                 selectedArgb: config.edgeColor,
-                onPick: (c) => setState(() => config = config.copyWith(edgeColor: c)),
+                onPick: (c) =>
+                    setState(() => config = config.copyWith(edgeColor: c)),
               ),
               _swatchRow(
                 label: 'Side neon peak & center color',
                 selectedArgb: config.peakColor,
-                onPick: (c) => setState(() => config = config.copyWith(peakColor: c)),
+                onPick: (c) =>
+                    setState(() => config = config.copyWith(peakColor: c)),
               ),
               Text(
                 'Side neon line thickness: ${config.lineWidth.toStringAsFixed(1)} px',
@@ -290,7 +293,9 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
                 divisions: 20,
                 onChanged: saving
                     ? null
-                    : (v) => setState(() => config = config.copyWith(lineWidth: v)),
+                    : (v) => setState(
+                        () => config = config.copyWith(lineWidth: v),
+                      ),
               ),
               Text(
                 'Luminous center glow: ${(config.centerGlow * 100).round()}%',
@@ -303,14 +308,17 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
                 divisions: 20,
                 onChanged: saving
                     ? null
-                    : (v) => setState(() => config = config.copyWith(centerGlow: v)),
+                    : (v) => setState(
+                        () => config = config.copyWith(centerGlow: v),
+                      ),
               ),
               const SizedBox(height: 8),
               _swatchRow(
                 label: 'Selected tab pill color',
                 selectedArgb: config.selectedTabColor,
-                onPick: (c) =>
-                    setState(() => config = config.copyWith(selectedTabColor: c)),
+                onPick: (c) => setState(
+                  () => config = config.copyWith(selectedTabColor: c),
+                ),
               ),
               _swatchRow(
                 label: 'Button color',
@@ -321,14 +329,16 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
               _swatchRow(
                 label: 'Popup & dialog border color',
                 selectedArgb: config.popupBorderColor,
-                onPick: (c) =>
-                    setState(() => config = config.copyWith(popupBorderColor: c)),
+                onPick: (c) => setState(
+                  () => config = config.copyWith(popupBorderColor: c),
+                ),
               ),
               _swatchRow(
                 label: 'Selected text color (on white/selected background)',
                 selectedArgb: config.selectedTextColor,
-                onPick: (c) =>
-                    setState(() => config = config.copyWith(selectedTextColor: c)),
+                onPick: (c) => setState(
+                  () => config = config.copyWith(selectedTextColor: c),
+                ),
               ),
             ],
           ),

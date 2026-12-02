@@ -123,7 +123,7 @@ func (d *uinputDevice) Close() {
 	_ = unix.Close(d.fd)
 }
 
-// uinputInput turns db-rd/1 events into uinput events.
+// uinputInput turns covey-rd/1 events into uinput events.
 type uinputInput struct {
 	pointer, keyboard *uinputDevice
 	touchID           int // pointer id that acts as the left button, -1 if none

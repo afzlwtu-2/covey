@@ -158,13 +158,13 @@ func startWifiDirect(ctx context.Context, req protocol.ConnectionPrepareRequest,
 	if err != nil {
 		return result, err
 	}
-	dir, err := os.MkdirTemp("/run", "dbp2p-")
+	dir, err := os.MkdirTemp("/run", "cvp2p-")
 	if err != nil {
 		return result, err
 	}
 	// Leave room for the P2P device name derived by wpa_supplicant.
-	suffix := strings.TrimPrefix(filepath.Base(dir), "dbp2p-")
-	group := &linuxP2PGroup{dir: dir, iface: "dbp2p" + suffix[:min(len(suffix), 5)]}
+	suffix := strings.TrimPrefix(filepath.Base(dir), "cvp2p-")
+	group := &linuxP2PGroup{dir: dir, iface: "cvp2p" + suffix[:min(len(suffix), 5)]}
 	defer func() {
 		if wifiDirect.group != group {
 			group.close()

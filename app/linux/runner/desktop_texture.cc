@@ -19,7 +19,7 @@ namespace {
 
 constexpr size_t kHeader = 64;
 
-struct _DbDesktopTexture {
+struct _CoveyDesktopTexture {
   FlPixelBufferTexture parent_instance;
   std::string* path;
   int fd;
@@ -28,9 +28,9 @@ struct _DbDesktopTexture {
   std::vector<uint8_t>* pixels;
 };
 
-G_DECLARE_FINAL_TYPE(DbDesktopTexture, db_desktop_texture, DB, DESKTOP_TEXTURE,
+G_DECLARE_FINAL_TYPE(CoveyDesktopTexture, covey_desktop_texture, COVEY, DESKTOP_TEXTURE,
                      FlPixelBufferTexture)
-G_DEFINE_TYPE(DbDesktopTexture, db_desktop_texture,
+G_DEFINE_TYPE(CoveyDesktopTexture, covey_desktop_texture,
               fl_pixel_buffer_texture_get_type())
 
 uint32_t read_u32(const uint8_t* p) {
@@ -39,7 +39,7 @@ uint32_t read_u32(const uint8_t* p) {
   return v;  // little-endian host, as written by the Go side
 }
 
-void unmap(DbDesktopTexture* self) {
+void unmap(CoveyDesktopTexture* self) {
   if (self->map != nullptr) munmap(self->map, self->map_size);
   self->map = nullptr;
   self->map_size = 0;
@@ -47,7 +47,7 @@ void unmap(DbDesktopTexture* self) {
 
 gboolean copy_pixels(FlPixelBufferTexture* texture, const uint8_t** out,
                      uint32_t* width, uint32_t* height, GError** error) {
-  DbDesktopTexture* self = DB_DESKTOP_TEXTURE(texture);
+  CoveyDesktopTexture* self = COVEY_DESKTOP_TEXTURE(texture);
   if (self->fd < 0) {
     self->fd = open(self->path->c_str(), O_RDONLY | O_CLOEXEC);
     if (self->fd < 0) {
@@ -91,8 +91,8 @@ gboolean copy_pixels(FlPixelBufferTexture* texture, const uint8_t** out,
   return TRUE;
 }
 
-void db_desktop_texture_dispose(GObject* object) {
-  DbDesktopTexture* self = DB_DESKTOP_TEXTURE(object);
+void covey_desktop_texture_dispose(GObject* object) {
+  CoveyDesktopTexture* self = COVEY_DESKTOP_TEXTURE(object);
   unmap(self);
   if (self->fd >= 0) close(self->fd);
   self->fd = -1;
@@ -100,15 +100,15 @@ void db_desktop_texture_dispose(GObject* object) {
   self->path = nullptr;
   delete self->pixels;
   self->pixels = nullptr;
-  G_OBJECT_CLASS(db_desktop_texture_parent_class)->dispose(object);
+  G_OBJECT_CLASS(covey_desktop_texture_parent_class)->dispose(object);
 }
 
-void db_desktop_texture_class_init(DbDesktopTextureClass* klass) {
+void covey_desktop_texture_class_init(CoveyDesktopTextureClass* klass) {
   FL_PIXEL_BUFFER_TEXTURE_CLASS(klass)->copy_pixels = copy_pixels;
-  G_OBJECT_CLASS(klass)->dispose = db_desktop_texture_dispose;
+  G_OBJECT_CLASS(klass)->dispose = covey_desktop_texture_dispose;
 }
 
-void db_desktop_texture_init(DbDesktopTexture* self) {
+void covey_desktop_texture_init(CoveyDesktopTexture* self) {
   self->fd = -1;
   self->map = nullptr;
   self->map_size = 0;
@@ -132,8 +132,8 @@ FlMethodResponse* handle(FlMethodCall* call) {
       return FL_METHOD_RESPONSE(
           fl_method_error_response_new("bad_args", "path required", nullptr));
     }
-    DbDesktopTexture* t =
-        DB_DESKTOP_TEXTURE(g_object_new(db_desktop_texture_get_type(), nullptr));
+    CoveyDesktopTexture* t =
+        COVEY_DESKTOP_TEXTURE(g_object_new(covey_desktop_texture_get_type(), nullptr));
     *t->path = fl_value_get_string(path);
     FlTexture* texture = FL_TEXTURE(t);
     fl_texture_registrar_register_texture(plugin->registrar, texture);

@@ -101,13 +101,13 @@ func TestDetachedTerminalReattachAndStop(t *testing.T) {
 		}
 	}
 	first, frames := connect("attach")
-	send(first, "DB_TEST=retained; printf '\\n%s%s\\n' BEFORE _DETACH")
+	send(first, "COVEY_TEST=retained; printf '\\n%s%s\\n' BEFORE _DETACH")
 	expectOutput(frames, "\r\nBEFORE_DETACH\r\n")
 	first.Close()
 
 	second, replay := connect("attach")
 	expectOutput(replay, "\r\nBEFORE_DETACH\r\n")
-	send(second, "printf '\\n%s\\n' \"$DB_TEST\"")
+	send(second, "printf '\\n%s\\n' \"$COVEY_TEST\"")
 	expectOutput(replay, "\r\nretained\r\n")
 
 	connect("stop")

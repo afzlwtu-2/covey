@@ -16,11 +16,7 @@ Color trafficLightColor(BuildContext context, TrafficLightLevel level) {
 }
 
 class TrafficLightDot extends StatelessWidget {
-  const TrafficLightDot({
-    super.key,
-    required this.level,
-    this.size = 10,
-  });
+  const TrafficLightDot({super.key, required this.level, this.size = 10});
 
   final TrafficLightLevel level;
   final double size;
@@ -77,7 +73,9 @@ class TrafficLightPill extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: color.withValues(alpha: level == TrafficLightLevel.off ? 0.35 : 0.55),
+          color: color.withValues(
+            alpha: level == TrafficLightLevel.off ? 0.35 : 0.55,
+          ),
           width: 0.9,
         ),
       ),

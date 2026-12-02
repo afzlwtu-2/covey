@@ -15,7 +15,10 @@ void main() {
   });
 
   test('a single flower is lit rather than none', () {
-    final one = defaultMatteItems().where((i) => i.kind != 'bird').take(1).toList();
+    final one = defaultMatteItems()
+        .where((i) => i.kind != 'bird')
+        .take(1)
+        .toList();
     expect(matteLitFlowers(one), hasLength(one.isEmpty ? 0 : 1));
   });
 

@@ -1,4 +1,4 @@
-// Package remotedesk implements db-rd/1, Covey's remote desktop
+// Package remotedesk implements covey-rd/1, Covey's remote desktop
 // protocol. A paired peer upgrades an mTLS agent request (POST /v1/desktop)
 // into a framed stream: the host sends low-latency H.264 access units only
 // when the screen changes, the viewer sends input and delivery feedback, and
@@ -17,7 +17,7 @@ import (
 
 const (
 	// Version is the wire protocol name sent in Hello messages.
-	Version = "db-rd/1"
+	Version = "covey-rd/1"
 	// Feature is advertised in the agent's feature registry.
 	Feature = "remote-desktop-v1"
 	// Upgrade is the HTTP Upgrade token for POST /v1/desktop.

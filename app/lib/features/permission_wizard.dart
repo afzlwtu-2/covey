@@ -13,10 +13,8 @@ Future<Map<String, dynamic>?> showPermissionWizard(
 }) => showDialog<Map<String, dynamic>>(
   context: context,
   barrierDismissible: false,
-  builder: (_) => PermissionWizardDialog(
-    core: core,
-    initialStatus: initialStatus,
-  ),
+  builder: (_) =>
+      PermissionWizardDialog(core: core, initialStatus: initialStatus),
 );
 
 /// Reviews Android runtime/special permissions and supports Standard, Shizuku, and Root auto-grant.
@@ -146,9 +144,7 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
 
   Future<void> _finish() async {
     try {
-      await widget.core.appSettings(
-        update: {'permissions_wizard_done': true},
-      );
+      await widget.core.appSettings(update: {'permissions_wizard_done': true});
     } catch (_) {}
     if (mounted) {
       Navigator.of(context).pop(_status);
@@ -211,9 +207,8 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
                   children: [
                     Text(
                       modeSummary,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -392,10 +387,7 @@ class _PermissionTile extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  description,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                Text(description, style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
           ),

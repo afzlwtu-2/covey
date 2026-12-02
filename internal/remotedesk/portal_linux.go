@@ -292,7 +292,7 @@ func (p *portalSession) inject(e Event) error {
 		}
 		return p.call("NotifyPointerButton", evdevButtons[e.Button], uint32(b2u(e.Down)))
 	case InWheel:
-		// db-rd/1 wheel values follow evdev (positive dy scrolls up);
+		// covey-rd/1 wheel values follow evdev (positive dy scrolls up);
 		// portal axes follow Wayland (positive scrolls down).
 		if e.DY != 0 && e.DY%120 == 0 {
 			if err := p.call("NotifyPointerAxisDiscrete", uint32(0), int32(-e.DY/120)); err != nil {

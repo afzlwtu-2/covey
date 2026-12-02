@@ -1012,37 +1012,11 @@ class LocalCore implements CoreBridge {
       _androidDeviceName = config['device_name'] as String?;
     } else {
       final parent = File(Platform.resolvedExecutable).parent.path;
-      await _moveEarlierState(parent);
       _binary = Platform.environment['COVEY_CORE'] ?? '$parent/covey-core';
       _state =
           Platform.environment['COVEY_STATE'] ??
           '${Platform.environment['HOME']}/.local/share/covey';
     }
-  }
-
-  /// TEMPORARY MIGRATION (added in 0.0.8): remove in 0.0.9, once every install has run it.
-  ///
-  /// Installs from before the rename keep their identity and pairings in a folder with
-  /// the former name. The first start moves it, repoints the service, tray and launcher,
-  /// and, when this app runs from inside that folder, starts again from the new place.
-  Future<void> _moveEarlierState(String bundle) async {
-    final home = Platform.environment['HOME'];
-    if (home == null || Platform.environment.containsKey('COVEY_STATE')) return;
-    final data = '$home/.local/share';
-    final earlier = '$data/devicebridge';
-    if (!Directory(earlier).existsSync() ||
-        Directory('$data/covey').existsSync()) {
-      return;
-    }
-    final result = await Process.run('$bundle/covey-core', ['migrate-state']);
-    if (result.exitCode != 0 || !bundle.startsWith('$earlier/')) return;
-    final moved = '$data/covey/${bundle.substring(earlier.length + 1)}';
-    await Process.start(
-      '$moved/${File(Platform.resolvedExecutable).uri.pathSegments.last}',
-      const [],
-      mode: ProcessStartMode.detached,
-    );
-    exit(0);
   }
 
   Future<Map<String, dynamic>> startupSettings() async {
@@ -1716,7 +1690,7 @@ class LocalCore implements CoreBridge {
       for (final n in nets) {
         final iface = '${n['interface'] ?? ''}';
         final kind = switch (iface) {
-          _ when iface.startsWith('p2p') || iface.startsWith('dbp2p') =>
+          _ when iface.startsWith('p2p') || iface.startsWith('cvp2p') =>
             'wifi_direct',
           _ when iface.startsWith('ap') || iface.startsWith('swlan') =>
             'hotspot',

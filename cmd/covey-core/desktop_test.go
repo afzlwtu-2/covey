@@ -23,7 +23,7 @@ import (
 
 // TestRemoteDesktopEndToEnd pairs two identities, serves the agent over
 // mTLS on loopback and streams the GStreamer test pattern through
-// /v1/desktop, checking the access level gate and the db-rd/1 session.
+// /v1/desktop, checking the access level gate and the covey-rd/1 session.
 type desktopFixture struct {
 	ctx  context.Context
 	ss   *storage.Store

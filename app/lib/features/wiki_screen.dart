@@ -865,7 +865,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Sharing and alerts',
-                        'A device shares its agents with paired devices only after covey-core agents share on (or t3 share on for T3 Code); both are off by default. When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Identical in Root, Shizuku and Standard.',
+                        'A device shares its agents with paired devices only after covey-core agents share on (or t3 share on for T3 Code); both are off by default. Alerts come only from agents you started in the Agents tab, or opened there at least once if they were already running; an agent the tab has never shown cannot alert, and Claude, Codex or terminal hooks on their own no longer do (covey-core notify --always sends one by hand). When such an agent needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Alerts use the same paired routes, including covey-relay. A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Mute one agent from its menu (Mute alerts from this agent); a muted agent shows a bell-off mark in the list and stays quiet on every device. Live logs are only sent while the Agents tab is open and the app is in front: close the tab or leave the app and the streams stop (alerts still arrive), and coming back catches up from where it stopped. A long conversation opens with its latest 60 messages; scroll up or tap Load earlier messages for older ones, 50 at a time. Identical in Root, Shizuku and Standard.',
                       ),
                     ],
                   ),
@@ -1003,7 +1003,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'New package or reinstall',
-                        'Paths inside the old app folder (for example /data/user/0/dev.devicebridge.devicebridge) are '
+                        'Paths inside the old app folder (for example /data/user/0/com.example.old) are '
                             'rewritten to the new one in settings, the database, and Termux Home text files and links. '
                             'A backup from another device asks first: restoring it gives this device that identity, so '
                             'retire the old device. Root and Shizuku grants, accessibility, battery '
@@ -1011,10 +1011,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Recommended order',
-                        'From the previous app (package dev.devicebridge.devicebridge, which has no data backup): install '
-                            'Covey next to it, enable Root, and use Settings → Move data from the previous app; Covey runs its own '
-                            'core as the old app to back up and restore everything, then uninstall the old app. Without Root '
-                            'the old data stays private: pair again. Between Covey installs: '
+                        'Between Covey installs: '
                             '1. Back up Covey data and Termux Home. 2. Uninstall, then restart the phone '
                             '(on some phones the old agent keeps running and holds port 8731 until a restart; with Root, '
                             'Covey stops it itself). 3. Install the new app and open it once. 4. Restore Covey data '
@@ -1170,7 +1167,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Protocol',
-                        'db-rd/1 over the paired, mutually authenticated TLS 1.3 connection (LAN, WireGuard or '
+                        'covey-rd/1 over the paired, mutually authenticated TLS 1.3 connection (LAN, WireGuard or '
                             'Tailscale, whichever the device uses). Hardware H.264 in low-latency mode: no '
                             'B-frames, VBR with your cap as the ceiling, keyframes only on request. Frames are '
                             'sent only when the screen changes, plus a 1 s keepalive, so a still screen costs '

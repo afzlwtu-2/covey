@@ -262,7 +262,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     if (path.transport != 'lan') return path.transport;
     if (path.kind == 'wifi_direct' ||
         (path.interfaceName ?? '').startsWith('p2p') ||
-        (path.interfaceName ?? '').startsWith('dbp2p')) {
+        (path.interfaceName ?? '').startsWith('cvp2p')) {
       return 'wifi_direct';
     }
     return _isDirectSubPath(iface: path.interfaceName, kind: path.kind)
@@ -534,7 +534,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         k == 'hotspot' ||
         k == 'wifi_join' ||
         i.startsWith('p2p') ||
-        i.startsWith('dbp2p') ||
+        i.startsWith('cvp2p') ||
         i.startsWith('ap') ||
         i.startsWith('swlan') ||
         i.startsWith('rndis');
@@ -934,7 +934,7 @@ class _DeviceDetailState extends State<DeviceDetail>
                 kind == 'wifi_join' &&
                 (savedJoinMatches
                     ? (_savedDirect?['kind'] == 'hotspot')
-                    : '${activeDirect['ssid'] ?? ''}'.startsWith('DB-AP-'));
+                    : '${activeDirect['ssid'] ?? ''}'.startsWith('COVEY-AP-'));
             activeDirectKind = '${activeDirect['kind'] ?? ''}'.isNotEmpty
                 ? '${activeDirect['kind']}'
                 : activeDirectKind;
@@ -2807,7 +2807,9 @@ class _DeviceDetailState extends State<DeviceDetail>
   ({String ssid, String passphrase}) _generateDirectCredentials(String kind) {
     final rnd = Random.secure();
     final hex4 = rnd.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
-    final preSsid = kind == 'wifi_direct' ? 'DIRECT-DB-$hex4' : 'DB-AP-$hex4';
+    final preSsid = kind == 'wifi_direct'
+        ? 'DIRECT-CV-$hex4'
+        : 'COVEY-AP-$hex4';
     const passChars =
         'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final prePass = List.generate(

@@ -564,7 +564,7 @@ class DirectLinkController(
         if (priv == "standard") return ""
         val st = runPrivilegedShell(priv, "cmd wifi status") ?: return ""
         val txt = st.second
-        val m = Regex("(?:DB-AP-[A-Za-z0-9_-]+|AndroidShare_[A-Za-z0-9_-]+)").find(txt)
+        val m = Regex("(?:COVEY-AP-[A-Za-z0-9_-]+|AndroidShare_[A-Za-z0-9_-]+)").find(txt)
         return m?.value.orEmpty()
     }
 
@@ -986,7 +986,7 @@ class DirectLinkController(
         restore(forget = false)
         val caps = capabilitiesMap()
         val suffix = "%04x".format(SecureRandom().nextInt(0x10000))
-        val ssid = customSsid.ifBlank { "DB-AP-$suffix" }
+        val ssid = customSsid.ifBlank { "COVEY-AP-$suffix" }
         val pass = customPass.ifBlank { randomPassphrase() }
         val wifi6 = caps["wifi_6"] == true
         val wifi5g = caps["wifi_5ghz"] == true
@@ -1157,7 +1157,7 @@ class DirectLinkController(
             error("Wi-Fi Direct is unsupported on this device")
         }
         val suffix = "%04x".format(SecureRandom().nextInt(0x10000))
-        var ssid = customSsid.ifBlank { "DIRECT-DB-$suffix" }
+        var ssid = customSsid.ifBlank { "DIRECT-CV-$suffix" }
         var pass = customPass.ifBlank { randomPassphrase() }
         val wifi6 = caps["wifi_6"] == true
         val wifi5g = caps["wifi_5ghz"] == true

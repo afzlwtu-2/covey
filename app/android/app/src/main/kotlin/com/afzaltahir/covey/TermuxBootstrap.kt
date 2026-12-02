@@ -40,7 +40,7 @@ internal object TermuxBootstrap {
         File(prefix(context), "bin/apt-get").canExecute()
 
     fun isReady(context: Context) = hasBase(context) &&
-        File(prefix(context), "bin/db-ssh-shell").canExecute() &&
+        File(prefix(context), "bin/covey-ssh-shell").canExecute() &&
         File(prefix(context), ".covey-configured-v4").isFile
 
     fun hasTools(context: Context) = isReady(context) && hasOpenSsh(context) &&

@@ -71,7 +71,10 @@ class _TailnetPanelState extends State<TailnetPanel>
     return err.toString();
   }
 
-  Future<void> load({bool pollUntilRunning = false, bool silent = false}) async {
+  Future<void> load({
+    bool pollUntilRunning = false,
+    bool silent = false,
+  }) async {
     if (mounted && !silent) {
       setState(() => busy = true);
     }
@@ -99,9 +102,7 @@ class _TailnetPanelState extends State<TailnetPanel>
         settingsValues = nextSettings;
         busy = false;
       });
-      if (pollUntilRunning &&
-          status?['state'] != 'Running' &&
-          retries++ < 30) {
+      if (pollUntilRunning && status?['state'] != 'Running' && retries++ < 30) {
         retry?.cancel();
         retry = Timer(const Duration(seconds: 1), () {
           if (mounted) {
@@ -219,8 +220,7 @@ class _TailnetPanelState extends State<TailnetPanel>
                           '${(node['ips'] as List).first}',
                       ].join(' · '),
                     ),
-                    onTap: () =>
-                        Navigator.of(ctx).pop('${node['id'] ?? ''}'),
+                    onTap: () => Navigator.of(ctx).pop('${node['id'] ?? ''}'),
                   ),
               ],
             ),
@@ -259,21 +259,24 @@ class _TailnetPanelState extends State<TailnetPanel>
   Widget build(BuildContext context) {
     final system = status?['mode'] == 'system';
     final login = status?['login_url'] as String?;
-    final tsState = '${status?['state'] ?? (status == null ? 'Disconnected' : 'Unknown')}';
+    final tsState =
+        '${status?['state'] ?? (status == null ? 'Disconnected' : 'Unknown')}';
     final tsLoggedIn = tsState == 'Running';
     final socks5Enabled = settingsValues['tsnet_socks5_enabled'] == true;
     final socks5Port =
         (settingsValues['tsnet_socks5_port'] as num?)?.toInt() ?? 1055;
     final liveSocksAddr = '${status?['socks5_addr'] ?? ''}';
-    final socks5Addr =
-        liveSocksAddr.isNotEmpty ? liveSocksAddr : '127.0.0.1:$socks5Port';
+    final socks5Addr = liveSocksAddr.isNotEmpty
+        ? liveSocksAddr
+        : '127.0.0.1:$socks5Port';
     final exitNodeId = '${settingsValues['tsnet_exit_node_id'] ?? ''}';
     final tsPeers = (status?['peers'] as List? ?? const [])
         .whereType<Map>()
         .map((m) => Map<String, dynamic>.from(m))
         .toList();
-    final exitNodes =
-        tsPeers.where((p) => p['exit_node_option'] == true).toList();
+    final exitNodes = tsPeers
+        .where((p) => p['exit_node_option'] == true)
+        .toList();
     String exitNodeLabel = 'None (Direct)';
     if (exitNodeId.isNotEmpty) {
       final matched = exitNodes.where((p) => '${p['id'] ?? ''}' == exitNodeId);
@@ -400,9 +403,7 @@ class _TailnetPanelState extends State<TailnetPanel>
                             tooltip: 'Copy SOCKS5 URL',
                             onPressed: () async {
                               final url = 'socks5h://$socks5Addr';
-                              await Clipboard.setData(
-                                ClipboardData(text: url),
-                              );
+                              await Clipboard.setData(ClipboardData(text: url));
                               if (mounted) {
                                 setState(() => notice = 'Copied $url');
                               }
@@ -420,8 +421,9 @@ class _TailnetPanelState extends State<TailnetPanel>
                     value: socks5Enabled,
                     onChanged: saving
                         ? null
-                        : (value) =>
-                            _saveTsnetSettings({'tsnet_socks5_enabled': value}),
+                        : (value) => _saveTsnetSettings({
+                            'tsnet_socks5_enabled': value,
+                          }),
                   ),
                   const Divider(height: 1),
                   ListTile(
@@ -456,9 +458,8 @@ class _TailnetPanelState extends State<TailnetPanel>
                     value: tailscaleSSHEnabled,
                     onChanged: saving
                         ? null
-                        : (value) => _saveTsnetSettings({
-                            'tsnet_ssh_enabled': value,
-                          }),
+                        : (value) =>
+                              _saveTsnetSettings({'tsnet_ssh_enabled': value}),
                   ),
                   const Divider(height: 1),
                   SwitchListTile.adaptive(

@@ -235,7 +235,7 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 	return nil, transport.Candidate{}, errors.New("device not discovered on the approved LAN; no relay fallback")
 }
 func isManualLAN(iface string) bool {
-	for _, prefix := range []string{"p2p", "dbp2p", "ap", "swlan", "rndis"} {
+	for _, prefix := range []string{"p2p", "cvp2p", "ap", "swlan", "rndis"} {
 		if strings.HasPrefix(iface, prefix) {
 			return true
 		}
@@ -272,9 +272,6 @@ func run() error {
 			"arch":     runtime.GOARCH,
 			"software": protocol.LocalSoftware(),
 		})
-	}
-	if len(a) > 0 && a[0] == "migrate-state" {
-		return migrateStateCommand(a[1:])
 	}
 	if *state == "" || len(a) == 0 {
 		return errors.New("usage: covey-core --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")

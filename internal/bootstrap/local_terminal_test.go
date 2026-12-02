@@ -161,8 +161,8 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 	if !isOpenSSHEnabled(stateDir) {
 		t.Fatal("expected OpenSSH enabled when tsnet-config.json sets openssh_enabled=true")
 	}
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "db-ssh-shell")); err != nil {
-		t.Fatalf("missing db-ssh-shell: %v", err)
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "covey-ssh-shell")); err != nil {
+		t.Fatalf("missing covey-ssh-shell: %v", err)
 	}
 	tmuxRaw, err := os.ReadFile(filepath.Join(home, ".tmux.conf"))
 	if err != nil {
@@ -270,7 +270,7 @@ func TestTermuxAPTHookInvokesAndroidPathAndKeepsUserConfig(t *testing.T) {
 		Prefix:   filepath.Join(root, "files", "usr"),
 		CacheDir: filepath.Join(root, "cache"),
 	}
-	state := filepath.Join(root, "device bridge's state")
+	state := filepath.Join(root, "covey's state")
 	cli := filepath.Join(root, "~~test== cli")
 	legacy := filepath.Join(ctx.Prefix, "etc", "apt", "apt.conf")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
@@ -464,7 +464,7 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 		if err := os.Mkdir(native, 0700); err != nil {
 			t.Fatal(err)
 		}
-		adapter := filepath.Join(native, "libdb_termux_adapt.so")
+		adapter := filepath.Join(native, "libcovey_termux_adapt.so")
 		if err := os.WriteFile(adapter, nil, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +475,7 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 		}
 	}
 	for _, pair := range [][2]string{
-		{filepath.Join(home, ".tmux.conf"), "libdb_termux_adapt.so"},
+		{filepath.Join(home, ".tmux.conf"), "libcovey_termux_adapt.so"},
 		{filepath.Join(prefix, "bin", "tsnet"), "libcovey_core.so"},
 	} {
 		config, err := os.ReadFile(pair[0])

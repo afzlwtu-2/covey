@@ -138,7 +138,7 @@ class FakeCore implements CoreBridge {
           : '10.95.40.224:8731',
       'ssid': (ssid != null && ssid.isNotEmpty)
           ? ssid
-          : (kind == 'wifi_direct' ? 'DIRECT-DB-5G' : 'DB-AP-5G'),
+          : (kind == 'wifi_direct' ? 'DIRECT-CV-5G' : 'COVEY-AP-5G'),
       'passphrase': (passphrase != null && passphrase.isNotEmpty)
           ? passphrase
           : 'covey123',
@@ -2922,7 +2922,7 @@ void mainAdditionalTests() {
       await tester.pump(const Duration(milliseconds: 1400));
       await tester.pumpAndSettle();
 
-      expect(core.sentSsid, startsWith('DB-AP-'));
+      expect(core.sentSsid, startsWith('COVEY-AP-'));
       expect(core.sentPassphrase.length, 16);
       expect(core.joinedSsid, core.sentSsid);
       await tester.drag(connScroll, const Offset(0, 600));
@@ -2991,7 +2991,7 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reconnect'));
       await tester.pumpAndSettle();
-      expect(core.joinedSsid, 'DB-AP-saved');
+      expect(core.joinedSsid, 'COVEY-AP-saved');
       await tester.tap(find.widgetWithText(Tab, 'Overview'));
       await tester.pumpAndSettle();
       expect(find.text('Connected via Laptop Hotspot'), findsOneWidget);
@@ -3366,7 +3366,7 @@ class _LaptopStartingHotspotCore extends _StartableLinksCore {
         'kind': 'hotspot',
         'joined': true,
         'peer_id': 'laptop',
-        'ssid': 'DB-AP-saved',
+        'ssid': 'COVEY-AP-saved',
         'endpoint': '10.42.0.1:8731',
       },
   };
@@ -3414,7 +3414,7 @@ class _LaptopStartingHotspotCore extends _StartableLinksCore {
     }
     if (cmd == 'prepare-link') {
       final body = jsonDecode(input ?? '{}') as Map;
-      if (body['kind'] == 'link_status' && body['ssid'] == 'DB-AP-saved') {
+      if (body['kind'] == 'link_status' && body['ssid'] == 'COVEY-AP-saved') {
         return {'ok': true, 'kind': 'hotspot', 'status': 'active'};
       }
       if (body['kind'] == 'hotspot') {
@@ -3610,7 +3610,7 @@ class _OrphanedWifiDirectFakeCore extends FakeCore {
           'ip': '192.168.49.1',
           'cidr': '192.168.49.1/24',
           'endpoint': '192.168.49.1:8731',
-          'ssid': 'DIRECT-DB-abbf',
+          'ssid': 'DIRECT-CV-abbf',
           'passphrase': '', // tests unconnected local-keep path
           'band': '5 GHz',
           'channel': 149,
@@ -4075,7 +4075,7 @@ class _StartableLinksCore extends _MultiPathCore {
           'ip': '10.95.40.224',
           'cidr': '10.95.40.224/24',
           'endpoint': '10.95.40.224:8731',
-          'ssid': 'DB-AP-5G',
+          'ssid': 'COVEY-AP-5G',
           'passphrase': 'covey123',
           'band': '5 GHz',
           'wifi_standard': 'Wi-Fi 6 (802.11ax)',
@@ -5217,7 +5217,8 @@ class _DirectHubCore extends FakeCore {
       'ip': '192.168.49.1',
       'cidr': '192.168.49.1/24',
       'endpoint': '192.168.49.1:8731',
-      'ssid': ssid ?? (kind == 'wifi_direct' ? 'DIRECT-DB-test' : 'DB-AP-test'),
+      'ssid':
+          ssid ?? (kind == 'wifi_direct' ? 'DIRECT-CV-test' : 'COVEY-AP-test'),
       'passphrase': passphrase ?? '12345678',
       'band': '5 GHz',
       'channel': 36,

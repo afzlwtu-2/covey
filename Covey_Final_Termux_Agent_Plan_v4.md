@@ -1,4 +1,4 @@
-# DeviceBridge — Final Modular Super-App Build Specification (v4, Termux-first)
+# Covey — Final Modular Super-App Build Specification (v4, Termux-first)
 
 **Status:** Authoritative, self-contained Termux coding-agent brief; v4 supersedes all previous Covey plans  
 **Date:** 2026-11-18  
@@ -29,7 +29,7 @@ Build a working Covey, not another design document. Start with an inventory of t
 
 ## 1. Development strategy / system roles
 
-**Source of truth:** a single Git working tree **inside Termux** (prefer `$HOME/projects/devicebridge`, but inspect existing directories and choose a non-conflicting path). Keep all unrelated Termux data untouched. Do not move source into Android shared `/sdcard` storage: Git/Unix permissions and symlinks may not behave correctly there. Back up to a Git remote and optionally create independent persistent archives.
+**Source of truth:** a single Git working tree **inside Termux** (prefer `$HOME/projects/covey`, but inspect existing directories and choose a non-conflicting path). Keep all unrelated Termux data untouched. Do not move source into Android shared `/sdcard` storage: Git/Unix permissions and symlinks may not behave correctly there. Back up to a Git remote and optionally create independent persistent archives.
 
 **Coding agent:** run Codex (or equivalent) **inside Termux** and edit only this authoritative Termux working tree. Run Go tools and Termux-native tests locally. Use the Linux laptop via SSH as a remote *build/test worker*, not a second writing agent. Sync a **temporary non-authoritative source snapshot** from Termux to a clearly isolated Linux build directory for Flutter, Kotlin, Linux binaries, Android APK builds and tests. Do not run a second agent that edits the Linux snapshot. If both devices are connected, prefer LAN/hotspot SSH; use an already-authorized Tailscale path only when needed. Never expose credentials or root privileges to unrelated processes.
 
@@ -107,8 +107,8 @@ Manage registered folders, current owner/writable state, signed revision/epoch +
 - Probe candidate paths *after* pairing, run an authenticated handshake, record IP/interface, RTT, reachability, measured throughput and whether route is metered/internet/relay.
 - Prefer direct LAN. If changed bytes and file count justify it, offer hotspot or Wi-Fi Direct setup with an estimated time saved including switching overhead. Ask before modifying network state because online agents/SSH may disconnect.
 - Linux Wi-Fi Direct requires driver/supplicant capabilities; Android must establish P2P network first. Do not assume Wi-Fi 6 PHY or 100 MiB/s; benchmark and fall back cleanly.
-- By default deny relayed/public discovery/cellular bulk transfer. Prefer direct authenticated DeviceBridge LAN/hotspot/Wi-Fi Direct transport for local peers; for remote, use app-specific `tsnet` or an existing authorized Tailscale path. Verify whether the tailnet path is direct or relayed; allow a DERP or peer relay only after network/bandwidth policy permits it. There is no custom STUN/TURN server in MVP. Do not silently switch to a metered or relay route when local goes down.
-- Optional device-name resolution: display actual IPs; provide a `devicebridge resolve <name>` CLI and optional SSH `ProxyCommand` / isolated `Include` snippet. Do not write `/etc/hosts` by default.
+- By default deny relayed/public discovery/cellular bulk transfer. Prefer direct authenticated Covey LAN/hotspot/Wi-Fi Direct transport for local peers; for remote, use app-specific `tsnet` or an existing authorized Tailscale path. Verify whether the tailnet path is direct or relayed; allow a DERP or peer relay only after network/bandwidth policy permits it. There is no custom STUN/TURN server in MVP. Do not silently switch to a metered or relay route when local goes down.
+- Optional device-name resolution: display actual IPs; provide a `covey resolve <name>` CLI and optional SSH `ProxyCommand` / isolated `Include` snippet. Do not write `/etc/hosts` by default.
 
 ## 6. Independent remote filesystem module (highest priority)
 
@@ -190,7 +190,7 @@ Mandatory policy for Flutter/Dart caches, build/, `.dart_tool`, Android `.gradle
 
 **Critical design:** `tailscale.com/tsnet` is the preferred *app-only remote transport*, not the Android system VPN. It uses a userspace stack and creates its own tailnet node identity. Users explicitly authenticate their app to a tailnet; do not embed permanent auth keys or reuse another app's private Tailscale state. Persist state inside Covey private storage, protect secrets, and offer logout/revocation. `tsnet` is BSD-3-Clause; verify transitive dependency license notices.
 
-- Keep direct DeviceBridge LAN/hotspot/Wi-Fi Direct transport separate from tailnet transport. Tailscale can often create local direct paths itself, but do not rely on that for offline LAN, guaranteed best throughput, or proof that no relay is used. Direct local DeviceBridge transfer should still use mutual authentication and encryption.
+- Keep direct Covey LAN/hotspot/Wi-Fi Direct transport separate from tailnet transport. Tailscale can often create local direct paths itself, but do not rely on that for offline LAN, guaranteed best throughput, or proof that no relay is used. Direct local Covey transfer should still use mutual authentication and encryption.
 - Linux: initially connect to a Covey agent reachable through existing `tailscale0`/tailscaled when permitted. Do not replace or reconfigure an already working Linux Tailscale deployment. Avoid duplicate tsnet identities on Linux without a user-visible reason.
 - Android: perform a **dedicated proof-of-concept** before adopting tsnet production integration: compile/bridge Go for Android arm64, interactive login, persist node state, direct dial to laptop, report direct vs DERP status, reconnect after Wi-Fi/hotspot changes, close/suspend without draining battery, ensure no `VpnService` entitlement used. If tsnet-in-app is problematic, use an optionally installed separately managed userspace tailscaled/SOCKS5 provider and document limitations.
 - `tsnet` makes **Covey's own connections** reachable; it does not create a system-wide VPN or automatically give Termux/SSH/other apps route access. A future built-in SSH client can use the app's own network dialer. Devices must still be allowed by tailnet ACL/grants and Covey's own per-root permissions.
@@ -231,7 +231,7 @@ Official references: https://www.wireguard.com/embedding/ and https://www.wiregu
 ## 11. Repository skeleton
 
 ```
-devicebridge/
+covey/
   cmd/bridge-agent/             # Linux/Termux Go agent
   cmd/bridge-cli/               # debugging, discovery, SSH name resolution
   cmd/bridge-hub/               # optional later
@@ -275,7 +275,7 @@ Adjust directory names if they conflict with standard Flutter layout; optimize f
 1. **Start locally, no assumptions:** run read-only inventory (`pwd`, `whoami`, `go version`, `uname -a`, `command -v ...`, `git status` in candidate directory). Identify if an existing Covey repo or plan already exists; do not overwrite it. Inventory optional `syncthing` / `offdesk-tui` / `tailscale` presence without changing their setup.
 2. **Choose one authoritative repo** under Termux `$HOME` (not shared `/sdcard`). If a user-repo already exists, work there with preserved history. Set up `.gitignore` for build artifacts and private keys; create `AGENTS.md` with safe workspace rules. Use Git commits only if permitted by user/session policy; never force push.
 3. **Discover Linux build worker** using existing SSH configuration, one explicit alias/address or a user-approved lookup; try direct LAN/hotspot first. If not reachable, work locally and document blockers rather than changing Tailscale or using a cloud server without approval.
-4. **Stage disposable copies** into a unique isolated build folder on Linux, e.g. `$HOME/.cache/devicebridge-build/<commit-or-run-id>/` after permission. Do not synchronize the user's other projects. Use `rsync` with safe exclude rules, preserve source hashes and avoid overwriting a previous run. The **Linux copy is never an independently writable source of truth**; build-generated files may change there, but source edits are returned as a patch for explicit review before merging into Termux repo.
+4. **Stage disposable copies** into a unique isolated build folder on Linux, e.g. `$HOME/.cache/covey-build/<commit-or-run-id>/` after permission. Do not synchronize the user's other projects. Use `rsync` with safe exclude rules, preserve source hashes and avoid overwriting a previous run. The **Linux copy is never an independently writable source of truth**; build-generated files may change there, but source edits are returned as a patch for explicit review before merging into Termux repo.
 5. **Use laptop for Flutter/Android builds** and Linux integration tests. Return APKs, logs, screenshots, diagnostics and binaries to Termux under `artifacts/` or `docs/test-evidence/` (not committing large binaries). Do not assume root or passwordless sudo is required for routine builds.
 6. **Deploy APK and test deliberately.** First verify Termux agent peer-to-peer via Go CLI; then Android GUI via safe install steps. Ask before package installs/upgrades, `adb` pairing changes, root/Shizuku changes, Wi-Fi changes, Syncthing settings, firewall changes, or persistent service setup.
 7. **Maintain one concise status log** `docs/IMPLEMENTATION_STATUS.md` with tests, command results, genuine measured routes, known limitations, current milestone and next action. If Linux goes offline, continue safe Termux/Go progress and don't fake Android UI build completion.

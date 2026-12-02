@@ -1029,13 +1029,6 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(ok) }
                     }
                 }
-                "appBackupImportLegacy" -> appBackup.importLegacy(call.argument<Boolean>("termux") == true, result)
-                "legacyAppPresent" -> worker.execute {
-                    val present = runCatching {
-                        packageManager.getPackageInfo(AppBackup.LEGACY_PACKAGE, 0); true
-                    }.getOrDefault(false)
-                    runOnUiThread { result.success(present) }
-                }
                 "appBackupRestore" -> appBackup.restore(
                     call.argument<String>("passphrase"), call.argument<Boolean>("allow_other_device") == true,
                     call.argument<Boolean>("reuse") == true, result,
