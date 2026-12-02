@@ -123,7 +123,9 @@ every relay.
 - Separate WebSocket connections per stream avoid head-of-line blocking between a file transfer
   and terminal keystrokes.
 - `TCP_NODELAY` on every hop (Go and Caddy default; set explicitly in the relay).
-- Fast keepalive and dead-path detection (15 s ping, 45 s timeout) and immediate redial on
+- Keepalive: active streams ping every 10 s (5 s timeout, dead path dropped within ~15 s);
+  idle control and parked connections every 25 s to spare the phone radio; the relay pings
+  every 15 s and closes a side silent for 45 s. Immediate redial on
   failure.
 
 ## Deployment

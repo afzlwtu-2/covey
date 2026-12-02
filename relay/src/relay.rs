@@ -20,8 +20,21 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 pub type Ws = WebSocketStream<TcpStream>;
 
-pub const PING_EVERY: Duration = Duration::from_secs(15);
-pub const IDLE_LIMIT: Duration = Duration::from_secs(45);
+/// Ping interval (default 15 s; `COVEY_RELAY_PING_MS` for tests). A connection silent for
+/// three intervals is closed.
+pub fn ping_every() -> Duration {
+    static PING: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *PING.get_or_init(|| {
+        let ms = std::env::var("COVEY_RELAY_PING_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok());
+        Duration::from_millis(ms.filter(|m| (100..=60_000).contains(m)).unwrap_or(15_000))
+    })
+}
+
+pub fn idle_limit() -> Duration {
+    ping_every() * 3
+}
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 const ACCEPT_WAIT: Duration = Duration::from_secs(8);
 const PARK_HANDOVER: Duration = Duration::from_secs(2);
@@ -58,6 +71,7 @@ struct Pending {
 #[derive(Default)]
 struct Inner {
     policies: HashMap<String, Arc<Policy>>,
+    owner_keys: HashMap<String, [u8; 32]>,
     devices: HashMap<(String, String), Device>,
     pending: HashMap<String, Pending>,
     nonces: HashMap<String, i64>,
@@ -131,12 +145,13 @@ impl Relay {
                         .ok()?;
                     let mut key = [0u8; 32];
                     hex::decode_to_slice(&s.key, &mut key).ok()?;
-                    proto::verify_policy(&doc, &s.sig, &key, fleet).ok()
+                    Some((proto::verify_policy(&doc, &s.sig, &key, fleet).ok()?, key))
                 });
             match parsed {
-                Some(p) => {
+                Some((p, key)) => {
                     tracing::info!(fleet = &fleet[..12], epoch = p.epoch, "loaded policy");
                     inner.policies.insert(fleet.clone(), Arc::new(p));
+                    inner.owner_keys.insert(fleet.clone(), key);
                 }
                 None => tracing::warn!(path = %path.display(), "ignoring invalid saved policy"),
             }
@@ -332,6 +347,7 @@ impl Relay {
                 }
             }
             inner.policies.insert(fleet.into(), Arc::new(p));
+            inner.owner_keys.insert(fleet.into(), *key);
         }
         if let Some(path) = self.policy_path(fleet) {
             let saved = SavedPolicy {
@@ -346,6 +362,14 @@ impl Relay {
             }
         }
         Ok(epoch)
+    }
+
+    fn grant_ok(&self, fleet: &str, h: &Hello, now: i64) -> bool {
+        if h.grant.is_empty() {
+            return false;
+        }
+        let key = self.inner.lock().unwrap().owner_keys.get(fleet).copied();
+        key.is_some_and(|k| proto::verify_grant(&h.grant, &h.grant_sig, &k, fleet, now))
     }
 
     fn take_pending(&self, stream: &str, fleet: &str, id: &str) -> Option<Pending> {
@@ -432,6 +456,16 @@ pub async fn handle(relay: Arc<Relay>, tcp: TcpStream, peer: SocketAddr) {
         Ok(Some(Ok(Message::Text(t)))) if t.len() <= proto::MAX_HELLO => t,
         _ => return,
     };
+    if first.as_str() == r#"{"t":"info"}"# {
+        // Public description so a device can add this relay from a host name or IP.
+        let mut fleets: Vec<_> = relay.fleets.iter().cloned().collect();
+        fleets.sort();
+        let info = json!({"t": "info", "v": 1, "name": relay.name, "fleets": fleets,
+            "version": env!("CARGO_PKG_VERSION")});
+        let _ = send_json(&mut ws, info).await;
+        let _ = timeout(Duration::from_secs(2), ws.close(None)).await;
+        return;
+    }
     let Ok(hello) = serde_json::from_str::<Hello>(first.as_str()) else {
         relay.fail(ip);
         return reject(ws, "bad_request").await;
@@ -452,17 +486,24 @@ pub async fn handle(relay: Arc<Relay>, tcp: TcpStream, peer: SocketAddr) {
     let fleet = hello.fleet.clone();
     let id = verified.id.clone();
     let policy = relay.policy(&fleet);
+    let mut guest = false;
     if !policy.member(&id) {
-        relay.fail(ip);
-        tracing::info!(%ip, device = &id[..12], "device not in policy");
-        return reject(ws, "auth").await;
+        // An invited, not yet approved device may dial only the owner with a valid pass.
+        if verified.role == Role::Dial && hello.to == fleet && relay.grant_ok(&fleet, &hello, now) {
+            guest = true;
+            tracing::info!(%ip, device = &id[..12], "invited device dialing owner");
+        } else {
+            relay.fail(ip);
+            tracing::info!(%ip, device = &id[..12], "device not in policy");
+            return reject(ws, "not_approved").await;
+        }
     }
     tracing::debug!(%ip, device = &id[..12], role = ?verified.role, "authenticated");
     match verified.role {
         Role::Control => run_control(relay, ws, fleet, id, verified.key, true).await,
         Role::Query => run_control(relay, ws, fleet, id, verified.key, false).await,
         Role::Park => run_park(relay, ws, fleet, id).await,
-        Role::Dial => run_dial(relay, ws, fleet, id, hello.to).await,
+        Role::Dial => run_dial(relay, ws, fleet, id, hello.to, guest).await,
         Role::Accept => run_accept(relay, ws, fleet, id, hello.stream).await,
     }
 }
@@ -488,7 +529,7 @@ async fn run_control(
     )
     .await
     {
-        let mut ping = interval(PING_EVERY);
+        let mut ping = interval(ping_every());
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last = Instant::now();
         loop {
@@ -498,7 +539,7 @@ async fn run_control(
                     None => break,
                 },
                 _ = ping.tick() => {
-                    if last.elapsed() > IDLE_LIMIT || ws.send(Message::Ping(Default::default())).await.is_err() {
+                    if last.elapsed() > idle_limit() || ws.send(Message::Ping(Default::default())).await.is_err() {
                         break;
                     }
                 }
@@ -566,7 +607,7 @@ async fn run_park(relay: Arc<Relay>, mut ws: Ws, fleet: String, id: String) {
         return reject(ws, "busy").await;
     };
     if send_json(&mut ws, json!({"t": "parked"})).await {
-        let mut ping = interval(PING_EVERY);
+        let mut ping = interval(ping_every());
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -580,7 +621,7 @@ async fn run_park(relay: Arc<Relay>, mut ws: Ws, fleet: String, id: String) {
                     break;
                 }
                 _ = ping.tick() => {
-                    let idle = seen.lock().unwrap().elapsed() > IDLE_LIMIT;
+                    let idle = seen.lock().unwrap().elapsed() > idle_limit();
                     if idle || ws.send(Message::Ping(Default::default())).await.is_err() { break }
                 }
                 msg = ws.next() => match msg {
@@ -593,10 +634,22 @@ async fn run_park(relay: Arc<Relay>, mut ws: Ws, fleet: String, id: String) {
     relay.remove_parked(&fleet, &id, conn);
 }
 
-async fn run_dial(relay: Arc<Relay>, mut ws: Ws, fleet: String, id: String, to: String) {
+async fn run_dial(
+    relay: Arc<Relay>,
+    mut ws: Ws,
+    fleet: String,
+    id: String,
+    to: String,
+    guest: bool,
+) {
     let policy = relay.policy(&fleet);
     // Same answer for unknown, hidden, offline and denied targets.
-    if !policy.can_dial(&id, &to) {
+    let allowed = if guest {
+        policy.rights(&to).is_some_and(|r| r.listen)
+    } else {
+        policy.can_dial(&id, &to)
+    };
+    if !allowed {
         return reject(ws, "unreachable").await;
     }
     let Some(guard) = relay.stream_guard(&fleet, [&id, &to]) else {
@@ -693,7 +746,7 @@ async fn pipe(
     mut rx: futures_util::stream::SplitStream<Ws>,
     mut tx: futures_util::stream::SplitSink<Ws, Message>,
 ) {
-    let mut ping = interval(PING_EVERY);
+    let mut ping = interval(ping_every());
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last = Instant::now();
     loop {
@@ -707,7 +760,7 @@ async fn pipe(
                 Some(Ok(_)) => last = Instant::now(),
             },
             _ = ping.tick() => {
-                if last.elapsed() > IDLE_LIMIT || tx.send(Message::Ping(Default::default())).await.is_err() {
+                if last.elapsed() > idle_limit() || tx.send(Message::Ping(Default::default())).await.is_err() {
                     break;
                 }
             }

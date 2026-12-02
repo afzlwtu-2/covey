@@ -289,6 +289,8 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "pairing_denied")
 		return
 	}
+	// A relay-enabled invitation carries a relay class that applies once paired.
+	_ = s.Store.ClaimRelayInvite(r.Context(), req.Token, id)
 	send(w, 202, protocol.PairStatus{ID: id, Status: "pending", Name: s.Identity.Name})
 }
 func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {

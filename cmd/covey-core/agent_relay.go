@@ -16,20 +16,58 @@ import (
 
 const relayStatusFile = "relay-status.json"
 
+// relaySettingsPoll is how often the agent re-reads relay settings.
+const relaySettingsPoll = 10 * time.Second
+
 // runRelayListener serves the agent API on covey-relay streams while relay settings are
 // enabled. Settings are re-read every few seconds, so enabling, disabling or changing
 // relays needs no agent restart.
 func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, newSrv func() *server.Server) {
+	runRelayListenerEvery(ctx, stateDir, s, id, newSrv, relaySettingsPoll)
+}
+
+func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, newSrv func() *server.Server, poll time.Duration) {
 	var (
 		current string
 		stop    context.CancelFunc
 		ln      *relay.Listener
+		pushed  = "\x00" // digest of the last pushed owner policy; forces one push at start
+		pushErr string
 	)
+	// syncPolicy (owner only) pushes the signed policy when approvals, pairings or
+	// revocations change, or when a relay reconnects holding an older policy.
+	syncPolicy := func(cfg storage.RelaySettings) {
+		if ln == nil || cfg.Fleet != id.ID {
+			return
+		}
+		_, digest := desiredRelayPeers(cfg, s)
+		stale := false
+		for _, e := range ln.PolicyEpochs() {
+			stale = stale || e < cfg.Epoch
+		}
+		if digest == pushed && !stale {
+			return
+		}
+		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if res, err := pushRelayPolicy(pctx, s, id); err != nil {
+			pushErr = fmt.Sprintf("%v %v", err, res)
+			return
+		}
+		pushErr = ""
+		pushed = digest
+		if latest, err := s.RelaySettings(ctx); err == nil {
+			ln.MarkPolicy(latest.Epoch)
+		}
+	}
 	statusPath := filepath.Join(stateDir, relayStatusFile)
 	writeStatus := func() {
 		st := map[string]any{"listening": ln != nil, "checked_utc": time.Now().UTC().Format(time.RFC3339)}
 		if ln != nil {
 			st["relays"] = ln.Status()
+		}
+		if pushErr != "" {
+			st["policy_error"] = pushErr
 		}
 		b, _ := json.Marshal(st)
 		tmp := statusPath + ".tmp"
@@ -39,7 +77,8 @@ func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id
 	}
 	check := func() {
 		key := ""
-		if cfg, err := s.RelaySettings(ctx); err == nil && cfg.Enabled {
+		cfg, cfgErr := s.RelaySettings(ctx)
+		if err := cfgErr; err == nil && cfg.Enabled {
 			if policy, perr := s.NetworkPolicy(ctx, nil); perr == nil && networkAllowsTransport(policy, relay.ID) {
 				b, _ := json.Marshal([]any{cfg.Fleet, cfg.Relays})
 				key = string(b)
@@ -63,10 +102,13 @@ func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id
 				}
 			}
 		}
+		if cfgErr == nil {
+			syncPolicy(cfg)
+		}
 		writeStatus()
 	}
 	check()
-	t := time.NewTicker(10 * time.Second)
+	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
 		select {

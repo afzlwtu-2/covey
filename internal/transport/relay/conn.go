@@ -30,6 +30,7 @@ type wsConn struct {
 	wmu sync.Mutex
 	wd  deadline
 
+	done      chan struct{}
 	closeOnce sync.Once
 }
 
@@ -37,12 +38,12 @@ type wsConn struct {
 // that keystrokes are not queued behind a large frame on a slow link.
 const maxWrite = 64 << 10
 
-func newWSConn(ws *websocket.Conn, relayName string) *wsConn {
+func newWSConn(ws *websocket.Conn, relayName string, every, wait time.Duration) *wsConn {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &wsConn{ws: ws, ctx: ctx, cancel: cancel, relay: relayName, chunks: make(chan []byte, 32),
-		rd: makeDeadline(), wd: makeDeadline()}
+		rd: makeDeadline(), wd: makeDeadline(), done: make(chan struct{})}
 	go c.pump()
-	go keepalive(ctx, ws, c)
+	go keepalive(ctx, ws, c, every, wait)
 	return c
 }
 
@@ -84,6 +85,8 @@ func (c *wsConn) Read(p []byte) (int, error) {
 	defer c.rmu.Unlock()
 	if len(c.pending) == 0 {
 		select {
+		case <-c.done:
+			return 0, net.ErrClosed
 		case <-c.rd.wait():
 			return 0, os.ErrDeadlineExceeded
 		default:
@@ -96,6 +99,8 @@ func (c *wsConn) Read(p []byte) (int, error) {
 			c.pending = b
 		case <-c.rd.wait():
 			return 0, os.ErrDeadlineExceeded
+		case <-c.done:
+			return 0, net.ErrClosed
 		}
 	}
 	n := copy(p, c.pending)
@@ -132,12 +137,23 @@ func (c *wsConn) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Close returns at once. The WebSocket close handshake runs in the background because on a
+// dead path it would wait seconds for a reply that never comes.
 func (c *wsConn) Close() error {
 	c.closeOnce.Do(func() {
-		_ = c.ws.Close(websocket.StatusNormalClosure, "")
-		c.cancel()
+		close(c.done)
+		go func() {
+			_ = c.ws.Close(websocket.StatusNormalClosure, "")
+			c.cancel()
+		}()
 	})
 	return nil
+}
+
+// abort drops the connection immediately, for a path that stopped answering pings.
+func (c *wsConn) abort() {
+	_ = c.ws.CloseNow()
+	_ = c.Close()
 }
 
 // RelayName reports which relay carries the stream.

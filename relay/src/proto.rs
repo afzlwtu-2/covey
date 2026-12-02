@@ -52,6 +52,59 @@ pub struct Hello {
     #[serde(default)]
     pub stream: String,
     pub sig: String,
+    /// Optional owner-signed join pass (base64 JSON) for a device the owner invited but has
+    /// not approved yet: it may dial only the owner, until the pass expires.
+    #[serde(default)]
+    pub grant: String,
+    #[serde(default)]
+    pub grant_sig: String,
+}
+
+#[derive(Deserialize)]
+struct Grant {
+    v: u32,
+    kind: String,
+    fleet: String,
+    expires: i64,
+}
+
+pub const MAX_GRANT_MS: i64 = 24 * 3600 * 1000;
+
+/// Checks an owner-signed join pass: `{"v":1,"kind":"join","fleet":F,"expires":UNIX_MS}`.
+pub fn verify_grant(
+    doc_b64: &str,
+    sig_hex: &str,
+    owner_key: &[u8; 32],
+    fleet: &str,
+    now_ms: i64,
+) -> bool {
+    use base64::Engine;
+    let Ok(doc) = base64::engine::general_purpose::STANDARD.decode(doc_b64) else {
+        return false;
+    };
+    let (Some(sig), Ok(vk)) = (
+        hex_array::<64>(sig_hex),
+        VerifyingKey::from_bytes(owner_key),
+    ) else {
+        return false;
+    };
+    if doc.len() > 1024
+        || vk
+            .verify_strict(&doc, &Signature::from_bytes(&sig))
+            .is_err()
+    {
+        return false;
+    }
+    match serde_json::from_slice::<Grant>(&doc) {
+        Ok(g) => {
+            g.v == 1
+                && g.kind == "join"
+                && g.fleet == fleet
+                && g.expires > now_ms
+                && g.expires - now_ms <= MAX_GRANT_MS
+        }
+        Err(_) => false,
+    }
 }
 
 pub fn signed_bytes(h: &Hello) -> String {
@@ -232,6 +285,8 @@ mod tests {
             to: to.into(),
             stream: String::new(),
             sig: String::new(),
+            grant: String::new(),
+            grant_sig: String::new(),
         };
         h.sig = hex::encode(k.sign(signed_bytes(&h).as_bytes()).to_bytes());
         h
@@ -299,6 +354,28 @@ mod tests {
         assert!(
             !p.member(&stranger) && !p.can_dial(&stranger, &owner) && !p.can_see(&owner, &stranger)
         );
+    }
+
+    #[test]
+    fn join_grant_is_owner_signed_scoped_and_short_lived() {
+        use base64::Engine;
+        let owner = key(9);
+        let fleet = device_id(owner.verifying_key().as_bytes());
+        let pk = *owner.verifying_key().as_bytes();
+        let mk = |k: &SigningKey, fleet: &str, expires: i64| {
+            let doc = format!(r#"{{"v":1,"kind":"join","fleet":"{fleet}","expires":{expires}}}"#);
+            let sig = hex::encode(k.sign(doc.as_bytes()).to_bytes());
+            (base64::engine::general_purpose::STANDARD.encode(doc), sig)
+        };
+        let (d, s) = mk(&owner, &fleet, 2_000);
+        assert!(verify_grant(&d, &s, &pk, &fleet, 1_000));
+        assert!(!verify_grant(&d, &s, &pk, &fleet, 2_000), "expired");
+        let (d, s) = mk(&key(8), &fleet, 2_000);
+        assert!(!verify_grant(&d, &s, &pk, &fleet, 1_000), "not the owner");
+        let (d, s) = mk(&owner, &"0".repeat(64), 2_000);
+        assert!(!verify_grant(&d, &s, &pk, &fleet, 1_000), "other fleet");
+        let (d, s) = mk(&owner, &fleet, 1_000 + MAX_GRANT_MS + 1);
+        assert!(!verify_grant(&d, &s, &pk, &fleet, 1_000), "too long");
     }
 
     #[test]

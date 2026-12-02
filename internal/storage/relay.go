@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const relayPreference = "relay-v1"
@@ -42,6 +43,17 @@ type RelaySettings struct {
 	Relays  []RelayEndpoint   `json:"relays"`
 	Peers   map[string]string `json:"peers,omitempty"`
 	Epoch   int64             `json:"epoch,omitempty"`
+	// InviteClass (owner) is the relay class given to devices that pair with an invitation
+	// created while relays are set up: "limited" (default), "trusted" or "off".
+	InviteClass string `json:"invite_class,omitempty"`
+	// Invites (owner) maps an invitation token hash to the class its device receives once
+	// it pairs; entries expire with the invitation.
+	Invites map[string]RelayInvite `json:"invites,omitempty"`
+}
+
+type RelayInvite struct {
+	Class   string `json:"class"`
+	Expires int64  `json:"expires"`
 }
 
 var relayName = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
@@ -92,7 +104,47 @@ func validateRelaySettings(in RelaySettings) (RelaySettings, error) {
 		}
 	}
 	in.Peers = peers
+	switch in.InviteClass {
+	case "", "limited", "trusted", "off":
+	default:
+		return in, fmt.Errorf("invalid invite class %q", in.InviteClass)
+	}
+	invites := map[string]RelayInvite{}
+	now := time.Now().Unix()
+	for h, inv := range in.Invites {
+		if inv.Expires > now && (inv.Class == "limited" || inv.Class == "trusted") && len(h) == 64 {
+			invites[h] = inv
+		}
+	}
+	in.Invites = invites
 	return in, nil
+}
+
+// EffectiveInviteClass is the class new invitations grant ("limited" unless changed).
+func (r RelaySettings) EffectiveInviteClass() string {
+	if r.InviteClass == "" {
+		return "limited"
+	}
+	return r.InviteClass
+}
+
+// ClaimRelayInvite records the relay class for a device that just requested pairing with
+// a relay-enabled invitation. The class applies only once the owner approves the pairing.
+func (s *Store) ClaimRelayInvite(ctx context.Context, token, peer string) error {
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil {
+		return err
+	}
+	inv, ok := cfg.Invites[Hash(token)]
+	if !ok || inv.Expires <= time.Now().Unix() {
+		return nil
+	}
+	delete(cfg.Invites, Hash(token))
+	if _, exists := cfg.Peers[peer]; !exists {
+		cfg.Peers[peer] = inv.Class
+	}
+	_, err = s.SaveRelaySettings(ctx, cfg)
+	return err
 }
 
 func (s *Store) RelaySettings(ctx context.Context) (RelaySettings, error) {

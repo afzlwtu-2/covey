@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,4 +160,106 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 	if via != relay.EndpointHost {
 		t.Fatalf("relay-preferred dial used %q", via)
 	}
+}
+
+func openTestDevice(t *testing.T, name string) (*storage.Store, *auth.Identity, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	s, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	id, err := auth.Load(s, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, id, dir
+}
+
+func waitFor(t *testing.T, what string, timeout time.Duration, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// A brand-new device pairs through the owner's relay with an invitation, waits for the
+// owner's approval, and becomes reachable through the relay without any manual relay step.
+func TestPairAndEnrollThroughRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	os_, owner, ownerDir := openTestDevice(t, "owner")
+	ps, fresh, freshDir := openTestDevice(t, "fresh")
+	ep := startTestRelay(t, owner.ID)
+	if _, err := os_.SaveRelaySettings(ctx, storage.RelaySettings{Enabled: true, Fleet: owner.ID, Relays: []storage.RelayEndpoint{ep}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := func(s *storage.Store, id *auth.Identity, dir string) func() *server.Server {
+		return func() *server.Server {
+			v := server.New(s, id, &filesproviders.Registry{})
+			v.StateDir = dir
+			return v
+		}
+	}
+	go runRelayListenerEvery(ctx, ownerDir, os_, owner, srv(os_, owner, ownerDir), 200*time.Millisecond)
+
+	inv, err := owner.Invite(os_)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := addInvitationRelay(ctx, os_, owner, &inv, ""); err != nil || inv.Relay == nil {
+		t.Fatalf("invitation without relay: %v", err)
+	}
+	var status protocol.PairStatus
+	waitFor(t, "pairing request through the relay", 10*time.Second, func() bool {
+		status, err = pairViaRelay(ctx, ps, fresh, inv)
+		return err == nil
+	})
+	if status.Status != "pending" {
+		t.Fatalf("pair status %+v", status)
+	}
+	if cfg, _ := ps.RelaySettings(ctx); !cfg.Enabled || cfg.Fleet != owner.ID {
+		t.Fatalf("fresh device did not join the relays: %+v", cfg)
+	}
+	if cfg, _ := os_.RelaySettings(ctx); cfg.Peers[fresh.ID] != "limited" {
+		t.Fatalf("invitation class not recorded: %+v", cfg.Peers)
+	}
+
+	go runRelayListenerEvery(ctx, freshDir, ps, fresh, srv(ps, fresh, freshDir), 200*time.Millisecond)
+	agentStatus := func(dir string) string {
+		raw, _ := os.ReadFile(filepath.Join(dir, relayStatusFile))
+		return string(raw)
+	}
+	waitFor(t, "fresh agent waiting for approval", 10*time.Second, func() bool {
+		return strings.Contains(agentStatus(freshDir), relay.StatusNotApproved)
+	})
+
+	if err := os_.Approve(fresh.ID, nil, time.Hour, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	// No manual push: the owner agent notices the new pairing and updates the relays.
+	waitFor(t, "fresh agent connected after approval", 40*time.Second, func() bool {
+		return strings.Contains(agentStatus(freshDir), `"test":"connected"`)
+	})
+
+	rp, ok := relayProvider(ps, fresh)
+	if !ok {
+		t.Fatal("fresh relay provider")
+	}
+	fc := client.New(fresh, ps, rp, transport.Candidate{DeviceID: owner.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
+	if err := fc.FinishPair(ctx); err != nil {
+		t.Fatalf("finish pairing through the relay: %v", err)
+	}
+	fc.Close()
+	op, _ := relayProvider(os_, owner)
+	oc := client.New(owner, os_, op, transport.Candidate{DeviceID: fresh.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
+	defer oc.Close()
+	var device protocol.Device
+	waitFor(t, "owner reaching the new device", 10*time.Second, func() bool {
+		return oc.JSON(ctx, "/v1/device", nil, &device) == nil && device.ID == fresh.ID
+	})
 }

@@ -514,9 +514,23 @@ func run() error {
 	}
 	defer s.Close()
 	name := ""
+	var initRelays []string
+	homeOnly := false
 	if a[0] == "init" {
-		if len(a) != 2 && (len(a) != 3 || a[2] != "--home-only") {
-			return errors.New("init NAME [--home-only]")
+		usage := errors.New("init NAME [--home-only] [--relay HOST ...]")
+		if len(a) < 2 {
+			return usage
+		}
+		for i := 2; i < len(a); i++ {
+			switch {
+			case a[i] == "--home-only":
+				homeOnly = true
+			case a[i] == "--relay" && i+1 < len(a):
+				initRelays = append(initRelays, a[i+1])
+				i++
+			default:
+				return usage
+			}
 		}
 		name = a[1]
 	}
@@ -730,7 +744,17 @@ func run() error {
 		}
 		return output(map[string]string{"theme": selected})
 	case "init":
-		if len(a) == 3 {
+		if len(initRelays) > 0 {
+			// Install-time relays: the agent connects to them as soon as it starts.
+			rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer rcancel()
+			for _, host := range initRelays {
+				if _, _, err := addRelayHost(rctx, s, id, host, ""); err != nil {
+					return fmt.Errorf("identity created, but relay %s: %w", host, err)
+				}
+			}
+		}
+		if homeOnly {
 			home, err := os.UserHomeDir()
 			if err != nil {
 				return err
@@ -787,8 +811,17 @@ func run() error {
 		}
 		return output(map[string]string{"status": "export_registered", "root": a[1]})
 	case "invite":
-		if len(a) > 2 || (len(a) == 2 && a[1] != "--code") {
-			return errors.New("invite [--code]")
+		compact, relayClass := false, ""
+		for i := 1; i < len(a); i++ {
+			switch {
+			case a[i] == "--code":
+				compact = true
+			case a[i] == "--relay-class" && i+1 < len(a):
+				relayClass = a[i+1]
+				i++
+			default:
+				return errors.New("invite [--code] [--relay-class limited|trusted|off]")
+			}
 		}
 		inv, e := id.Invite(s)
 		if e != nil {
@@ -798,12 +831,16 @@ func run() error {
 		if runtime.GOOS == "android" {
 			inv.TailnetEndpoint = invitationTailnetEndpoint(*state)
 		}
-		if len(a) == 2 {
+		if compact {
 			code, err := protocol.InvitationCode(inv)
 			if err != nil {
 				return err
 			}
+			// Short codes have no room for relays; use the JSON invitation to pair over a relay.
 			return output(map[string]any{"code": code, "id": inv.ID, "expires": inv.Expires})
+		}
+		if err := addInvitationRelay(context.Background(), s, id, &inv, relayClass); err != nil {
+			return err
 		}
 		return output(inv)
 	case "rename-peer":
@@ -1182,6 +1219,17 @@ func run() error {
 		if re != nil {
 			return re
 		}
+		ownerRelay, _ := s.RelaySettings(context.Background())
+		if ownerRelay.Enabled && ownerRelay.Fleet == id.ID && len(ownerRelay.Relays) > 0 {
+			req.RelayJoin = []string{"relay", "join", "--fleet", id.ID}
+			for _, r := range ownerRelay.Relays {
+				target := r.URL
+				if r.Fallback != "" {
+					target += "," + r.Fallback
+				}
+				req.RelayJoin = append(req.RelayJoin, "--relay", r.Name+"="+target)
+			}
+		}
 		setupCtx, cancelSetup := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancelSetup()
 		res, be := bootstrap.Bootstrap(setupCtx, s, id, req)
@@ -1194,6 +1242,21 @@ func run() error {
 		if res.PairedPeerID != "" {
 			if err := recordBootstrapSSHAccount(context.Background(), s, req, res, upgrade); err != nil {
 				res.AssociationError = err.Error()
+			}
+			if res.RelayJoined {
+				// The owner set this machine up over SSH, so it gets trusted relay access.
+				if cfg, err := s.RelaySettings(context.Background()); err == nil {
+					if _, ok := cfg.Peers[res.PairedPeerID]; !ok {
+						cfg.Peers[res.PairedPeerID] = "trusted"
+						if _, err = s.SaveRelaySettings(context.Background(), cfg); err == nil {
+							pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
+							if _, perr := pushRelayPolicy(pctx, s, id); perr != nil {
+								res.RelayError = "policy push: " + perr.Error()
+							}
+							pcancel()
+						}
+					}
+				}
 			}
 		}
 		return output(res)
@@ -1672,7 +1735,7 @@ func run() error {
 		if err = reg.Register(c.overlay); err != nil {
 			return err
 		}
-	} else if *transportID == "relay" {
+	} else if *transportID == "relay" && a[0] != "pair" {
 		if !overlayAllowed {
 			return errors.New("allow internet and relay transfers for this device before sending file data over covey-relay")
 		}
@@ -1727,6 +1790,14 @@ func run() error {
 			c.endpoint = inv.TailnetEndpoint
 		}
 		var status protocol.PairStatus
+		if *transportID == "relay" {
+			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
+			defer pcancel()
+			if status, err = pairViaRelay(pctx, s, id, inv); err != nil {
+				return err
+			}
+			return output(map[string]any{"id": status.ID, "status": status.Status, "name": status.Name, "route": "relay"})
+		}
 		err = c.withPairingRoute(inv.ID, inv.LANEndpoint, func(ctx context.Context, cl *client.Client, v transport.Candidate) error {
 			var e error
 			status, e = cl.RequestPair(ctx, inv, id.Name)
@@ -1735,8 +1806,21 @@ func run() error {
 			}
 			return s.RecordPairingEndpoint(inv.ID, *transportID, v.Endpoint)
 		})
+		if err != nil && inv.Relay != nil {
+			// No direct route to the inviter: try its relays with the invitation's join pass.
+			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
+			defer pcancel()
+			rs, rerr := pairViaRelay(pctx, s, id, inv)
+			if rerr != nil {
+				return fmt.Errorf("%w; relay: %v", err, rerr)
+			}
+			return output(map[string]any{"id": rs.ID, "status": rs.Status, "name": rs.Name, "route": "relay"})
+		}
 		if err != nil {
 			return err
+		}
+		if inv.Relay != nil {
+			_ = joinRelays(ctx, s, inv.Relay)
 		}
 		return output(status)
 	}

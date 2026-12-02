@@ -76,6 +76,9 @@ type Request struct {
 	LocalIface           string         `json:"local_iface,omitempty"`
 	LocalCIDR            string         `json:"local_cidr,omitempty"`
 	Tailnet              TailnetOptions `json:"-"`
+	// RelayJoin are the owner's `relay join` arguments; after pairing the target joins the
+	// owner's relays so its agent is reachable through them as soon as it runs.
+	RelayJoin []string `json:"-"`
 }
 
 type HostProbe struct {
@@ -88,6 +91,8 @@ type HostProbe struct {
 }
 
 type Result struct {
+	RelayJoined      bool     `json:"relay_joined,omitempty"`
+	RelayError       string   `json:"relay_error,omitempty"`
 	Host             string   `json:"host"`
 	HostKeySHA256    string   `json:"host_key_sha256"`
 	RemoteHostname   string   `json:"remote_hostname"`
@@ -1467,6 +1472,18 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 				FallbackTransports: fallbacks,
 			})
 		}
+		if len(req.RelayJoin) > 0 {
+			args := make([]string, len(req.RelayJoin))
+			for i, a := range req.RelayJoin {
+				args[i] = shellQuote(a)
+			}
+			if out, details, err := runUser(remoteCommand+strings.Join(args, " "), ""); err != nil {
+				res.RelayError = strings.TrimSpace(firstNonEmpty(details, out, err.Error()))
+			} else {
+				res.RelayJoined = true
+				res.Steps = append(res.Steps, "Joined the owner's covey-relay servers")
+			}
+		}
 		res.PairedPeerID = remote.ID
 		res.PairedRoute = t.route
 		res.PairedEndpoint = t.endpoint
@@ -1495,4 +1512,13 @@ func requestPairWithRetry(ctx context.Context, pc *client.Client, inv protocol.I
 		}
 	}
 	return err
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

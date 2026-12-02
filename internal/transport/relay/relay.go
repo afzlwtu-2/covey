@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -28,17 +29,24 @@ import (
 )
 
 const (
-	ID          = "relay"
-	Path        = "/.covey-relay/v1/ws"
-	pingEvery   = 15 * time.Second
-	pingTimeout = 10 * time.Second
-	maxMessage  = 1 << 20
+	ID         = "relay"
+	Path       = "/.covey-relay/v1/ws"
+	maxMessage = 1 << 20
 	// parkedPerRelay idle authenticated connections let a dial start without a handshake.
 	parkedPerRelay = 2
 )
 
 // EndpointHost is the synthetic HTTP host used for agent requests carried by a relay stream.
 const EndpointHost = "relay.covey:443"
+
+// Default keepalive timing. Active streams ping often so a dead mobile path is dropped
+// within about 15 s; idle control and parked connections ping only as often as carrier
+// NAT tables need, so a phone's radio is not kept awake.
+const (
+	defaultPingEvery     = 10 * time.Second
+	defaultPingTimeout   = 5 * time.Second
+	defaultIdlePingEvery = 25 * time.Second
+)
 
 var (
 	ErrUnreachable = errors.New("relay: device unreachable")
@@ -93,6 +101,17 @@ type hello struct {
 	To     string `json:"to,omitempty"`
 	Stream string `json:"stream,omitempty"`
 	Sig    string `json:"sig"`
+	// Grant and GrantSig: an owner-signed join pass that lets an invited, not yet
+	// approved device dial only the owner.
+	Grant    string `json:"grant,omitempty"`
+	GrantSig string `json:"grant_sig,omitempty"`
+}
+
+// SignGrant creates the owner's join pass for invited devices (valid until expires,
+// at most 24 hours).
+func SignGrant(owner *Signer, expires time.Time) (doc, sig string) {
+	b, _ := json.Marshal(map[string]any{"v": 1, "kind": "join", "fleet": owner.ID, "expires": expires.UnixMilli()})
+	return base64.StdEncoding.EncodeToString(b), owner.Sign(b)
 }
 
 func (s *Signer) hello(role, relayName, fleet, to, stream string) hello {
@@ -106,13 +125,17 @@ func (s *Signer) hello(role, relayName, fleet, to, stream string) hello {
 }
 
 type serverMsg struct {
-	T      string          `json:"t"`
-	Code   string          `json:"code,omitempty"`
-	Stream string          `json:"stream,omitempty"`
-	From   string          `json:"from,omitempty"`
-	Via    string          `json:"via,omitempty"`
-	Epoch  int64           `json:"epoch,omitempty"`
-	Peers  json.RawMessage `json:"peers,omitempty"`
+	T           string          `json:"t"`
+	Name        string          `json:"name,omitempty"`
+	Fleets      []string        `json:"fleets,omitempty"`
+	Ver         string          `json:"version,omitempty"`
+	PolicyEpoch int64           `json:"policy_epoch,omitempty"`
+	Code        string          `json:"code,omitempty"`
+	Stream      string          `json:"stream,omitempty"`
+	From        string          `json:"from,omitempty"`
+	Via         string          `json:"via,omitempty"`
+	Epoch       int64           `json:"epoch,omitempty"`
+	Peers       json.RawMessage `json:"peers,omitempty"`
 }
 
 // ServerError is a relay refusal such as "unreachable" or "auth".
@@ -131,8 +154,24 @@ type Client struct {
 	// 0 means the default and a negative value disables parking.
 	Parked int
 
+	// Grant and GrantSig are an invitation's join pass, used only when dialing the fleet owner.
+	Grant, GrantSig string
+	// Keepalive overrides (zero means the default), mainly for tests.
+	PingEvery, PingTimeout, IdlePingEvery time.Duration
+
 	preferFallback sync.Map // relay name -> time.Time
 }
+
+func pick(v, def time.Duration) time.Duration {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+func (c *Client) pingEvery() time.Duration     { return pick(c.PingEvery, defaultPingEvery) }
+func (c *Client) pingTimeout() time.Duration   { return pick(c.PingTimeout, defaultPingTimeout) }
+func (c *Client) idlePingEvery() time.Duration { return pick(c.IdlePingEvery, defaultIdlePingEvery) }
 
 func (c *Client) urls(ep Endpoint) []string {
 	if ep.Fallback == "" {
@@ -184,7 +223,11 @@ func (c *Client) openURL(ctx context.Context, ep Endpoint, u, role, to, stream s
 		return nil, serverMsg{}, fmt.Errorf("relay %s: %w", ep.Name, err)
 	}
 	ws.SetReadLimit(maxMessage)
-	b, _ := json.Marshal(c.Signer.hello(role, ep.Name, c.Fleet, to, stream))
+	h := c.Signer.hello(role, ep.Name, c.Fleet, to, stream)
+	if role == "dial" && to == c.Fleet && c.Grant != "" {
+		h.Grant, h.GrantSig = c.Grant, c.GrantSig
+	}
+	b, _ := json.Marshal(h)
 	if err := ws.Write(ctx, websocket.MessageText, b); err != nil {
 		ws.CloseNow()
 		return nil, serverMsg{}, err
@@ -213,22 +256,24 @@ func readMsg(ctx context.Context, ws *websocket.Conn) (serverMsg, error) {
 	return m, json.Unmarshal(b, &m)
 }
 
-func wrap(ws *websocket.Conn, relayName string) net.Conn { return newWSConn(ws, relayName) }
+func (c *Client) wrap(ws *websocket.Conn, relayName string) net.Conn {
+	return newWSConn(ws, relayName, c.pingEvery(), c.pingTimeout())
+}
 
 // keepalive pings so carrier NAT mappings stay open and a dead path closes in seconds.
-func keepalive(ctx context.Context, ws *websocket.Conn, c net.Conn) {
-	t := time.NewTicker(pingEvery)
+func keepalive(ctx context.Context, ws *websocket.Conn, c *wsConn, every, wait time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			pctx, cancel := context.WithTimeout(ctx, pingTimeout)
+			pctx, cancel := context.WithTimeout(ctx, wait)
 			err := ws.Ping(pctx)
 			cancel()
 			if err != nil && ctx.Err() == nil {
-				_ = c.Close()
+				c.abort()
 				return
 			}
 		}
@@ -254,7 +299,7 @@ func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
 				results <- result{err: err}
 				return
 			}
-			results <- result{conn: wrap(ws, ep.Name)}
+			results <- result{conn: c.wrap(ws, ep.Name)}
 		}(ep)
 	}
 	var errs []error
@@ -282,6 +327,142 @@ func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
 		}
 	}
 	return nil, errors.Join(errs...)
+}
+
+// Info is a relay's public description.
+type Info struct {
+	Name    string   `json:"name"`
+	Fleets  []string `json:"fleets"`
+	Version string   `json:"version"`
+}
+
+// FetchInfo asks the relay at url for its name and owner fleets.
+func FetchInfo(ctx context.Context, hc *http.Client, url string) (Info, error) {
+	if hc == nil {
+		hc = (&Client{}).httpClient()
+	}
+	ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: hc})
+	if err != nil {
+		return Info{}, err
+	}
+	defer ws.CloseNow()
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"t":"info"}`)); err != nil {
+		return Info{}, err
+	}
+	m, err := readMsg(ctx, ws)
+	if err != nil {
+		return Info{}, err
+	}
+	if m.T != "info" || m.Name == "" {
+		return Info{}, errors.New("not a covey-relay")
+	}
+	return Info{Name: m.Name, Fleets: m.Fleets, Version: m.Ver}, nil
+}
+
+// ResolveHost turns what a user types (a host name, an IP, host:port or a ws/wss URL) into
+// an Endpoint, learning the relay's name from the relay. A bare host gets a plain ws://
+// primary on port 80 and a wss:// fallback on 443; an explicit port gets only ws://.
+func ResolveHost(ctx context.Context, hc *http.Client, input string) (Endpoint, Info, error) {
+	input = strings.TrimSpace(input)
+	var primary, fallback string
+	switch {
+	case strings.HasPrefix(input, "ws://"), strings.HasPrefix(input, "wss://"):
+		u, err := url.Parse(input)
+		if err != nil || u.Host == "" {
+			return Endpoint{}, Info{}, errors.New("invalid relay URL")
+		}
+		if u.Path == "" || u.Path == "/" {
+			u.Path = Path
+		}
+		primary = u.String()
+		if u.Scheme == "ws" && u.Port() == "" {
+			u.Scheme = "wss"
+			fallback = u.String()
+		}
+	default:
+		host := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(input, "http://"), "https://"), "/")
+		if host == "" || strings.ContainsAny(host, "/?#@ ") {
+			return Endpoint{}, Info{}, errors.New("enter a relay host name, IP address or ws:// URL")
+		}
+		h, port, err := net.SplitHostPort(host)
+		if err != nil {
+			h, port = strings.Trim(host, "[]"), ""
+		}
+		if net.ParseIP(h) == nil && !validHostname(h) {
+			return Endpoint{}, Info{}, errors.New("invalid relay host")
+		}
+		if port != "" {
+			primary = "ws://" + net.JoinHostPort(h, port) + Path
+		} else {
+			hostPart := h
+			if ip := net.ParseIP(h); ip != nil && ip.To4() == nil {
+				hostPart = "[" + h + "]"
+			}
+			primary, fallback = "ws://"+hostPart+Path, "wss://"+hostPart+Path
+		}
+	}
+	var errs []error
+	for _, u := range []string{primary, fallback} {
+		if u == "" {
+			continue
+		}
+		info, err := FetchInfo(ctx, hc, u)
+		if err == nil {
+			return Endpoint{Name: info.Name, URL: primary, Fallback: fallback}, info, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", u, err))
+	}
+	return Endpoint{}, Info{}, errors.Join(errs...)
+}
+
+func validHostname(h string) bool {
+	if len(h) == 0 || len(h) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(h, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Prober holds an authenticated idle connection to one relay for measuring round trips.
+type Prober struct{ ws *websocket.Conn }
+
+// Probe opens a query connection to one relay.
+func (c *Client) Probe(ctx context.Context, ep Endpoint) (*Prober, error) {
+	ws, _, err := c.open(ctx, ep, "query", "", "")
+	if err != nil {
+		return nil, err
+	}
+	ws.CloseRead(context.Background()) // processes pongs
+	return &Prober{ws: ws}, nil
+}
+
+// RTT measures one WebSocket ping round trip to the relay.
+func (p *Prober) RTT(ctx context.Context) (time.Duration, error) {
+	start := time.Now()
+	err := p.ws.Ping(ctx)
+	return time.Since(start), err
+}
+
+func (p *Prober) Close() { p.ws.CloseNow() }
+
+// NewEphemeralSigner creates a throwaway identity (benchmarks and tests).
+func NewEphemeralSigner() (*Signer, error) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	spki := append([]byte{0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00}, pub...)
+	sum := sha256.Sum256(spki)
+	return &Signer{key: key, pub: pub, ID: hex.EncodeToString(sum[:])}, nil
 }
 
 // Peer is a device the relay lets this device see.
@@ -423,12 +604,42 @@ type Listener struct {
 	conns   chan net.Conn
 	mu      sync.Mutex
 	status  map[string]string
+	epochs  map[string]int64
 	closeMu sync.Once
+}
+
+// StatusNotApproved is reported while the owner has not approved this device on a relay.
+const StatusNotApproved = "waiting for owner approval"
+
+func (l *Listener) connected(name string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status[name] == "connected"
+}
+
+// MarkPolicy records that every relay now holds at least epoch (after a successful push).
+func (l *Listener) MarkPolicy(epoch int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, v := range l.epochs {
+		l.epochs[k] = max(v, epoch)
+	}
+}
+
+// PolicyEpochs reports the policy epoch each connected relay announced.
+func (l *Listener) PolicyEpochs() map[string]int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string]int64, len(l.epochs))
+	for k, v := range l.epochs {
+		out[k] = v
+	}
+	return out
 }
 
 func (c *Client) Listen(ctx context.Context) *Listener {
 	ctx, cancel := context.WithCancel(ctx)
-	l := &Listener{client: c, ctx: ctx, cancel: cancel, conns: make(chan net.Conn), status: map[string]string{}}
+	l := &Listener{client: c, ctx: ctx, cancel: cancel, conns: make(chan net.Conn), status: map[string]string{}, epochs: map[string]int64{}}
 	for _, ep := range c.Relays {
 		go l.control(ep)
 		parked := c.Parked
@@ -480,26 +691,36 @@ func (l *Listener) deliver(conn net.Conn) {
 
 func (l *Listener) control(ep Endpoint) {
 	for attempt := 0; l.ctx.Err() == nil; attempt++ {
-		ws, _, err := l.client.open(l.ctx, ep, "control", "", "")
+		ws, ready, err := l.client.open(l.ctx, ep, "control", "", "")
 		if err != nil {
-			l.setStatus(ep.Name, err.Error())
+			var se *ServerError
+			if errors.As(err, &se) && se.Code == "not_approved" {
+				// Retrying faster cannot help until the owner approves this device.
+				l.setStatus(ep.Name, StatusNotApproved)
+				attempt = max(attempt, 4)
+			} else {
+				l.setStatus(ep.Name, err.Error())
+			}
 			if !backoff(l.ctx, attempt) {
 				return
 			}
 			continue
 		}
 		attempt = 0
-		l.setStatus(ep.Name, "connected")
+		l.mu.Lock()
+		l.status[ep.Name] = "connected"
+		l.epochs[ep.Name] = ready.PolicyEpoch
+		l.mu.Unlock()
 		ctx, cancel := context.WithCancel(l.ctx)
 		go func() {
-			t := time.NewTicker(pingEvery)
+			t := time.NewTicker(l.client.idlePingEvery())
 			defer t.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					pctx, pc := context.WithTimeout(ctx, pingTimeout)
+					pctx, pc := context.WithTimeout(ctx, l.client.pingTimeout())
 					if ws.Ping(pctx) != nil {
 						ws.CloseNow()
 					}
@@ -535,13 +756,24 @@ func (l *Listener) accept(ep Endpoint, stream string) {
 		}
 		return
 	}
-	l.deliver(wrap(ws, ep.Name))
+	l.deliver(l.client.wrap(ws, ep.Name))
 }
 
 // park keeps one idle authenticated connection; when a dial claims it, it becomes a stream
 // and a replacement is opened at once.
 func (l *Listener) park(ep Endpoint) {
 	for attempt := 0; l.ctx.Err() == nil; attempt++ {
+		// Park only once the control connection is accepted, so an unapproved or
+		// unreachable relay is not hit by every parked slot as well.
+		if !l.connected(ep.Name) {
+			select {
+			case <-l.ctx.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+			attempt = -1
+			continue
+		}
 		ws, m, err := l.client.open(l.ctx, ep, "park", "", "")
 		if err != nil || m.T != "parked" {
 			if ws != nil {
@@ -555,14 +787,14 @@ func (l *Listener) park(ep Endpoint) {
 		attempt = 0
 		ctx, cancel := context.WithCancel(l.ctx)
 		go func() {
-			t := time.NewTicker(pingEvery)
+			t := time.NewTicker(l.client.idlePingEvery())
 			defer t.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					pctx, pc := context.WithTimeout(ctx, pingTimeout)
+					pctx, pc := context.WithTimeout(ctx, l.client.pingTimeout())
 					if ws.Ping(pctx) != nil {
 						ws.CloseNow()
 					}
@@ -573,7 +805,7 @@ func (l *Listener) park(ep Endpoint) {
 		m, err = readMsg(ctx, ws)
 		cancel()
 		if err == nil && m.T == "incoming" {
-			go l.deliver(wrap(ws, ep.Name))
+			go l.deliver(l.client.wrap(ws, ep.Name))
 			continue
 		}
 		ws.CloseNow()

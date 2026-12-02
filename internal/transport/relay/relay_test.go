@@ -61,7 +61,7 @@ func relayBinary(t *testing.T) string {
 	return p
 }
 
-func startRelay(t *testing.T, name, fleet string) Endpoint {
+func freeAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -69,19 +69,40 @@ func startRelay(t *testing.T, name, fleet string) Endpoint {
 	}
 	addr := ln.Addr().String()
 	_ = ln.Close()
-	cmd := exec.Command(relayBinary(t), "--name", name, "--fleet", fleet, "--listen", addr, "--state", t.TempDir())
-	cmd.Stderr = os.Stderr
+	return addr
+}
+
+// runRelay starts the relay binary; the returned function stops it.
+func runRelay(t *testing.T, name, fleet, addr, state string, env ...string) func() {
+	t.Helper()
+	cmd := exec.Command(relayBinary(t), "--name", name, "--fleet", fleet, "--listen", addr, "--state", state)
+	cmd.Env = append(os.Environ(), env...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	for i := 0; i < 100; i++ {
+	stopped := false
+	stop := func() {
+		if !stopped {
+			stopped = true
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}
+	t.Cleanup(stop)
+	for i := 0; i < 200; i++ {
 		if c, err := net.Dial("tcp4", addr); err == nil {
 			_ = c.Close()
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
+	return stop
+}
+
+func startRelay(t *testing.T, name, fleet string) Endpoint {
+	t.Helper()
+	addr := freeAddr(t)
+	runRelay(t, name, fleet, addr, t.TempDir())
 	return Endpoint{Name: name, URL: "ws://" + addr + Path}
 }
 
@@ -207,8 +228,7 @@ func TestRelayPolicyStreamsAndVisibility(t *testing.T) {
 	})
 	t.Run("unknown device is rejected and learns nothing", func(t *testing.T) {
 		_, err := client(stranger, 0).Dial(ctx, owner.ID)
-		var se *ServerError
-		if !errors.As(errors.Unwrap(err), &se) && !strings.Contains(fmt.Sprint(err), "auth") {
+		if !strings.Contains(fmt.Sprint(err), "not_approved") {
 			t.Fatalf("stranger got %v", err)
 		}
 		if _, err := client(trusted, 0).Dial(ctx, stranger.ID); !errors.Is(err, ErrUnreachable) {

@@ -111,6 +111,24 @@ type Invitation struct {
 	Expires         time.Time `json:"expires"`
 	LANEndpoint     string    `json:"lan_endpoint,omitempty"`
 	TailnetEndpoint string    `json:"tailnet_endpoint,omitempty"`
+	// Relay lets the invited device pair through the inviter's covey-relay servers.
+	Relay *RelayInvite `json:"relay,omitempty"`
+}
+
+// RelayEndpoint is one covey-relay server; URL is plain ws:// and Fallback wss://.
+type RelayEndpoint struct {
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback,omitempty"`
+}
+
+// RelayInvite carries the owner's relays and a short owner-signed join pass that lets
+// the invited device dial only the owner until the pass expires.
+type RelayInvite struct {
+	Fleet    string          `json:"fleet"`
+	Relays   []RelayEndpoint `json:"relays"`
+	Grant    string          `json:"grant"`
+	GrantSig string          `json:"grant_sig"`
 }
 type PairRequest struct {
 	Token string `json:"token"`
