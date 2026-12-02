@@ -280,7 +280,7 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, "scripts")
           from go_notices import collect
-          print(collect(sorted(Path(sys.argv[1]).glob("libcovey_*.so"))), end="")
+          print(collect([Path(sys.argv[1]) / f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")]), end="")
           PY
 
       - name: Upload ARM64 Termux SSH bootstrap assets
