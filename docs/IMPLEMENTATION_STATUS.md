@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-02T07:25:00Z — relays opt-in in the app; Waydroid end-to-end with emulated mobile data.**
+
+- **Built.** Settings → Relays (add by domain or IP, per-relay state, on/off, remove; owner: per-device Off/Limited/Trusted and the class for new invitations), SSH setup sheet with a device tag and relay chips (nothing selected by default; the old automatic relay join is removed), `relay settings`, Wiki card. Mobile fixes: backoff capped at 4–8 s after transport errors, last-good-address fallback when DNS fails.
+- **Verified (Waydroid, Android x86_64 core, real relays).** Pair through the relay with a real invitation, approval → connected in 15 s with automatic policy push, finish through the relay, limited visibility; 0 failures over 160 authenticated round trips with and without emulated mobile loss/delay (numbers in `docs/RELAY.md`); recovery 15.1 s after a 40 s outage. The app's Relays screen added `relay-dxb.example.com`, showed "waiting for owner approval" and removed it.
+- **Checks.** Flutter analyze clean; 98/98 Flutter tests (4 new relay tests); `go test ./...`; relay package `-race`.
+- **Not yet verified.** A physical phone on real mobile data; the SSH setup sheet's relay chips in a running owner app (widget-tested only); the DNS fallback on a device.
+
+
 **2026-12-02T06:40:00Z — relays for every peer: add by host, install-time relays, pairing through a relay; reliability and latency measured.**
 
 - **Built.** `covey-core relay add HOST` (name and owner learned from the relay's `info` reply), `init NAME --relay HOST` (install-time), SSH bootstrap joins the target to the owner's relays (`trusted`), JSON invitations carry the relays plus an owner-signed join pass so a new device can pair through a relay (dial-only-the-owner, expires 15 min after the invitation), invitation relay class applied on approval (`relay invite-class`, default `limited`), owner agent pushes the policy automatically on approval/pairing/revocation or a stale relay, `relay bench`. Keepalive split: active streams 10 s ping / 5 s timeout, idle connections 25 s.

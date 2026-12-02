@@ -206,6 +206,28 @@ With production timings a dead path is dropped within about 15 s by the client (
   4 MiB up 0.80 MiB/s and down 0.22 MiB/s. The relay adds well under a millisecond; latency and
   throughput here are the Wi-Fi uplink's. Dubai is the better relay from Pakistan.
 
+## Android (Waydroid) end to end, 2026-12-02T06:42–07:23Z
+
+The x86_64 Android build of `covey-core` (bionic resolver, app-style state) ran in a disposable
+Waydroid instance behind the laptop, which was on Wi-Fi `T3-Floor-2`. Mobile-like conditions were
+emulated on the instance's link only (`netem` 60 ± 30 ms and 1 % loss each way; `ifb` for upload).
+
+- **Enrollment.** A real laptop invitation → `--transport relay pair` through `dxb` (pending) →
+  laptop approval → its agent pushed the policy and the Android agent was connected 15 s later
+  with no manual step → `finish` through the relay. The limited device saw only the laptop.
+- **Round trips** (authenticated `GET /v1/device` on an open stream, 40 per row, 0 failures):
+
+  | Condition | laptop → Android p50 / p95 | Android → laptop p50 / p95 |
+  | --- | --- | --- |
+  | as is | 329 / 771 ms | 597 / 935 ms |
+  | + emulated mobile | 594 / 921 ms | 670 / 1146 ms |
+
+- **40 s total outage, then mobile-like again:** reachable again after 15.1 s (one failed attempt
+  on the way). This run exposed a DNS failure for `relay-dxb.example.com` that outlived the outage; relays
+  now fall back to their last good addresses (unit-tested, not re-run on Waydroid).
+- **App:** Settings → Relays on Android: `relay-dxb.example.com` added by domain, shown as "waiting for owner
+  approval", removed again → "No relay · Covey is local-only".
+
 ## Earlier measurement (2026-12-02T06:03Z)
 
 A temporary paired identity on the laptop dialed the laptop's own agent through the relays

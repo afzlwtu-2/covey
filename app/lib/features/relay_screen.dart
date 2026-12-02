@@ -114,8 +114,22 @@ class _RelayScreenState extends State<RelayScreen> {
 
   String _state(String name) {
     final relays = Map<String, dynamic>.from(_agent['relays'] as Map? ?? {});
-    if (relays[name] case final String s) return s;
-    if (_relayErrors[name] case final String e) return e;
+    final raw = relays[name] is String
+        ? relays[name] as String
+        : _relayErrors[name] is String
+        ? _relayErrors[name] as String
+        : null;
+    if (raw != null) {
+      if (raw.contains('not_approved') ||
+          raw.contains('waiting for owner approval')) {
+        return 'waiting for owner approval';
+      }
+      if (raw == 'connected') return raw;
+      if (raw.contains('unreachable') || raw.contains('dial')) {
+        return 'cannot reach the relay';
+      }
+      return raw;
+    }
     return _agent.isEmpty ? 'checking…' : 'not connected';
   }
 
