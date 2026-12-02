@@ -16,9 +16,9 @@ import (
 	"strconv"
 	"strings"
 
-	"devicebridge/internal/appbackup"
-	"devicebridge/internal/bootstrap"
-	"devicebridge/protocol"
+	"covey/internal/appbackup"
+	"covey/internal/bootstrap"
+	"covey/protocol"
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
 )

@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"devicebridge/internal/files"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/protocol"
 
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"

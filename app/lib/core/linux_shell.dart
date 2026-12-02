@@ -11,7 +11,7 @@ import 'debug_trace.dart';
 /// Linux desktop integration: pages requested by the tray indicator (or
 /// `--page=`), the tray itself, self-updates and terminal resource use.
 class LinuxShell {
-  static const _channel = MethodChannel('dev.devicebridge/linux_shell');
+  static const _channel = MethodChannel('dev.covey/linux_shell');
   static final _pages = StreamController<String>.broadcast();
   static bool _listening = false;
 
@@ -91,7 +91,7 @@ class LinuxShell {
 
   /// On launch: keeps the Covey launcher, icon, tray login entry and agent
   /// service current, and moves installs from before the Covey rename
-  /// (devicebridge.desktop, devicebridge-agent.service). Development builds
+  /// (covey.desktop, covey-agent.service). Development builds
   /// leave the desktop alone.
   static Future<void> integrate(LocalCore core) async {
     if (!Platform.isLinux || !kReleaseMode) return;

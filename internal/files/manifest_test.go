@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"devicebridge/internal/filesproviders"
+	"covey/internal/filesproviders"
 )
 
 func TestManifestNamesSymlinkOffenderAndExcludesSkipIt(t *testing.T) {

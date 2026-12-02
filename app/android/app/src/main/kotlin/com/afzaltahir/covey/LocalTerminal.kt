@@ -177,10 +177,10 @@ internal class LocalTerminal(
     private fun startAttached(initial: String): Session {
         val context = activity.applicationContext
         val executable = GoBinaryManager.resolve(context, "core")
-        val state = File(context.filesDir, "devicebridge").path
+        val state = File(context.filesDir, "covey").path
         val pb = ProcessBuilder(executable.path, "--state", state, "local-terminal", "-")
-        pb.environment()["DEVICEBRIDGE_APP_PACKAGE"] = context.packageName
-        pb.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+        pb.environment()["COVEY_APP_PACKAGE"] = context.packageName
+        pb.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
         val proc = pb.start()
         val session = Session(proc.inputStream.bufferedReader(), proc.outputStream.bufferedWriter(), proc::destroy, proc)
         try {

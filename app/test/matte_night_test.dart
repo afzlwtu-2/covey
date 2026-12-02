@@ -1,5 +1,5 @@
-import 'package:devicebridge/features/appearance.dart';
-import 'package:devicebridge/features/matte_editor.dart';
+import 'package:covey/features/appearance.dart';
+import 'package:covey/features/matte_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

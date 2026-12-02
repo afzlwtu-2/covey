@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/storage"
+	"covey/internal/storage"
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/sftp"

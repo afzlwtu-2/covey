@@ -2,18 +2,18 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/discovery"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/linkctl"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/publicshare"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/synccontrol"
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/discovery"
+	"covey/internal/filesproviders"
+	"covey/internal/linkctl"
+	"covey/internal/platform"
+	"covey/internal/publicshare"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/synccontrol"
+	"covey/internal/transfer"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -162,8 +162,8 @@ func runAgent() error {
 		}
 		exports, _ = s.Exports()
 	}
-	if endpoint, token := os.Getenv("DEVICEBRIDGE_DOCUMENTS_ENDPOINT"), os.Getenv("DEVICEBRIDGE_DOCUMENTS_TOKEN"); endpoint != "" && token != "" {
-		if slices.Contains(strings.Split(os.Getenv("DEVICEBRIDGE_DOCUMENTS_KINDS"), ","), "saf") {
+	if endpoint, token := os.Getenv("COVEY_DOCUMENTS_ENDPOINT"), os.Getenv("COVEY_DOCUMENTS_TOKEN"); endpoint != "" && token != "" {
+		if slices.Contains(strings.Split(os.Getenv("COVEY_DOCUMENTS_KINDS"), ","), "saf") {
 			provider, err := filesproviders.NewDocuments("saf", "saf", endpoint, token)
 			if err != nil {
 				return err
@@ -387,7 +387,7 @@ func runAgent() error {
 	syncManager := synccontrol.New(ctx, *state, s, providers)
 	sharedStats := &server.AgentStats{}
 	statusName := "agent-status.json"
-	if runtime.GOOS == "android" && os.Getenv("DEVICEBRIDGE_DIRECT_AGENT") == "1" {
+	if runtime.GOOS == "android" && os.Getenv("COVEY_DIRECT_AGENT") == "1" {
 		statusName = "agent-direct-status.json"
 	}
 	publisher := agentStatusPublisher{path: filepath.Join(*state, statusName)}
@@ -442,7 +442,7 @@ func runAgent() error {
 		srv.StateDir = *state
 		srv.DisableAgentSSH = *disableAgentSSH
 		srv.SharedFiles = sharedFiles
-		if apk := os.Getenv("DEVICEBRIDGE_APP_PACKAGE"); runtime.GOOS == "android" && filepath.IsAbs(apk) {
+		if apk := os.Getenv("COVEY_APP_PACKAGE"); runtime.GOOS == "android" && filepath.IsAbs(apk) {
 			srv.UpdatePackage = apk
 		}
 		if !*disableActions {

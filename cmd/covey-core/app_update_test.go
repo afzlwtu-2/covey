@@ -55,7 +55,7 @@ func bundleArchive(t *testing.T, entries []tarEntry) []byte {
 }
 
 func versionJSON(v string) string {
-	return fmt.Sprintf(`{"app_name":"devicebridge","version":%q,"build_number":"1","package_name":"devicebridge"}`, v)
+	return fmt.Sprintf(`{"app_name":"covey","version":%q,"build_number":"1","package_name":"covey"}`, v)
 }
 
 func goodBundle(t *testing.T, version string) []byte {

@@ -2,12 +2,12 @@ package server
 
 import (
 	"context"
+	"covey/internal/auth"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/protocol"
 	"crypto/tls"
 	"crypto/x509"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -51,7 +51,7 @@ func TestPrepareLinkFailureRollsBackLease(t *testing.T) {
 	}
 	opID := strings.Repeat("e", 32)
 	req := httptest.NewRequest(http.MethodPost, "/v1/connections/prepare", strings.NewReader(`{"kind":"wifi_join","operation_id":"`+opID+`","lease_seconds":60}`))
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cliID.Certificate.Leaf}}
 	rec := httptest.NewRecorder()
 	srv.prepareConnection(rec, req)

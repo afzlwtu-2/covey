@@ -5,7 +5,7 @@ package main
 import (
 	"github.com/godbus/dbus/v5"
 
-	"devicebridge/internal/server"
+	"covey/internal/server"
 )
 
 // desktopNotify shows an alert from a paired device as a desktop notification.

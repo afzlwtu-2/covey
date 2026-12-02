@@ -25,6 +25,8 @@ class _RelayScreenState extends State<RelayScreen> {
   Map<String, dynamic> _agent = const {};
   Map<String, dynamic> _relayErrors = const {};
   List<Map<String, dynamic>> _peers = const [];
+  // Every paired device by ID, so a non-owner can name the owner it is waiting on.
+  Map<String, String> _pairedNames = const {};
 
   List<Map<String, dynamic>> get _relays => [
     for (final r in _settings['relays'] as List? ?? const [])
@@ -49,18 +51,16 @@ class _RelayScreenState extends State<RelayScreen> {
         await widget.core.run(['relay', 'settings']) as Map,
       );
       final owner = res['owner'] == true;
-      final peers = owner
-          ? [
-              for (final p in await widget.core.run(['peers']) as List)
-                if ((p as Map)['status'] == 'paired')
-                  Map<String, dynamic>.from(p),
-            ]
-          : <Map<String, dynamic>>[];
+      final paired = [
+        for (final p in await widget.core.run(['peers']) as List)
+          if ((p as Map)['status'] == 'paired') Map<String, dynamic>.from(p),
+      ];
       if (!mounted) return;
       setState(() {
         _owner = owner;
         _settings = Map<String, dynamic>.from(res['settings'] as Map? ?? {});
-        _peers = peers;
+        _peers = owner ? paired : const [];
+        _pairedNames = {for (final p in paired) '${p['id']}': '${p['name']}'};
         _loading = false;
       });
       // Live state needs the network; load it without blocking the screen.
@@ -141,6 +141,14 @@ class _RelayScreenState extends State<RelayScreen> {
     final peerClasses = Map<String, dynamic>.from(
       _settings['peers'] as Map? ?? {},
     );
+    final waiting = [
+      for (final p in _peers)
+        if (peerClasses['${p['id']}'] == null) p,
+    ];
+    final approved = [
+      for (final p in _peers)
+        if (peerClasses['${p['id']}'] != null) p,
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Relays'),
@@ -239,11 +247,7 @@ class _RelayScreenState extends State<RelayScreen> {
                       ),
                     ),
                   if (!_owner && _settings['fleet'] is String)
-                    Text(
-                      'Owner device ${(_settings['fleet'] as String).substring(0, 12)}… '
-                      'approves which devices may use these relays.',
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    _ownerNote(theme, _settings['fleet'] as String),
                 ],
                 if (_owner && relays.isNotEmpty) ...[
                   const SizedBox(height: 16),
@@ -253,7 +257,72 @@ class _RelayScreenState extends State<RelayScreen> {
                     'devices see and reach every device on the relays.',
                     style: theme.textTheme.bodySmall,
                   ),
-                  for (final p in _peers)
+                  for (final p in waiting)
+                    Card(
+                      key: ValueKey('relay-waiting-${p['id']}'),
+                      margin: const EdgeInsets.only(top: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.hourglass_top_outlined),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${p['name']} is waiting for your approval',
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Approve it to let this device use the relays.',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton(
+                                  key: ValueKey(
+                                    'relay-approve-limited-${p['id']}',
+                                  ),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _run([
+                                          'relay',
+                                          'approve',
+                                          '${p['id']}',
+                                          'limited',
+                                        ]),
+                                  child: const Text('Approve as limited'),
+                                ),
+                                OutlinedButton(
+                                  key: ValueKey(
+                                    'relay-approve-trusted-${p['id']}',
+                                  ),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _run([
+                                          'relay',
+                                          'approve',
+                                          '${p['id']}',
+                                          'trusted',
+                                        ]),
+                                  child: const Text('Approve as trusted'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  for (final p in approved)
                     ListTile(
                       key: ValueKey('relay-peer-${p['id']}'),
                       contentPadding: EdgeInsets.zero,
@@ -281,7 +350,10 @@ class _RelayScreenState extends State<RelayScreen> {
                               ]),
                       ),
                     ),
-                  if (_peers.isEmpty) const Text('No paired devices yet.'),
+                  if (_peers.isEmpty)
+                    const Text(
+                      'No paired devices yet. Pair a device first, then approve it here.',
+                    ),
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -312,6 +384,27 @@ class _RelayScreenState extends State<RelayScreen> {
                 ],
               ],
             ),
+    );
+  }
+
+  /// Tells a device that is waiting which device can approve it, by name.
+  Widget _ownerNote(ThemeData theme, String fleet) {
+    final name = _pairedNames[fleet];
+    final short = '${fleet.substring(0, 12)}…';
+    final text = name != null
+        ? 'Waiting devices are approved on $name. Open Covey there, go to '
+              'Networks → Relays, and approve this device.'
+        : 'The owner device ($short) is not paired with this device. Pair with '
+              'it, then approve this device from Networks → Relays in Covey '
+              'there. If that device is gone, its approvals cannot be signed '
+              'any more.';
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        text,
+        key: const ValueKey('relay-owner-note'),
+        style: theme.textTheme.bodySmall,
+      ),
     );
   }
 

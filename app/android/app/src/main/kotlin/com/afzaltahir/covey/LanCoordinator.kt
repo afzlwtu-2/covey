@@ -27,7 +27,7 @@ class LanCoordinator(
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val prefs = context.getSharedPreferences("devicebridge-lan", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("covey-lan", Context.MODE_PRIVATE)
     private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
     private var visible = false
     private var terminalActive = false
@@ -286,14 +286,14 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
                 }
-                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
+                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
                     "--interface", iface, "--lan-cidr", cidr, "--port", port.toString(), "--loopback-port", "-1")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())
-                builder.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
-                builder.environment()["DEVICEBRIDGE_DIRECT_AGENT"] = "1"
-                builder.environment()["DEVICEBRIDGE_SYNC_INTERFACE"] = iface
-                builder.environment()["DEVICEBRIDGE_SYNC_CIDR"] = cidr
+                builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+                builder.environment()["COVEY_DIRECT_AGENT"] = "1"
+                builder.environment()["COVEY_SYNC_INTERFACE"] = iface
+                builder.environment()["COVEY_SYNC_CIDR"] = cidr
                 val p = builder.start()
                 synchronized(this) {
                     if (owner != directGeneration) {
@@ -417,12 +417,12 @@ class LanCoordinator(
         return matchPolicy(policy, options)
     }
 
-    private fun agentEnabled(): Boolean = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE).getBoolean("agent_enabled", true)
+    private fun agentEnabled(): Boolean = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("agent_enabled", true)
 
     // A replaced debug APK can leave its native child alive. Recover only the
     // recorded main Agent with this app UID and exact state argument. No root.
     private fun stopOrphanedMainAgent() {
-        val state = File(context.filesDir, "devicebridge")
+        val state = File(context.filesDir, "covey")
         val record = File(state, "agent-status.json")
         val pid = try { JSONObject(record.readText()).optInt("pid", -1) } catch (_: Exception) { -1 }
         if (pid <= 1 || pid == android.os.Process.myPid()) return
@@ -489,11 +489,11 @@ class LanCoordinator(
                     if (owner != generation) return@execute
                     val binary = GoBinaryManager.resolve(context, "core")
                     if (!binary.canExecute()) return@execute
-                    val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
+                    val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
                         "--interface", "lo", "--lan-cidr", "127.0.0.1/8", "--port", "8731", "--no-discovery")
                     val builder = ProcessBuilder(args).redirectErrorStream(false)
                     builder.environment().putAll(documentsEnvironment())
-                    builder.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+                    builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                     stopOrphanedMainAgent()
                     val process = builder.start(); child = process
                     Thread {
@@ -510,7 +510,7 @@ class LanCoordinator(
                             signature = ""
                             if (stopped > 0) refresh()
                             else if (stale) emitState("stale_agent", mapOf("state" to "stale_agent",
-                                "error" to "An agent from an uninstalled DeviceBridge or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                                "error" to "An agent from an uninstalled Covey or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
                         }
                     }.start()
                 } catch (_: Exception) { main.post { if (owner == generation) signature = "" } }
@@ -532,15 +532,15 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
                 }
-                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "devicebridge").path,
+                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
                     "--interface", selected["interface"] as String, "--lan-cidr", selected["cidr"] as String, "--port", "0", "--loopback-port", "8731")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())
-                builder.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
-                builder.environment()["DEVICEBRIDGE_SYNC_INTERFACE"] = selected["interface"] as String
-                builder.environment()["DEVICEBRIDGE_SYNC_CIDR"] = selected["cidr"] as String
+                builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+                builder.environment()["COVEY_SYNC_INTERFACE"] = selected["interface"] as String
+                builder.environment()["COVEY_SYNC_CIDR"] = selected["cidr"] as String
                 if (handle.isNotEmpty()) {
-                    builder.environment()["DEVICEBRIDGE_NETWORK_HANDLE"] = handle
+                    builder.environment()["COVEY_NETWORK_HANDLE"] = handle
                 }
                 stopOrphanedMainAgent()
                 val process = builder.start(); child = process
@@ -576,7 +576,7 @@ class LanCoordinator(
                             signature = ""; updateDiscoveryLock()
                             if (stopped > 0) refresh()
                             else emitState("stale_agent", mapOf("state" to "stale_agent", "network" to selected,
-                                "error" to "An agent from an uninstalled DeviceBridge or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                                "error" to "An agent from an uninstalled Covey or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
                         }
                         return@Thread
                     }

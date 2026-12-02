@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/tailnetipc"
 )
 
 const proxyDestinationLimit = 16

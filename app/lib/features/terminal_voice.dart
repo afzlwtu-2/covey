@@ -34,7 +34,7 @@ class VoiceTypingSheet extends StatefulWidget {
   final String language, engine;
   final bool preferOffline, autoRun;
 
-  static const events = EventChannel('dev.devicebridge/speech');
+  static const events = EventChannel('dev.covey/speech');
 
   static Future<VoiceTypingResult?> show(
     BuildContext context,

@@ -1,11 +1,11 @@
-import 'package:devicebridge/core/bridge.dart';
-import 'package:devicebridge/features/agents/agents_backend.dart';
-import 'package:devicebridge/features/agents/covey_agents_directory.dart';
-import 'package:devicebridge/features/agents/agents_tab.dart';
-import 'package:devicebridge/features/agents/ui/diff_view.dart';
-import 'package:devicebridge/features/agents/ui/markdown.dart';
-import 'package:devicebridge/features/agents/ui/thread_screen.dart';
-import 'package:devicebridge/features/agents/ui/timeline.dart';
+import 'package:covey/core/bridge.dart';
+import 'package:covey/features/agents/agents_backend.dart';
+import 'package:covey/features/agents/covey_agents_directory.dart';
+import 'package:covey/features/agents/agents_tab.dart';
+import 'package:covey/features/agents/ui/diff_view.dart';
+import 'package:covey/features/agents/ui/markdown.dart';
+import 'package:covey/features/agents/ui/thread_screen.dart';
+import 'package:covey/features/agents/ui/timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

@@ -14,7 +14,7 @@ case "${1:-}" in
             printf 'Uplink %s · active profile %s · restore after %s seconds\n' "$iface" "$profile" "$delay"
             exit
         fi
-        unit="devicebridge-uplink-restore-$(date +%s)"
+        unit="covey-uplink-restore-$(date +%s)"
         systemd-run --user --quiet --unit="$unit" --on-active="${delay}s" \
             "$nmcli_path" --wait 45 connection up uuid "$profile" ifname "$iface"
         systemctl --user is-active --quiet "$unit.timer"
@@ -22,7 +22,7 @@ case "${1:-}" in
         ;;
     disarm)
         timer=${2:?owned timer name required}
-        [[ "$timer" =~ ^devicebridge-uplink-restore-[0-9]+\.timer$ ]] || exit 2
+        [[ "$timer" =~ ^covey-uplink-restore-[0-9]+\.timer$ ]] || exit 2
         systemctl --user stop "$timer"
         ;;
     *)

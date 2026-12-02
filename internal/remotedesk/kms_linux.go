@@ -65,8 +65,8 @@ func kmsAvailable() error {
 }
 
 func kmsCheck() error {
-	if os.Getenv("DEVICEBRIDGE_DESKTOP_NO_ROOT") == "1" {
-		return errors.New("root capture is turned off (DEVICEBRIDGE_DESKTOP_NO_ROOT)")
+	if os.Getenv("COVEY_DESKTOP_NO_ROOT") == "1" {
+		return errors.New("root capture is turned off (COVEY_DESKTOP_NO_ROOT)")
 	}
 	a, err := loadGst()
 	if err != nil {
@@ -111,7 +111,7 @@ var kmsHelperNames = []string{"covey-core", "bridge-agent"}
 // subcommand. Only that binary may be started, so another program using
 // this package can never re-run itself as root.
 func kmsHelperPath() (string, error) {
-	if p := os.Getenv("DEVICEBRIDGE_KMS_HELPER"); p != "" {
+	if p := os.Getenv("COVEY_KMS_HELPER"); p != "" {
 		return p, nil
 	}
 	exe, err := os.Executable()
@@ -431,7 +431,7 @@ type kmsBackend struct{}
 func (kmsBackend) ID() string { return "linux-kms-v1" }
 
 func (kmsBackend) Open(ctx context.Context, cfg Config) (Source, error) {
-	dir, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "devicebridge-kms-")
+	dir, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "covey-kms-")
 	if err != nil {
 		return nil, err
 	}

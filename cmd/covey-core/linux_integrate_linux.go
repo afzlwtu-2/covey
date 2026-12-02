@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"devicebridge/internal/bootstrap"
-	"devicebridge/internal/linuxtray"
+	"covey/internal/bootstrap"
+	"covey/internal/linuxtray"
 )
 
 // linuxIntegrateCommand keeps the desktop integration current: the Covey

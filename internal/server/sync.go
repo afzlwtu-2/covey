@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 
-	"devicebridge/internal/features"
-	"devicebridge/protocol"
+	"covey/internal/features"
+	"covey/protocol"
 )
 
 type folderSync struct{ s *Server }

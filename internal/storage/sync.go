@@ -1,8 +1,8 @@
 package storage
 
 import (
-	"devicebridge/internal/filesproviders"
-	"devicebridge/protocol"
+	"covey/internal/filesproviders"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"path/filepath"

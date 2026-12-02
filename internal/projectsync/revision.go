@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/auth"
+	"covey/internal/auth"
 )
 
 const (

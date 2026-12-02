@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/tailnet"
+	"covey/internal/transfer"
+	"covey/internal/transport"
+	"covey/internal/transport/tailnet"
 )
 
 type pullPolicy struct{ snapshot string }

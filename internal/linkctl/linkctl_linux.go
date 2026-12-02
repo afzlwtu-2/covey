@@ -4,8 +4,8 @@ package linkctl
 
 import (
 	"context"
+	"covey/protocol"
 	"crypto/rand"
-	"devicebridge/protocol"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -305,7 +305,7 @@ func RunADBReverse(ctx context.Context, preferredSerial string) (protocol.Connec
 	return res, nil
 }
 
-const tempWifiProfile = "DeviceBridge-Direct"
+const tempWifiProfile = "Covey-Direct"
 
 func wifiInterfaceName(ctx context.Context) (string, string) {
 	nmcli, err := exec.LookPath("nmcli")
@@ -446,7 +446,7 @@ func JoinWifiNetwork(ctx context.Context, stateDir string, req protocol.Connecti
 	prev, _ := loadPrevWifi(stateDir)
 	res.PreviousConnection = prev.Connection
 
-	// Clean any stale DeviceBridge-Direct profile first.
+	// Clean any stale Covey-Direct profile first.
 	_, _ = runNmcli(ctx, nmcli, 5*time.Second, "con", "delete", tempWifiProfile)
 
 	deadline := time.Now().Add(42 * time.Second)
@@ -521,7 +521,7 @@ func JoinWifiNetwork(ctx context.Context, stateDir string, req protocol.Connecti
 	return res, nil
 }
 
-// RestoreWifi disconnects DeviceBridge-Direct and brings the previous Wi-Fi profile back up.
+// RestoreWifi disconnects Covey-Direct and brings the previous Wi-Fi profile back up.
 func RestoreWifi(ctx context.Context, stateDir string) (protocol.ConnectionPrepareResult, error) {
 	joinMu.Lock()
 	if joinCancel != nil {
@@ -620,7 +620,7 @@ func Prepare(ctx context.Context, stateDir string, req protocol.ConnectionPrepar
 			defer myCancel()
 			time.Sleep(500 * time.Millisecond)
 			if _, jerr := JoinWifiNetwork(jctx, stateDir, req, onLinkUp); jerr != nil && !errors.Is(jerr, context.Canceled) {
-				fmt.Fprintf(os.Stderr, "devicebridge linkctl wifi_join (%s) error: %v\n", req.SSID, jerr)
+				fmt.Fprintf(os.Stderr, "covey linkctl wifi_join (%s) error: %v\n", req.SSID, jerr)
 			}
 		}(cancel)
 		return protocol.ConnectionPrepareResult{
@@ -737,7 +737,7 @@ func Prepare(ctx context.Context, stateDir string, req protocol.ConnectionPrepar
 				_, _ = runNmcli(hctx, nmcli, 5*time.Second, "con", "delete", tempWifiProfile)
 			}
 			if herr != nil {
-				fmt.Fprintf(os.Stderr, "devicebridge linkctl hotspot (%s) error: %s (%v)\n", ssid, strings.TrimSpace(string(out)), herr)
+				fmt.Fprintf(os.Stderr, "covey linkctl hotspot (%s) error: %s (%v)\n", ssid, strings.TrimSpace(string(out)), herr)
 				_, _ = RestoreWifi(context.Background(), stateDir)
 				return
 			}
@@ -809,7 +809,7 @@ func Restore(ctx context.Context, stateDir string) (protocol.ConnectionPrepareRe
 	return RestoreWifi(ctx, stateDir)
 }
 
-// ActiveDirectLink inspects whether an orphaned DeviceBridge-Direct AP or Wi-Fi join is currently active on Linux.
+// ActiveDirectLink inspects whether an orphaned Covey-Direct AP or Wi-Fi join is currently active on Linux.
 func ActiveDirectLink(ctx context.Context, stateDir string) map[string]any {
 	out := map[string]any{"active": false}
 	nmcli, err := exec.LookPath("nmcli")

@@ -10,10 +10,10 @@ import (
 
 // Moves the real pointer by 100 px and back through the uinput device and
 // checks where the cursor plane lands. Needs root and a visible pointer:
-// sudo DEVICEBRIDGE_TEST_UINPUT_LIVE=1 ./remotedesk.test -test.run UinputPointerLive
+// sudo COVEY_TEST_UINPUT_LIVE=1 ./remotedesk.test -test.run UinputPointerLive
 func TestUinputPointerLive(t *testing.T) {
-	if os.Getenv("DEVICEBRIDGE_TEST_UINPUT_LIVE") != "1" {
-		t.Skip("moves the real pointer; set DEVICEBRIDGE_TEST_UINPUT_LIVE=1 as root")
+	if os.Getenv("COVEY_TEST_UINPUT_LIVE") != "1" {
+		t.Skip("moves the real pointer; set COVEY_TEST_UINPUT_LIVE=1 as root")
 	}
 	c, err := openKMSCard()
 	if err != nil {

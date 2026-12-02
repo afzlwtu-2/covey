@@ -160,7 +160,7 @@ func changePassphrase(dir, current, next string, minimum int, backup bool) error
 	if old, err := root.ReadFile(MasterkeyName); err == nil && backup {
 		_ = writeNew(root, backupName, old)
 	}
-	tmp := ".devicebridge-masterkey-" + randomName()
+	tmp := ".covey-masterkey-" + randomName()
 	if err := writeNew(root, tmp, masterkey); err != nil {
 		return err
 	}
@@ -474,7 +474,7 @@ func (v *Vault) Mkdir(p string) error {
 // publishDirNode builds the node under a temporary name and renames it into place.
 func (v *Vault) publishDirNode(parentID, nodeName, enc string, long bool, dirID string) error {
 	parentDir := v.keys.dirPath(parentID)
-	tmp := parentDir + "/.devicebridge-" + randomName()
+	tmp := parentDir + "/.covey-" + randomName()
 	if err := v.root.Mkdir(tmp, 0o700); err != nil {
 		return err
 	}
@@ -523,7 +523,7 @@ func (v *Vault) WriteFile(p string, src io.Reader) (int64, error) {
 		return 0, err
 	}
 	parentDir := v.keys.dirPath(parentID)
-	tmp := parentDir + "/.devicebridge-" + randomName()
+	tmp := parentDir + "/.covey-" + randomName()
 	payload := tmp
 	if long {
 		if err := v.root.Mkdir(tmp, 0o700); err != nil {
@@ -672,7 +672,7 @@ func (v *Vault) Move(from, toDir, newName string) error {
 			return err
 		}
 	} else {
-		tmp := targetDir + "/.devicebridge-" + randomName()
+		tmp := targetDir + "/.covey-" + randomName()
 		if err := v.root.Mkdir(tmp, 0o700); err != nil {
 			return err
 		}

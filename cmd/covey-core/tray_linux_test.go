@@ -80,14 +80,14 @@ func TestTrayAutostartEntry(t *testing.T) {
 	if trayAutostartEnabled() {
 		t.Fatal("enabled before writing")
 	}
-	if err := writeTrayAutostart("/opt/co vey/covey-core", "/home/u/.local/share/devicebridge", "/opt/co vey/devicebridge"); err != nil {
+	if err := writeTrayAutostart("/opt/co vey/covey-core", "/home/u/.local/share/covey", "/opt/co vey/covey"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(trayAutostartPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Exec="/opt/co vey/covey-core" --state "/home/u/.local/share/devicebridge" tray --app "/opt/co vey/devicebridge"`
+	want := `Exec="/opt/co vey/covey-core" --state "/home/u/.local/share/covey" tray --app "/opt/co vey/covey"`
 	if !strings.Contains(string(data), want+"\n") || !trayAutostartEnabled() {
 		t.Fatalf("entry:\n%s", data)
 	}
@@ -99,11 +99,11 @@ func TestTrayAutostartEntry(t *testing.T) {
 func TestTrayAutostartCommandAcceptsTrailingFlags(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
-	if err := trayCommand(t.TempDir(), []string{"autostart", "on", "--app", "/opt/covey/devicebridge"}); err != nil {
+	if err := trayCommand(t.TempDir(), []string{"autostart", "on", "--app", "/opt/covey/covey"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(trayAutostartPath())
-	if err != nil || !strings.Contains(string(data), `--app "/opt/covey/devicebridge"`) {
+	if err != nil || !strings.Contains(string(data), `--app "/opt/covey/covey"`) {
 		t.Fatalf("%s %v", data, err)
 	}
 	if err := trayCommand(t.TempDir(), []string{"--app", "/x", "autostart", "off"}); err != nil {

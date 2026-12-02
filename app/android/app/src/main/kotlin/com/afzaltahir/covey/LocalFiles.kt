@@ -40,16 +40,16 @@ internal fun requireSafFolder(uri: Uri): Uri {
 class LocalFiles(private val context: Context, private val checksum: (InputStream) -> String) {
     companion object {
         private val trashLock = Any()
-        private const val INTERNAL_TRASH_DIR = ".devicebridge-recycle-bin"
+        private const val INTERNAL_TRASH_DIR = ".covey-recycle-bin"
         private const val MAX_TRANSFER_NODES = 500_000
     }
     private val resolver get() = context.contentResolver
-    private val prefs = context.getSharedPreferences("devicebridge-targets", Activity.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("covey-targets", Activity.MODE_PRIVATE)
     data class Ref(val kind: String, val path: String)
     data class Node(val relative: String, val ref: Ref, val entry: Map<String, Any?>)
     private fun isPosix(kind: String) = kind == "internal" || kind == "termux_home" || kind == "downloads"
     private fun termuxHomeDir(): File = File(context.filesDir, "terminal/files/home").apply { mkdirs() }.canonicalFile
-    private fun recycleMetaFile(): File = File(context.filesDir, "devicebridge/recycle-bin/metadata.json").apply { parentFile?.mkdirs() }
+    private fun recycleMetaFile(): File = File(context.filesDir, "covey/recycle-bin/metadata.json").apply { parentFile?.mkdirs() }
     private fun clean(value: String): String {
         if (value == "." || value.isEmpty()) return ""
         check(!value.startsWith('/') && !value.contains('\\') && !value.contains('\u0000') && value.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "Unsafe relative path" }
@@ -65,7 +65,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         if (ref.kind == "internal") check(hasAllFilesAccess(context)) { "Grant phone storage access first" }
         val root = when (ref.kind) {
             "termux_home" -> termuxHomeDir()
-            "downloads" -> File(context.filesDir, "devicebridge/downloads").apply { mkdirs() }.canonicalFile
+            "downloads" -> File(context.filesDir, "covey/downloads").apply { mkdirs() }.canonicalFile
             "internal" -> Environment.getExternalStorageDirectory().canonicalFile
             else -> error("Not a native directory")
         }
@@ -141,7 +141,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
     }
     private fun runCore(arguments: List<String>): String {
         val binary = GoBinaryManager.resolve(context, "core")
-        val child = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "devicebridge").path) + arguments).start()
+        val child = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "covey").path) + arguments).start()
         try {
             child.outputStream.close()
             val output = child.inputStream.bufferedReader().use { it.readText() }
@@ -165,7 +165,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
     }
 
     private fun uploadStage(id: String): Ref {
-        check(id.matches(Regex("[.]devicebridge-upload-[a-f0-9-]{36}"))) { "Invalid upload staging folder" }
+        check(id.matches(Regex("[.]covey-upload-[a-f0-9-]{36}"))) { "Invalid upload staging folder" }
         return Ref("downloads", id)
     }
 
@@ -176,7 +176,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
             check(file.isFile || file.isDirectory) { "Source is unavailable" }
             return mapOf("path" to file.path)
         }
-        val stage = uploadStage(".devicebridge-upload-${UUID.randomUUID()}")
+        val stage = uploadStage(".covey-upload-${UUID.randomUUID()}")
         val folder = internal(stage)
         check(folder.mkdir()) { "Cannot create private upload staging" }
         try {
@@ -250,7 +250,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         clean(name)
         check(list(target).none { it["name"] == name }) { "Destination already exists; overwrite denied" }
         val directory = nodes.first().entry["kind"] == "directory"
-        val stageName = ".devicebridge-local-${UUID.randomUUID()}"
+        val stageName = ".covey-local-${UUID.randomUUID()}"
         var stageFile: File? = null
         var stageDocument: Uri? = null
         var published = false
@@ -390,7 +390,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         val wrapper = if (source.kind == "internal") {
             File(Environment.getExternalStorageDirectory().canonicalFile, "$INTERNAL_TRASH_DIR/$id")
         } else {
-            File(context.filesDir.canonicalFile, "devicebridge/recycle-bin/items/$id")
+            File(context.filesDir.canonicalFile, "covey/recycle-bin/items/$id")
         }
         synchronized(trashLock) {
             val entries = readTrashEntries()
@@ -512,7 +512,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         )
         "import" -> {
             val source = File(args["source_path"] as String).canonicalFile
-            val root = File(context.filesDir, "devicebridge/downloads").canonicalFile
+            val root = File(context.filesDir, "covey/downloads").canonicalFile
             check(source.path.startsWith(root.path + File.separator)) { "Only verified private downloads may be imported" }
             copy(Ref("downloads", source.relativeTo(root).path), ref(args["target"] as Map<*, *>), args["evict_staging"] == true, emptyList(), args["name"] as? String)
         }

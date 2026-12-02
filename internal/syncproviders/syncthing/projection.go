@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"devicebridge/internal/syncproviders"
+	"covey/internal/syncproviders"
 
 	"golang.org/x/sys/unix"
 )

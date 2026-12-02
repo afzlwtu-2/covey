@@ -160,7 +160,7 @@ internal class AppUpdates(
         val directory = File(activity.cacheDir, "updates")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot open the update cache." }
         // Any prior file belongs to a completed or interrupted update in this app.
-        directory.listFiles()?.filter { (it.name.startsWith("covey-") || it.name.startsWith("devicebridge-")) && it.extension == "apk" }?.forEach { it.delete() }
+        directory.listFiles()?.filter { (it.name.startsWith("covey-") || it.name.startsWith("covey-")) && it.extension == "apk" }?.forEach { it.delete() }
         val apk = File.createTempFile("covey-", ".apk", directory)
         try {
             val bytes = apk.outputStream().buffered().use { output ->

@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport/relay"
+	"covey/internal/auth"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport/relay"
 )
 
 const relayStatusFile = "relay-status.json"

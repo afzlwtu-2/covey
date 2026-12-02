@@ -2,7 +2,7 @@ package client
 
 import (
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/json"
 	"io"
 	"net/http"

@@ -3,11 +3,11 @@
 
 import 'dart:async';
 
-import 'package:devicebridge/core/bridge.dart';
-import 'package:devicebridge/features/agents/acp/acp_backend.dart';
-import 'package:devicebridge/features/agents/agents_backend.dart';
-import 'package:devicebridge/features/agents/covey_agents_directory.dart';
-import 'package:devicebridge/features/agents/t3/t3_backend.dart';
+import 'package:covey/core/bridge.dart';
+import 'package:covey/features/agents/acp/acp_backend.dart';
+import 'package:covey/features/agents/agents_backend.dart';
+import 'package:covey/features/agents/covey_agents_directory.dart';
+import 'package:covey/features/agents/t3/t3_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_acp_server.dart';

@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport/relay"
+	"covey/internal/auth"
+	"covey/internal/storage"
+	"covey/internal/transport/relay"
 )
 
 type latencyStats struct {

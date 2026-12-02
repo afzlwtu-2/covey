@@ -1,7 +1,7 @@
 package files
 
 import (
-	"devicebridge/internal/filesproviders"
+	"covey/internal/filesproviders"
 	"errors"
 	"path"
 	"sort"

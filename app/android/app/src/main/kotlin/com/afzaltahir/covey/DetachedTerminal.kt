@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** Launches in the app's original UID, groups and sandbox through a compatible su. */
 internal class DetachedTerminal(private val context: Context) {
-    private val state = File(context.filesDir, "devicebridge")
+    private val state = File(context.filesDir, "covey")
     private val directory = File(state, "pt")
     private val validId = Regex("[A-Za-z0-9_-]{1,32}")
 
@@ -115,7 +115,7 @@ internal class DetachedTerminal(private val context: Context) {
                 .distinct()
         }
         val q: (String) -> String = { s -> "'" + s.replace("'", "'\"'\"'") + "'" }
-        val envPrefix = "DEVICEBRIDGE_APP_PACKAGE=${q(context.packageName)} DEVICEBRIDGE_NATIVE_LIB_DIR=${q(context.applicationInfo.nativeLibraryDir)}"
+        val envPrefix = "COVEY_APP_PACKAGE=${q(context.packageName)} COVEY_NATIVE_LIB_DIR=${q(context.applicationInfo.nativeLibraryDir)}"
         val command = envPrefix + " " + listOf(cli.path, "--state", state.path, "local-terminal-detached",
             "launch", id, uid, gid, groups.joinToString(" "), label)
             .joinToString(" ", prefix = "exec ") { q(it) }

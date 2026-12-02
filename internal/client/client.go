@@ -4,10 +4,10 @@ package client
 import (
 	"bytes"
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/protocol"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -72,7 +72,7 @@ func (c *Client) doRequest(httpClient *http.Client, ctx context.Context, method,
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -93,7 +93,7 @@ func expectDeviceResponse(res *http.Response) (*http.Response, error) {
 		}
 		return nil, fmt.Errorf("remote %d: %s", res.StatusCode, e.Code)
 	}
-	if res.Header.Get("X-DeviceBridge-Version") != "1" {
+	if res.Header.Get("X-Covey-Version") != "1" {
 		res.Body.Close()
 		return nil, errors.New("unsupported response protocol")
 	}
@@ -139,7 +139,7 @@ func (c *Client) uploadShare(ctx context.Context, path string, query url.Values,
 		return err
 	}
 	req.ContentLength = size
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Expect", "100-continue")
 	res, err := c.StreamHTTP.Do(req)

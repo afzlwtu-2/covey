@@ -2,8 +2,8 @@ package projectsync
 
 import (
 	"context"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
 	"os"
 	"path/filepath"
 	"testing"

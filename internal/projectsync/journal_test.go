@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
+	"covey/internal/auth"
+	"covey/internal/storage"
 )
 
 func TestHandoffFreezesThePreviousWriterBeforeAcceptance(t *testing.T) {

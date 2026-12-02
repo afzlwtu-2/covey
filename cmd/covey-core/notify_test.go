@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
 )
 
 func TestT3TrackerAlertsFromRecordedStream(t *testing.T) {

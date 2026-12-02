@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:devicebridge/features/changelog.dart';
+import 'package:covey/features/changelog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"devicebridge/internal/client"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/transfer"
+	"covey/internal/client"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/transfer"
 )
 
 func sendSharedFolder(ctx context.Context, cl *client.Client, source, codec string) (transfer.SharedFolder, error) {

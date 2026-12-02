@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"devicebridge/internal/client"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/transfer"
-	"devicebridge/protocol"
+	"covey/internal/client"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/transfer"
+	"covey/protocol"
 )
 
 func pushTermuxFiles(ctx context.Context, cl *client.Client, args []string) error {

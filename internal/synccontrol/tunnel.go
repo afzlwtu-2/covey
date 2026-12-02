@@ -2,7 +2,7 @@ package synccontrol
 
 import (
 	"context"
-	"devicebridge/internal/platform"
+	"covey/internal/platform"
 	"errors"
 	"io"
 	"net"

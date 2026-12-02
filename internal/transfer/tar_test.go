@@ -5,9 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/protocol"
 	"io"
 	"os"
 	"path/filepath"
@@ -76,7 +76,7 @@ func TestStreamingTarRoundTripAndProgress(t *testing.T) {
 		if info, err := os.Stat(filepath.Join(dest, "nested", "empty")); err != nil || !info.IsDir() {
 			t.Fatalf("empty dir missing: %v", err)
 		}
-		if _, err := os.Stat(dest + ".devicebridge-part"); !os.IsNotExist(err) {
+		if _, err := os.Stat(dest + ".covey-part"); !os.IsNotExist(err) {
 			t.Fatalf("staging directory left behind after publish: %v", err)
 		}
 	}

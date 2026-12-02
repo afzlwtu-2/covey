@@ -27,7 +27,7 @@ func termuxCompanionState(home string) (string, error) {
 	if clean != "/data/data/com.termux/files/home" && clean != "/data/user/0/com.termux/files/home" {
 		return "", errors.New("expected the private home of the Termux app")
 	}
-	return path.Join(path.Dir(clean), "usr", "var", "lib", "devicebridge-companion"), nil
+	return path.Join(path.Dir(clean), "usr", "var", "lib", "covey-companion"), nil
 }
 
 func termuxStartCommand(state, agent, iface, cidr string, port int) string {
@@ -70,8 +70,8 @@ if [ ! -x "$engine" ] && [ -x "$state/bin/bridge-sync" ]; then mv -f "$state/bin
 if [ ! -x "$engine" ]; then engine=$(command -v syncthing || true); fi
 if [ -z "$engine" ]; then echo "Use a Covey build that includes the Termux sync engine, or install Syncthing in Termux" >&2; exit 1; fi
 "$engine" --version >/dev/null
-export DEVICEBRIDGE_SYNCTHING_BINARY="$engine"
-export DEVICEBRIDGE_SYNC_INTERFACE="$iface" DEVICEBRIDGE_SYNC_CIDR="$cidr"
+export COVEY_SYNCTHING_BINARY="$engine"
+export COVEY_SYNC_INTERFACE="$iface" COVEY_SYNC_CIDR="$cidr"
 nohup "$agent" agent --state "$state" --interface "$iface" --lan-cidr "$cidr" --port %d --loopback-port -1 --no-remote-actions --termux-home-files </dev/null >"$state/agent.log" 2>&1 9>&- &
 pid=$!
 printf '%%s\n' "$pid" > "$pidfile.tmp"

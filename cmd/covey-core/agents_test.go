@@ -14,11 +14,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"devicebridge/internal/agents"
-	"devicebridge/internal/agents/agenttest"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/agents"
+	"covey/internal/agents/agenttest"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
 )
 
 func TestMain(m *testing.M) {

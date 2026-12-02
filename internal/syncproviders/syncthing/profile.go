@@ -51,7 +51,7 @@ func Open(state string) Profile {
 // The app supplies its packaged engine explicitly. Desktop/Termux may continue
 // to use an independently installed executable without changing PATH globally.
 func engineBinary() (string, error) {
-	if binary := os.Getenv("DEVICEBRIDGE_SYNCTHING_BINARY"); binary != "" {
+	if binary := os.Getenv("COVEY_SYNCTHING_BINARY"); binary != "" {
 		if !filepath.IsAbs(binary) {
 			return "", errors.New("the Syncthing engine path must be absolute")
 		}

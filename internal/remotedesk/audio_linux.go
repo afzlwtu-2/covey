@@ -14,7 +14,7 @@ import (
 // Desktop sound: the monitor of the default output (what the speakers
 // play) through PipeWire's Pulse server, encoded as Opus at 48 kHz stereo
 // in 20 ms frames. Silence suppression (DTX) makes a quiet desktop send
-// almost nothing. DEVICEBRIDGE_AUDIO_DEVICE picks another source.
+// almost nothing. COVEY_AUDIO_DEVICE picks another source.
 
 type gstAudio struct {
 	api     *gstAPI
@@ -37,7 +37,7 @@ func startGstAudio(kbps int) (*gstAudio, error) {
 			return nil, fmt.Errorf("GStreamer element %s is missing", e)
 		}
 	}
-	device := os.Getenv("DEVICEBRIDGE_AUDIO_DEVICE")
+	device := os.Getenv("COVEY_AUDIO_DEVICE")
 	if device == "" {
 		device = "@DEFAULT_MONITOR@"
 	}

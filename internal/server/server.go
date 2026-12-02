@@ -2,17 +2,17 @@ package server
 
 import (
 	"context"
+	"covey/internal/actions"
+	"covey/internal/auth"
+	"covey/internal/features"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/remotedesk"
+	"covey/internal/storage"
+	"covey/internal/synccontrol"
+	"covey/internal/transfer"
+	"covey/protocol"
 	"crypto/tls"
-	"devicebridge/internal/actions"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/features"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/remotedesk"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/synccontrol"
-	"devicebridge/internal/transfer"
-	"devicebridge/protocol"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -132,7 +132,7 @@ func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry
 }
 func send(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-DeviceBridge-Version", "1")
+	w.Header().Set("X-Covey-Version", "1")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -182,7 +182,7 @@ func (s *Server) Handler() http.Handler {
 			fail(w, 401, "client_certificate_required")
 			return
 		}
-		if r.Header.Get("X-DeviceBridge-Version") != "1" {
+		if r.Header.Get("X-Covey-Version") != "1" {
 			fail(w, 426, "unsupported_protocol_version")
 			return
 		}
@@ -382,7 +382,7 @@ func (s *Server) speedtest(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-DeviceBridge-Version", "1")
+	w.Header().Set("X-Covey-Version", "1")
 	w.Header().Set("X-Speedtest-Seconds", strconv.Itoa(seconds))
 	w.WriteHeader(200)
 	buf := make([]byte, 128<<10)
@@ -635,7 +635,7 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Chunk-XXH64", hex.EncodeToString(h.Sum(nil)))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("X-DeviceBridge-Version", "1")
+	w.Header().Set("X-Covey-Version", "1")
 	_, _ = w.Write(data)
 }
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
@@ -681,7 +681,7 @@ func (s *Server) tar(w http.ResponseWriter, r *http.Request) {
 	output := beginStreamDownload(w)
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("X-Archive-Codec", codec)
-	w.Header().Set("X-DeviceBridge-Version", "1")
+	w.Header().Set("X-Covey-Version", "1")
 	w.WriteHeader(200)
 	_ = transfer.WriteTar(r.Context(), p, rel, codec, output, func(n int64) error {
 		return s.Store.Authorized(peerID(r), p.ID(), "read", n)
@@ -735,7 +735,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	output := beginStreamDownload(w)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(remain, 10))
-	w.Header().Set("X-DeviceBridge-Version", "1")
+	w.Header().Set("X-Covey-Version", "1")
 	w.WriteHeader(200)
 	buf := make([]byte, window)
 	for remain > 0 {

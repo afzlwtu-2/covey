@@ -6,9 +6,9 @@ import (
 	"io"
 	"net/http"
 
-	"devicebridge/internal/actions"
-	"devicebridge/internal/features"
-	"devicebridge/internal/storage"
+	"covey/internal/actions"
+	"covey/internal/features"
+	"covey/internal/storage"
 )
 
 type agentActions struct{ s *Server }

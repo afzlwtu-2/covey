@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/protocol"
+	"covey/protocol"
 )
 
 var wifiDirect struct {

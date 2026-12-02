@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:devicebridge/features/folder_pair_sync.dart';
-import 'package:devicebridge/features/phone_files.dart';
-import 'package:devicebridge/features/remote_files.dart';
+import 'package:covey/features/folder_pair_sync.dart';
+import 'package:covey/features/phone_files.dart';
+import 'package:covey/features/remote_files.dart';
 
 import 'widget_test.dart' show FakeCore;
 

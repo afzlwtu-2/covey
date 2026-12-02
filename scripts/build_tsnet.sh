@@ -2,7 +2,7 @@
 # Isolated Go toolchain/dependencies; never replaces installed Go or Tailscale.
 set -euo pipefail
 cd "$(dirname "$0")/../spikes/tsnet"
-target=${DEVICEBRIDGE_BUILD_TARGET:-both}
+target=${COVEY_BUILD_TARGET:-both}
 if [[ "$target" != android ]]; then
   mkdir -p ../../artifacts/linux
 go build -trimpath -ldflags='-s -w' -o ../../artifacts/linux/covey-tailnet .
@@ -30,7 +30,7 @@ for root, dirs, files in os.walk(ts_dst):
 shutil.copy(os.path.join(pwd, "overlay", "featureknob_android.go"), os.path.join(ts_dst, "envknob", "featureknob", "featureknob.go"))
 with open(os.path.join(pwd, "go.mod"), "r", encoding="utf-8") as f:
     gomod = f.read()
-gomod = gomod.replace("replace devicebridge => ../..", f"replace devicebridge => {os.path.abspath(os.path.join(pwd, '../..'))}")
+gomod = gomod.replace("replace covey => ../..", f"replace covey => {os.path.abspath(os.path.join(pwd, '../..'))}")
 gomod += f"\nreplace tailscale.com => {ts_dst}\n"
 with open(os.path.join(tmp_mod, "go.mod"), "w", encoding="utf-8") as f:
     f.write(gomod)

@@ -13,9 +13,9 @@ import (
 	"slices"
 	"strings"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/protocol"
 
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
@@ -184,7 +184,7 @@ func Build(ctx context.Context, worktree, destination string, approved []string)
 		return out, err
 	}
 	defer fd.Close()
-	stage, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", fd.Fd()), ".devicebridge-project-")
+	stage, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", fd.Fd()), ".covey-project-")
 	if err != nil {
 		return out, err
 	}

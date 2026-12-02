@@ -112,7 +112,7 @@ func NewAgentSSHClient(ctx context.Context, conn net.Conn, endpoint string) (*ss
 	defer stop()
 
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, endpoint, &ssh.ClientConfig{
-		User:            "devicebridge",
+		User:            "covey",
 		Auth:            []ssh.AuthMethod{},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})

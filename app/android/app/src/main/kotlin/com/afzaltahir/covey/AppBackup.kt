@@ -32,7 +32,7 @@ internal class AppBackup(
 
     private var pending: Pending? = null
     private var lastRestoreUri: Uri? = null
-    private val state get() = File(activity.filesDir, "devicebridge")
+    private val state get() = File(activity.filesDir, "covey")
 
     fun create(passphrase: String?, received: Boolean, reply: MethodChannel.Result) {
         if (!start(passphrase, reply)) return
@@ -202,7 +202,7 @@ internal class AppBackup(
     }
 
     /**
-     * Root: moves the data of the old DeviceBridge app (package
+     * Root: moves the data of the previous app (package
      * dev.devicebridge.devicebridge), which predates data backups, into Covey.
      * Covey's own core runs under the old app's UID to write an encrypted
      * backup of its data (and optionally Termux Home); Covey then restores it
@@ -252,13 +252,13 @@ internal class AppBackup(
 
     private fun runLegacyImport(job: Pending, includeTermux: Boolean): Map<String, Any?> {
         val root = rootShell("su", "-c", "id -u").second.trim()
-        if (root != "0" || !activity.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE).getBoolean("root_enabled", false)) {
+        if (root != "0" || !activity.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("root_enabled", false)) {
             error("no_root: Enable Root access in Settings first. Without Root, Android keeps the old app's data private.")
         }
         val oldApp = "/data/user/0/$LEGACY_PACKAGE"
-        val oldState = "$oldApp/files/devicebridge"
+        val oldState = "$oldApp/files/${CoveyApplication.EARLIER_STATE_DIR}"
         val uid = rootShell("su", "-c", "test -f $oldState/state.db && stat -c %u $oldApp").second.trim().toIntOrNull()
-            ?: error("no_old_app: The old DeviceBridge app or its data was not found on this phone.")
+            ?: error("no_old_app: The previous app or its data was not found on this phone.")
         // Stop the old app and anything it left running so its data is quiet.
         rootShell("su", "-c", "am force-stop $LEGACY_PACKAGE")
         StaleAgents.stopWithRoot(activity.applicationContext)
@@ -299,7 +299,7 @@ internal class AppBackup(
     private fun writeLegacyPrefs(oldApp: String, target: File) {
         val root = JSONObject()
         for (name in PREFS) {
-            val (code, xml) = rootShell("su", "-c", "cat $oldApp/shared_prefs/$name.xml")
+            val (code, xml) = rootShell("su", "-c", "cat $oldApp/shared_prefs/${CoveyApplication.earlierPrefsName(name)}.xml")
             if (code != 0 || !xml.trimStart().startsWith("<?xml")) continue
             val values = JSONObject()
             val parser = android.util.Xml.newPullParser()
@@ -378,7 +378,7 @@ internal class AppBackup(
         try {
             val root = JSONObject(file.readText())
             for (name in PREFS) {
-                val values = root.optJSONObject(name) ?: continue
+                val values = root.optJSONObject(name) ?: root.optJSONObject(CoveyApplication.earlierPrefsName(name)) ?: continue
                 val editor = activity.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
                 for (key in values.keys()) {
                     val typed = values.getJSONObject(key)
@@ -429,8 +429,8 @@ internal class AppBackup(
         private const val PREFS_FILE = "app-prefs.json"
         private val CODES = setOf("other_device", "wrong_passphrase", "not_backup", "agent_running")
         private val PREFS = listOf(
-            "devicebridge-settings", "devicebridge-tailnet", "devicebridge-wireguard",
-            "devicebridge-lan", "devicebridge-voice-keyboard", "termux-backup",
+            "covey-settings", "covey-tailnet", "covey-wireguard",
+            "covey-lan", "covey-voice-keyboard", "termux-backup",
         )
     }
 }

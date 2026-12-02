@@ -8,14 +8,14 @@ import (
 	"slices"
 	"testing"
 
-	"devicebridge/internal/platform"
+	"covey/internal/platform"
 	"github.com/cespare/xxhash/v2"
 )
 
 func TestTermuxBackupRoundTripPreservesHomeAndPackageNames(t *testing.T) {
 	testRoot := t.TempDir()
-	sourceState := filepath.Join(testRoot, "org.example.old", "files", "devicebridge")
-	targetState := filepath.Join(testRoot, "org.example.new", "files", "devicebridge")
+	sourceState := filepath.Join(testRoot, "org.example.old", "files", "covey")
+	targetState := filepath.Join(testRoot, "org.example.new", "files", "covey")
 	source := termuxBackupHome(sourceState)
 	target := termuxBackupHome(targetState)
 	put := func(path, value string, mode os.FileMode) {
@@ -105,8 +105,8 @@ func TestTermuxBackupRoundTripPreservesHomeAndPackageNames(t *testing.T) {
 
 func TestTermuxBackupExcludesCachesAndAlwaysPreservesDotEnv(t *testing.T) {
 	testRoot := t.TempDir()
-	sourceState := filepath.Join(testRoot, "org.example.src", "files", "devicebridge")
-	targetState := filepath.Join(testRoot, "org.example.dst", "files", "devicebridge")
+	sourceState := filepath.Join(testRoot, "org.example.src", "files", "covey")
+	targetState := filepath.Join(testRoot, "org.example.dst", "files", "covey")
 	source := termuxBackupHome(sourceState)
 	target := termuxBackupHome(targetState)
 	put := func(path, value string) {
@@ -228,8 +228,8 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	testRoot := t.TempDir()
 	oldApp := filepath.Join(testRoot, "data", "user", "0", "dev.devicebridge.devicebridge")
 	newApp := filepath.Join(testRoot, "data", "user", "0", "com.afzaltahir.covey")
-	sourceState := filepath.Join(oldApp, "files", "devicebridge")
-	targetState := filepath.Join(newApp, "files", "devicebridge")
+	sourceState := filepath.Join(oldApp, "files", "covey")
+	targetState := filepath.Join(newApp, "files", "covey")
 	source := termuxBackupHome(sourceState)
 	put := func(path, value string) {
 		t.Helper()
@@ -243,7 +243,7 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	put(filepath.Join(source, ".bashrc"), "export PATH="+oldApp+"/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/dev.devicebridge.devicebridge/files/x\n")
 	binary := "\x00ELF " + oldApp + "/files/terminal/files/usr/lib"
 	put(filepath.Join(source, "bin", "tool"), binary)
-	if err := os.Symlink(oldApp+"/files/devicebridge/downloads", filepath.Join(source, "downloads")); err != nil {
+	if err := os.Symlink(oldApp+"/files/covey/downloads", filepath.Join(source, "downloads")); err != nil {
 		t.Fatal(err)
 	}
 	var archive bytes.Buffer
@@ -262,7 +262,7 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(target, "bin", "tool")); string(got) != binary {
 		t.Fatal("binary files must not be modified")
 	}
-	if link, _ := os.Readlink(filepath.Join(target, "downloads")); link != newApp+"/files/devicebridge/downloads" {
+	if link, _ := os.Readlink(filepath.Join(target, "downloads")); link != newApp+"/files/covey/downloads" {
 		t.Fatalf("link into the old app folder: %s", link)
 	}
 }

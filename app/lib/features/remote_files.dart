@@ -6128,7 +6128,7 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
   }
 
   bool _visibleName(String name) {
-    if (name.endsWith('.devicebridge-part')) {
+    if (name.endsWith('.covey-part')) {
       return showHidden;
     }
     if (!showHidden && name.startsWith('.')) {

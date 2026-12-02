@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/protocol"
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/sftp"
@@ -229,7 +229,7 @@ func PullGuest(ctx context.Context, options TailnetOptions, store *storage.Store
 	}
 	base := path.Base(name)
 	if !before.Mode().IsRegular() || before.Size() < 0 || before.Size() > maxGuestBytes ||
-		base == "." || strings.HasPrefix(base, ".devicebridge-guest-") {
+		base == "." || strings.HasPrefix(base, ".covey-guest-") {
 		return receipt, errors.New("choose a regular guest file up to 1 GiB")
 	}
 	remote, err := client.Open(name)
@@ -267,7 +267,7 @@ func PullGuest(ctx context.Context, options TailnetOptions, store *storage.Store
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return receipt, err
 	}
-	stage := ".devicebridge-guest-" + hex.EncodeToString(nonce[:])
+	stage := ".covey-guest-" + hex.EncodeToString(nonce[:])
 	output, err := target.OpenFile(stage, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return receipt, err

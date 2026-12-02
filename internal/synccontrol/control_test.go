@@ -2,9 +2,9 @@ package synccontrol
 
 import (
 	"context"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/protocol"
 	"os"
 	"path/filepath"
 	"strings"

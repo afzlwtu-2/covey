@@ -20,7 +20,7 @@ internal class AndroidAgent private constructor(context: Context) {
         context,
         {
             documents.environment() + directEnvironment?.invoke().orEmpty() + mapOf(
-                "DEVICEBRIDGE_SYNCTHING_BINARY" to GoBinaryManager.resolve(context, "sync").absolutePath,
+                "COVEY_SYNCTHING_BINARY" to GoBinaryManager.resolve(context, "sync").absolutePath,
                 "TMPDIR" to context.cacheDir.absolutePath,
             ) + softwareEnvironment(context)
         },
@@ -33,10 +33,10 @@ internal class AndroidAgent private constructor(context: Context) {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val app = context.applicationInfo
         mapOf(
-            "DEVICEBRIDGE_APP_VERSION" to info.versionName.orEmpty(),
-            "DEVICEBRIDGE_APP_CODE" to info.longVersionCode.toString(),
-            "DEVICEBRIDGE_ABIS" to android.os.Build.SUPPORTED_ABIS.joinToString(","),
-        ) + if (app.splitSourceDirs.isNullOrEmpty()) mapOf("DEVICEBRIDGE_APP_PACKAGE" to app.sourceDir) else emptyMap()
+            "COVEY_APP_VERSION" to info.versionName.orEmpty(),
+            "COVEY_APP_CODE" to info.longVersionCode.toString(),
+            "COVEY_ABIS" to android.os.Build.SUPPORTED_ABIS.joinToString(","),
+        ) + if (app.splitSourceDirs.isNullOrEmpty()) mapOf("COVEY_APP_PACKAGE" to app.sourceDir) else emptyMap()
     }.getOrDefault(emptyMap())
 
     private fun directNetwork(network: Map<String, Any?>): Boolean {

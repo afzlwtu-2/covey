@@ -5,8 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/pty"
+	"covey/internal/platform"
+	"covey/internal/pty"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,7 +157,7 @@ type termuxAdaptContext struct {
 
 func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir string) termuxAdaptContext {
 	appRoot := filepath.Dir(filepath.Dir(termRoot))
-	appPkg := strings.TrimSpace(os.Getenv("DEVICEBRIDGE_APP_PACKAGE"))
+	appPkg := strings.TrimSpace(os.Getenv("COVEY_APP_PACKAGE"))
 	if appPkg == "" {
 		base := filepath.Base(appRoot)
 		if strings.Contains(base, ".") {
@@ -166,7 +166,7 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 	}
 	adaptSo := ""
 	var candidates []string
-	if nativeDir := strings.TrimSpace(os.Getenv("DEVICEBRIDGE_NATIVE_LIB_DIR")); nativeDir != "" {
+	if nativeDir := strings.TrimSpace(os.Getenv("COVEY_NATIVE_LIB_DIR")); nativeDir != "" {
 		candidates = append(candidates, filepath.Join(nativeDir, "libdb_termux_adapt.so"))
 	}
 	if cliBin != "" {
@@ -272,8 +272,8 @@ end
 
 func refreshTermuxFishConfig(path string, existing []byte, adapter string) error {
 	original := string(existing)
-	updated := strings.ReplaceAll(original, `set -gx APT_CONFIG "$PREFIX/etc/apt/apt.conf"`, `set -gx APT_CONFIG "$PREFIX/etc/devicebridge/apt.conf"`)
-	if strings.HasPrefix(updated, "# DeviceBridge integrated Terminal") && adapter != "" {
+	updated := strings.ReplaceAll(original, `set -gx APT_CONFIG "$PREFIX/etc/apt/apt.conf"`, `set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"`)
+	if managedPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
 		lines := strings.SplitAfter(updated, "\n")
 		for i, line := range lines {
 			if strings.HasPrefix(line, "    set -gx DB_TERMUX_ADAPT_SO ") {
@@ -323,7 +323,7 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "run"), 0o755)
 
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-	sentinel := filepath.Join(prefix, ".devicebridge-configured-v4")
+	sentinel := filepath.Join(prefix, ".covey-configured-v4")
 	prevPrefix, prevHome, prevCache, prevPkg, prevCLI, hasSentinel := parseConfiguredSentinel(sentinel)
 	pathChanged := !hasSentinel || prevPrefix != prefix || prevHome != home || prevCache != cacheDir || (ctx.AppPkg != "" && prevPkg != "" && prevPkg != ctx.AppPkg)
 
@@ -333,9 +333,9 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	// Clear Termux LD_LIBRARY_PATH and LD_PRELOAD so Android's dynamic linker loads /system/lib64 for covey-core.
 	tsnetScript := fmt.Sprintf(`#!/system/bin/sh
 unset LD_LIBRARY_PATH LD_PRELOAD
-STATE=${DEVICEBRIDGE_STATE:-%q}
+STATE=${COVEY_STATE:-%q}
 FALLBACK_CLI=%q
-CLI=${DEVICEBRIDGE_CLI:-$FALLBACK_CLI}
+CLI=${COVEY_CLI:-$FALLBACK_CLI}
 if [ ! -x "$CLI" ]; then
   CLI="$FALLBACK_CLI"
 fi
@@ -346,7 +346,7 @@ if [ ! -x "$CLI" ]; then
     fi
   done
 fi
-SOCK=${DEVICEBRIDGE_TAILNET_SOCKET:-%q}
+SOCK=${COVEY_TAILNET_SOCKET:-%q}
 CMD=${1:-status}
 case "$CMD" in
   proxy|nc|dial)
@@ -410,10 +410,10 @@ esac
 	}
 	existingTmux, tmuxErr := os.ReadFile(tmuxCfgPath)
 	expectedDefaultShellLine := fmt.Sprintf("set -g default-shell %q", defaultShell)
-	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "DEVICEBRIDGE_TMUX_V8") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
-		tmuxCfg := fmt.Sprintf(`# DEVICEBRIDGE_TMUX_V8 (ported from laptop ~/.tmux.conf for Android touchscreen)
+	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V8") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
+		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V8 (ported from laptop ~/.tmux.conf for Android touchscreen)
 # -------------------------------------------------------------------
-# 0. DeviceBridge / Termux Environment Propagation
+# 0. Covey / Termux Environment Propagation
 # -------------------------------------------------------------------
 set -g default-shell %q
 set -g default-command %q
@@ -439,8 +439,8 @@ set-environment -g PKG_CONFIG_PATH "%s/lib/pkgconfig:%s/share/pkgconfig"
 set-environment -g XDG_CONFIG_HOME "%s/.config"
 set-environment -g XDG_DATA_HOME "%s/.local/share"
 set-environment -g XDG_CACHE_HOME %q
-set-environment -g DEVICEBRIDGE_STATE %q
-set-environment -g DEVICEBRIDGE_TAILNET_SOCKET %q
+set-environment -g COVEY_STATE %q
+set-environment -g COVEY_TAILNET_SOCKET %q
 set-environment -g PATH "%s/.local/bin:%s/bin:/system/bin"
 
 # -------------------------------------------------------------------
@@ -532,7 +532,7 @@ setw -g monitor-bell on
 		oldLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", filepath.Join(prefix, "etc", "apt", "apt.conf"))
 		newLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", termuxAPTConfig(prefix))
 		updated := strings.ReplaceAll(string(existingTmux), oldLine, newLine)
-		if strings.HasPrefix(updated, "# DEVICEBRIDGE_TMUX_V8") {
+		if managedPrefix(updated, "# COVEY_TMUX_V8") {
 			updated = refreshTmuxAdapter(updated, ctx.AdaptSo)
 		}
 		if updated != string(existingTmux) {
@@ -548,8 +548,8 @@ setw -g monitor-bell on
 
 	fishCfg := filepath.Join(home, ".config", "fish", "config.fish")
 	existingFish, fishErr := os.ReadFile(fishCfg)
-	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q DEVICEBRIDGE_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (strings.HasPrefix(string(existingFish), "# DeviceBridge integrated Terminal") && !strings.Contains(string(existingFish), "DEVICEBRIDGE_FISH_V3")) {
-		cfg := fmt.Sprintf(`# DeviceBridge integrated Terminal (DEVICEBRIDGE_FISH_V3: fish + starship + tmux + Nerd Fonts + shared tsnet & OpenSSH)
+	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q COVEY_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (managedPrefix(string(existingFish), "# Covey integrated Terminal") && !strings.Contains(string(existingFish), "COVEY_FISH_V3")) {
+		cfg := fmt.Sprintf(`# Covey integrated Terminal (COVEY_FISH_V3: fish + starship + tmux + Nerd Fonts + shared tsnet & OpenSSH)
 set -gx PREFIX %q
 set -gx HOME %q
 set -gx TMPDIR %q
@@ -564,7 +564,7 @@ set -gx TERMUX__HOME "$HOME"
 set -gx TERMUX__ROOTFS %q
 set -gx TERMUX_APP__DATA_DIR %q
 set -gx TERMUX_APP__PACKAGE_NAME %q
-set -gx APT_CONFIG "$PREFIX/etc/devicebridge/apt.conf"
+set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"
 set -gx DPKG_ADMINDIR "$PREFIX/var/lib/dpkg"
 set -gx SSL_CERT_FILE "$PREFIX/etc/tls/cert.pem"
 set -gx CURL_CA_BUNDLE "$PREFIX/etc/tls/cert.pem"
@@ -573,11 +573,11 @@ set -gx XDG_CONFIG_HOME "$HOME/.config"
 set -gx XDG_DATA_HOME "$HOME/.local/share"
 set -gx XDG_CACHE_HOME %q
 set -gx STARSHIP_CONFIG "$HOME/.config/starship.toml"
-set -gx DEVICEBRIDGE_STATE %q
-if not set -q DEVICEBRIDGE_CLI
-    set -gx DEVICEBRIDGE_CLI %q
+set -gx COVEY_STATE %q
+if not set -q COVEY_CLI
+    set -gx COVEY_CLI %q
 end
-set -gx DEVICEBRIDGE_TAILNET_SOCKET %q
+set -gx COVEY_TAILNET_SOCKET %q
 set -gx fish_greeting ""
 
 if not contains "$HOME/.local/bin" $PATH
@@ -652,7 +652,7 @@ func installTermuxRootWrappers(ctx termuxAdaptContext) {
 	localBin := filepath.Join(ctx.Home, ".local", "bin")
 	_ = os.MkdirAll(localBin, 0o755)
 	wrapper := fmt.Sprintf(`#!/system/bin/sh
-# DeviceBridge adaptive sudo/tsu wrapper for non-com.termux package names.
+# Covey adaptive sudo/tsu wrapper for non-com.termux package names.
 set -u
 
 TARGET_USER="root"
@@ -762,7 +762,7 @@ append_quoted "PREFIX=$REAL_PREFIX" "HOME=$REAL_HOME" "TMPDIR=$REAL_TMP" "TMUX_T
   "TERMUX_CACHE_DIR=$REAL_CACHE" "TERMUX__CACHE_DIR=$REAL_CACHE" "TERMUX__PREFIX=$REAL_PREFIX" \
   "TERMUX__HOME=$TERMINAL_HOME" "TERMUX__ROOTFS=${REAL_PREFIX%%/*}" \
   TERMUX_APP__DATA_DIR=%s TERMUX_APP__PACKAGE_NAME=%s \
-  "APT_CONFIG=$REAL_PREFIX/etc/devicebridge/apt.conf" "DPKG_ADMINDIR=$REAL_PREFIX/var/lib/dpkg" \
+  "APT_CONFIG=$REAL_PREFIX/etc/covey/apt.conf" "DPKG_ADMINDIR=$REAL_PREFIX/var/lib/dpkg" \
   "SSL_CERT_FILE=$REAL_PREFIX/etc/tls/cert.pem" "CURL_CA_BUNDLE=$REAL_PREFIX/etc/tls/cert.pem" \
   "PKG_CONFIG_PATH=$REAL_PREFIX/lib/pkgconfig:$REAL_PREFIX/share/pkgconfig" \
   "PATH=$TERMINAL_HOME/.local/bin:$REAL_PREFIX/bin:/system/bin:/system/xbin"
@@ -816,13 +816,13 @@ exec "$SU_BIN" -c "$INNER"
 	for _, name := range []string{"sudo", "tsu"} {
 		localTarget := filepath.Join(localBin, name)
 		existing, err := os.ReadFile(localTarget)
-		if os.IsNotExist(err) || bytes.Contains(existing, []byte("# DeviceBridge adaptive sudo/tsu wrapper ")) {
+		if os.IsNotExist(err) || managedContains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
 			_ = writeTermuxConfig(localTarget, []byte(wrapper), 0o755)
 		}
 		// Also provide in $PREFIX/bin when not already installed by a Termux package.
 		prefixTarget := filepath.Join(ctx.Prefix, "bin", name)
 		existing, err = os.ReadFile(prefixTarget)
-		if os.IsNotExist(err) || bytes.Contains(existing, []byte("# DeviceBridge adaptive sudo/tsu wrapper ")) {
+		if os.IsNotExist(err) || managedContains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
 			_ = writeTermuxConfig(prefixTarget, []byte(wrapper), 0o755)
 		}
 	}
@@ -877,14 +877,14 @@ func relocateNestedTermuxTree(srcDir, dstDir string) {
 }
 
 func termuxAPTConfig(prefix string) string {
-	return filepath.Join(prefix, "etc", "devicebridge", "apt.conf")
+	return filepath.Join(prefix, "etc", "covey", "apt.conf")
 }
 
 func writeTermuxConfig(path string, data []byte, mode fs.FileMode) error {
 	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, data) {
 		return nil
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".devicebridge-*")
+	file, err := os.CreateTemp(filepath.Dir(path), ".covey-*")
 	if err != nil {
 		return err
 	}
@@ -1083,7 +1083,7 @@ func EnsureTermuxAdapted(stateDir, cliBin string) error {
 		return nil
 	}
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-	sentinel := filepath.Join(prefix, ".devicebridge-configured-v4")
+	sentinel := filepath.Join(prefix, ".covey-configured-v4")
 	prevPrefix, prevHome, prevCache, _, prevCLI, _ := parseConfiguredSentinel(sentinel)
 	installTermuxRootWrappers(ctx)
 	adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
@@ -1121,17 +1121,17 @@ func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin strin
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "run"), 0o755)
 
 	sshClientCfg := filepath.Join(home, ".ssh", "config")
-	if existingSSH, err := os.ReadFile(sshClientCfg); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingSSH), "DEVICEBRIDGE_TSNET_SSH_V5") {
+	if existingSSH, err := os.ReadFile(sshClientCfg); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingSSH), "COVEY_TSNET_SSH_V5") {
 		var preserved []string
 		inManaged := false
-		bounded := strings.Contains(string(existingSSH), "# END DEVICEBRIDGE_TSNET_SSH")
+		bounded := managedContains(string(existingSSH), "# END COVEY_TSNET_SSH")
 		for _, line := range strings.Split(string(existingSSH), "\n") {
 			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "# Shared DeviceBridge tsnet") || strings.HasPrefix(trimmed, "# DEVICEBRIDGE_TSNET_SSH_") {
+			if managedPrefix(trimmed, "# Shared Covey tsnet") || managedPrefix(trimmed, "# COVEY_TSNET_SSH_") {
 				inManaged = true
 				continue
 			}
-			if trimmed == "# END DEVICEBRIDGE_TSNET_SSH" {
+			if trimmed == "# END COVEY_TSNET_SSH" || trimmed == legacyMarker("# END COVEY_TSNET_SSH") {
 				inManaged = false
 				continue
 			}
@@ -1145,7 +1145,7 @@ func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin strin
 			}
 			preserved = append(preserved, line)
 		}
-		block := fmt.Sprintf(`# DEVICEBRIDGE_TSNET_SSH_V5 — Shared DeviceBridge agent & tsnet ProxyCommand
+		block := fmt.Sprintf(`# COVEY_TSNET_SSH_V5 — Shared Covey agent & tsnet ProxyCommand
 Host db.*
     ProxyCommand %q agent-ssh-proxy %%h
     StrictHostKeyChecking accept-new
@@ -1164,7 +1164,7 @@ Host *
     IdentityFile %s/.ssh/id_ed25519
     IdentityFile %s/.ssh/id_rsa
     UserKnownHostsFile %s/.ssh/known_hosts
-# END DEVICEBRIDGE_TSNET_SSH
+# END COVEY_TSNET_SSH
 `, tsnetBin, tsnetBin, tsnetBin, tsnetBin, tsnetBin, tsnetBin, home, home, home)
 		tail := strings.TrimSpace(strings.Join(preserved, "\n"))
 		if tail != "" {
@@ -1174,13 +1174,13 @@ Host *
 	}
 
 	globalSSHConfig := filepath.Join(prefix, "etc", "ssh", "ssh_config")
-	if existingGlobal, err := os.ReadFile(globalSSHConfig); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingGlobal), "DEVICEBRIDGE_TSNET_SSH_V5") {
-		globalCfg := fmt.Sprintf("# DEVICEBRIDGE_TSNET_SSH_V5\nInclude %q\n", sshClientCfg)
+	if existingGlobal, err := os.ReadFile(globalSSHConfig); os.IsNotExist(err) || forceRewrite || !strings.Contains(string(existingGlobal), "COVEY_TSNET_SSH_V5") {
+		globalCfg := fmt.Sprintf("# COVEY_TSNET_SSH_V5\nInclude %q\n", sshClientCfg)
 		_ = os.WriteFile(globalSSHConfig, []byte(globalCfg), 0o644)
 	}
 
 	dbShellPreload := fmt.Sprintf(`adapt=%q
-adapt="${DEVICEBRIDGE_SSH_ADAPT_SO:-$adapt}"
+adapt="${COVEY_SSH_ADAPT_SO:-$adapt}"
 if [ -r "$adapt" ]; then
   export LD_PRELOAD="$adapt"
   export DB_TERMUX_ADAPT_SO="$adapt"
@@ -1209,9 +1209,9 @@ export PKG_CONFIG_PATH="%s/lib/pkgconfig:%s/share/pkgconfig"
 export XDG_CONFIG_HOME="%s/.config"
 export XDG_DATA_HOME="%s/.local/share"
 export XDG_CACHE_HOME=%q
-export DEVICEBRIDGE_STATE=%q
-export DEVICEBRIDGE_CLI=%q
-export DEVICEBRIDGE_TAILNET_SOCKET=%q
+export COVEY_STATE=%q
+export COVEY_CLI=%q
+export COVEY_TAILNET_SOCKET=%q
 export PATH="%s/.local/bin:%s/bin:/system/bin"
 export TERM="${TERM:-xterm-256color}"
 export LANG=en_US.UTF-8
@@ -1383,7 +1383,7 @@ func termuxSSHDConfig(prefix, home string, address netip.Addr) string {
 			fmt.Fprintf(&keyLines, "HostKey %s\n", kp)
 		}
 	}
-	return fmt.Sprintf(`# DeviceBridge managed LAN OpenSSH
+	return fmt.Sprintf(`# Covey managed LAN OpenSSH
 Port 8022
 ListenAddress %s
 StrictModes no
@@ -1423,7 +1423,7 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 		!isExecutableFile(filepath.Join(prefix, "bin", "db-ssh-shell")) {
 		return errors.New("set up OpenSSH in Networks first")
 	}
-	configPath := filepath.Join(prefix, "etc", "ssh", "devicebridge_sshd_config")
+	configPath := filepath.Join(prefix, "etc", "ssh", "covey_sshd_config")
 	config := termuxSSHDConfig(prefix, home, address)
 	if existing, err := os.ReadFile(configPath); err != nil || string(existing) != config {
 		stopTermuxSSHDIfRunning(prefix)
@@ -1513,9 +1513,9 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 			"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
 			"XDG_CACHE_HOME=" + cacheDir,
 			"STARSHIP_CONFIG=" + filepath.Join(home, ".config", "starship.toml"),
-			"DEVICEBRIDGE_STATE=" + stateDir,
-			"DEVICEBRIDGE_CLI=" + cliBin,
-			"DEVICEBRIDGE_TAILNET_SOCKET=" + tailnetSock,
+			"COVEY_STATE=" + stateDir,
+			"COVEY_CLI=" + cliBin,
+			"COVEY_TAILNET_SOCKET=" + tailnetSock,
 			"PATH=" + filepath.Join(home, ".local", "bin") + ":" + filepath.Join(prefix, "bin") + ":/system/bin",
 			"TERM=xterm-256color",
 			"COLORTERM=truecolor",
@@ -1572,8 +1572,8 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 				realUserSSH = fmt.Sprintf("Include %q\n\n", cand)
 			}
 		}
-		if existing, rErr := os.ReadFile(sshCfgPath); os.IsNotExist(rErr) || !strings.Contains(string(existing), "DEVICEBRIDGE_LINUX_TSNET_SSH_V2") {
-			sshCfg := fmt.Sprintf(`# DEVICEBRIDGE_LINUX_TSNET_SSH_V2
+		if existing, rErr := os.ReadFile(sshCfgPath); os.IsNotExist(rErr) || !strings.Contains(string(existing), "COVEY_LINUX_TSNET_SSH_V2") {
+			sshCfg := fmt.Sprintf(`# COVEY_LINUX_TSNET_SSH_V2
 %sHost db.*
     ProxyCommand %q --state %q agent-ssh-proxy %%h
     StrictHostKeyChecking accept-new
@@ -1594,8 +1594,8 @@ Match host *,!*.*,!*:*,!localhost exec "%s --state %s tsnet-match %%h"
 
 	_ = configureTermuxShellExperience("", home)
 	fishCfg := filepath.Join(home, ".config", "fish", "config.fish")
-	if existing, statErr := os.ReadFile(fishCfg); os.IsNotExist(statErr) || (strings.HasPrefix(string(existing), "# DeviceBridge integrated Ghostty-style terminal") && !strings.Contains(string(existing), "DEVICEBRIDGE_FISH_V2")) {
-		cfg := `# DeviceBridge integrated Ghostty-style terminal (DEVICEBRIDGE_FISH_V2)
+	if existing, statErr := os.ReadFile(fishCfg); os.IsNotExist(statErr) || (managedPrefix(string(existing), "# Covey integrated Ghostty-style terminal") && !strings.Contains(string(existing), "COVEY_FISH_V2")) {
+		cfg := `# Covey integrated Ghostty-style terminal (COVEY_FISH_V2)
 set -gx fish_greeting ""
 set -gx STARSHIP_CONFIG "$HOME/.config/starship.toml"
 if status is-interactive
@@ -1704,7 +1704,7 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if runtime.GOOS == "android" {
 		// Bionic must load the native Go executable with Android libraries.
 		// The surrounding OpenSSH and tmux processes still need Termux libraries.
-		proxy = append([]string{"/system/bin/sh", "-c", androidNativeShellCommand, "devicebridge"}, proxy...)
+		proxy = append([]string{"/system/bin/sh", "-c", androidNativeShellCommand, "covey"}, proxy...)
 	}
 	for i := range proxy {
 		proxy[i] = shellQuote(strings.ReplaceAll(proxy[i], "%", "%%"))
@@ -1723,7 +1723,7 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 
 func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, executable string, commandArgs []string) (string, []string, error) {
 	tmuxBin, _ := exec.LookPath("tmux")
-	tmuxConfig := []string{"-L", "devicebridge"}
+	tmuxConfig := []string{"-L", "covey"}
 	if runtime.GOOS == "android" {
 		tmuxBin = filepath.Join(filepath.Dir(home), "usr", "bin", "tmux")
 		tmuxConfig = []string{"-f", filepath.Join(home, ".tmux.conf")}
@@ -1769,7 +1769,7 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 		}
 	}
 	args := append([]string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=main:", "-n", name}, paneEnv...)
-	args = append(args, "--", shell, "-c", runSSH, "devicebridge", shell, executable)
+	args = append(args, "--", shell, "-c", runSSH, "covey", shell, executable)
 	args = append(args, commandArgs...)
 	output, err := tmux(args...).CombinedOutput()
 	if err != nil {
@@ -1778,7 +1778,7 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 	window := strings.TrimSpace(string(output))
 	// Link the same window into a single-window session for the app's SSH view.
 	// When SSH exits, that view detaches while the main workspace stays open.
-	session := "devicebridge-ssh-" + strings.TrimPrefix(window, "@")
+	session := "covey-ssh-" + strings.TrimPrefix(window, "@")
 	args = append([]string{"new-session", "-d", "-P", "-F", "#{window_index}", "-s", session}, paneEnv...)
 	args = append(args, "--", shell, "-c", "read -r line")
 	output, err = tmux(args...).CombinedOutput()

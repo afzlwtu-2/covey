@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"devicebridge/internal/archive"
+	"covey/internal/archive"
 	"golang.org/x/sys/unix"
 )
 

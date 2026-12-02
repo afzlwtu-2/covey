@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:devicebridge/main.dart' as app;
+import 'package:covey/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -90,9 +90,9 @@ void main() {
   // explicit pump, so the harness never depends on the compositor's vsync.
   integration.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
   final env = Platform.environment;
-  final work = env['DEVICEBRIDGE_ACCEPTANCE']!;
-  final state = env['DEVICEBRIDGE_STATE']!;
-  final cli = env['DEVICEBRIDGE_CORE']!;
+  final work = env['COVEY_ACCEPTANCE']!;
+  final state = env['COVEY_STATE']!;
+  final cli = env['COVEY_CORE']!;
   final remotePath = env['DESK_GATE_REMOTE_PATH']!;
 
   tearDownAll(() async {
@@ -223,7 +223,7 @@ void main() {
       d,
     ) {
       final name = d.path.split('/').last;
-      return name.startsWith('source-') && !name.endsWith('.devicebridge-part');
+      return name.startsWith('source-') && !name.endsWith('.covey-part');
     });
     expect(
       File('${pulledDir.path}/tracked.txt').readAsStringSync(),

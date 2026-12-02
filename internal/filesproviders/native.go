@@ -2,7 +2,7 @@ package filesproviders
 
 import (
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"errors"
 	"fmt"
 	"golang.org/x/sys/unix"

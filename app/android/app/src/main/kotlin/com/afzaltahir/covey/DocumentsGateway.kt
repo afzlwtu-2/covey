@@ -32,7 +32,7 @@ class DocumentsGateway(context: Context) {
     }
     fun environment(): Map<String, String> {
         if (local.roots().none { it["id"] == "saf" && it["available"] == true }) return emptyMap()
-        return mapOf("DEVICEBRIDGE_DOCUMENTS_ENDPOINT" to "127.0.0.1:${server.localPort}", "DEVICEBRIDGE_DOCUMENTS_TOKEN" to token, "DEVICEBRIDGE_DOCUMENTS_KINDS" to "saf")
+        return mapOf("COVEY_DOCUMENTS_ENDPOINT" to "127.0.0.1:${server.localPort}", "COVEY_DOCUMENTS_TOKEN" to token, "COVEY_DOCUMENTS_KINDS" to "saf")
     }
     private fun wireEntry(entry: Map<String, Any?>): Map<String, Any?> = entry + ("modified" to Instant.ofEpochMilli((entry["modified"] as? Number)?.toLong() ?: 0L).toString())
     private fun handle(socket: Socket) {

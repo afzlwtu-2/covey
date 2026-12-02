@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/transfer"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/transfer"
+	"covey/protocol"
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
 )

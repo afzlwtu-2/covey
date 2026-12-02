@@ -342,7 +342,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   );
 }
 
-/// Whether the old DeviceBridge app (dev.devicebridge.devicebridge) is
+/// Whether the previous app (under its old package name) is
 /// installed on this Android device.
 Future<bool> legacyAppPresent() async {
   if (!Platform.isAndroid) return false;
@@ -355,7 +355,7 @@ Future<bool> legacyAppPresent() async {
 }
 
 /// Root: moves identity, pairings, settings, vaults, network state and
-/// optionally Termux Home from the old DeviceBridge app into Covey.
+/// optionally Termux Home from the previous app into Covey.
 Future<void> moveFromOldApp(BuildContext context) async {
   var termux = true;
   final ok = await showDialog<bool>(
@@ -363,7 +363,7 @@ Future<void> moveFromOldApp(BuildContext context) async {
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
         key: const ValueKey('legacy-import-dialog'),
-        title: const Text('Move data from DeviceBridge'),
+        title: const Text('Move data from the previous app'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -407,7 +407,7 @@ Future<void> moveFromOldApp(BuildContext context) async {
   if (ok != true || !context.mounted) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger?.showSnackBar(
-    const SnackBar(content: Text('Moving data from DeviceBridge…')),
+    const SnackBar(content: Text('Moving data from the previous app…')),
   );
   try {
     final result = await LocalCore.channel.invokeMapMethod<String, dynamic>(
@@ -420,7 +420,7 @@ Future<void> moveFromOldApp(BuildContext context) async {
         duration: const Duration(seconds: 10),
         content: Text(
           'Moved${result['termux_moved'] == true ? ', including Termux Home' : ''}. '
-          'Covey restarts now. Uninstall the old DeviceBridge app afterwards.',
+          'Covey restarts now. Uninstall the previous app afterwards.',
         ),
       ),
     );

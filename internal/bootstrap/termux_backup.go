@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/appbackup"
-	"devicebridge/internal/platform"
+	"covey/internal/appbackup"
+	"covey/internal/platform"
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
 )

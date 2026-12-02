@@ -11,11 +11,11 @@ import (
 func TestUninstallManagedLinuxFiles(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
-	state := filepath.Join(home, ".local/share/devicebridge")
+	state := filepath.Join(home, ".local/share/covey")
 	system := filepath.Join(root, "system")
-	unit := filepath.Join(system, "devicebridge-agent.service")
-	sudoers := filepath.Join(root, "devicebridge-net")
-	polkit := filepath.Join(root, "49-devicebridge-nm.rules")
+	unit := filepath.Join(system, "covey-agent.service")
+	sudoers := filepath.Join(root, "covey-net")
+	polkit := filepath.Join(root, "49-covey-nm.rules")
 	rules := filepath.Join(root, "ufw-rules")
 	log := filepath.Join(root, "calls")
 	bin := filepath.Join(root, "bin")
@@ -36,23 +36,23 @@ func TestUninstallManagedLinuxFiles(t *testing.T) {
 	write(sudoers, owner+" ALL=(root) NOPASSWD: /usr/bin/iw reg set *, /usr/bin/nmcli *\n")
 	write(polkit, `org.freedesktop.NetworkManager. subject.user == "owner"`)
 	const unrelatedRule = "ufw allow 22/tcp comment 'SSH'"
-	write(rules, "ufw allow 8731/tcp comment 'DeviceBridge agent'\n"+
-		"ufw allow in on wlan0 from 192.168.1.0/24 to any port 8731 proto tcp comment 'DeviceBridge LAN'\n"+
-		"ufw allow in on tailscale0 to any port 8731 proto tcp comment 'DeviceBridge Tailscale'\n"+unrelatedRule+"\n")
+	write(rules, "ufw allow 8731/tcp comment 'Covey agent'\n"+
+		"ufw allow in on wlan0 from 192.168.1.0/24 to any port 8731 proto tcp comment 'Covey LAN'\n"+
+		"ufw allow in on tailscale0 to any port 8731 proto tcp comment 'Covey Tailscale'\n"+unrelatedRule+"\n")
 	write(filepath.Join(bin, "systemctl"), "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$TEST_LOG\"\n")
 	write(filepath.Join(bin, "nmcli"), "#!/bin/bash\nexit 1\n")
 	write(filepath.Join(bin, "ufw"), `#!/bin/bash
 if [[ "$*" == 'show added' ]]; then
     cat "$TEST_RULES"
-elif [[ "$*" == '--force delete allow 8731/tcp comment DeviceBridge agent' ]]; then
-    grep -v 'DeviceBridge agent' "$TEST_RULES" > "$TEST_RULES.next"
+elif [[ "$*" == '--force delete allow 8731/tcp comment Covey agent' ]]; then
+    grep -v 'Covey agent' "$TEST_RULES" > "$TEST_RULES.next"
     mv "$TEST_RULES.next" "$TEST_RULES"
     printf '%s\n' "$*" >> "$TEST_LOG"
 elif [[ "$*" == '--force delete allow in on wlan0 from 192.168.1.0/24 to any port 8731 proto tcp' ]]; then
-    grep -v 'DeviceBridge LAN' "$TEST_RULES" > "$TEST_RULES.next"
+    grep -v 'Covey LAN' "$TEST_RULES" > "$TEST_RULES.next"
     mv "$TEST_RULES.next" "$TEST_RULES"
 elif [[ "$*" == '--force delete allow in on tailscale0 to any port 8731 proto tcp' ]]; then
-    grep -v 'DeviceBridge Tailscale' "$TEST_RULES" > "$TEST_RULES.next"
+    grep -v 'Covey Tailscale' "$TEST_RULES" > "$TEST_RULES.next"
     mv "$TEST_RULES.next" "$TEST_RULES"
 else
     exit 2
@@ -60,8 +60,8 @@ fi
 `)
 	script := strings.NewReplacer(
 		"/etc/systemd/system", system,
-		"/etc/sudoers.d/devicebridge-net", sudoers,
-		"/etc/polkit-1/rules.d/49-devicebridge-nm.rules", polkit,
+		"/etc/sudoers.d/covey-net", sudoers,
+		"/etc/polkit-1/rules.d/49-covey-nm.rules", polkit,
 	).Replace(uninstallLinux)
 	run := func(presence string) (string, error) {
 		t.Helper()

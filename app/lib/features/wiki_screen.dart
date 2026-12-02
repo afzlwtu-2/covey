@@ -1011,8 +1011,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Recommended order',
-                        'From the old DeviceBridge app (dev.devicebridge.devicebridge, which has no data backup): install '
-                            'Covey next to it, enable Root, and use Settings → Move data from DeviceBridge; Covey runs its own '
+                        'From the previous app (package dev.devicebridge.devicebridge, which has no data backup): install '
+                            'Covey next to it, enable Root, and use Settings → Move data from the previous app; Covey runs its own '
                             'core as the old app to back up and restore everything, then uninstall the old app. Without Root '
                             'the old data stays private: pair again. Between Covey installs: '
                             '1. Back up Covey data and Termux Home. 2. Uninstall, then restart the phone '
@@ -1185,7 +1185,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'approval dialog, any compositor, even the lock screen, and frames are sent only '
                             'when the screen actually changes. Mouse and keyboard go through virtual uinput '
                             'devices that disappear when the session ends. The hardware pointer is not in the '
-                            'picture, so the viewer draws it. Turn it off with DEVICEBRIDGE_DESKTOP_NO_ROOT=1 '
+                            'picture, so the viewer draws it. Turn it off with COVEY_DESKTOP_NO_ROOT=1 '
                             'in the agent\'s environment.',
                       ),
                       (
@@ -1488,7 +1488,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'targetSdk 28 (Termux & Covey hot-swap)',
-                        'Both Termux and Covey (build.gradle.kts) pin targetSdk = 28, placing the process in untrusted_app_28 where app_data_file retains execute rights. That allows GoBinaryManager to extract, verify, and execute updated Go binaries directly in filesDir/devicebridge/hotbin without rebuilding the APK.',
+                        'Both Termux and Covey (build.gradle.kts) pin targetSdk = 28, placing the process in untrusted_app_28 where app_data_file retains execute rights. That allows GoBinaryManager to extract, verify, and execute updated Go binaries directly in filesDir/covey/hotbin without rebuilding the APK.',
                       ),
                       (
                         'Covey GoBinaryManager & Hot Iteration',

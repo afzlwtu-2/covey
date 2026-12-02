@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/transfer"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/transfer"
+	"covey/protocol"
 
 	"github.com/cespare/xxhash/v2"
 	"golang.org/x/sys/unix"
@@ -84,7 +84,7 @@ func Apply(ctx context.Context, worktree, projection string, manifest protocol.M
 		return receipt, nil
 	}
 
-	stagePath, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", workFD.Fd()), ".devicebridge-import-")
+	stagePath, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", workFD.Fd()), ".covey-import-")
 	if err != nil {
 		return receipt, err
 	}

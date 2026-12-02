@@ -1,4 +1,4 @@
-# DeviceBridge implementation
+# Covey implementation
 
 The laptop source tree is authoritative per the user's 2026-11-18 correction. Termux receives disposable, hashed snapshots for native builds/tests. There is no second editable repository. The original v4 specification remains authoritative except for this explicit workflow correction and the absolute phone system/partition safety rule in AGENTS.md.
 

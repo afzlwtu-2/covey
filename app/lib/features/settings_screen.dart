@@ -29,7 +29,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
-  static const _backupEvents = EventChannel('dev.devicebridge/termux_backup');
+  static const _backupEvents = EventChannel('dev.covey/termux_backup');
   Map<String, dynamic> values = {};
   Map<String, dynamic> goRuntime = {};
   Map<String, dynamic> permissions = {};
@@ -756,7 +756,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : ListTile(
                             key: const ValueKey('legacy-import'),
                             leading: const Icon(Icons.move_down),
-                            title: const Text('Move data from DeviceBridge'),
+                            title: const Text('Move data from the previous app'),
                             subtitle: const Text(
                               'Root: bring the old app\'s identity and pairings',
                             ),

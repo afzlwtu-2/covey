@@ -3,7 +3,7 @@ package transfer
 import (
 	"bytes"
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/hex"
 	"errors"
 	"github.com/cespare/xxhash/v2"
@@ -119,7 +119,7 @@ func TestStagingSymlinkRejected(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "target")
-	if err := os.Symlink(t.TempDir(), dest+".devicebridge-part"); err != nil {
+	if err := os.Symlink(t.TempDir(), dest+".covey-part"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Pull(context.Background(), &fakeSource{}, "peer", manifest(nil), dest, nil); err == nil {
@@ -180,7 +180,7 @@ func TestStreamPullAndResume(t *testing.T) {
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatal("streamed payload mismatch", err)
 	}
-	if _, err := os.Stat(dest + ".devicebridge-part"); !os.IsNotExist(err) {
+	if _, err := os.Stat(dest + ".covey-part"); !os.IsNotExist(err) {
 		t.Fatalf("staging directory left behind after publish: %v", err)
 	}
 }

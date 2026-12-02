@@ -3,10 +3,10 @@ package sshserver
 
 import (
 	"context"
+	"covey/internal/platform"
+	"covey/internal/pty"
 	"crypto/ed25519"
 	"crypto/rand"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/pty"
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
@@ -29,9 +29,9 @@ import (
 func ResolveAppFilesDir(varRoot string) string {
 	cleaned := filepath.Clean(varRoot)
 	candidates := []string{
-		filepath.Dir(filepath.Dir(filepath.Dir(cleaned))), // <files>/devicebridge/tailnet/node -> <files>
-		filepath.Dir(filepath.Dir(cleaned)),               // <files>/devicebridge/tailnet -> <files>
-		filepath.Dir(cleaned),                             // <files>/devicebridge -> <files>
+		filepath.Dir(filepath.Dir(filepath.Dir(cleaned))), // <files>/covey/tailnet/node -> <files>
+		filepath.Dir(filepath.Dir(cleaned)),               // <files>/covey/tailnet -> <files>
+		filepath.Dir(cleaned),                             // <files>/covey -> <files>
 		cleaned,
 	}
 	for _, cand := range candidates {
@@ -95,7 +95,7 @@ func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
 	if runtime.GOOS == "android" {
 		home := ResolveAppFilesDir(varRoot)
 		previous = []string{filepath.Join(home, "terminal", "files", "usr", "etc", "ssh", "ssh_host_ed25519_key"), keyPath}
-		keyPath = filepath.Join(keyDir, "devicebridge_host_ed25519_key")
+		keyPath = filepath.Join(keyDir, "covey_host_ed25519_key")
 	}
 	key, err := persistedHostKey(keyPath, previous...)
 	if err != nil {
@@ -251,7 +251,7 @@ func ServeSessionChannel(
 			env = append(env, "SSH_ORIGINAL_COMMAND="+origCmd)
 		}
 		if runtime.GOOS == "android" && filepath.Base(shellPath) == "db-ssh-shell" {
-			nativeDir := os.Getenv("DEVICEBRIDGE_NATIVE_LIB_DIR")
+			nativeDir := os.Getenv("COVEY_NATIVE_LIB_DIR")
 			if nativeDir == "" {
 				if exe, err := os.Executable(); err == nil {
 					nativeDir = filepath.Dir(exe)
@@ -260,7 +260,7 @@ func ServeSessionChannel(
 			if nativeDir != "" {
 				adapter := filepath.Join(nativeDir, "libdb_termux_adapt.so")
 				if st, err := os.Stat(adapter); err == nil && st.Mode().IsRegular() {
-					env = append(env, "DEVICEBRIDGE_SSH_ADAPT_SO="+adapter)
+					env = append(env, "COVEY_SSH_ADAPT_SO="+adapter)
 				}
 			}
 		}

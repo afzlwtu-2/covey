@@ -69,7 +69,7 @@ object CoreRuntime {
         val builder = ProcessBuilder(listOf(binary.path) + arguments).redirectErrorStream(false)
         builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
         (selectedWifi?.networkHandle?.toString() ?: directHandle)?.let {
-            builder.environment()["DEVICEBRIDGE_NETWORK_HANDLE"] = it
+            builder.environment()["COVEY_NETWORK_HANDLE"] = it
         }
         val vpn = cm.activeNetwork?.takeIf {
             cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
@@ -78,8 +78,8 @@ object CoreRuntime {
             ?.map { it.address }?.filterIsInstance<java.net.Inet4Address>()
             ?.firstOrNull { val b = it.address; b[0].toInt() == 100 && (b[1].toInt() and 0xff) in 64..127 }
         if (vpn != null && tailnetIp != null) {
-            builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_HANDLE"] = vpn.networkHandle.toString()
-            builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_IP"] = tailnetIp.hostAddress.orEmpty()
+            builder.environment()["COVEY_SYSTEM_TAILNET_HANDLE"] = vpn.networkHandle.toString()
+            builder.environment()["COVEY_SYSTEM_TAILNET_IP"] = tailnetIp.hostAddress.orEmpty()
         }
         return builder.start()
     }
@@ -139,7 +139,7 @@ object CoreRuntime {
             fallbackAllowed = keepOnNetworkChange
         }
         val snapshot = if (approvedPullLan != null) {
-            AtomicFile(File.createTempFile("devicebridge-pull-", ".json", context.cacheDir))
+            AtomicFile(File.createTempFile("covey-pull-", ".json", context.cacheDir))
         } else null
         val manualLan = arguments.contains("--manual-lan-context")
         val snapshotLock = Any()
@@ -204,12 +204,12 @@ object CoreRuntime {
             val execFile = if (binary.exists()) binary else GoBinaryManager.resolve(context, "core")
             val builder = ProcessBuilder(listOf(execFile.path) + policyArgs + arguments).redirectErrorStream(false)
             // Runs as this app's UID; no Termux, root or shared admin state.
-            builder.environment()["DEVICEBRIDGE_SYNCTHING_BINARY"] = GoBinaryManager.resolve(context, "sync").absolutePath
+            builder.environment()["COVEY_SYNCTHING_BINARY"] = GoBinaryManager.resolve(context, "sync").absolutePath
             builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
             val interfaceIndex = arguments.lastIndexOf("--interface")
             if (cidr != null && interfaceIndex >= 0 && interfaceIndex + 1 < arguments.size) {
-                builder.environment()["DEVICEBRIDGE_SYNC_INTERFACE"] = arguments[interfaceIndex + 1]
-                builder.environment()["DEVICEBRIDGE_SYNC_CIDR"] = cidr
+                builder.environment()["COVEY_SYNC_INTERFACE"] = arguments[interfaceIndex + 1]
+                builder.environment()["COVEY_SYNC_CIDR"] = cidr
             }
             if (snapshot != null) {
                 publishSnapshot()
@@ -232,10 +232,10 @@ object CoreRuntime {
                 }
                 cm.registerDefaultNetworkCallback(defaultCallback)
                 watchingDefault = true
-                builder.environment()["DEVICEBRIDGE_PULL_LAN"] = snapshot.baseFile.path
+                builder.environment()["COVEY_PULL_LAN"] = snapshot.baseFile.path
             }
             if (approvedHandle != null) {
-                builder.environment()["DEVICEBRIDGE_NETWORK_HANDLE"] = approvedHandle
+                builder.environment()["COVEY_NETWORK_HANDLE"] = approvedHandle
             }
             // Use the VPN visible to this app. An excluded app has a physical
             // default network and continues to use the app-private node.
@@ -250,8 +250,8 @@ object CoreRuntime {
                     bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xff) in 64..127
                 }
             if (vpn != null && tailnetIp != null) {
-                builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_HANDLE"] = vpn.networkHandle.toString()
-                builder.environment()["DEVICEBRIDGE_SYSTEM_TAILNET_IP"] = tailnetIp.hostAddress.orEmpty()
+                builder.environment()["COVEY_SYSTEM_TAILNET_HANDLE"] = vpn.networkHandle.toString()
+                builder.environment()["COVEY_SYSTEM_TAILNET_IP"] = tailnetIp.hostAddress.orEmpty()
             }
             val started = builder.start()
             child = started

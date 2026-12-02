@@ -6,8 +6,8 @@
 
 import 'dart:io';
 
-import 'package:devicebridge/features/agents/agents_backend.dart';
-import 'package:devicebridge/features/agents/t3/t3_backend.dart';
+import 'package:covey/features/agents/agents_backend.dart';
+import 'package:covey/features/agents/t3/t3_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String? _env(String k) {

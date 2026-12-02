@@ -11,11 +11,11 @@ import (
 )
 
 // Runs against a real Wayland compositor with data-control, for example
-// headless sway: DEVICEBRIDGE_TEST_WAYLAND=1 with WAYLAND_DISPLAY and
+// headless sway: COVEY_TEST_WAYLAND=1 with WAYLAND_DISPLAY and
 // XDG_RUNTIME_DIR pointing at it. It changes that compositor's clipboard.
 func TestWaylandClipboardLive(t *testing.T) {
-	if os.Getenv("DEVICEBRIDGE_TEST_WAYLAND") != "1" {
-		t.Skip("set DEVICEBRIDGE_TEST_WAYLAND=1 with a disposable compositor")
+	if os.Getenv("COVEY_TEST_WAYLAND") != "1" {
+		t.Skip("set COVEY_TEST_WAYLAND=1 with a disposable compositor")
 	}
 	c := startWlClipboard()
 	if c == nil {

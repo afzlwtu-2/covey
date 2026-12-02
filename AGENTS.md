@@ -1,4 +1,4 @@
-# DeviceBridge workspace rules
+# Covey workspace rules
 
 - See `docs/IMPLEMENTATION_STATUS.md` for current implementation evidence. Read the complete v4 specification before changing architecture. Later user instructions supersede it: **the laptop repository is authoritative**, per the 2026-11-18 correction. Phone copies are disposable build/test snapshots.
 - Build functioning milestones M0, M1, M2 before broader features. Keep `docs/IMPLEMENTATION_STATUS.md` truthful; loopback, physical Android CLI, Waydroid, GUI and hardware acceptance are separate evidence levels.
@@ -14,7 +14,7 @@
 - No subagents unless explicitly authorized for this task. No Git publication, destructive history rewrite or unrelated remote configuration without explicit authorization. Local commits are covered by the standing reversible-work authorization; never configure global Git identity or remotes implicitly.
 - Run focused tests for each fix. Run the broader suite once at a coherent milestone gate, not after every edit.
 - Follow the global Flutter MCP and offline toolchain instructions. For Covey Android development, use a debug launch with `--verbose` and query the relevant diagnostics through MCP. Never use `flutter build apk` or `adb install` for the development and test loop. The debug driver extension is already enabled under `kDebugMode` in `app/lib/main.dart`.
-  - Use `GoBinaryManager` to update Go binaries without an APK rebuild where supported. Release APKs require an explicit user request. `scripts/build_apps.sh` defaults to debug-only for offline packaging and enables release packaging with `DEVICEBRIDGE_BUILD_RELEASE=1`.
+  - Use `GoBinaryManager` to update Go binaries without an APK rebuild where supported. Release APKs require an explicit user request. `scripts/build_apps.sh` defaults to debug-only for offline packaging and enables release packaging with `COVEY_BUILD_RELEASE=1`.
   - The laptop Android baseline uses installed Flutter 3.50.0 and bundled Dart 3.14.0, Temurin JDK 21.0.7+6 to run Gradle, and Java 17 bytecode. The Android project pins the Gradle wrapper, AGP, Kotlin, compile SDK, Build Tools and NDK. The local SDK paths are selected through `app/android/local.properties`. The phone's observed NDK r29 is a separate candidate for compatible Termux builds.
   - Maintain explicit Android privilege tiers (`Root`, `Shizuku`, and `Standard` non-root/non-Shizuku) with separate `Root` and `Shizuku` feature submenus in Settings, and always verify live root (`su -c id -u`) on settings read instead of trusting cached prefs after root removal.
   - Design and implement every Android feature and its settings for all three tiers. Keep a usable Standard path where Android permits it, use Shizuku only for operations its live grant supports, and make Root capabilities explicit and opt-in. Verify each applicable tier and document platform limits and fallbacks where behavior differs.

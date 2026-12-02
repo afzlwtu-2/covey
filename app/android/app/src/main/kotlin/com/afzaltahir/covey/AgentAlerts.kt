@@ -24,7 +24,7 @@ internal object AgentAlerts {
     fun start(context: Context) {
         if (observer != null) return
         val app = context.applicationContext
-        val dir = File(app.filesDir, "devicebridge/notify/inbox")
+        val dir = File(app.filesDir, "covey/notify/inbox")
         dir.mkdirs()
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH).apply {

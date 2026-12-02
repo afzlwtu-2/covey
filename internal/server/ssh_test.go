@@ -2,13 +2,13 @@ package server_test
 
 import (
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -81,7 +81,7 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 		Timeout: 5 * time.Second,
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+ln.Addr().String()+"/v1/ssh", nil)
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	res, err := httpClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 		t.Fatal("unexpected conn")
 	}
 	sshConn, chans, reqs, err := ssh.NewClientConn(sshRawConn, cand.Endpoint, &ssh.ClientConfig{
-		User:            "devicebridge",
+		User:            "covey",
 		Auth:            []ssh.AuthMethod{},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
@@ -147,7 +147,7 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 		t.Fatal("disabled Agent SSH left session alive")
 	}
 	req, _ = http.NewRequestWithContext(ctx, http.MethodGet, "https://"+ln.Addr().String()+"/v1/device", nil)
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	res, err = httpClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

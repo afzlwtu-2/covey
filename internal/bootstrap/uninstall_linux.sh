@@ -4,13 +4,13 @@ export LC_ALL=C
 home=$1
 owner=$2
 presence=$3
-state="$home/.local/share/devicebridge"
+state="$home/.local/share/covey"
 # covey-agent.service; installs from before the Covey rename used
-# devicebridge-agent.service.
-units=(covey-agent.service devicebridge-agent.service)
+# covey-agent.service.
+units=(covey-agent.service covey-agent.service)
 user_units="$home/.config/systemd/user"
-sudoers=/etc/sudoers.d/devicebridge-net
-polkit=/etc/polkit-1/rules.d/49-devicebridge-nm.rules
+sudoers=/etc/sudoers.d/covey-net
+polkit=/etc/polkit-1/rules.d/49-covey-nm.rules
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
@@ -64,9 +64,9 @@ rules=''
 if command -v ufw >/dev/null; then
     rules=$(ufw show added)
 fi
-rule="ufw allow $port/tcp comment 'DeviceBridge agent'"
-lan_rule="^ufw allow in on ([[:alnum:]_.:-]+) from ([0-9a-fA-F:.]+/[0-9]{1,3}) to any port $port proto tcp comment 'DeviceBridge (agent|LAN)'$"
-tailnet_rule="ufw allow in on tailscale0 to any port $port proto tcp comment 'DeviceBridge Tailscale'"
+rule="ufw allow $port/tcp comment 'Covey agent'"
+lan_rule="^ufw allow in on ([[:alnum:]_.:-]+) from ([0-9a-fA-F:.]+/[0-9]{1,3}) to any port $port proto tcp comment 'Covey (agent|LAN)'$"
+tailnet_rule="ufw allow in on tailscale0 to any port $port proto tcp comment 'Covey Tailscale'"
 managed_rules=()
 while IFS= read -r line; do
     if [[ "$line" == "$rule" || "$line" == "$tailnet_rule" || "$line" =~ $lan_rule ]]; then
@@ -116,7 +116,7 @@ done
 
 for line in "${managed_rules[@]}"; do
     if [[ "$line" == "$rule" ]]; then
-        ufw --force delete allow "$port/tcp" comment 'DeviceBridge agent'
+        ufw --force delete allow "$port/tcp" comment 'Covey agent'
     elif [[ "$line" == "$tailnet_rule" ]]; then
         ufw --force delete allow in on tailscale0 to any port "$port" proto tcp
     elif [[ "$line" =~ $lan_rule ]]; then
@@ -124,8 +124,8 @@ for line in "${managed_rules[@]}"; do
     fi
 done
 if command -v nmcli >/dev/null &&
-   nmcli --get-values connection.id connection show id DeviceBridge-Direct 2>/dev/null | grep -Fxq DeviceBridge-Direct; then
-    nmcli --wait 8 connection delete id DeviceBridge-Direct
+   nmcli --get-values connection.id connection show id Covey-Direct 2>/dev/null | grep -Fxq Covey-Direct; then
+    nmcli --wait 8 connection delete id Covey-Direct
 fi
 for unit in "${units[@]}"; do
     if [[ -e "/etc/systemd/system/$unit" ]]; then
@@ -143,9 +143,9 @@ rm -f -- "$sudoers" "$polkit"
 
 # Anchor deletion to the verified parent. Do not follow symlinks or mount points.
 cd -P -- "$home/.local/share"
-[[ "$PWD" == "$home/.local/share" && ! -L devicebridge ]] ||
+[[ "$PWD" == "$home/.local/share" && ! -L covey ]] ||
     fail "The installation directory changed."
-if command -v mountpoint >/dev/null && mountpoint -q -- devicebridge; then
+if command -v mountpoint >/dev/null && mountpoint -q -- covey; then
     fail "The installation directory is a mount point."
 fi
-rm -rf --one-file-system -- devicebridge
+rm -rf --one-file-system -- covey

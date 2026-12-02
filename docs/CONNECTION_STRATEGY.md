@@ -64,7 +64,7 @@ For acceptance, check simultaneous Wi-Fi and cellular, a local-only group, a lin
 
 ## Dynamic SSH alias on Linux
 
-`scripts/devicebridge_ssh.py` opens the paired device by name or ID. It resolves the current authenticated Covey address before each session. Supply the SSH account and the confirmed host-key fingerprint. The helper verifies the server's key before invoking OpenSSH and removes its private temporary known-hosts file when the session ends.
+`scripts/covey_ssh.py` opens the paired device by name or ID. It resolves the current authenticated Covey address before each session. Supply the SSH account and the confirmed host-key fingerprint. The helper verifies the server's key before invoking OpenSSH and removes its private temporary known-hosts file when the session ends.
 
 On LAN pass the approved local interface and CIDR. The helper also supports the laptop's existing system Tailscale. A paired route still needs its own SSH service and SSH account. The Linux bundle includes the helper under `tools/`.
 

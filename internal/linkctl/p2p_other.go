@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"devicebridge/protocol"
+	"covey/protocol"
 )
 
 func canHostWifiDirect(string) bool { return false }

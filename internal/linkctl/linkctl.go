@@ -3,7 +3,7 @@
 package linkctl
 
 import (
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	EnvCapabilitiesJSON = "DEVICEBRIDGE_CAPABILITIES_JSON"
-	EnvLinkctlEndpoint  = "DEVICEBRIDGE_LINKCTL_ENDPOINT"
-	EnvLinkctlToken     = "DEVICEBRIDGE_LINKCTL_TOKEN"
+	EnvCapabilitiesJSON = "COVEY_CAPABILITIES_JSON"
+	EnvLinkctlEndpoint  = "COVEY_LINKCTL_ENDPOINT"
+	EnvLinkctlToken     = "COVEY_LINKCTL_TOKEN"
 )
 
 var iwFreqRe = regexp.MustCompile(`(\d{4})(?:\.\d+)?\s*MHz`)

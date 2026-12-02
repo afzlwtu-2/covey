@@ -1,4 +1,4 @@
-import 'package:devicebridge/features/appearance.dart';
+import 'package:covey/features/appearance.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

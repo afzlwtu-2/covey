@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/server"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport/tailscaled"
+	"covey/internal/server"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport/tailscaled"
 	"encoding/json"
 	"net"
 	"net/netip"

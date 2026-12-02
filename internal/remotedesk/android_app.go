@@ -15,7 +15,7 @@ import (
 // injects input (Root/Shizuku InputManager helper or the accessibility
 // service). The agent reaches it over an abstract local socket that only
 // accepts this app's UID, using the same db-rd/1 framing.
-const androidHostSocket = "@devicebridge-desktop-host"
+const androidHostSocket = "@covey-desktop-host"
 
 func init() {
 	Register(BackendSpec{

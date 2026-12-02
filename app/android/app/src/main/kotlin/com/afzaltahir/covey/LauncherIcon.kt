@@ -23,7 +23,7 @@ internal object LauncherIcon {
 
     /** Records the theme's variant; [commit] shows it once the owner leaves Covey. */
     fun apply(context: Context, variant: String? = null) {
-        val prefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
         if (variant != null && variant in variants) prefs.edit().putString(VARIANT_PREF, variant).apply()
     }
 
@@ -33,7 +33,7 @@ internal object LauncherIcon {
      * the app (Home or Recents), never while Covey is on screen.
      */
     fun commit(context: Context) {
-        val prefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
         val wanted = prefs.getString(VARIANT_PREF, "matte")?.takeIf { it in variants } ?: "matte"
         val target = if (prefs.getBoolean(PREF, false)) wanted else "matte"
         val pm = context.packageManager

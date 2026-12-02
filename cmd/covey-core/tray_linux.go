@@ -24,8 +24,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"devicebridge/internal/linuxtray"
-	"devicebridge/protocol"
+	"covey/internal/linuxtray"
+	"covey/protocol"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -772,6 +772,6 @@ func pickFiles(conn *dbus.Conn, title string) ([]string, error) {
 
 func (t *trayApp) notify(summary, body string) {
 	_ = t.conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call(
-		"org.freedesktop.Notifications.Notify", 0, "Covey", uint32(0), "devicebridge", summary, body,
+		"org.freedesktop.Notifications.Notify", 0, "Covey", uint32(0), "covey", summary, body,
 		[]string{}, map[string]dbus.Variant{}, int32(6000)).Err
 }

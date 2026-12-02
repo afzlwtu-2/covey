@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/remotedesk"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/remotedesk"
+	"covey/internal/storage"
+	"covey/internal/transport"
 	"encoding/json"
 	"errors"
 	"fmt"

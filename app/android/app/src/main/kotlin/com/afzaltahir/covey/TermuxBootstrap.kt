@@ -41,7 +41,7 @@ internal object TermuxBootstrap {
 
     fun isReady(context: Context) = hasBase(context) &&
         File(prefix(context), "bin/db-ssh-shell").canExecute() &&
-        File(prefix(context), ".devicebridge-configured-v4").isFile
+        File(prefix(context), ".covey-configured-v4").isFile
 
     fun hasTools(context: Context) = isReady(context) && hasOpenSsh(context) &&
         listOf("fish", "tmux", "ssh", "starship", "fastfetch", "zoxide").all {
@@ -78,14 +78,14 @@ internal object TermuxBootstrap {
                 checkActive()
                 onProgress("configure", "Configuring Terminal...", null, null)
                 val executable = GoBinaryManager.resolve(context, "core")
-                val state = File(context.filesDir, "devicebridge").path
+                val state = File(context.filesDir, "covey").path
                 val command = mutableListOf(executable.path, "--state", state, "termux-setup", "--mode", mode)
                 if (archive != null) {
                     command.addAll(listOf("--archive", archive.file.path, "--release-sha256", archive.digest))
                 }
                 val pb = ProcessBuilder(command).redirectErrorStream(true)
-                pb.environment()["DEVICEBRIDGE_APP_PACKAGE"] = context.packageName
-                pb.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+                pb.environment()["COVEY_APP_PACKAGE"] = context.packageName
+                pb.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                 val proc = pb.start()
                 val watchdog = Executors.newSingleThreadScheduledExecutor()
                 val stopped = AtomicBoolean(false)

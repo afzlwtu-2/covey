@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/internal/projectsync"
-	"devicebridge/internal/syncproviders"
-	"devicebridge/internal/syncproviders/syncthing"
+	"covey/internal/projectsync"
+	"covey/internal/syncproviders"
+	"covey/internal/syncproviders/syncthing"
 )
 
 type syncOptions struct {

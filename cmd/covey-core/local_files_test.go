@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/filesproviders"
+	"covey/internal/tailnetipc"
 )
 
 func TestLocalFilesCopyPublishesVerifiedContentWithoutOverwrite(t *testing.T) {
@@ -33,7 +33,7 @@ func TestLocalFilesCopyPublishesVerifiedContentWithoutOverwrite(t *testing.T) {
 	if err != nil || string(copied) != string(payload) {
 		t.Fatalf("published data = %q, %v", copied, err)
 	}
-	if _, err := os.Stat(filepath.Join(target, "folder.devicebridge-part")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(target, "folder.covey-part")); !os.IsNotExist(err) {
 		t.Fatalf("verified copy left a stage: %v", err)
 	}
 	if err := copyLocalFile(ctx, provider, "folder", target, ".", false, nil); err == nil {

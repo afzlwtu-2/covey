@@ -7,9 +7,9 @@ import (
 	"errors"
 	"time"
 
-	"devicebridge/internal/actions"
-	"devicebridge/internal/client"
-	"devicebridge/internal/storage"
+	"covey/internal/actions"
+	"covey/internal/client"
+	"covey/internal/storage"
 )
 
 func localAction(s *storage.Store, args []string) error {

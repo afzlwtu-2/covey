@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an SSH alias on the currently authenticated DeviceBridge LAN or system tailnet."""
+"""Open an SSH alias on the currently authenticated Covey LAN or system tailnet."""
 
 import argparse
 import base64
@@ -63,7 +63,7 @@ def pinned_key(lines, fingerprint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("peer", help="paired device name or ID")
-    parser.add_argument("--state", type=Path, default=Path.home() / ".local/share/devicebridge")
+    parser.add_argument("--state", type=Path, default=Path.home() / ".local/share/covey")
     parser.add_argument("--cli", help="path to covey-core, defaults to the managed state binary")
     parser.add_argument("--user", required=True, help="SSH account name")
     parser.add_argument("--fingerprint", required=True, help="verified SHA256 SSH host fingerprint")
@@ -86,18 +86,18 @@ def main():
             capture_output=True, text=True, timeout=6, check=False,
         )
         key_type, public_key = pinned_key(scan.stdout, args.fingerprint)
-        with tempfile.TemporaryDirectory(prefix="devicebridge-ssh-") as directory:
+        with tempfile.TemporaryDirectory(prefix="covey-ssh-") as directory:
             pin = Path(directory) / "known_hosts"
             fd = os.open(pin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as writer:
-                writer.write(f"devicebridge-pinned {key_type} {public_key}\n")
+                writer.write(f"covey-pinned {key_type} {public_key}\n")
             algorithms = "rsa-sha2-512,rsa-sha2-256" if key_type == "ssh-rsa" else key_type
             command = [
                 "ssh", "-F", "/dev/null",
                 "-o", "StrictHostKeyChecking=yes",
                 "-o", "GlobalKnownHostsFile=/dev/null",
                 "-o", f"UserKnownHostsFile={pin}",
-                "-o", "HostKeyAlias=devicebridge-pinned",
+                "-o", "HostKeyAlias=covey-pinned",
                 "-o", f"HostKeyAlgorithms={algorithms}",
                 "-l", args.user, "-p", str(args.port), host,
             ]

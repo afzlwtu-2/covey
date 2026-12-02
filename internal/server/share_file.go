@@ -1,9 +1,9 @@
 package server
 
 import (
-	"devicebridge/internal/features"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transfer"
+	"covey/internal/features"
+	"covey/internal/storage"
+	"covey/internal/transfer"
 	"errors"
 	"net/http"
 	"time"

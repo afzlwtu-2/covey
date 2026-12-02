@@ -108,7 +108,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	legacySSH := "# Shared DeviceBridge tsnet ProxyCommand for Tailscale peers\nHost 100.* *.ts.net\n    ProxyCommand \"/old/tsnet\" proxy %h %p\n\nHost custombox\n    User alice\n"
+	legacySSH := "# Shared Covey tsnet ProxyCommand for Tailscale peers\nHost 100.* *.ts.net\n    ProxyCommand \"/old/tsnet\" proxy %h %p\n\nHost custombox\n    User alice\n"
 	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte(legacySSH), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -134,8 +134,8 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(fishRaw), "if not set -q DEVICEBRIDGE_CLI") {
-		t.Fatalf("expected guarded DEVICEBRIDGE_CLI in fish config: %s", string(fishRaw))
+	if !strings.Contains(string(fishRaw), "if not set -q COVEY_CLI") {
+		t.Fatalf("expected guarded COVEY_CLI in fish config: %s", string(fishRaw))
 	}
 
 	sshCfgRaw, err := os.ReadFile(filepath.Join(home, ".ssh", "config"))
@@ -143,7 +143,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	sshCfg := string(sshCfgRaw)
-	if !strings.Contains(sshCfg, "DEVICEBRIDGE_TSNET_SSH_V5") || !strings.Contains(sshCfg, "agent-ssh-proxy") || !strings.Contains(sshCfg, "agent-ssh-match") || !strings.Contains(sshCfg, "*,!*.*,!*:*,!localhost") || !strings.Contains(sshCfg, "match-host %h") || !strings.Contains(sshCfg, "Host custombox") {
+	if !strings.Contains(sshCfg, "COVEY_TSNET_SSH_V5") || !strings.Contains(sshCfg, "agent-ssh-proxy") || !strings.Contains(sshCfg, "agent-ssh-match") || !strings.Contains(sshCfg, "*,!*.*,!*:*,!localhost") || !strings.Contains(sshCfg, "match-host %h") || !strings.Contains(sshCfg, "Host custombox") {
 		t.Fatalf("unexpected ssh config upgrade: %s", sshCfg)
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "etc", "ssh", "sshd_config")); !os.IsNotExist(err) {
@@ -169,7 +169,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmuxCfg := string(tmuxRaw)
-	if !strings.Contains(tmuxCfg, "DEVICEBRIDGE_TMUX_V8") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, termuxSystemLibDir()+":") {
+	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V8") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, termuxSystemLibDir()+":") {
 		t.Fatalf("unexpected tmux config: %s", tmuxCfg)
 	}
 }
@@ -177,7 +177,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 func TestConfigureTermuxPrefixAdaptsPackagesSudoAndPackageRename(t *testing.T) {
 	tmp := t.TempDir()
 	appDir1 := filepath.Join(tmp, "data", "user", "0", "com.example.alpha")
-	state1 := filepath.Join(appDir1, "files", "devicebridge")
+	state1 := filepath.Join(appDir1, "files", "covey")
 	termRoot1 := filepath.Join(appDir1, "files", "terminal")
 	prefix1 := filepath.Join(termRoot1, "files", "usr")
 	home1 := filepath.Join(termRoot1, "files", "home")
@@ -199,7 +199,7 @@ func TestConfigureTermuxPrefixAdaptsPackagesSudoAndPackageRename(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("DEVICEBRIDGE_APP_PACKAGE", "com.example.alpha")
+	t.Setenv("COVEY_APP_PACKAGE", "com.example.alpha")
 	if err := configureTermuxPrefix(state1, "/app/cli.bin", termRoot1, prefix1, home1, cache1); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestConfigureTermuxPrefixAdaptsPackagesSudoAndPackageRename(t *testing.T) {
 
 	// Simulate future app package rename (com.example.alpha -> com.example.beta) with migrated terminal dir.
 	appDir2 := filepath.Join(tmp, "data", "user", "0", "com.example.beta")
-	state2 := filepath.Join(appDir2, "files", "devicebridge")
+	state2 := filepath.Join(appDir2, "files", "covey")
 	termRoot2 := filepath.Join(appDir2, "files", "terminal")
 	prefix2 := filepath.Join(termRoot2, "files", "usr")
 	home2 := filepath.Join(termRoot2, "files", "home")
@@ -243,7 +243,7 @@ func TestConfigureTermuxPrefixAdaptsPackagesSudoAndPackageRename(t *testing.T) {
 	if err := os.Rename(termRoot1, termRoot2); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("DEVICEBRIDGE_APP_PACKAGE", "com.example.beta")
+	t.Setenv("COVEY_APP_PACKAGE", "com.example.beta")
 	if err := configureTermuxPrefix(state2, "/app2/cli.bin", termRoot2, prefix2, home2, cache2); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestPrepareLocalTerminalEnvironmentConfiguresLinuxSSH(t *testing.T) {
 		t.Fatalf("expected Linux terminal ssh config: %v", err)
 	}
 	sshCfg := string(sshCfgRaw)
-	if !strings.Contains(sshCfg, "DEVICEBRIDGE_LINUX_TSNET_SSH_V2") ||
+	if !strings.Contains(sshCfg, "COVEY_LINUX_TSNET_SSH_V2") ||
 		!strings.Contains(sshCfg, "agent-ssh-proxy") ||
 		!strings.Contains(sshCfg, "agent-ssh-match") ||
 		!strings.Contains(sshCfg, "Host 100.* *.ts.net fd7a:115c:a1e0:*") ||
@@ -458,7 +458,7 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 	prefix := filepath.Join(termRoot, "files", "usr")
 	home := filepath.Join(termRoot, "files", "home")
 	cache := filepath.Join(termRoot, "cache")
-	state := filepath.Join(root, "devicebridge")
+	state := filepath.Join(root, "covey")
 	for _, version := range []string{"old-apk", "new-apk"} {
 		native := filepath.Join(root, version)
 		if err := os.Mkdir(native, 0700); err != nil {
@@ -468,7 +468,7 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 		if err := os.WriteFile(adapter, nil, 0700); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("DEVICEBRIDGE_NATIVE_LIB_DIR", native)
+		t.Setenv("COVEY_NATIVE_LIB_DIR", native)
 		cli := filepath.Join(native, "libcovey_core.so")
 		if err := configureTermuxPrefix(state, cli, termRoot, prefix, home, cache); err != nil {
 			t.Fatal(err)

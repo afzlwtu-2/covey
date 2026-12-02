@@ -17,7 +17,7 @@ import (
 // When Wi-Fi disappears sockets fail instead of moving bulk data to cellular.
 // This creates no VPN and changes no system network settings.
 func BindApprovedNetwork() error {
-	value := os.Getenv("DEVICEBRIDGE_NETWORK_HANDLE")
+	value := os.Getenv("COVEY_NETWORK_HANDLE")
 	if value == "" {
 		return nil
 	}
@@ -30,7 +30,7 @@ func RebindApprovedNetwork(handle string) error {
 	if err := bindNetwork(handle); err != nil {
 		return err
 	}
-	return os.Setenv("DEVICEBRIDGE_NETWORK_HANDLE", handle)
+	return os.Setenv("COVEY_NETWORK_HANDLE", handle)
 }
 
 func bindNetwork(value string) error {
@@ -45,7 +45,7 @@ func bindNetwork(value string) error {
 }
 
 func BindApprovedSocket(fd uintptr) error {
-	value := os.Getenv("DEVICEBRIDGE_NETWORK_HANDLE")
+	value := os.Getenv("COVEY_NETWORK_HANDLE")
 	if value == "" {
 		return nil
 	}

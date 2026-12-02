@@ -64,7 +64,7 @@ func PublishLocal(source, destination string) error {
 	}
 	stage := filepath.Base(filepath.Dir(src))
 	parent := filepath.Dir(dst)
-	if filepath.Base(src) != "data" || !strings.HasPrefix(stage, ".devicebridge-local-") || len(stage) < len(".devicebridge-local-")+16 || filepath.Dir(filepath.Dir(src)) != parent {
+	if filepath.Base(src) != "data" || !strings.HasPrefix(stage, ".covey-local-") || len(stage) < len(".covey-local-")+16 || filepath.Dir(filepath.Dir(src)) != parent {
 		return errors.New("invalid local staging location")
 	}
 	root, err := os.OpenRoot(parent)

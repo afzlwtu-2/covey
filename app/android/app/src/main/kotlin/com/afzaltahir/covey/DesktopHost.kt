@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object DesktopHost {
     private const val TAG = "Covey.DesktopHost"
-    const val SOCKET = "devicebridge-desktop-host"
+    const val SOCKET = "covey-desktop-host"
     private const val MSG_HELLO = 1
     private const val MSG_CONFIG = 2
     private const val MSG_VIDEO = 3

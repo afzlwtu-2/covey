@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = 'com.afzaltahir.covey'
 SSH = ['ssh', '-p', '8022', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'afzl@10.100.102.33']
-PHONE_RUN = '/data/data/com.termux/files/usr/tmp/devicebridge-build.IZZx3Jme/out'
+PHONE_RUN = '/data/data/com.termux/files/usr/tmp/covey-build.IZZx3Jme/out'
 
 
 def remote(command, privileged=False, timeout=20):
@@ -36,7 +36,7 @@ def focus_guard():
 
 
 def dump():
-    path = PHONE_RUN + '/devicebridge-test-ui.xml'
+    path = PHONE_RUN + '/covey-test-ui.xml'
     remote(focus_guard() + 'timeout 12 uiautomator dump --compressed ' + shlex.quote(path) + ' >/dev/null', True)
     return ET.fromstring(remote('cat ' + shlex.quote(path), True))
 
@@ -131,7 +131,7 @@ def main():
         wait_label('Verified download', timeout=60)
         evidence['browser_labels'] = labels(dump())
         # run-as executes the verification as the app's ordinary UID, not root.
-        appfile = '/data/user/0/' + PACKAGE + '/files/devicebridge/downloads/gui-fixture/gui-hello.txt'
+        appfile = '/data/user/0/' + PACKAGE + '/files/covey/downloads/gui-fixture/gui-hello.txt'
         actual = remote(shlex.join(['run-as', PACKAGE, 'cat', appfile]), True)
         if actual != payload: raise RuntimeError('app-private received bytes differ')
         evidence['verified_xxh64'] = xxh64_bytes(actual)
@@ -150,7 +150,7 @@ def main():
             try: agent.wait(timeout=8)
             except subprocess.TimeoutExpired: agent.kill(); agent.wait(timeout=3)
         stderr.close()
-        remote('rm -f ' + shlex.quote(PHONE_RUN + '/devicebridge-test-ui.xml'), True)
+        remote('rm -f ' + shlex.quote(PHONE_RUN + '/covey-test-ui.xml'), True)
         evidence['cleanup'] = 'owned laptop listener stopped; owned UI temp XML removed; app left open'
         (ROOT/'docs/test-evidence'/('android-gui-' + run + '.json')).write_text(json.dumps(evidence, indent=2, ensure_ascii=False)+'\n')
         print(evidence['result'], flush=True)

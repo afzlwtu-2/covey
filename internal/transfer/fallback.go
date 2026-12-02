@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/protocol"
+	"covey/protocol"
 )
 
 type RecoveryEvent struct {

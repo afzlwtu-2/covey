@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
 	"errors"
 	"fmt"
 	"os"

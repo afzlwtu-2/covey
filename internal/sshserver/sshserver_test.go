@@ -36,7 +36,7 @@ func TestHandleMTLSConnExecAndPTY(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, chans, reqs, err := ssh.NewClientConn(cliConn, "peer-1", &ssh.ClientConfig{
-		User:            "devicebridge",
+		User:            "covey",
 		Auth:            []ssh.AuthMethod{},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
@@ -67,7 +67,7 @@ func TestHandleMTLSConnExecAndPTY(t *testing.T) {
 
 func TestPersistedSSHHostKeySurvivesLateTermuxSetup(t *testing.T) {
 	dir := t.TempDir()
-	stateKey := filepath.Join(dir, "devicebridge", "key")
+	stateKey := filepath.Join(dir, "covey", "key")
 	termuxKey := filepath.Join(dir, "termux", "key")
 	original, err := persistedHostKey(stateKey, termuxKey)
 	if err != nil {

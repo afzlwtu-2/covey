@@ -1,6 +1,6 @@
 # Wire protocol v1
 
-Typed JSON over TLS 1.3 with client certificates; every request and successful response requires `X-DeviceBridge-Version: 1`. Unsupported versions receive 426. Errors are `{code,message}` with HTTP status. The protocol has no shell, sync administration or credential export endpoint. Future additive fields are allowed; incompatible changes require version negotiation/update rather than implicit use.
+Typed JSON over TLS 1.3 with client certificates; every request and successful response requires `X-Covey-Version: 1`. Unsupported versions receive 426. Errors are `{code,message}` with HTTP status. The protocol has no shell, sync administration or credential export endpoint. Future additive fields are allowed; incompatible changes require version negotiation/update rather than implicit use.
 
 | Method/path | Authorization | Result |
 | --- | --- | --- |
@@ -20,4 +20,4 @@ The app shares invitations as `db1-` followed by unpadded base64url. The payload
 
 The issuer stores a hash of the secret. Share the invitation out of band and verify the fingerprint before sending a pairing request. The owner approves the requesting device and grants access separately. The recipient then finishes pairing. The CLI accepts compact and earlier JSON invitations, prints JSON by default for existing scripts, and generates a compact code through `invite --code`.
 
-DNS-SD: PTR `_devicebridge._tcp.local.`, SRV port, TXT `v=1,id=<key-id>`, local A record. Advertised names/addresses are untrusted. The browser uses the on-link datagram source and verifies the pinned key during the TLS handshake. No remote peer IP is needed for ordinary `pair`, `resolve`, `list` or `pull` operations.
+DNS-SD: PTR `_covey._tcp.local.`, SRV port, TXT `v=1,id=<key-id>`, local A record. Advertised names/addresses are untrusted. The browser uses the on-link datagram source and verifies the pinned key during the TLS handshake. No remote peer IP is needed for ordinary `pair`, `resolve`, `list` or `pull` operations.

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:devicebridge/features/public_shares.dart';
-import 'package:devicebridge/features/vaults.dart';
+import 'package:covey/features/public_shares.dart';
+import 'package:covey/features/vaults.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

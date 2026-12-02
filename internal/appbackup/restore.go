@@ -222,9 +222,11 @@ func rewritePairs(oldState, newState, platform string) [][2]string {
 		return nil
 	}
 	pairs := [][2]string{{oldState + "/", newState + "/"}, {oldState + `"`, newState + `"`}}
-	androidLayout := func(state string) bool { return strings.HasSuffix(state, "/files/devicebridge") }
+	androidLayout := func(state string) bool {
+		return strings.HasSuffix(state, "/files/covey") || strings.HasSuffix(state, "/files/devicebridge") // earlier installs
+	}
 	if platform == "android" || (androidLayout(oldState) && androidLayout(newState)) {
-		// Android state lives at <app data>/files/devicebridge.
+		// Android state lives at <app data>/files/covey (files/devicebridge before the rename).
 		pairs = append(pairs, AndroidRootPairs(filepath.Dir(filepath.Dir(oldState)), filepath.Dir(filepath.Dir(newState)))...)
 	}
 	return dedupe(pairs)

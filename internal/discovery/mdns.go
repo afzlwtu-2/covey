@@ -4,10 +4,10 @@ package discovery
 
 import (
 	"context"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
+	"covey/internal/platform"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 	"encoding/hex"
 	"errors"
 	"github.com/miekg/dns"

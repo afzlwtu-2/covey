@@ -6,7 +6,7 @@ LiteRT conversion: https://huggingface.co/litert-community/parakeet-tdt-0.6b-v3
 Copyright NVIDIA Corporation. Licensed under the Creative Commons Attribution 4.0
 International License (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
 
-DeviceBridge does not bundle these weights. The app downloads them only when the user
+Covey does not bundle these weights. The app downloads them only when the user
 chooses the Parakeet voice-typing engine, unmodified, and verifies them before use.
 The greedy token-and-duration decoding follows the Apache-2.0 TDT decoder sample of
-Google AI Edge LiteRT; DeviceBridge's Kotlin implementation is its own.
+Google AI Edge LiteRT; Covey's Kotlin implementation is its own.

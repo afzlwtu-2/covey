@@ -988,7 +988,7 @@ abstract class _DesktopLink {
 
 /// Android: Kotlin runs the CLI and decodes with MediaCodec.
 class _AndroidDesktopLink implements _DesktopLink {
-  static const _channel = EventChannel('dev.devicebridge/desktop');
+  static const _channel = EventChannel('dev.covey/desktop');
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   StreamSubscription<dynamic>? _sub;
   int? _id;
@@ -1038,7 +1038,7 @@ class _AndroidDesktopLink implements _DesktopLink {
 /// Linux: the CLI decodes into shared memory that the runner's texture
 /// maps; Dart only relays small frame notifications and input lines.
 class _LinuxDesktopLink implements _DesktopLink {
-  static const _channel = MethodChannel('dev.devicebridge/linux_desktop');
+  static const _channel = MethodChannel('dev.covey/linux_desktop');
   static int _next = 0;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   Process? _process;
@@ -1055,7 +1055,7 @@ class _LinuxDesktopLink implements _DesktopLink {
   Future<int> start(LocalCore core, List<String> args) async {
     final dir =
         Platform.environment['XDG_RUNTIME_DIR'] ?? Directory.systemTemp.path;
-    _path = '$dir/devicebridge-desktop-$pid-${_next++}.shm';
+    _path = '$dir/covey-desktop-$pid-${_next++}.shm';
     final texture = await _channel.invokeMethod<int>('open', {'path': _path});
     _texture = texture;
     final p = await core.startCliProcess([...args, '--render', 'shm:$_path']);

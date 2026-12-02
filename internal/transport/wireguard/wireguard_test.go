@@ -2,7 +2,7 @@ package wireguard
 
 import (
 	"context"
-	"devicebridge/internal/transport"
+	"covey/internal/transport"
 	"net"
 	"testing"
 )

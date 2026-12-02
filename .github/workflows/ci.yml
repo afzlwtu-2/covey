@@ -74,8 +74,8 @@ jobs:
         arch: [arm64, arm, amd64]
     runs-on: ubuntu-latest
     env:
-      DEVICEBRIDGE_BUILD_TARGET: android
-      DEVICEBRIDGE_ANDROID_ARCH: ${{ matrix.arch }}
+      COVEY_BUILD_TARGET: android
+      COVEY_ANDROID_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 

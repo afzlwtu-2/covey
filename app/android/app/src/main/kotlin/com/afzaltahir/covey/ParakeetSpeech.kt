@@ -88,7 +88,7 @@ internal object ParakeetModel {
 
     private fun verify(context: Context, file: File, expected: String) {
         val cli = GoBinaryManager.bundled(context, "core")
-        val process = ProcessBuilder(cli.path, "--state", File(context.filesDir, "devicebridge").path, "checksum", file.path)
+        val process = ProcessBuilder(cli.path, "--state", File(context.filesDir, "covey").path, "checksum", file.path)
             .redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().use { it.readText() }
         check(process.waitFor() == 0) { "XXH64 verification failed: $output" }

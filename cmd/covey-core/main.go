@@ -3,26 +3,26 @@ package main
 import (
 	"bufio"
 	"context"
+	"covey/internal/actions"
+	"covey/internal/auth"
+	"covey/internal/bootstrap"
+	"covey/internal/client"
+	"covey/internal/discovery"
+	"covey/internal/linkctl"
+	"covey/internal/platform"
+	"covey/internal/remotedesk"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
+	"covey/internal/transfer"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/internal/transport/relay"
+	"covey/internal/transport/tailnet"
+	"covey/internal/transport/tailscaled"
+	"covey/internal/transport/wireguard"
+	"covey/protocol"
 	"database/sql"
-	"devicebridge/internal/actions"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/bootstrap"
-	"devicebridge/internal/client"
-	"devicebridge/internal/discovery"
-	"devicebridge/internal/linkctl"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/remotedesk"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/internal/transport/relay"
-	"devicebridge/internal/transport/tailnet"
-	"devicebridge/internal/transport/tailscaled"
-	"devicebridge/internal/transport/wireguard"
-	"devicebridge/protocol"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -119,7 +119,7 @@ func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode strin
 	}
 	app := &tailnet.Provider{Control: tailnetipc.Client{Socket: socket}, RemoteApproved: remoteApproved}
 	if runtime.GOOS == "android" && tailnetMode == "auto" {
-		app.SystemVPN = tailnet.NewAndroidVPN(os.Getenv("DEVICEBRIDGE_SYSTEM_TAILNET_HANDLE"), os.Getenv("DEVICEBRIDGE_SYSTEM_TAILNET_IP"))
+		app.SystemVPN = tailnet.NewAndroidVPN(os.Getenv("COVEY_SYSTEM_TAILNET_HANDLE"), os.Getenv("COVEY_SYSTEM_TAILNET_IP"))
 	}
 	return app, nil
 }
@@ -272,6 +272,9 @@ func run() error {
 			"arch":     runtime.GOARCH,
 			"software": protocol.LocalSoftware(),
 		})
+	}
+	if len(a) > 0 && a[0] == "migrate-state" {
+		return migrateStateCommand(a[1:])
 	}
 	if *state == "" || len(a) == 0 {
 		return errors.New("usage: covey-core --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")
@@ -1904,7 +1907,7 @@ func run() error {
 		}
 	}
 	if a[0] == "pull" || a[0] == "pull-tar" {
-		snapshot := os.Getenv("DEVICEBRIDGE_PULL_LAN")
+		snapshot := os.Getenv("COVEY_PULL_LAN")
 		if *requirePullPolicy && snapshot == "" {
 			return errors.New("Android download network policy is unavailable")
 		}
@@ -2371,7 +2374,7 @@ func pullUpdatePackage(ctx context.Context, cl *client.Client, dir string) error
 		return err
 	}
 	defer res.Body.Close()
-	want := strings.ToLower(res.Header.Get("X-DeviceBridge-XXH64"))
+	want := strings.ToLower(res.Header.Get("X-Covey-XXH64"))
 	if len(want) != 16 || res.ContentLength <= 0 || res.ContentLength > 1<<30 {
 		return errors.New("the device sent no verifiable package")
 	}
@@ -2417,9 +2420,9 @@ func pullUpdatePackage(ctx context.Context, cl *client.Client, dir string) error
 		return fmt.Errorf("package XXH64 mismatch: %s, expected %s", got, want)
 	}
 	keep = true
-	code, _ := strconv.ParseInt(res.Header.Get("X-DeviceBridge-App-Code"), 10, 64)
+	code, _ := strconv.ParseInt(res.Header.Get("X-Covey-App-Code"), 10, 64)
 	return output(map[string]any{
 		"path": path, "xxh64": want, "size": n,
-		"app": res.Header.Get("X-DeviceBridge-App-Version"), "app_code": code,
+		"app": res.Header.Get("X-Covey-App-Version"), "app_code": code,
 	})
 }

@@ -75,7 +75,7 @@ remote files, terminal and desktop. It could be a later, separate integration.
 - **All three tiers get the same feature set.** The bridge runs entirely as the app UID, so Root and Shizuku only add longevity (battery exemption, supervisor survival). The Wiki must say so (AGENTS.md duty).
 
 ### Linux and macOS peers
-- Uses tmux on the existing `-L devicebridge` socket (`tmuxRemoteWindow` pattern) when present. Without tmux it falls back to a `setsid` shim; with systemd it falls back to `systemd-run --user --scope`. The agent runs as the unprivileged service account (the agent SSH path already refuses to run as root, see `agentSSHEnabled`). macOS is untested by Covey today; treat it as unverified.
+- Uses tmux on the existing `-L covey` socket (`tmuxRemoteWindow` pattern) when present. Without tmux it falls back to a `setsid` shim; with systemd it falls back to `systemd-run --user --scope`. The agent runs as the unprivileged service account (the agent SSH path already refuses to run as root, see `agentSSHEnabled`). macOS is untested by Covey today; treat it as unverified.
 
 ### Security
 - A session is remote code execution. Add a new per-peer grant `agents` (`none` default, `view`, `operate`, `approve`), separate from agent-SSH. Re-check it every second on hijacked streams, exactly like `internal/server/ssh.go`. Guests and relay-`limited` peers other than the owner never get `operate`. Audit start, prompt, approve and stop (without prompt text by default).
@@ -125,11 +125,11 @@ ACP (agentclientprotocol.com) has stable `session/list` (stabilized 2026-03-09) 
  │ internal/agents.Manager    sessions, journals, quota cache, probes          │
  │   ├─ local sessions ──► shim sockets  STATE/agents/s/<id>.sock              │
  │   └─ remote device  ──► dialAgentStream (direct → tailnet/WG → relay race)  │
- │                          POST /v1/agents  Upgrade: devicebridge-agents      │
+ │                          POST /v1/agents  Upgrade: covey-agents      │
  └─────────────────────────────────────────────────────────────────────────────┘
           │ (same code on the remote end: internal/server/agents.go → Manager)
           ▼
- tmux server (-L devicebridge on Linux; app-private socket on Android)
+ tmux server (-L covey on Linux; app-private socket on Android)
    session "agents": one window per Covey session
      window = covey-core agents shim --id S -- <cli in structured mode>
               ├─ owns CLI stdin/stdout pipes (or codex unix socket)
@@ -170,7 +170,7 @@ Events (`{"method":"event","params":{id, seq, ts, type, ...}}`), normalized from
 `turn.started` · `message.delta{text}` · `message.done{markdown}` · `reasoning.delta` · `tool.started{toolId, kind:"shell/edit/read/search/mcp/web", title, input}` · `tool.output{toolId, chunk}` · `tool.done{toolId, status, diff?}` · `diff.updated{unifiedDiff}` · `plan.updated{items}` · `approval.requested{requestId, toolId, summary, options[]}` · `approval.resolved` · `usage{input, cachedInput, output}` · `quota{windows}` · `turn.done{stopReason}` · `error{class:"usage_limit/auth/crash", resetsAt?}` · `session.exited{code}`.
 
 Transport rules, which fix the terminal-path problem noted earlier:
-- Remote: `POST /v1/agents` with `Upgrade: devicebridge-agents`, mTLS with the same peer checks as `/v1/ssh`, `Cache-Control: no-store`, and a 1 s revocation watcher. It rides every existing provider automatically, because `dialAgentStream` already races direct, tailnet and WireGuard against covey-relay (`docs/RELAY.md`). One stream per device, multiplexing all subscribed sessions.
+- Remote: `POST /v1/agents` with `Upgrade: covey-agents`, mTLS with the same peer checks as `/v1/ssh`, `Cache-Control: no-store`, and a 1 s revocation watcher. It rides every existing provider automatically, because `dialAgentStream` already races direct, tailnet and WireGuard against covey-relay (`docs/RELAY.md`). One stream per device, multiplexing all subscribed sessions.
 - The daemon coalesces `*.delta` events into 50 ms batches and sends only events for sessions the client subscribed to. Kotlin reads on a background thread and forwards **raw UTF-8 bytes** (`ByteArray`) on a per-session sink, with no `JSONObject` re-serialization and no base64. Dart decodes each frame once; large `tool.done`/`diff` payloads are decoded with `compute()`/an isolate.
 
 ## 5. Quota and status data sources
@@ -226,7 +226,7 @@ Modify:
 - `app/lib/features/registry.dart`: register the agents feature
 - `app/lib/features/wiki_screen.dart`: Agents section on what Root and Shizuku add (longevity only), Standard parity and limits
 - `app/lib/features/settings_screen.dart`: Agents settings (turn wake lock, approval notifications, opt-in Claude OAuth usage)
-- `app/android/app/src/main/kotlin/com/afzaltahir/covey/MainActivity.kt`: channels `dev.devicebridge/agents` and the method channel entries
+- `app/android/app/src/main/kotlin/com/afzaltahir/covey/MainActivity.kt`: channels `dev.covey/agents` and the method channel entries
 - `app/android/app/src/main/kotlin/com/afzaltahir/covey/AndroidAgent.kt` (`keepAlive("agents")`) and `TerminalService.kt` (notification text when agents are running)
 - `app/android/app/src/main/AndroidManifest.xml`: `WAKE_LOCK` (only if the wake lock decision is approved)
 - `app/pubspec.yaml`: a markdown renderer and a highlighter. **Gate:** neither is in the offline pub cache (checked); it needs a one-time online fetch and a license review.
@@ -240,7 +240,7 @@ Create:
 - `internal/agents/remote.go`: manager-to-manager stream, multiplexing, reconnect with `sinceSeq`
 
 Modify:
-- `internal/client/ssh.go`: `DialAgents` via `dialUpgrade("/v1/agents", "devicebridge-agents")`
+- `internal/client/ssh.go`: `DialAgents` via `dialUpgrade("/v1/agents", "covey-agents")`
 - `cmd/covey-core/agent_ssh.go`: expose `dialAgentStream` to the manager (or move it to `internal/client`)
 - `internal/server/server.go`: route the upgrade outside the request slots, like `/v1/ssh`
 - `app/lib/features/acl_screen.dart`: Agents grant per peer; `/v1/device` advertises `agents-v1` with the installed-agent summary

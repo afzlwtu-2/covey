@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/synccontrol"
-	"devicebridge/protocol"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/synccontrol"
+	"covey/protocol"
 )
 
 func readSyncControl() (protocol.SyncControl, error) {

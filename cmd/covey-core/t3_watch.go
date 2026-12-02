@@ -12,8 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/server"
+	"covey/internal/storage"
 )
 
 // T3 orchestration protocol this watcher speaks (packages/contracts environment.ts).

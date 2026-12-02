@@ -19,21 +19,21 @@ import (
 	"sync"
 	"testing"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
+	"covey/protocol"
 
 	"golang.org/x/crypto/ssh"
 )
 
 func TestHostKeyMismatchRejectedAndSystemdUnitValid(t *testing.T) {
 	t.Parallel()
-	unit := SystemdUnit("/home/user/.local/share/devicebridge/bin/covey-core", "/home/user/.local/share/devicebridge", "wlan0", "10.0.0.2/24", 8731, true)
+	unit := SystemdUnit("/home/user/.local/share/covey/bin/covey-core", "/home/user/.local/share/covey", "wlan0", "10.0.0.2/24", 8731, true)
 	if !strings.Contains(unit, "--system-tailnet") || !strings.Contains(unit, "Restart=on-failure") ||
-		!strings.Contains(unit, "ExecStart=/home/user/.local/share/devicebridge/bin/covey-core agent --state ") {
+		!strings.Contains(unit, "ExecStart=/home/user/.local/share/covey/bin/covey-core agent --state ") {
 		t.Fatalf("unexpected systemd unit:\n%s", unit)
 	}
 
@@ -140,9 +140,9 @@ func TestHostKeyMismatchRejectedAndSystemdUnitValid(t *testing.T) {
 									}
 								}
 								if strings.HasPrefix(cmd, "mktemp -d ") {
-									result = []byte("/home/testuser/.local/share/devicebridge/bin/.devicebridge-reinstall.fixture\n")
+									result = []byte("/home/testuser/.local/share/covey/bin/.covey-reinstall.fixture\n")
 								}
-								if strings.Contains(cmd, ".devicebridge-reinstall.") && strings.Contains(cmd, "cat >") {
+								if strings.Contains(cmd, ".covey-reinstall.") && strings.Contains(cmd, "cat >") {
 									_, _ = io.Copy(io.Discard, channel)
 								}
 								if strings.HasSuffix(cmd, " identity") {
@@ -493,7 +493,7 @@ func TestBootstrapUploadsBundledPlatformBinaries(t *testing.T) {
 									elevated++
 									mu.Unlock()
 								}
-								if strings.Contains(cmd, "devicebridge/bin/") {
+								if strings.Contains(cmd, "covey/bin/") {
 									_ = r.Reply(true, nil)
 									buf, _ := io.ReadAll(channel)
 									mu.Lock()

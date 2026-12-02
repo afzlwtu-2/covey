@@ -68,7 +68,7 @@ def main():
         apks[debug_output] = args.debug_apk.resolve()
     elif debug_output.exists():
         apks[debug_output] = debug_output
-    if os.environ.get("DEVICEBRIDGE_BUILD_RELEASE") == "1":
+    if os.environ.get("COVEY_BUILD_RELEASE") == "1":
         apks[android / "covey.apk"] = root / "app/build/app/outputs/flutter-apk/app-release.apk"
     for source in apks.values():
         verify_android_core(source, android_core)

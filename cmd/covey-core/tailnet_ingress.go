@@ -3,8 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/server"
-	"devicebridge/internal/transport/tailscaled"
+	"covey/internal/server"
+	"covey/internal/transport/tailscaled"
 	"encoding/json"
 	"io"
 	"net"

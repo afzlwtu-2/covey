@@ -19,15 +19,15 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/projectsync"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/syncproviders"
-	"devicebridge/internal/syncproviders/syncthing"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/platform"
+	"covey/internal/projectsync"
+	"covey/internal/storage"
+	"covey/internal/syncproviders"
+	"covey/internal/syncproviders/syncthing"
+	"covey/protocol"
 
 	"golang.org/x/sys/unix"
 )
@@ -654,7 +654,7 @@ func (a approval) Validate(ctx context.Context, plan syncproviders.Plan) error {
 
 func Networks() []protocol.SyncNetwork {
 	result := []protocol.SyncNetwork{}
-	if iface, cidr := os.Getenv("DEVICEBRIDGE_SYNC_INTERFACE"), os.Getenv("DEVICEBRIDGE_SYNC_CIDR"); iface != "" && cidr != "" {
+	if iface, cidr := os.Getenv("COVEY_SYNC_INTERFACE"), os.Getenv("COVEY_SYNC_CIDR"); iface != "" && cidr != "" {
 		if prefix, err := netip.ParsePrefix(cidr); err == nil && prefix.Addr().Is4() {
 			result = append(result, protocol.SyncNetwork{Interface: iface, CIDR: cidr, Kind: "lan"})
 		}

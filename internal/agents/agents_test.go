@@ -13,7 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"devicebridge/internal/agents/agenttest"
+	"covey/internal/agents/agenttest"
 )
 
 func TestMain(m *testing.M) {

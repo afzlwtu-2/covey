@@ -37,7 +37,7 @@ internal class PdfDocuments(private val context: Context) {
             val length = connection.contentLengthLong
             check(length in 1..MAX_BYTES) { "PDF is empty or larger than 512 MiB" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val fd = Os.memfd_create("devicebridge-pdf", 0)
+                val fd = Os.memfd_create("covey-pdf", 0)
                 descriptor = ParcelFileDescriptor.dup(fd)
                 Os.close(fd)
                 FileOutputStream(descriptor.fileDescriptor).let { out ->

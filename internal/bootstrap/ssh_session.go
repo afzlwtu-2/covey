@@ -2,8 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"covey/internal/storage"
 	"crypto/rand"
-	"devicebridge/internal/storage"
 	"encoding/hex"
 	"time"
 )

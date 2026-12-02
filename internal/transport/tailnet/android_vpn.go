@@ -2,7 +2,7 @@ package tailnet
 
 import (
 	"context"
-	"devicebridge/internal/platform"
+	"covey/internal/platform"
 	"net"
 	"net/netip"
 	"syscall"

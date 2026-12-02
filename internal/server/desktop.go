@@ -2,8 +2,8 @@ package server
 
 import (
 	"context"
-	"devicebridge/internal/remotedesk"
-	"devicebridge/internal/storage"
+	"covey/internal/remotedesk"
+	"covey/internal/storage"
 	"io"
 	"net/http"
 	"os"
@@ -69,10 +69,10 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remotedesk.StateDir = s.StateDir
-	name := r.Header.Get("X-DeviceBridge-Desktop-Backend")
+	name := r.Header.Get("X-Covey-Desktop-Backend")
 	if name == "" {
 		// A headless host or test agent can pin its backend.
-		name = os.Getenv("DEVICEBRIDGE_DESKTOP_BACKEND")
+		name = os.Getenv("COVEY_DESKTOP_BACKEND")
 	}
 	backend, err := remotedesk.Pick(name)
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Time{})
-	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+remotedesk.Upgrade+"\r\nX-DeviceBridge-Version: 1\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+remotedesk.Upgrade+"\r\nX-Covey-Version: 1\r\n\r\n"); err != nil {
 		return
 	}
 	if err := rw.Flush(); err != nil {

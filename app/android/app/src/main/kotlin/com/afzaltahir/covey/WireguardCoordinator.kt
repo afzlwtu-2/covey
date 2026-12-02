@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 class WireguardCoordinator(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val prefs = context.getSharedPreferences("devicebridge-wireguard", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("covey-wireguard", Context.MODE_PRIVATE)
     private var visible = false
     private var terminalActive = false
     private var transferring = false
@@ -23,7 +23,7 @@ class WireguardCoordinator(private val context: Context) {
     private var signature = ""
     private var child: Process? = null
     private var generation = 0
-    private val stateDir get() = File(context.filesDir, "devicebridge")
+    private val stateDir get() = File(context.filesDir, "covey")
     private val wgDir get() = File(stateDir, "wireguard")
     private val delayedStop = Runnable { reconcileNow() }
 
@@ -136,12 +136,12 @@ class WireguardCoordinator(private val context: Context) {
                 val builder = ProcessBuilder(binary.path, "--state", stateDir.path, "--backend", "userspace")
                 builder.environment().apply {
                     if (handle.isNotEmpty()) {
-                        put("DEVICEBRIDGE_NETWORK_HANDLE", handle)
+                        put("COVEY_NETWORK_HANDLE", handle)
                     } else {
-                        remove("DEVICEBRIDGE_NETWORK_HANDLE")
+                        remove("COVEY_NETWORK_HANDLE")
                     }
-                    put("DEVICEBRIDGE_LAN_CIDR", selected["cidr"] as String)
-                    put("DEVICEBRIDGE_INTERFACE", selected["interface"] as String)
+                    put("COVEY_LAN_CIDR", selected["cidr"] as String)
+                    put("COVEY_INTERFACE", selected["interface"] as String)
                 }
                 val process = builder.start(); child = process
                 Thread {

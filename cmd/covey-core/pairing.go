@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/client"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
+	"covey/internal/client"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
 	"encoding/json"
 	"errors"
 	"net"

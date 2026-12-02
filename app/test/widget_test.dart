@@ -9,27 +9,27 @@ import 'package:xterm3/xterm.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:devicebridge/main.dart';
-import 'package:devicebridge/core/bridge.dart';
-import 'package:devicebridge/core/debug_trace.dart';
-import 'package:devicebridge/features/relay_screen.dart';
-import 'package:devicebridge/features/ssh_bootstrap.dart';
-import 'package:devicebridge/features/ssh_hosts.dart';
-import 'package:devicebridge/features/pair_dialog.dart';
-import 'package:devicebridge/features/appearance.dart';
-import 'package:devicebridge/features/amoled_editor.dart';
-import 'package:devicebridge/features/phone_files.dart';
-import 'package:devicebridge/features/permission_wizard.dart';
-import 'package:devicebridge/features/quick_share.dart';
-import 'package:devicebridge/features/ssh_key_picker.dart';
-import 'package:devicebridge/features/registry.dart';
-import 'package:devicebridge/features/remote_files.dart';
-import 'package:devicebridge/features/folder_exclusions.dart';
-import 'package:devicebridge/features/settings_screen.dart';
-import 'package:devicebridge/features/sync_screen.dart';
-import 'package:devicebridge/features/tailnet_panel.dart';
-import 'package:devicebridge/features/traffic_details.dart';
-import 'package:devicebridge/features/local_terminal.dart';
+import 'package:covey/main.dart';
+import 'package:covey/core/bridge.dart';
+import 'package:covey/core/debug_trace.dart';
+import 'package:covey/features/relay_screen.dart';
+import 'package:covey/features/ssh_bootstrap.dart';
+import 'package:covey/features/ssh_hosts.dart';
+import 'package:covey/features/pair_dialog.dart';
+import 'package:covey/features/appearance.dart';
+import 'package:covey/features/amoled_editor.dart';
+import 'package:covey/features/phone_files.dart';
+import 'package:covey/features/permission_wizard.dart';
+import 'package:covey/features/quick_share.dart';
+import 'package:covey/features/ssh_key_picker.dart';
+import 'package:covey/features/registry.dart';
+import 'package:covey/features/remote_files.dart';
+import 'package:covey/features/folder_exclusions.dart';
+import 'package:covey/features/settings_screen.dart';
+import 'package:covey/features/sync_screen.dart';
+import 'package:covey/features/tailnet_panel.dart';
+import 'package:covey/features/traffic_details.dart';
+import 'package:covey/features/local_terminal.dart';
 
 const _compactInvitation =
     'db1-qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u3pDK4DAqDIJqMpkQAAH';
@@ -141,7 +141,7 @@ class FakeCore implements CoreBridge {
           : (kind == 'wifi_direct' ? 'DIRECT-DB-5G' : 'DB-AP-5G'),
       'passphrase': (passphrase != null && passphrase.isNotEmpty)
           ? passphrase
-          : 'devicebridge123',
+          : 'covey123',
       'band': '5 GHz',
       'channel': chosenCh,
       'frequency_mhz': chosenFreq,
@@ -4076,7 +4076,7 @@ class _StartableLinksCore extends _MultiPathCore {
           'cidr': '10.95.40.224/24',
           'endpoint': '10.95.40.224:8731',
           'ssid': 'DB-AP-5G',
-          'passphrase': 'devicebridge123',
+          'passphrase': 'covey123',
           'band': '5 GHz',
           'wifi_standard': 'Wi-Fi 6 (802.11ax)',
         };
@@ -4242,7 +4242,7 @@ class _SyncModesCore extends FakeCore {
       'source': '/home/afzl/repo',
       'mode': 'full',
       'activity': 'paused',
-      'devicebridge_peer': 'laptop',
+      'covey_peer': 'laptop',
     },
     {
       'group': 'work',
@@ -6133,15 +6133,13 @@ void registerRelayScreenTests() {
               (p) => p['status'] == 'paired',
             )['id']
             as String;
-    await tester.tap(find.byKey(ValueKey('relay-peer-$peerId')));
-    await tester.pumpAndSettle();
-    final dropdown = find.descendant(
-      of: find.byKey(ValueKey('relay-peer-$peerId')),
-      matching: find.byType(DropdownButton<String>),
+    // An unapproved paired device waits in its own card with one-tap approval.
+    expect(find.byKey(ValueKey('relay-waiting-$peerId')), findsOneWidget);
+    expect(find.textContaining('is waiting for your approval'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(ValueKey('relay-approve-trusted-$peerId')),
     );
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Trusted').last);
+    await tester.tap(find.byKey(ValueKey('relay-approve-trusted-$peerId')));
     await tester.pumpAndSettle();
     expect(
       core.relayCalls.any(

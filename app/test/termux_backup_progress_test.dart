@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:devicebridge/core/bridge.dart';
-import 'package:devicebridge/features/settings_screen.dart';
+import 'package:covey/core/bridge.dart';
+import 'package:covey/features/settings_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,7 +17,7 @@ void main() {
   testWidgets('Termux backup shows real progress only in its card', (
     tester,
   ) async {
-    const events = MethodChannel('dev.devicebridge/termux_backup');
+    const events = MethodChannel('dev.covey/termux_backup');
     const codec = StandardMethodCodec();
     final messenger = tester.binding.defaultBinaryMessenger;
     final done = Completer<Map<String, dynamic>>();
@@ -91,7 +91,7 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       Map<String, dynamic>? capturedSpec;
       messenger.setMockMethodCallHandler(
-        const MethodChannel('dev.devicebridge/termux_backup'),
+        const MethodChannel('dev.covey/termux_backup'),
         (_) async => null,
       );
       messenger.setMockMethodCallHandler(LocalCore.channel, (call) async {
@@ -138,7 +138,7 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(
-          const MethodChannel('dev.devicebridge/termux_backup'),
+          const MethodChannel('dev.covey/termux_backup'),
           null,
         );
         messenger.setMockMethodCallHandler(LocalCore.channel, null);

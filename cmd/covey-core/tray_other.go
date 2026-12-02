@@ -11,3 +11,7 @@ func trayCommand(string, []string) error {
 func linuxIntegrateCommand(string, []string) error {
 	return errors.New("desktop integration is available on Linux desktops")
 }
+
+func migrateStateCommand([]string) error {
+	return errors.New("state folder migration is available on Linux desktops")
+}

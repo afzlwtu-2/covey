@@ -5,7 +5,7 @@ package linkctl
 import (
 	"bytes"
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,7 +49,7 @@ func callAndroidLinkctl(ctx context.Context, path string, body any) (protocol.Co
 	if err != nil {
 		return res, err
 	}
-	req.Header.Set("X-DeviceBridge-Token", tok)
+	req.Header.Set("X-Covey-Token", tok)
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 25 * time.Second}
 	resp, err := client.Do(req)

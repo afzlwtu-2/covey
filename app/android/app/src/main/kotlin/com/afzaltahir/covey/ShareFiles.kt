@@ -19,7 +19,7 @@ internal class ShareFiles(private val context: Context) {
     companion object {
         fun validName(name: String): Boolean =
             name.isNotBlank() && name != "." && name != ".." &&
-                !name.startsWith(".devicebridge-incoming-") &&
+                !name.startsWith(".covey-incoming-") &&
                 !name.any { it == '/' || it == '\\' || it == '\u0000' || it == '\r' || it == '\n' } &&
                 name.toByteArray(Charsets.UTF_8).size <= 255
     }
@@ -120,7 +120,7 @@ internal class ShareFiles(private val context: Context) {
     }
 
     private fun stagingDirectory(): File {
-        val parent = File(context.cacheDir, "devicebridge-share").apply { mkdirs() }
+        val parent = File(context.cacheDir, "covey-share").apply { mkdirs() }
         return Files.createTempDirectory(parent.toPath(), "source-").toFile()
     }
 

@@ -3,8 +3,8 @@ package direct
 
 import (
 	"context"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/transport"
+	"covey/internal/platform"
+	"covey/internal/transport"
 	"errors"
 	"net"
 	"net/netip"

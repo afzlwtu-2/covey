@@ -4,8 +4,8 @@ package tailscaled
 
 import (
 	"context"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport"
 	"encoding/json"
 	"errors"
 	"io"

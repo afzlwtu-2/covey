@@ -32,7 +32,7 @@ Android native-engine streams use an endpoint-local socket adapter to preserve t
 | Mode | Data | Destination behavior |
 | --- | --- | --- |
 | Full folder | Hidden files, `.git`, tracked and uncommitted files; explicit opt-in includes secrets/caches. Syncthing control files are excluded. | Direct selected folder. A new destination must be empty or byte-identical. Later runs require the previous verified baseline; unrelated local changes block. Syncthing simple versioning retains replaced copies in `.stversions`. |
-| All working files except `.git` | Verified private projection of working files at all depths, including hidden and uncommitted data. Git metadata and engine/recovery control paths are excluded. | Imports into the selected destination, preserving its Git metadata and unrelated local files. Changed baseline files have recovery copies in `.devicebridge-sync-recovery-*`; concurrent local edits block import. |
+| All working files except `.git` | Verified private projection of working files at all depths, including hidden and uncommitted data. Git metadata and engine/recovery control paths are excluded. | Imports into the selected destination, preserving its Git metadata and unrelated local files. Changed baseline files have recovery copies in `.covey-sync-recovery-*`; concurrent local edits block import. |
 | Legacy untracked/ignored project mode | Explicitly approved persistent untracked/ignored paths; tracked, Git, secret, generated and nested-repository content stay excluded. | Existing signed single-writer project workflow. See the developer reference below. |
 
 Working mode does not require Git to be installed or a clean repository. It does not silently delete destination-local files. Folder directory leases and scoped operations prevent a renamed/replaced root from redirecting a session outside the grant. Content is verified with XXH64 on the receiving endpoint after the engine finishes; authentication cryptography and Syncthing's internal block protocol retain their own algorithms. Jobs expire after the approved duration. Closing Folder sync stops its status checks. Reopen the pair to inspect the bounded jobs again.
@@ -53,7 +53,7 @@ The following command reference documents the existing low-level project engine 
 
 ### Git-managed projects
 
-Prepare and register the pair as above. Bind each registration to the other device's **DeviceBridge** identity using `project bind GROUP PAIRED_DEVICEBRIDGE_ID`. The project workflow can then use the advanced controls in **Files → Synced folders** after setup or the following CLI operations. Prepend `covey-core --state STATE` to each CLI operation.
+Prepare and register the pair as above. Bind each registration to the other device's **Covey** identity using `project bind GROUP PAIRED_COVEY_ID`. The project workflow can then use the advanced controls in **Files → Synced folders** after setup or the following CLI operations. Prepend `covey-core --state STATE` to each CLI operation.
 
 | Operation | Result |
 | --- | --- |

@@ -4,7 +4,7 @@ import android.content.Context
 import java.util.concurrent.TimeUnit
 
 /**
- * Agents of an uninstalled DeviceBridge or earlier Covey install can survive
+ * Agents of an uninstalled or earlier Covey install can survive
  * the uninstall on some devices and keep the agent port. They run under
  * another app UID, so only Root can stop them; Standard and Shizuku explain
  * that a restart clears them.
@@ -17,11 +17,11 @@ internal object StaleAgents {
 
     /** Stops stale agents with Root. Returns how many were stopped. */
     fun stopWithRoot(context: Context): Int {
-        val prefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("root_enabled", false)) return 0
         val myUid = android.os.Process.myUid()
         // Only our own bundled binaries (libcovey_*, or libbridge_* before the
-        // rename) from a DeviceBridge or Covey package, running under a
+        // rename) from a Covey package, running under a
         // different UID, are matched.
         val pattern = owners.joinToString("|") { "*${it}*/libcovey_*|*${it}*/libbridge_*" }
         val script = """

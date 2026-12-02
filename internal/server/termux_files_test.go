@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/transfer"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 )
 
 func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {

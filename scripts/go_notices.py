@@ -22,7 +22,7 @@ def linked_modules(binaries):
             raise RuntimeError(f"Go build metadata is missing in {binary}")
         for line in metadata.splitlines():
             fields = line.split("\t")
-            if len(fields) >= 4 and fields[1] == "dep" and not fields[2].startswith("devicebridge"):
+            if len(fields) >= 4 and fields[1] == "dep" and not fields[2].startswith("covey"):
                 modules.add((fields[2], fields[3]))
     return sorted(modules)
 

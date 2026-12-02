@@ -2,7 +2,7 @@ package storage
 
 import (
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"path/filepath"
 	"strings"
 	"testing"

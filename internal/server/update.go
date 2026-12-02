@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/protocol"
+	"covey/protocol"
 	"github.com/cespare/xxhash/v2"
 )
 
@@ -84,12 +84,12 @@ func (s *Server) updatePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	sw := protocol.LocalSoftware()
 	h := w.Header()
-	h.Set("X-DeviceBridge-Version", "1")
+	h.Set("X-Covey-Version", "1")
 	h.Set("Content-Type", "application/vnd.android.package-archive")
 	h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-	h.Set("X-DeviceBridge-XXH64", sum)
-	h.Set("X-DeviceBridge-App-Version", sw.App)
-	h.Set("X-DeviceBridge-App-Code", strconv.FormatInt(sw.AppCode, 10))
+	h.Set("X-Covey-XXH64", sum)
+	h.Set("X-Covey-App-Version", sw.App)
+	h.Set("X-Covey-App-Code", strconv.FormatInt(sw.AppCode, 10))
 	w.WriteHeader(200)
 	_, _ = io.Copy(w, f)
 }

@@ -3,11 +3,11 @@ package client
 import (
 	"bufio"
 	"context"
+	"covey/internal/auth"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/protocol"
 	"crypto/tls"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/protocol"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,7 +43,7 @@ func (b *bufferedConn) Read(p []byte) (int, error) {
 
 // DialAgentSSH opens an mTLS-authenticated bidirectional SSH stream to a paired peer's agent.
 func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
-	return dialUpgrade(ctx, id, s, p, c, "/v1/ssh", "devicebridge-ssh", nil)
+	return dialUpgrade(ctx, id, s, p, c, "/v1/ssh", "covey-ssh", nil)
 }
 
 // DialDesktop opens a remote desktop stream (db-rd/1) to a paired peer.
@@ -51,9 +51,9 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 func DialDesktop(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, backend string) (net.Conn, error) {
 	headers := map[string]string{}
 	if backend != "" {
-		headers["X-DeviceBridge-Desktop-Backend"] = backend
+		headers["X-Covey-Desktop-Backend"] = backend
 	}
-	return dialUpgrade(ctx, id, s, p, c, "/v1/desktop", "devicebridge-desktop", headers)
+	return dialUpgrade(ctx, id, s, p, c, "/v1/desktop", "covey-desktop", headers)
 }
 
 // dialUpgrade performs an mTLS HTTP/1.1 upgrade to a long-lived stream.
@@ -84,7 +84,7 @@ func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p tra
 		return nil, err
 	}
 	req.Host = c.Endpoint
-	req.Header.Set("X-DeviceBridge-Version", "1")
+	req.Header.Set("X-Covey-Version", "1")
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", upgrade)
 	for k, v := range headers {
@@ -107,7 +107,7 @@ func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p tra
 		_ = tlsConn.Close()
 		return nil, &AgentSSHError{Status: res.StatusCode, Code: e.Code, Message: e.Message}
 	}
-	if res.Header.Get("X-DeviceBridge-Version") != "1" ||
+	if res.Header.Get("X-Covey-Version") != "1" ||
 		!strings.EqualFold(strings.TrimSpace(res.Header.Get("Upgrade")), upgrade) {
 		_ = res.Body.Close()
 		_ = tlsConn.Close()

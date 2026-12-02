@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/syncproviders"
-	"devicebridge/internal/transport/direct"
+	"covey/internal/syncproviders"
+	"covey/internal/transport/direct"
 )
 
 const EngineID = "syncthing"
@@ -233,7 +233,7 @@ func sessionRoute(plan syncproviders.Plan) (netip.AddrPort, netip.AddrPort, erro
 		return zero, zero, errors.New("use a distinct peer endpoint on the same approved LAN")
 	}
 	iface, err := net.InterfaceByName(plan.Interface)
-	if runtime.GOOS == "android" && os.Getenv("DEVICEBRIDGE_SYNC_INTERFACE") == plan.Interface && os.Getenv("DEVICEBRIDGE_SYNC_CIDR") == plan.CIDR {
+	if runtime.GOOS == "android" && os.Getenv("COVEY_SYNC_INTERFACE") == plan.Interface && os.Getenv("COVEY_SYNC_CIDR") == plan.CIDR {
 		return local, remote, nil
 	}
 	if err != nil || iface.Flags&net.FlagUp == 0 {

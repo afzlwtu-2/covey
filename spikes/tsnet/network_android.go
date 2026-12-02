@@ -8,7 +8,7 @@ package main
 */
 import "C"
 import (
-	"devicebridge/internal/platform"
+	"covey/internal/platform"
 	"errors"
 	"golang.org/x/sys/unix"
 	"net"
@@ -21,7 +21,7 @@ import (
 // Android denies app UIDs netlink enumeration. Supply the OS-approved Wi-Fi
 // LinkProperties through tsnet's public interface adapter, without root/TUN.
 func configureNetworkMonitor() error {
-	extraIface, extraCidr := os.Getenv("DEVICEBRIDGE_EXTRA_INTERFACE"), os.Getenv("DEVICEBRIDGE_EXTRA_CIDR")
+	extraIface, extraCidr := os.Getenv("COVEY_EXTRA_INTERFACE"), os.Getenv("COVEY_EXTRA_CIDR")
 	netns.SetAndroidBindToNetworkFunc(func(fd int) error {
 		if extraIface != "" && extraCidr != "" {
 			if st, serr := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); serr == nil && st == unix.SOCK_DGRAM {
@@ -30,7 +30,7 @@ func configureNetworkMonitor() error {
 		}
 		return platform.BindApprovedSocket(uintptr(fd))
 	})
-	name, cidr := os.Getenv("DEVICEBRIDGE_INTERFACE"), os.Getenv("DEVICEBRIDGE_LAN_CIDR")
+	name, cidr := os.Getenv("COVEY_INTERFACE"), os.Getenv("COVEY_LAN_CIDR")
 	if name == "" || cidr == "" {
 		return errors.New("Android tsnet requires an approved Wi-Fi network")
 	}

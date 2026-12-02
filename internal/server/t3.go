@@ -59,7 +59,7 @@ func (s *Server) t3Proxy(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.Path = "/" + strings.TrimPrefix(pr.In.URL.Path, T3PathPrefix)
 			pr.Out.URL.RawPath = ""
 			pr.Out.Host = target
-			pr.Out.Header.Del("X-DeviceBridge-Version")
+			pr.Out.Header.Del("X-Covey-Version")
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Set("Authorization", "Bearer "+ep.Token)
 		},

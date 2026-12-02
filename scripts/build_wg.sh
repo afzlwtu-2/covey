@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../spikes/wireguard"
-target=${DEVICEBRIDGE_BUILD_TARGET:-both}
+target=${COVEY_BUILD_TARGET:-both}
 if [[ "$target" != android ]]; then
   mkdir -p ../../artifacts/linux
 go build -trimpath -ldflags='-s -w' -o ../../artifacts/linux/covey-wg .

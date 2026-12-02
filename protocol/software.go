@@ -10,7 +10,7 @@ import (
 )
 
 // AppVersion is the Covey release these binaries belong to. Builds set
-// it with -ldflags "-X devicebridge/protocol.AppVersion=1.0.12".
+// it with -ldflags "-X covey/protocol.AppVersion=1.0.12".
 var AppVersion = "dev"
 
 // AppUpdateFeature means the device serves its installed Android package at
@@ -41,7 +41,7 @@ type Software struct {
 }
 
 // LocalSoftware reports the running binary. The Android app passes its
-// installed version through DEVICEBRIDGE_APP_VERSION and DEVICEBRIDGE_APP_CODE.
+// installed version through COVEY_APP_VERSION and COVEY_APP_CODE.
 func LocalSoftware() Software {
 	s := Software{Core: AppVersion, OS: runtime.GOOS, Arch: runtime.GOARCH}
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -58,9 +58,9 @@ func LocalSoftware() Software {
 			}
 		}
 	}
-	s.App = strings.TrimSpace(os.Getenv("DEVICEBRIDGE_APP_VERSION"))
-	s.AppCode, _ = strconv.ParseInt(os.Getenv("DEVICEBRIDGE_APP_CODE"), 10, 64)
-	if abis := os.Getenv("DEVICEBRIDGE_ABIS"); abis != "" {
+	s.App = strings.TrimSpace(os.Getenv("COVEY_APP_VERSION"))
+	s.AppCode, _ = strconv.ParseInt(os.Getenv("COVEY_APP_CODE"), 10, 64)
+	if abis := os.Getenv("COVEY_ABIS"); abis != "" {
 		s.ABIs = strings.Split(abis, ",")
 	}
 	return s

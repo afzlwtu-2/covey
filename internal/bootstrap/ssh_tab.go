@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/internal/storage"
+	"covey/internal/storage"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
@@ -59,7 +59,7 @@ func savedTerminalCommand(ctx context.Context, state, home string, env []string,
 	args := []string{"--state", state, "ssh-tab", socket}
 	if runtime.GOOS == "android" {
 		// Use Bionic to load the native CLI even inside the Termux environment.
-		args = append([]string{"-c", androidNativeShellCommand, "devicebridge", cli}, args...)
+		args = append([]string{"-c", androidNativeShellCommand, "covey", cli}, args...)
 		cli = "/system/bin/sh"
 	}
 	if runtime.GOOS != "android" {

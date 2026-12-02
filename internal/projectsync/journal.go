@@ -10,8 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
+	"covey/internal/auth"
+	"covey/internal/storage"
 )
 
 type Journal struct {

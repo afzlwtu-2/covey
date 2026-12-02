@@ -12,7 +12,7 @@ esac
 
 # Build stripped Linux binaries for bundling inside Flutter apps (SSH bootstrap target upload).
 release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
+go build -trimpath -ldflags="-s -w -X covey/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
 
 rm -f app/assets/bin/*.gz "app/assets/bin/${linux_key}-"*.gzbin app/assets/bin/*bridge*.gzbin app/assets/bin/android-aarch64-*.gzbin
 gzip -9 -n -c artifacts/linux/covey-core > "app/assets/bin/${linux_key}-covey-core.gzbin"
@@ -21,7 +21,7 @@ if [[ -x artifacts/linux/covey-sync ]]; then
 fi
 
 # The SSH installer reuses the Android arm64 executables from these same assets during debug hot-swap.
-if [[ "${DEVICEBRIDGE_SKIP_ANDROID_ASSETS:-0}" != "1" && -f artifacts/android-arm64/libcovey_core.so ]]; then
+if [[ "${COVEY_SKIP_ANDROID_ASSETS:-0}" != "1" && -f artifacts/android-arm64/libcovey_core.so ]]; then
   gzip -9 -n -c artifacts/android-arm64/libcovey_core.so > app/assets/bin/android-arm64-libcovey_core.gzbin
 fi
 

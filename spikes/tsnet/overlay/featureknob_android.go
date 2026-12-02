@@ -4,8 +4,8 @@
 // Package featureknob provides a facility to control whether features
 // can run based on either an envknob or running OS / distro.
 //
-// Overlaid for DeviceBridge's Android tsnet build so RunSSH (--ssh) is
-// allowed on GOOS=android using DeviceBridge's app-sandboxed SSHServer.
+// Overlaid for Covey's Android tsnet build so RunSSH (--ssh) is
+// allowed on GOOS=android using Covey's app-sandboxed SSHServer.
 package featureknob
 
 import (

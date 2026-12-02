@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"devicebridge/internal/storage"
+	"covey/internal/storage"
 )
 
 type TerminalRequest struct {

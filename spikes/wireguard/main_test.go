@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/transport/wireguard"
+	"covey/internal/transport/wireguard"
 	"io"
 	"net"
 	"testing"

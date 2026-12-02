@@ -22,7 +22,7 @@ internal class PermissionManager(
         const val REQUEST_PERMISSIONS = 410
     }
 
-    private val prefs = activity.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+    private val prefs = activity.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
     private var pendingReply: MethodChannel.Result? = null
     private var pendingPerms: List<String> = emptyList()
     private var pendingSpecialFallback: (() -> Unit)? = null

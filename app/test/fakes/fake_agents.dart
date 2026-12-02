@@ -2,7 +2,7 @@
 
 import 'dart:async';
 
-import 'package:devicebridge/features/agents/agents_backend.dart';
+import 'package:covey/features/agents/agents_backend.dart';
 
 class FakeAgentsDirectory implements AgentsDirectory {
   FakeAgentsDirectory({

@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/storage"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"io"

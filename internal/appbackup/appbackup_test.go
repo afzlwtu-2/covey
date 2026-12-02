@@ -36,7 +36,7 @@ func copySnapshot(src string) func(string) error {
 func fixture(t *testing.T) (oldState, newState string) {
 	base := t.TempDir()
 	oldState = filepath.Join(base, "a/data/user/0/dev.devicebridge.devicebridge/files/devicebridge")
-	newState = filepath.Join(base, "b/data/user/0/com.afzaltahir.covey/files/devicebridge")
+	newState = filepath.Join(base, "b/data/user/0/com.afzaltahir.covey/files/covey")
 	must(t, os.MkdirAll(oldState, 0o700))
 	must(t, os.MkdirAll(newState, 0o700))
 	write(t, filepath.Join(oldState, "state.db"), "DB identity-key")
@@ -48,7 +48,7 @@ func fixture(t *testing.T) (oldState, newState string) {
 	write(t, filepath.Join(oldState, "downloads/big.bin"), "received")
 	write(t, filepath.Join(oldState, "agent-status.json"), `{"pid":1}`)
 	write(t, filepath.Join(oldState, "public-share.lock"), "")
-	write(t, filepath.Join(oldState, PrefsFile), `{"devicebridge-settings":{"theme":"matte"}}`)
+	write(t, filepath.Join(oldState, PrefsFile), `{"covey-settings":{"theme":"matte"}}`)
 	return
 }
 

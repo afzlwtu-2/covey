@@ -3,14 +3,14 @@ package integration
 import (
 	"bytes"
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transfer"
+	"covey/internal/transport"
+	"covey/protocol"
 	"io"
 	"net"
 	"net/http"
@@ -113,7 +113,7 @@ func TestMutualPairBrowsePullAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw.Header.Set("X-DeviceBridge-Version", "1")
+	raw.Header.Set("X-Covey-Version", "1")
 	response, err := c.HTTP.Do(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestMutualPairBrowsePullAndRevocation(t *testing.T) {
 	if response.StatusCode != 403 {
 		t.Fatalf("server allowed unpaired certificate: %d", response.StatusCode)
 	}
-	raw.Header.Set("X-DeviceBridge-Version", "99")
+	raw.Header.Set("X-Covey-Version", "99")
 	response, err = c.HTTP.Do(raw)
 	if err != nil {
 		t.Fatal(err)

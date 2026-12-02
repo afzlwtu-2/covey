@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/internal/agents"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/bootstrap"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/agents"
+	"covey/internal/auth"
+	"covey/internal/bootstrap"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/protocol"
 )
 
 const agentsUsage = `agents status

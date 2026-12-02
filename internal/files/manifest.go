@@ -2,8 +2,8 @@ package files
 
 import (
 	"context"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/protocol"
+	"covey/internal/filesproviders"
+	"covey/protocol"
 	"encoding/hex"
 	"encoding/json"
 	"errors"

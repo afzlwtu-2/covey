@@ -6,9 +6,9 @@ package main
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport/wireguard"
+	"covey/internal/platform"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport/wireguard"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -187,7 +187,7 @@ func (b *wgBroker) handle(ctx context.Context, c net.Conn) {
 				break
 			}
 			if port != "8731" {
-				res.Error = "only DeviceBridge app port 8731 may route over WireGuard"
+				res.Error = "only Covey app port 8731 may route over WireGuard"
 				break
 			}
 			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -252,7 +252,7 @@ func startUserspaceNode(cfg wireguard.Config) (*device.Device, *netstack.Net, er
 }
 
 func run() error {
-	state := flag.String("state", "", "DeviceBridge state directory")
+	state := flag.String("state", "", "Covey state directory")
 	backendFlag := flag.String("backend", wireguard.BackendAuto, "auto | userspace | kernel")
 	flag.Parse()
 	if *state == "" {

@@ -1,7 +1,12 @@
-# Covey changelog (formerly DeviceBridge)
+# Covey changelog
 
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
+
+## 0.0.8
+
+- Networks → Relays: a paired device that has not been approved yet waits in its own card with one-tap Approve as limited / trusted. A device that is waiting now names the device that approves it.
+- Every remaining DeviceBridge name is gone from commands, files, services and the app. The first start moves the old data folder across; devices must all update to this version together, because the connection protocol names changed.
 
 ## 0.0.7
 
@@ -38,7 +43,7 @@ these notes after an update and when a newer release is offered.
 ## 0.0.2
 
 - One Covey core instead of two programs: covey-core runs both the commands and the background agent (covey-core agent), about 15 MB smaller per platform. Add-ons are covey-sync, covey-tailnet and covey-wg.
-- Linux: the app is now called covey, the agent service is covey-agent.service, and the menu entry and icon are Covey. Covey moves an existing devicebridge-agent.service and launcher over by itself the first time it starts, keeping pairings and settings.
+- Linux: the app is now called covey, the agent service is covey-agent.service, and the menu entry and icon are Covey. Covey moves an existing covey-agent.service and launcher over by itself the first time it starts, keeping pairings and settings.
 - Linux: a 0.0.1 install cannot update itself to this release; download covey-linux-*.tar.gz once.
 
 ## 0.0.1
@@ -56,23 +61,23 @@ these notes after an update and when a newer release is offered.
 
 ## Pre-beta 1.0.16
 
-- Move data from DeviceBridge: with the old app still installed and Root enabled, Settings → Move data from DeviceBridge brings its identity, pairings, access rules, SSH logins, settings, vaults, network state and (optionally) Termux Home into Covey, so paired devices keep working. Then uninstall the old app. Without Root, Android keeps the old app's data private: pair the devices again instead.
+- Move data from Covey: with the old app still installed and Root enabled, Settings → Move data from Covey brings its identity, pairings, access rules, SSH logins, settings, vaults, network state and (optionally) Termux Home into Covey, so paired devices keep working. Then uninstall the old app. Without Root, Android keeps the old app's data private: pair the devices again instead.
 - App icon follows the theme (optional, Settings → App behavior): matte, light, dark, green or red Covey icon.
 - The top bar shows the Covey mark instead of the old network icon, in the theme's colours.
-- The DeviceBridge name is gone from the app, documentation and releases: release files are now `covey-android-*.apk`, `covey-linux-*.tar.gz` and `covey-cli-linux-*.tar.gz`.
+- The Covey name is gone from the app, documentation and releases: release files are now `covey-android-*.apk`, `covey-linux-*.tar.gz` and `covey-cli-linux-*.tar.gz`.
 
 ## Pre-beta 1.0.14
 
-- New package name: Covey is now `com.afzaltahir.covey`. Android installs it as a new app, next to the old DeviceBridge. Covey's own backups (Settings → Back up Covey data) carry identity, pairings, settings, vaults and network state to a later reinstall.
+- New package name: Covey is now `com.afzaltahir.covey`. Android installs it as a new app, next to the old Covey. Covey's own backups (Settings → Back up Covey data) carry identity, pairings, settings, vaults and network state to a later reinstall.
 - Back up Covey data: one encrypted file (scrypt + AES-256-GCM, XXH64-verified) with identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync setup and Tailscale/WireGuard state. Restore checks the passphrase and the whole file before changing anything and keeps the replaced data aside.
-- If an agent from an uninstalled DeviceBridge still holds the agent port, Home says so; with Root, Covey stops it and starts its own.
+- If an agent from an uninstalled Covey still holds the agent port, Home says so; with Root, Covey stops it and starts its own.
 - Termux Home restore now also updates old app paths inside shell configs and scripts, not only links, so a Home backed up in the old app works in the new one.
 - The HTTP/FTP server stops completely when nothing is shared: no listener, timer or status updates until you share something again.
 - Matte is the theme on first start.
 
 ## Pre-beta 1.0.13
 
-- DeviceBridge is now **Covey**, with a new icon: a small flock rising across a gold sun. Pairings, settings and updates carry over unchanged.
+- Covey is now **Covey**, with a new icon: a small flock rising across a gold sun. Pairings, settings and updates carry over unchanged.
 - Devices shows each device's app version and Go binary build next to this device's. A phone can update itself from a paired phone with a newer app, offer its newer app to another phone, or upgrade an older Linux agent over a saved SSH login.
 - Covey stays online in the background: the agent, SSH and app Tailscale keep running after the app leaves the screen or Recents (Settings → Stay online in the background, on by default).
 - HTTP shares get short links you can type, like 192.168.1.5:8780/k7m3pq.
@@ -83,11 +88,11 @@ these notes after an update and when a newer release is offered.
 ## Pre-beta 1.0.12
 
 - Remote desktop: see and control Linux (Wayland) desktops and Android phones from the app, in touch, trackpad-mouse or view-only mode, with resolution, frame rate and quality choices. Only screen changes are sent and quality adapts to the network, so a still screen uses almost no data.
-- Share this phone's screen: allowed devices can watch it, and control it with Shizuku or Root (live touch and keys) or with the new DeviceBridge remote control accessibility service.
+- Share this phone's screen: allowed devices can watch it, and control it with Shizuku or Root (live touch and keys) or with the new Covey remote control accessibility service.
 - Per-device remote desktop access (Off, View or Control) and new desktop:view and desktop:control access rules. Remote desktop is never allowed just because access rules are off.
 - Access rules: rules with more than ten unnamed entries no longer clash, rules cannot name a missing group, and a group in use cannot be deleted.
 - Desktop: a side navigation rail on wide windows, and the remote desktop viewer inside the app.
-- Linux computers where DeviceBridge may use root (passwordless sudo) share their screen straight from the graphics driver: no approval dialog, any desktop or lock screen, GPU-encoded, and nothing is sent while the screen is still.
+- Linux computers where Covey may use root (passwordless sudo) share their screen straight from the graphics driver: no approval dialog, any desktop or lock screen, GPU-encoded, and nothing is sent while the screen is still.
 - Mouse wheel scrolling on Linux desktops now goes the right way.
 - The real mouse pointer of a shared Linux screen (its shape and position) is drawn by the viewer, so it moves smoothly and stays sharp at any quality.
 - Sound in remote desktop: hear the other device (Off, 32 or 64 kbps, Opus). Silence sends nothing, and sound never lags behind the picture.
@@ -98,13 +103,13 @@ these notes after an update and when a newer release is offered.
 
 - Parakeet on-device AI for Terminal voice typing: choose NVIDIA Parakeet TDT 0.6B v3 in Termux & Keyboard Settings. It runs fully offline after a one-time 586 MiB download (verified before use) and recognizes 25 European languages automatically.
 - Faster releases: the build pipeline now builds APKs in parallel and caches Gradle.
-- Speak Urdu, type Roman Urdu: choose Urdu → Roman Urdu as the Terminal voice language, or enable the new DeviceBridge Voice keyboard to dictate Roman Urdu (or English) in any app. Conversion runs on the phone.
+- Speak Urdu, type Roman Urdu: choose Urdu → Roman Urdu as the Terminal voice language, or enable the new Covey Voice keyboard to dictate Roman Urdu (or English) in any app. Conversion runs on the phone.
 - Use your phone's own keyboard in Termux: a new switch in Settings and in Termux & Keyboard Settings, with mic and keyboard buttons on screen.
 - Better battery life: Home no longer starts Tailscale or WireGuard status checks while they are off, checks the inbox every 15 seconds instead of every 3, and open SSH sessions check access less often.
 - FTP shares without a password now get a hard-to-guess user name, so nearby devices cannot open them by guessing the file name.
 - Desktop: Terminal keyboard and font size settings are now saved.
 - Verbose logging is now off by default in release builds.
-- DeviceBridge Voice keyboard: ↵ adds a new line in multi-line fields instead of sending.
+- Covey Voice keyboard: ↵ adds a new line in multi-line fields instead of sending.
 - Fixed text boxes in several dialogs (new vault, SSH host, access rules) that could stop responding after closing, and the Terminal no longer takes focus from a text box opened over it.
 
 ## Pre-beta 1.0.10
@@ -135,7 +140,7 @@ these notes after an update and when a newer release is offered.
 
 ## Pre-beta 1.0.7
 
-- Nearby devices can pair over Tailscale after their DeviceBridge key and Tailscale tags are verified.
+- Nearby devices can pair over Tailscale after their Covey key and Tailscale tags are verified.
 
 ## Pre-beta 1.0.6
 
@@ -155,5 +160,5 @@ these notes after an update and when a newer release is offered.
 ## Pre-beta 1.0.3
 
 - Devices split into Direct and SSH tabs, with an on-demand Tailscale SSH picker.
-- Upgrade a saved SSH device to a full DeviceBridge agent.
+- Upgrade a saved SSH device to a full Covey agent.
 - Permissions wizard and automatic Terminal setup on first install.

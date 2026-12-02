@@ -1,4 +1,4 @@
-import 'package:devicebridge/features/circuit_theme.dart';
+import 'package:covey/features/circuit_theme.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

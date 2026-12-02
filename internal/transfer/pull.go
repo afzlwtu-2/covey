@@ -3,9 +3,9 @@ package transfer
 
 import (
 	"context"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/protocol"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/protocol"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -139,14 +139,14 @@ func openStaging(peer string, m protocol.Manifest, destination string) (*staging
 		return nil, err
 	}
 	base := filepath.Base(abs)
-	if base == "." || base == string(filepath.Separator) || strings.HasSuffix(base, ".devicebridge-part") {
+	if base == "." || base == string(filepath.Separator) || strings.HasSuffix(base, ".covey-part") {
 		return nil, fmt.Errorf("%w: invalid destination", ErrNonRetriable)
 	}
 	parent, err := os.OpenRoot(filepath.Dir(abs))
 	if err != nil {
 		return nil, err
 	}
-	h := &stagingHandle{parent: parent, abs: abs, base: base, stage: base + ".devicebridge-part"}
+	h := &stagingHandle{parent: parent, abs: abs, base: base, stage: base + ".covey-part"}
 	if _, e := parent.Lstat(base); !errors.Is(e, os.ErrNotExist) {
 		h.close()
 		return nil, fmt.Errorf("%w: destination exists or cannot be inspected; overwrite denied", ErrNonRetriable)

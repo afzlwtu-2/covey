@@ -324,7 +324,7 @@ class _HomeDashboardState extends State<HomeDashboard>
           level: TrafficLightLevel.red,
           title: 'An old agent is still running',
           detail:
-              'An agent from an uninstalled DeviceBridge or Covey keeps port 8731, so this one cannot start. '
+              'An agent from an uninstalled copy of Covey keeps port 8731, so this one cannot start. '
               'Restart the phone, or enable Root to stop it automatically.',
           actionLabel: 'Networks',
           onAction: () => unawaited(widget.onOpenNetworks()),

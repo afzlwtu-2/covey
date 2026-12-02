@@ -3,7 +3,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
-// Registers the "dev.devicebridge/linux_desktop" channel and the remote
+// Registers the "dev.covey/linux_desktop" channel and the remote
 // desktop shared-memory texture.
 void desktop_texture_register(FlPluginRegistrar* registrar);
 

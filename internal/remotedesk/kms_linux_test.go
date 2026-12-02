@@ -66,7 +66,7 @@ func TestKMSMessageCarriesDescriptors(t *testing.T) {
 
 // Only a Covey core binary may be started as the root helper.
 func TestKMSHelperPathRefusesOtherBinaries(t *testing.T) {
-	t.Setenv("DEVICEBRIDGE_KMS_HELPER", "")
+	t.Setenv("COVEY_KMS_HELPER", "")
 	exe, _ := os.Executable()
 	for _, name := range kmsHelperNames {
 		if strings.HasPrefix(filepath.Base(exe), name) {
@@ -79,7 +79,7 @@ func TestKMSHelperPathRefusesOtherBinaries(t *testing.T) {
 	if p, err := kmsHelperPath(); err == nil {
 		t.Fatalf("helper path %q accepted for %s", p, exe)
 	}
-	t.Setenv("DEVICEBRIDGE_KMS_HELPER", "/opt/covey-core")
+	t.Setenv("COVEY_KMS_HELPER", "/opt/covey-core")
 	if p, err := kmsHelperPath(); err != nil || p != "/opt/covey-core" {
 		t.Fatalf("explicit helper = %q, %v", p, err)
 	}

@@ -4,19 +4,19 @@ package bootstrap
 import (
 	"bytes"
 	"context"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/internal/transport/tailnet"
+	"covey/internal/transport/tailscaled"
+	"covey/internal/transport/wireguard"
+	"covey/protocol"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/internal/transport/tailnet"
-	"devicebridge/internal/transport/tailscaled"
-	"devicebridge/internal/transport/wireguard"
-	"devicebridge/protocol"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -834,7 +834,12 @@ func Bootstrap(ctx context.Context, s *storage.Store, id *auth.Identity, req Req
 	}
 	probeScript := `
 set -e
-export PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin:$HOME/.local/share/devicebridge/bin:$HOME/.local/bin"
+export PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin:$HOME/.local/share/covey/bin:$HOME/.local/bin"
+# TEMPORARY MIGRATION (0.0.8, remove in 0.0.9): an install from before the rename
+# keeps its identity under the former folder name.
+if [ -d "$HOME/.local/share/devicebridge" ] && [ ! -e "$HOME/.local/share/covey" ]; then
+  mv "$HOME/.local/share/devicebridge" "$HOME/.local/share/covey" 2>/dev/null || true
+fi
 echo "HOST=$(hostname)"
 echo "USER=$(id -un 2>/dev/null || echo "$USER")"
 echo "HOME=$HOME"
@@ -869,7 +874,7 @@ if [ "$OS_NAME" = Linux ] && [ -e /etc/systemd/system/devicebridge-agent.service
   echo 'LEGACY_SYSTEM_AGENT=1'
 fi
 # One covey-core binary is both the CLI and the agent (covey-core agent).
-CLI_BIN="$HOME/.local/share/devicebridge/bin/covey-core"
+CLI_BIN="$HOME/.local/share/covey/bin/covey-core"
 if [ ! -x "$CLI_BIN" ]; then CLI_BIN="$(command -v covey-core 2>/dev/null || true)"; fi
 AGENT_BIN="$CLI_BIN"
 echo "AGENT_BIN=$AGENT_BIN"
@@ -878,15 +883,15 @@ echo "HAS_AGENT=$( [ -n "$AGENT_BIN" ] && [ -x "$AGENT_BIN" ] && echo 1 || echo 
 echo "HAS_CLI=$( [ -n "$CLI_BIN" ] && [ -x "$CLI_BIN" ] && echo 1 || echo 0 )"
 if [ "$OS_NAME" = Android ]; then
   echo "ANDROID_MODEL=$(getprop ro.product.model 2>/dev/null || true)"
-  if [ -n "${DEVICEBRIDGE_STATE:-}" ] && [ -x "${DEVICEBRIDGE_CLI:-}" ] &&
-     [ -d "$DEVICEBRIDGE_STATE" ] &&
-     [ "${DEVICEBRIDGE_STATE%/devicebridge}/terminal/files/home" = "$HOME" ]; then
-    echo "APP_STATE=$DEVICEBRIDGE_STATE"
-    echo "APP_CLI=$DEVICEBRIDGE_CLI"
-    (unset LD_LIBRARY_PATH LD_PRELOAD; "$DEVICEBRIDGE_CLI" --state "$DEVICEBRIDGE_STATE" tailnet status) 2>/dev/null |
+  if [ -n "${COVEY_STATE:-}" ] && [ -x "${COVEY_CLI:-}" ] &&
+     [ -d "$COVEY_STATE" ] &&
+     [ "${COVEY_STATE%/covey}/terminal/files/home" = "$HOME" ]; then
+    echo "APP_STATE=$COVEY_STATE"
+    echo "APP_CLI=$COVEY_CLI"
+    (unset LD_LIBRARY_PATH LD_PRELOAD; "$COVEY_CLI" --state "$COVEY_STATE" tailnet status) 2>/dev/null |
       sed 's/^/APP_TAILNET=/'
   fi
-  companion="${HOME%/home}/usr/var/lib/devicebridge-companion/bin"
+  companion="${HOME%/home}/usr/var/lib/covey-companion/bin"
   [ ! -x "$companion/covey-core" ] || echo 'COMPANION_AGENT=1'
   [ ! -x "$companion/covey-core" ] || echo 'COMPANION_CLI=1'
   [ ! -x "$companion/covey-sync" ] || echo 'COMPANION_ENGINE=1'
@@ -996,11 +1001,11 @@ fi
 		res.AgentInstalled = true
 		res.Steps = append(res.Steps, "Verified the existing Android app agent over SSH")
 		// The APK owns this agent. SSH only uses the existing app identity.
-		remoteCommand := fmt.Sprintf("/system/bin/sh -c %s devicebridge %s --state %s ",
+		remoteCommand := fmt.Sprintf("/system/bin/sh -c %s covey %s --state %s ",
 			shellQuote(androidNativeShellCommand), shellQuote(appCLI), shellQuote(appState))
 		return pairSSHAgent(ctx, s, id, req, res, cl, runUser, remoteCommand, "termux_home", false)
 	}
-	remoteState := remoteHome + "/.local/share/devicebridge"
+	remoteState := remoteHome + "/.local/share/covey"
 	isTermux := strings.EqualFold(targetPlatform, "android/aarch64")
 	if legacySystemAgent && !req.Reinstall {
 		return res, errors.New("the host already has a Covey system service; migrate that service to the SSH user's account before deploying")
@@ -1106,11 +1111,11 @@ fi
 		if req.BridgePort, err = strconv.Atoi(port); err != nil || req.BridgePort < 1 || req.BridgePort > 65535 {
 			return res, errors.New("could not determine the installed service port")
 		}
-		stage, details, err := runUser("mktemp -d "+shellQuote(remoteBinDir+"/.devicebridge-reinstall.XXXXXXXX"), "")
+		stage, details, err := runUser("mktemp -d "+shellQuote(remoteBinDir+"/.covey-reinstall.XXXXXXXX"), "")
 		if err != nil {
 			return res, fmt.Errorf("stage reinstall: %w (%s)", err, details)
 		}
-		if path.Dir(stage) != remoteBinDir || !strings.HasPrefix(path.Base(stage), ".devicebridge-reinstall.") {
+		if path.Dir(stage) != remoteBinDir || !strings.HasPrefix(path.Base(stage), ".covey-reinstall.") {
 			return res, errors.New("invalid remote staging directory")
 		}
 		stagedCLI := stage + "/covey-core"
@@ -1211,7 +1216,7 @@ fi
 export LC_ALL=C
 if ! command -v ufw >/dev/null; then echo 'no_ufw'; exit; fi
 if ! ufw status | grep -q 'Status: active'; then echo 'ufw_inactive'; exit; fi
-ufw allow in on %s from %s to any port %d proto tcp comment 'DeviceBridge agent'
+ufw allow in on %s from %s to any port %d proto tcp comment 'Covey agent'
 `, shellQuote(res.LanIface), shellQuote(subnet.Masked().String()), req.BridgePort)
 			fwOut, fwErr, fwE := runRemoteRoot(cl, remoteUser, req.SudoPassword, fwScript)
 			if fwE != nil {

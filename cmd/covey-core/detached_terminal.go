@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"devicebridge/internal/bootstrap"
+	"covey/internal/bootstrap"
 )
 
 func detachedTerminalCommand(state string, args []string) error {

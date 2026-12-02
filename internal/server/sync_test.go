@@ -2,15 +2,15 @@ package server
 
 import (
 	"context"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/synccontrol"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 	"crypto/rand"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/synccontrol"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
 	"encoding/json"
 	"io"
 	"net"
@@ -45,15 +45,15 @@ func (t syncCountingTransport) RoundTrip(r *http.Request) (*http.Response, error
 	return response, e
 }
 
-// Run with DEVICEBRIDGE_TEST_SYNCTHING pointing at the pinned built engine.
+// Run with COVEY_TEST_SYNCTHING pointing at the pinned built engine.
 // The controller is paired with both endpoints, which are not paired with each
 // other. Its HTTP byte count proves that bulk content never crosses control RPC.
 func TestControllerCoordinatesDirectSyncWithoutRelaying(t *testing.T) {
-	engine := os.Getenv("DEVICEBRIDGE_TEST_SYNCTHING")
+	engine := os.Getenv("COVEY_TEST_SYNCTHING")
 	if engine == "" {
-		t.Skip("set DEVICEBRIDGE_TEST_SYNCTHING to run the real external-engine gate")
+		t.Skip("set COVEY_TEST_SYNCTHING to run the real external-engine gate")
 	}
-	t.Setenv("DEVICEBRIDGE_SYNCTHING_BINARY", engine)
+	t.Setenv("COVEY_SYNCTHING_BINARY", engine)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	root := t.TempDir()

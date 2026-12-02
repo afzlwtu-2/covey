@@ -278,7 +278,7 @@ func Extract(ctx context.Context, archivePath, targetDir string) (Summary, error
 	if err != nil {
 		return sum, err
 	}
-	staged := ".devicebridge-extract-" + randomSuffix()
+	staged := ".covey-extract-" + randomSuffix()
 	stagedPath := filepath.Join(targetDir, staged)
 	if err := os.Mkdir(stagedPath, 0o755); err != nil {
 		return sum, err
@@ -512,7 +512,7 @@ func Create(ctx context.Context, sources []string, targetDir, name, format strin
 			return sum, errors.New("save the archive outside the folders being compressed")
 		}
 	}
-	staged := ".devicebridge-archive-" + randomSuffix()
+	staged := ".covey-archive-" + randomSuffix()
 	stagedPath := filepath.Join(targetDir, staged)
 	out, err := os.OpenFile(stagedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {

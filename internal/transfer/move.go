@@ -9,8 +9,8 @@ import (
 	"os"
 	"path"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
 	"golang.org/x/sys/unix"
 )
 
@@ -46,7 +46,7 @@ func RemoveVerified(ctx context.Context, source *filesproviders.Native, relative
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return true, err
 	}
-	stageName := ".devicebridge-move-" + hex.EncodeToString(nonce[:])
+	stageName := ".covey-move-" + hex.EncodeToString(nonce[:])
 	if err := root.Mkdir(stageName, 0700); err != nil {
 		return true, err
 	}

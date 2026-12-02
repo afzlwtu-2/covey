@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"covey/internal/storage"
+	"covey/protocol"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,8 +10,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
@@ -44,7 +44,7 @@ func Load(s *storage.Store, name string) (*Identity, error) {
 		if e != nil {
 			return nil, e
 		}
-		template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "DeviceBridge"}, NotBefore: time.Now().Add(-5 * time.Minute), NotAfter: time.Now().AddDate(5, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth}}
+		template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Covey"}, NotBefore: time.Now().Add(-5 * time.Minute), NotAfter: time.Now().AddDate(5, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth}}
 		der, e := x509.CreateCertificate(rand.Reader, template, template, pub, key)
 		if e != nil {
 			return nil, e

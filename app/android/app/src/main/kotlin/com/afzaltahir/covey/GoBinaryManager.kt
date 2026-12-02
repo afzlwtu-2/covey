@@ -23,7 +23,7 @@ fun verboseDefault(context: Context): Boolean =
 
 object GoBinaryManager {
     private const val TAG = "Covey.GoBin"
-    private const val PREFS = "devicebridge-gobin"
+    private const val PREFS = "covey-gobin"
     private val xxh64Pattern = Regex("^[a-f0-9]{16}$")
 
     data class Spec(val role: String, val bundledSoName: String, val assetName: String)
@@ -51,7 +51,7 @@ object GoBinaryManager {
     }
 
     fun verboseEnabled(context: Context): Boolean =
-        context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+        context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
             .getBoolean("verbose_logging", verboseDefault(context))
 
     fun bundled(context: Context, role: String): File =
@@ -130,7 +130,7 @@ object GoBinaryManager {
     @Synchronized
     fun installBytes(context: Context, role: String, rawOrGzipBytes: ByteArray, sourceTag: String): Map<String, Any?> {
         val spec = specFor(role)
-        val hotDir = File(context.filesDir, "devicebridge/hotbin").apply { mkdirs() }
+        val hotDir = File(context.filesDir, "covey/hotbin").apply { mkdirs() }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val payload = maybeGunzip(rawOrGzipBytes)
         if (!looksLikeElf(payload)) {
@@ -225,7 +225,7 @@ object GoBinaryManager {
     @Synchronized
     fun revert(context: Context, role: String? = null): List<Map<String, Any?>> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val hotDir = File(context.filesDir, "devicebridge/hotbin")
+        val hotDir = File(context.filesDir, "covey/hotbin")
         val targetRoles = if (role != null) listOf(role) else specs.map { it.role }
         val stamp = packageStamp(context)
         val ed = prefs.edit()
@@ -317,7 +317,7 @@ object GoBinaryManager {
             ?: file.takeIf { file.name.contains("core") && it.canExecute() }
             ?: return ""
         return try {
-            val stateDir = File(context.filesDir, "devicebridge").apply { mkdirs() }
+            val stateDir = File(context.filesDir, "covey").apply { mkdirs() }
             val (exit, out) = runProbe(listOf(helper.absolutePath, "--state", stateDir.absolutePath, "checksum", file.absolutePath))
             if (exit != 0) return ""
             JSONObject(out).optString("xxh64", "")

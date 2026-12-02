@@ -5,10 +5,10 @@ package wireguard
 import (
 	"bufio"
 	"context"
+	"covey/internal/tailnetipc"
+	"covey/internal/transport"
 	"crypto/ecdh"
 	"crypto/rand"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transport"
 	"encoding/base64"
 	"encoding/json"
 	"errors"

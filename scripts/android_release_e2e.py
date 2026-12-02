@@ -37,7 +37,7 @@ def main():
         if target is None:raise RuntimeError('file pull control missing')
         a,b,c,d=target;ui.remote(ui.focus_guard()+f'input tap {(a+c)//2} {(b+d)//2}',True)
         ui.tap(label='Pull');ui.wait_label('Verified download')
-        data=ui.remote('cat /data/user/0/com.afzaltahir.covey/files/devicebridge/downloads/gui-hello.txt',True)
+        data=ui.remote('cat /data/user/0/com.afzaltahir.covey/files/covey/downloads/gui-hello.txt',True)
         expected=b'Actual standalone Covey GUI over LAN\n'
         if data!=expected:raise RuntimeError('release download bytes differ')
         evidence['xxh64']=xxh64_bytes(data);evidence['labels']=ui.labels(ui.dump())
@@ -50,7 +50,7 @@ def main():
             try:agent.wait(timeout=8)
             except subprocess.TimeoutExpired:agent.kill();agent.wait(timeout=3)
         log.close()
-        ui.remote('rm -f '+ui.PHONE_RUN+'/devicebridge-test-ui.xml',True)
+        ui.remote('rm -f '+ui.PHONE_RUN+'/covey-test-ui.xml',True)
         evidence['cleanup']='owned laptop agent stopped; owned UI XML removed; optimized app left open'
         (ui.ROOT/'docs/test-evidence'/('android-release-'+run+'.json')).write_text(json.dumps(evidence,indent=2)+'\n')
         print(evidence['result'],flush=True)

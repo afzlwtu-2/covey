@@ -1,5 +1,5 @@
-import 'package:devicebridge/core/bridge.dart';
-import 'package:devicebridge/features/app_updates.dart';
+import 'package:covey/core/bridge.dart';
+import 'package:covey/features/app_updates.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

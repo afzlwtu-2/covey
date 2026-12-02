@@ -62,7 +62,7 @@ if [ "$(uname -s)" != Linux ] || [ "$(uname -o 2>/dev/null || true)" = Android ]
 fi
 cd -P -- "$HOME"
 printf '%s\n' "$PWD" "$(id -un)"
-state="$PWD/.local/share/devicebridge"
+state="$PWD/.local/share/covey"
 if [ ! -L "$state" ] && [ ! -e "$state" ]; then
     echo absent
     exit

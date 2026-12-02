@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/sshserver"
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/sshserver"
+	"covey/internal/tailnetipc"
 	"encoding/json"
 	"errors"
 	"fmt"

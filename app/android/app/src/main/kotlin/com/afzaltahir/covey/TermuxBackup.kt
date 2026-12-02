@@ -42,7 +42,7 @@ internal class TermuxBackup(
             try {
                 val context = activity.applicationContext
                 val cli = GoBinaryManager.resolve(context, "core")
-                val state = File(context.filesDir, "devicebridge")
+                val state = File(context.filesDir, "covey")
                 val cmd = mutableListOf(cli.path, "--state", state.path, "termux-backup", "list")
                 if (!subpath.isNullOrBlank()) {
                     cmd.add("--path")
@@ -115,7 +115,7 @@ internal class TermuxBackup(
                 .setType(if (restore) "*/*" else "application/gzip")
             if (!restore) {
                 val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-                intent.putExtra(Intent.EXTRA_TITLE, "devicebridge-termux-$stamp.tar.gz")
+                intent.putExtra(Intent.EXTRA_TITLE, "covey-termux-$stamp.tar.gz")
             }
             activity.startActivityForResult(intent, REQUEST)
         } catch (error: Exception) {
@@ -150,7 +150,7 @@ internal class TermuxBackup(
     private fun runArchive(uri: Uri, restore: Boolean, specJson: String? = null): Map<String, Any> {
         val context = activity.applicationContext
         val cli = GoBinaryManager.resolve(context, "core")
-        val state = File(context.filesDir, "devicebridge")
+        val state = File(context.filesDir, "covey")
         val errors = File.createTempFile("termux-backup-", ".log", context.cacheDir)
         var process: Process? = null
         try {

@@ -1,9 +1,9 @@
-module devicebridge/spikes/wireguard
+module covey/spikes/wireguard
 
 go 1.26.0
 
 require (
-	devicebridge v0.0.0
+	covey v0.0.0
 	golang.org/x/sys v0.50.0
 	golang.zx2c4.com/wireguard v0.0.0-20260522210424-ecfc5a8d5446
 )
@@ -17,4 +17,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20250503011706-39ed1f5ac29c // indirect
 )
 
-replace devicebridge => ../..
+replace covey => ../..

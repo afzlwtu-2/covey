@@ -51,14 +51,14 @@ class DirectLinkController(
     private val tag = "Covey.DirectLink"
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     private val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-    private val settingsPrefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
-    private val linkPrefs = context.getSharedPreferences("devicebridge-direct-link", Context.MODE_PRIVATE)
-    private val reconnectPrefs = context.getSharedPreferences("devicebridge-direct-reconnect", Context.MODE_PRIVATE)
-    private val lanPrefs = context.getSharedPreferences("devicebridge-lan", Context.MODE_PRIVATE)
+    private val settingsPrefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+    private val linkPrefs = context.getSharedPreferences("covey-direct-link", Context.MODE_PRIVATE)
+    private val reconnectPrefs = context.getSharedPreferences("covey-direct-reconnect", Context.MODE_PRIVATE)
+    private val lanPrefs = context.getSharedPreferences("covey-lan", Context.MODE_PRIVATE)
     private val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     private val workers = ThreadPoolExecutor(1, 3, 15, TimeUnit.SECONDS, ArrayBlockingQueue(8))
-    private val leasePrefs = context.getSharedPreferences("devicebridge-link-lease", Context.MODE_PRIVATE)
+    private val leasePrefs = context.getSharedPreferences("covey-link-lease", Context.MODE_PRIVATE)
     private val leaseScheduler = Executors.newSingleThreadScheduledExecutor()
     private var leaseFuture: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile private var closed = false
@@ -359,9 +359,9 @@ class DirectLinkController(
             .put("link", linkJson.takeIf { link.isNotEmpty() })
             .toString()
         return mapOf(
-            "DEVICEBRIDGE_LINKCTL_ENDPOINT" to "http://127.0.0.1:${server.localPort}",
-            "DEVICEBRIDGE_LINKCTL_TOKEN" to token,
-            "DEVICEBRIDGE_CAPABILITIES_JSON" to capsJson
+            "COVEY_LINKCTL_ENDPOINT" to "http://127.0.0.1:${server.localPort}",
+            "COVEY_LINKCTL_TOKEN" to token,
+            "COVEY_CAPABILITIES_JSON" to capsJson
         )
     }
 
@@ -1619,7 +1619,7 @@ class DirectLinkController(
                         val k = h.substring(0, idx).trim().lowercase()
                         val v = h.substring(idx + 1).trim()
                         if (k == "content-length") len = v.toIntOrNull() ?: 0
-                        if (k == "x-devicebridge-token") authTok = v
+                        if (k == "x-covey-token") authTok = v
                     }
                 }
                 if (!MessageDigest.isEqual(authTok.toByteArray(), token.toByteArray())) {

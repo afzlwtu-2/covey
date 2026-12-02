@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/server"
+	"covey/internal/storage"
 )
 
 const notifyUsage = `notify [--title T] [--body B] [--source S] [--kind question|approval|done|failed|bell]
@@ -181,7 +181,7 @@ func (nt *notifier) fanout(n server.Notification) {
 				DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return nt.dial(ctx, id) },
 			}}
 			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://covey.peer"+server.NotifyPath, bytes.NewReader(body))
-			req.Header.Set("X-DeviceBridge-Version", "1")
+			req.Header.Set("X-Covey-Version", "1")
 			req.Header.Set("Content-Type", "application/json")
 			status := "sent"
 			if res, err := hc.Do(req); err != nil {

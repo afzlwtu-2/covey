@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"io"

@@ -6,7 +6,7 @@ project_root=$PWD
 version=2.1.7
 archive_xxh64=51e3f5a20c6ed3d3
 cache="$project_root/.work/syncthing-native"
-target=${DEVICEBRIDGE_BUILD_TARGET:-both}
+target=${COVEY_BUILD_TARGET:-both}
 mkdir -p "$cache" app/assets/bin
 if [[ "$target" != linux ]]; then
   source scripts/android_target.sh

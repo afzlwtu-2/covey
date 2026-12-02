@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/storage"
+	"covey/protocol"
 
 	"golang.org/x/sys/unix"
 )

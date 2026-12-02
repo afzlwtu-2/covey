@@ -3,7 +3,7 @@
 package main
 
 import (
-	"devicebridge/internal/remotedesk"
+	"covey/internal/remotedesk"
 	"errors"
 	"strings"
 )

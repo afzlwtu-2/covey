@@ -169,7 +169,7 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->shell_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)),
-      "dev.devicebridge/linux_shell", FL_METHOD_CODEC(codec));
+      "dev.covey/linux_shell", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->shell_channel, shell_call_cb,
                                             self, nullptr);
 

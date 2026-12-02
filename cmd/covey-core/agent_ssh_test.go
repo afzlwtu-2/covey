@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/auth"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
 	"net"
 	"path/filepath"
 	"strings"

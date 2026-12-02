@@ -21,7 +21,7 @@ const (
 	// Feature is advertised in the agent's feature registry.
 	Feature = "remote-desktop-v1"
 	// Upgrade is the HTTP Upgrade token for POST /v1/desktop.
-	Upgrade = "devicebridge-desktop"
+	Upgrade = "covey-desktop"
 
 	headerSize = 5
 	// MaxPayload bounds one message; a 4K keyframe at high quality fits.

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
+	"covey/internal/auth"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
 )
 
 func TestAgentActionNeedsExactOneUseApproval(t *testing.T) {
@@ -51,7 +51,7 @@ func TestAgentActionNeedsExactOneUseApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(http.MethodPost, "/v1/actions/request", strings.NewReader(string(body)))
-		r.Header.Set("X-DeviceBridge-Version", "1")
+		r.Header.Set("X-Covey-Version", "1")
 		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

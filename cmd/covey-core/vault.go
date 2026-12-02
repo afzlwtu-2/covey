@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"devicebridge/internal/vault"
+	"covey/internal/vault"
 	"golang.org/x/sys/unix"
 )
 

@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"devicebridge/internal/linkctl"
-	"devicebridge/internal/storage"
+	"covey/internal/linkctl"
+	"covey/internal/storage"
 	"errors"
 	"os"
 	"os/exec"

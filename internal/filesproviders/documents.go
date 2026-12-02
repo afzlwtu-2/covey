@@ -3,7 +3,7 @@ package filesproviders
 import (
 	"bufio"
 	"context"
-	"devicebridge/protocol"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"io"

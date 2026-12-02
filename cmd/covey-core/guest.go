@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/internal/bootstrap"
-	"devicebridge/internal/storage"
+	"covey/internal/bootstrap"
+	"covey/internal/storage"
 )
 
 func guestCommand(store *storage.Store, options bootstrap.TailnetOptions, args []string) error {

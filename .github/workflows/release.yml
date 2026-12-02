@@ -80,7 +80,7 @@ jobs:
             bundle_name: covey-linux-arm64
     runs-on: ${{ matrix.os }}
     env:
-      DEVICEBRIDGE_BUILD_TARGET: linux
+      COVEY_BUILD_TARGET: linux
     steps:
       - uses: actions/checkout@v4
 
@@ -126,7 +126,7 @@ jobs:
         run: |
           mkdir -p artifacts/linux
           release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
-          go build -trimpath -ldflags="-s -w -X devicebridge/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
+          go build -trimpath -ldflags="-s -w -X covey/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
           bash scripts/build_syncthing.sh
           bash scripts/build_tsnet.sh
           bash scripts/build_wg.sh
@@ -187,8 +187,8 @@ jobs:
     name: Linux SSH assets (x86_64)
     runs-on: ubuntu-latest
     env:
-      DEVICEBRIDGE_BUILD_TARGET: linux
-      DEVICEBRIDGE_SKIP_ANDROID_ASSETS: '1'
+      COVEY_BUILD_TARGET: linux
+      COVEY_SKIP_ANDROID_ASSETS: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -234,8 +234,8 @@ jobs:
         arch: [arm64, arm, amd64]
     runs-on: ubuntu-latest
     env:
-      DEVICEBRIDGE_BUILD_TARGET: android
-      DEVICEBRIDGE_ANDROID_ARCH: ${{ matrix.arch }}
+      COVEY_BUILD_TARGET: android
+      COVEY_ANDROID_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 
@@ -273,7 +273,7 @@ jobs:
           mkdir -p overlay/app/android/app/src/main/jniLibs
           cp -a app/android/app/src/main/jniLibs/* overlay/app/android/app/src/main/jniLibs/
 
-          notices=overlay/app/android/app/src/main/assets/devicebridge-notices
+          notices=overlay/app/android/app/src/main/assets/covey-notices
           mkdir -p "$notices"
           python3 - "artifacts/android-${{ matrix.arch }}" <<'PY' > "$notices/GO-${{ matrix.arch }}.txt"
           import sys
@@ -368,7 +368,7 @@ jobs:
 
       - name: Include native dependency notices
         run: |
-          cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt app/android/app/src/main/assets/devicebridge-notices/
+          cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt app/android/app/src/main/assets/covey-notices/
 
       - name: Configure persistent Android release signing
         env:

@@ -3,8 +3,8 @@ package bootstrap
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
 	"net"
 	"net/netip"
 	"sort"

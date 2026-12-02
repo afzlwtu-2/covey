@@ -3,7 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/sshserver"
+	"covey/internal/sshserver"
 	"io"
 	"net"
 	"net/http"
@@ -69,7 +69,7 @@ func (s *Server) agentSSH(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "terminal_setup_required")
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "devicebridge-ssh") {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "covey-ssh") {
 		fail(w, http.StatusUpgradeRequired, "upgrade_required")
 		return
 	}
@@ -109,7 +109,7 @@ func (s *Server) agentSSH(w http.ResponseWriter, r *http.Request) {
 	}()
 	_ = conn.SetDeadline(time.Time{})
 
-	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: devicebridge-ssh\r\nX-DeviceBridge-Version: 1\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: covey-ssh\r\nX-Covey-Version: 1\r\n\r\n"); err != nil {
 		return
 	}
 	if err := rw.Flush(); err != nil {

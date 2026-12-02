@@ -61,7 +61,7 @@ func TestEvalSSHPolicyRules(t *testing.T) {
 
 func TestTailscaleSSHHostKeysAndShellResolution(t *testing.T) {
 	tmp := t.TempDir()
-	varRoot := tmp + "/devicebridge/tailnet/node"
+	varRoot := tmp + "/covey/tailnet/node"
 	keys, err := getTailscaleSSHHostKeyPublicStrings(varRoot, func(string, ...any) {})
 	if err != nil || len(keys) == 0 || !strings.HasPrefix(keys[0], "ssh-ed25519 ") {
 		t.Fatalf("unexpected host keys: %v (err=%v)", keys, err)

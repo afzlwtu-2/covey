@@ -21,10 +21,10 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
+	"covey/internal/auth"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport"
 )
 
 const t3Usage = `t3 status
@@ -430,7 +430,7 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 					pr.Out.URL.RawPath = ""
 					pr.Out.Header.Del("X-Covey-Gateway")
 					pr.Out.Header.Del("Authorization")
-					pr.Out.Header.Set("X-DeviceBridge-Version", "1")
+					pr.Out.Header.Set("X-Covey-Version", "1")
 				},
 			}
 		}

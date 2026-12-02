@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"devicebridge/internal/vault"
+	"covey/internal/vault"
 )
 
 func TestMediaServerStreamsVaultRangesDuringRepeatedUnlocks(t *testing.T) {

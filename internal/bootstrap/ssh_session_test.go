@@ -2,9 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"covey/internal/storage"
 	"crypto/ed25519"
 	"crypto/rand"
-	"devicebridge/internal/storage"
 	"golang.org/x/crypto/ssh"
 	"net"
 	"path/filepath"

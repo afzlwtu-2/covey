@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/relay"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/relay"
+	"covey/protocol"
 )
 
 const relayUsage = `relay status
@@ -477,7 +477,7 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		lastStatus := 0
 		for range 5 {
 			t0 := time.Now()
-			if _, err := io.WriteString(conn, "GET /v1/device HTTP/1.1\r\nHost: "+relay.EndpointHost+"\r\nX-DeviceBridge-Version: 1\r\n\r\n"); err != nil {
+			if _, err := io.WriteString(conn, "GET /v1/device HTTP/1.1\r\nHost: "+relay.EndpointHost+"\r\nX-Covey-Version: 1\r\n\r\n"); err != nil {
 				return err
 			}
 			resp, err := http.ReadResponse(br, nil)

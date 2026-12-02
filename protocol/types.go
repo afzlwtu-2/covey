@@ -11,7 +11,7 @@ const GoCoreVersion = "1.4.0"
 
 // ManifestVersion 2 uses XXH64 (seed zero), matching xxhsum -H1.
 const ManifestVersion = 2
-const Service = "_devicebridge._tcp"
+const Service = "_covey._tcp"
 
 // DeviceDisplayName expands a known factory model name without changing a device ID.
 func DeviceDisplayName(name string) string {

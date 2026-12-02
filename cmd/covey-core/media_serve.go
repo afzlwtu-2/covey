@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"devicebridge/internal/vault"
+	"covey/internal/vault"
 )
 
 // mediaServer streams local and vault files to the app's own viewers over

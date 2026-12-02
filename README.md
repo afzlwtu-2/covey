@@ -4,7 +4,7 @@
 
 # Covey
 
-*Your devices, moving as one flock.* Formerly DeviceBridge.
+*Your devices, moving as one flock.*
 
 **Private, zero-cloud file transfer, sync, remote desktop, terminal, AI coding agents, encrypted vaults and sharing across your Android phones, Termux and Linux machines.**
 
@@ -61,7 +61,7 @@ Covey works on every Android tier: **Root** (Magisk/KernelSU), **Shizuku** (no r
 
 A **covey** is a small flock of birds that live and fly together and move as one group. That is what this app makes of your own devices: a phone, a laptop, a Termux environment and a desktop, each a separate bird, staying together as one private flock. Files, folders, screens, terminals and vaults move between them as if they were one machine, and outsiders are not part of the flock unless you let them in.
 
-The old name, DeviceBridge, described one link between two devices. The app grew well beyond that: sync, remote desktop, vaults, sharing and moving between installs, across many devices at once. "Covey" names the group rather than a single bridge. It is also short, easy to say and type, and distinct from other tools in this space.
+The app does far more than link two devices: sync, remote desktop, vaults, sharing and moving between installs, across many devices at once. "Covey" names the group rather than a single connection. It is also short, easy to say and type, and distinct from other tools in this space.
 
 The icon shows the same idea: three birds of different sizes rising together across a gold sun, like devices of different kinds travelling as one.
 
@@ -108,7 +108,7 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 ### Backup and moving
 - **Back up Covey data:** one encrypted file (scrypt + AES-256-GCM, XXH64-checked) with identity, pairings, settings, vaults and network state. Restore verifies everything first, keeps the replaced data aside and restarts Covey, so a reinstall keeps every pairing.
-- **Move data from DeviceBridge** (the app's former name and package): with Root, Covey brings the old app's identity, pairings, settings, vaults and Termux Home across.
+- **Move data from the previous app** (installed under its earlier package name): with Root, Covey brings that app's identity, pairings, settings, vaults and Termux Home across.
 - Termux Home backup and restore that follows a new install's paths.
 
 ### Look and feel
@@ -186,7 +186,7 @@ Prerequisites: Go (`1.26+` / `1.27+` for `spikes/tsnet`), Flutter (`3.50.0` / Da
 # 1. Run Go formatting, vet, race tests, and build Linux CLI/agent
 bash scripts/check.sh
 
-# 2. Build Android native core + sidecars (set DEVICEBRIDGE_ANDROID_ARCH=arm64|arm|amd64)
+# 2. Build Android native core + sidecars (set COVEY_ANDROID_ARCH=arm64|arm|amd64)
 bash scripts/build_android_core.sh
 bash scripts/build_syncthing.sh
 bash scripts/build_tsnet.sh

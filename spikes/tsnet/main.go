@@ -6,8 +6,8 @@ package main
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/platform"
+	"covey/internal/tailnetipc"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -403,7 +403,7 @@ func (b *broker) handle(ctx context.Context, conn net.Conn) {
 				break
 			}
 			if req.NetworkHandle != "" {
-				res.NetworkHandle = os.Getenv("DEVICEBRIDGE_NETWORK_HANDLE")
+				res.NetworkHandle = os.Getenv("COVEY_NETWORK_HANDLE")
 				if req.NetworkHandle != res.NetworkHandle {
 					err = tailnetipc.ErrNetworkBinding
 					break
@@ -412,7 +412,7 @@ func (b *broker) handle(ctx context.Context, conn net.Conn) {
 			portNum, pe := strconv.Atoi(port)
 			allowPort := (req.Purpose == "ssh" || req.Purpose == "termux") && pe == nil && portNum >= 1 && portNum <= 65535
 			if port == "" || (port != "8731" && !allowPort) {
-				err = errors.New("only the DeviceBridge service port is enabled")
+				err = errors.New("only the Covey service port is enabled")
 				break
 			}
 			peer, e := b.node.Dial(call, "tcp", net.JoinHostPort(ip.String(), port))
@@ -467,7 +467,7 @@ func run() error {
 	if *state == "" {
 		return errors.New("--state required")
 	}
-	if os.Getenv("DEVICEBRIDGE_EXTRA_INTERFACE") == "" {
+	if os.Getenv("COVEY_EXTRA_INTERFACE") == "" {
 		if err := platform.BindApprovedNetwork(); err != nil {
 			return err
 		}

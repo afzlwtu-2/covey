@@ -13,15 +13,15 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/discovery"
-	"devicebridge/internal/projectsync"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/syncproviders"
-	"devicebridge/internal/syncproviders/syncthing"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/discovery"
+	"covey/internal/projectsync"
+	"covey/internal/storage"
+	"covey/internal/syncproviders"
+	"covey/internal/syncproviders/syncthing"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 
 	"golang.org/x/sys/unix"
 )
@@ -95,7 +95,7 @@ func runProject(args []string, state string, store *storage.Store, id *auth.Iden
 	switch args[0] {
 	case "bind":
 		if len(args) != 3 {
-			return errors.New("project bind GROUP PAIRED_DEVICEBRIDGE_ID")
+			return errors.New("project bind GROUP PAIRED_COVEY_ID")
 		}
 		if err := project.checkPair(args[2]); err != nil {
 			return err

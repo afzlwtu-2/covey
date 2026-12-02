@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"devicebridge/internal/storage"
+	"covey/internal/storage"
 	"path/filepath"
 	"testing"
 )

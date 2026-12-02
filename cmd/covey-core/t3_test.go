@@ -16,9 +16,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
 )
 
 // fakeT3 stands in for `t3 serve`: it records what it receives and echoes WebSocket text.

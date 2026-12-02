@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/transfer"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/transfer"
 	"golang.org/x/sys/unix"
 )
 

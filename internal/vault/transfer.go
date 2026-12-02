@@ -115,7 +115,7 @@ func (v *Vault) export(ctx context.Context, root *os.Root, entry Entry, rel stri
 	if _, err := root.Lstat(rel); err == nil {
 		return fmt.Errorf("%s: %w", rel, ErrExists)
 	}
-	tmp := path.Join(path.Dir(rel), "."+path.Base(rel)+".devicebridge-"+randomName())
+	tmp := path.Join(path.Dir(rel), "."+path.Base(rel)+".covey-"+randomName())
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err

@@ -117,7 +117,7 @@ func envValue(env []string, key string) string {
 // after an app update, so new windows and panes get the current adapter and
 // CLI paths. It does nothing when no server is running.
 func refreshTmuxServerEnvironment(tmuxBin string, tmuxArgs, env []string, dir string) {
-	for _, key := range []string{"LD_PRELOAD", "DB_TERMUX_ADAPT_SO", "LD_LIBRARY_PATH", "DEVICEBRIDGE_CLI", "PATH"} {
+	for _, key := range []string{"LD_PRELOAD", "DB_TERMUX_ADAPT_SO", "LD_LIBRARY_PATH", "COVEY_CLI", "PATH"} {
 		value := envValue(env, key)
 		if value == "" {
 			continue

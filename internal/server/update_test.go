@@ -10,19 +10,19 @@ import (
 	"strings"
 	"testing"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/protocol"
 	"github.com/cespare/xxhash/v2"
 )
 
 func TestUpdatePackageAndOffer(t *testing.T) {
-	t.Setenv("DEVICEBRIDGE_APP_VERSION", "1.0.12")
-	t.Setenv("DEVICEBRIDGE_APP_CODE", "1000012")
+	t.Setenv("COVEY_APP_VERSION", "1.0.12")
+	t.Setenv("COVEY_APP_CODE", "1000012")
 	dir := t.TempDir()
 	srvStore, err := storage.Open(filepath.Join(dir, "srv"))
 	must(t, err)
@@ -76,8 +76,8 @@ func TestUpdatePackageAndOffer(t *testing.T) {
 	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	must(t, err)
-	if string(body) != payload || res.Header.Get("X-DeviceBridge-XXH64") != fmt.Sprintf("%016x", xxhash.Sum64String(payload)) {
-		t.Fatalf("package: %d bytes, digest %q", len(body), res.Header.Get("X-DeviceBridge-XXH64"))
+	if string(body) != payload || res.Header.Get("X-Covey-XXH64") != fmt.Sprintf("%016x", xxhash.Sum64String(payload)) {
+		t.Fatalf("package: %d bytes, digest %q", len(body), res.Header.Get("X-Covey-XXH64"))
 	}
 
 	var reply map[string]bool

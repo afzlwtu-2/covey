@@ -2,7 +2,7 @@ package direct
 
 import (
 	"context"
-	"devicebridge/internal/transport"
+	"covey/internal/transport"
 	"testing"
 )
 

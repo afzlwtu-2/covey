@@ -3,14 +3,14 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
 	"crypto/tls"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -107,7 +107,7 @@ func TestServerACLEnforcesTrustedTagVsNonTrustedPeer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("X-DeviceBridge-Version", "1")
+		req.Header.Set("X-Covey-Version", "1")
 		res, err := hc.Do(req)
 		if err != nil {
 			t.Fatal(err)

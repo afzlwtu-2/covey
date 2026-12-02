@@ -58,7 +58,7 @@ func TestTermuxBootstrapVerifiesAndPublishesCompletePrefix(t *testing.T) {
 	if link, err := os.Readlink(filepath.Join(prefix, "bin", "sh")); err != nil || link != "bash" {
 		t.Fatalf("bootstrap link = %q, %v", link, err)
 	}
-	saved, err := filepath.Glob(filepath.Join(root, ".devicebridge-bootstrap-*", "previous"))
+	saved, err := filepath.Glob(filepath.Join(root, ".covey-bootstrap-*", "previous"))
 	if err != nil || len(saved) != 1 {
 		t.Fatalf("previous prefix should be retained: %v, %v", saved, err)
 	}
@@ -66,7 +66,7 @@ func TestTermuxBootstrapVerifiesAndPublishesCompletePrefix(t *testing.T) {
 
 func TestTermuxCompanionUsesApprovedLANAndPrivateState(t *testing.T) {
 	state, err := termuxCompanionState("/data/data/com.termux/files/home")
-	if err != nil || state != "/data/data/com.termux/files/usr/var/lib/devicebridge-companion" {
+	if err != nil || state != "/data/data/com.termux/files/usr/var/lib/covey-companion" {
 		t.Fatalf("companion state = %q, %v", state, err)
 	}
 	if _, err := termuxCompanionState("/root"); err == nil {
@@ -90,7 +90,7 @@ func TestTermuxFastfetchConfigUpgradesTo49ColTopLogo(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(fastfetchDir, "config.jsonc")
-	if err := os.WriteFile(cfgPath, []byte("// DEVICEBRIDGE_FASTFETCH_V1 old config\n{}"), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("// COVEY_FASTFETCH_V1 old config\n{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := configureTermuxShellExperience("", home); err != nil {
@@ -101,7 +101,7 @@ func TestTermuxFastfetchConfigUpgradesTo49ColTopLogo(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.HasPrefix(text, "// DEVICEBRIDGE_FASTFETCH_V2") {
+	if !strings.HasPrefix(text, "// COVEY_FASTFETCH_V2") {
 		t.Fatalf("expected upgrade to V2 sentinel, got %q", text[:min(len(text), 48)])
 	}
 	_, body, found := strings.Cut(text, "\n")

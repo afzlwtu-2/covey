@@ -25,7 +25,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"devicebridge/internal/transport"
+	"covey/internal/transport"
 )
 
 const (

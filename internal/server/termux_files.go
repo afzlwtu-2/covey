@@ -9,12 +9,12 @@ import (
 	"os"
 	"time"
 
-	"devicebridge/internal/features"
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transfer"
-	"devicebridge/protocol"
+	"covey/internal/features"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/transfer"
+	"covey/protocol"
 )
 
 const managedUploadEndpoint = "/v1/termux-files/upload"

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transfer"
+	"covey/internal/storage"
+	"covey/internal/transfer"
 )
 
 func writePullPolicy(t *testing.T, path, value string) {

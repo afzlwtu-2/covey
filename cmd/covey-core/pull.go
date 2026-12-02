@@ -14,17 +14,17 @@ import (
 	"strings"
 	"time"
 
-	"devicebridge/internal/client"
-	"devicebridge/internal/discovery"
-	"devicebridge/internal/files"
-	"devicebridge/internal/platform"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
-	"devicebridge/internal/transfer"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/direct"
-	"devicebridge/internal/transport/wireguard"
-	"devicebridge/protocol"
+	"covey/internal/client"
+	"covey/internal/discovery"
+	"covey/internal/files"
+	"covey/internal/platform"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
+	"covey/internal/transfer"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+	"covey/internal/transport/wireguard"
+	"covey/protocol"
 )
 
 type pullRoutes struct {
@@ -87,7 +87,7 @@ func (c *command) pull(initial context.Context, release func(), cl *client.Clien
 
 	var receipt transfer.Receipt
 	var err error
-	_, stageErr := os.Lstat(destination + ".devicebridge-part")
+	_, stageErr := os.Lstat(destination + ".covey-part")
 	if errors.Is(stageErr, os.ErrNotExist) && (forceTar || transfer.ShouldUseTar(manifest)) {
 		var useFileStream bool
 		stream, codec, openErr := cl.OpenTar(initial, manifest.Root, manifest.Path, "adaptive", manifest.Excludes...)
@@ -252,7 +252,7 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 }
 
 func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {
-	if file := os.Getenv("DEVICEBRIDGE_PULL_LAN"); file != "" && !options.manualLAN {
+	if file := os.Getenv("COVEY_PULL_LAN"); file != "" && !options.manualLAN {
 		var route struct {
 			Interface string `json:"interface"`
 			CIDR      string `json:"cidr"`

@@ -23,7 +23,7 @@ var ErrInvalidSharedFile = errors.New("invalid shared file metadata")
 var ErrSharedFileContent = errors.New("shared file size or XXH64 mismatch")
 var ErrSharedFileExists = errors.New("a file with this name is already in the inbox")
 
-const sharedFileStagePrefix = ".devicebridge-incoming-"
+const sharedFileStagePrefix = ".covey-incoming-"
 
 type SharedFile struct {
 	Name  string `json:"name"`

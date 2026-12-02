@@ -20,7 +20,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val prefs = context.getSharedPreferences("devicebridge-tailnet", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("covey-tailnet", Context.MODE_PRIVATE)
     private var visible = false
     private var terminalActive = false
     private var transferring = false
@@ -37,7 +37,7 @@ class TailnetCoordinator(private val context: Context, private val networkChange
     private var watching = false
     @Volatile private var child: Process? = null
     @Volatile private var generation = 0
-    private val directory get() = File(context.filesDir, "devicebridge/tailnet")
+    private val directory get() = File(context.filesDir, "covey/tailnet")
     private val defaultNetwork = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = reconcile()
         override fun onLost(network: Network) = reconcile()
@@ -285,21 +285,21 @@ class TailnetCoordinator(private val context: Context, private val networkChange
                     android.util.Log.d("Covey.Tailnet", "start ${binary.path} cidr=${selected["cidr"]} iface=${selected["interface"]}")
                 }
                 val builder = ProcessBuilder(binary.path, "--state", directory.path, "--name", "termux")
-                builder.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+                builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                 builder.environment().apply {
                     if (handle.isNotEmpty()) {
-                        put("DEVICEBRIDGE_NETWORK_HANDLE", handle)
+                        put("COVEY_NETWORK_HANDLE", handle)
                     } else {
-                        remove("DEVICEBRIDGE_NETWORK_HANDLE")
+                        remove("COVEY_NETWORK_HANDLE")
                     }
-                    put("DEVICEBRIDGE_LAN_CIDR", selected["cidr"] as String)
-                    put("DEVICEBRIDGE_INTERFACE", selected["interface"] as String)
+                    put("COVEY_LAN_CIDR", selected["cidr"] as String)
+                    put("COVEY_INTERFACE", selected["interface"] as String)
                     if (extraIface.isNotEmpty() && extraCidr.isNotEmpty()) {
-                        put("DEVICEBRIDGE_EXTRA_INTERFACE", extraIface)
-                        put("DEVICEBRIDGE_EXTRA_CIDR", extraCidr)
+                        put("COVEY_EXTRA_INTERFACE", extraIface)
+                        put("COVEY_EXTRA_CIDR", extraCidr)
                     } else {
-                        remove("DEVICEBRIDGE_EXTRA_INTERFACE")
-                        remove("DEVICEBRIDGE_EXTRA_CIDR")
+                        remove("COVEY_EXTRA_INTERFACE")
+                        remove("COVEY_EXTRA_CIDR")
                     }
                     remove("TS_AUTHKEY"); remove("TS_CLIENT_SECRET")
                 }

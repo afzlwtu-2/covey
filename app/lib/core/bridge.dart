@@ -112,10 +112,8 @@ class LocalTerminalLink {
 
 /// The Go core implements the network protocols and verifies remote identity.
 class LocalCore implements CoreBridge {
-  static const channel = MethodChannel('dev.devicebridge/core');
-  static const _localTerminalChannel = EventChannel(
-    'dev.devicebridge/local_terminal',
-  );
+  static const channel = MethodChannel('dev.covey/core');
+  static const _localTerminalChannel = EventChannel('dev.covey/local_terminal');
   late final Stream<String> _localTerminalFrames = _localTerminalChannel
       .receiveBroadcastStream()
       .cast<String>();
@@ -231,11 +229,9 @@ class LocalCore implements CoreBridge {
   Process? _tailnetProcess;
   Process? _wgProcess;
   Map<String, dynamic>? _network;
-  static const networkChannel = EventChannel('dev.devicebridge/network');
-  static const transferChannel = EventChannel('dev.devicebridge/transfer');
-  static const _sharedDraftChannel = EventChannel(
-    'dev.devicebridge/shared_draft',
-  );
+  static const networkChannel = EventChannel('dev.covey/network');
+  static const transferChannel = EventChannel('dev.covey/transfer');
+  static const _sharedDraftChannel = EventChannel('dev.covey/shared_draft');
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final _progress = StreamController<Map<String, dynamic>>.broadcast();
   StreamSubscription<dynamic>? _nativeEvents;
@@ -455,7 +451,7 @@ class LocalCore implements CoreBridge {
       '--state',
       '$_state/tailnet',
       '--name',
-      'devicebridge-desktop',
+      'covey-desktop',
     ], runInShell: false);
     _tailnetProcess!.stdout.drain<void>();
     _tailnetProcess!.stderr.drain<void>();
@@ -1016,12 +1012,37 @@ class LocalCore implements CoreBridge {
       _androidDeviceName = config['device_name'] as String?;
     } else {
       final parent = File(Platform.resolvedExecutable).parent.path;
-      _binary =
-          Platform.environment['DEVICEBRIDGE_CORE'] ?? '$parent/covey-core';
+      await _moveEarlierState(parent);
+      _binary = Platform.environment['COVEY_CORE'] ?? '$parent/covey-core';
       _state =
-          Platform.environment['DEVICEBRIDGE_STATE'] ??
-          '${Platform.environment['HOME']}/.local/share/devicebridge';
+          Platform.environment['COVEY_STATE'] ??
+          '${Platform.environment['HOME']}/.local/share/covey';
     }
+  }
+
+  /// TEMPORARY MIGRATION (added in 0.0.8): remove in 0.0.9, once every install has run it.
+  ///
+  /// Installs from before the rename keep their identity and pairings in a folder with
+  /// the former name. The first start moves it, repoints the service, tray and launcher,
+  /// and, when this app runs from inside that folder, starts again from the new place.
+  Future<void> _moveEarlierState(String bundle) async {
+    final home = Platform.environment['HOME'];
+    if (home == null || Platform.environment.containsKey('COVEY_STATE')) return;
+    final data = '$home/.local/share';
+    final earlier = '$data/devicebridge';
+    if (!Directory(earlier).existsSync() ||
+        Directory('$data/covey').existsSync()) {
+      return;
+    }
+    final result = await Process.run('$bundle/covey-core', ['migrate-state']);
+    if (result.exitCode != 0 || !bundle.startsWith('$earlier/')) return;
+    final moved = '$data/covey/${bundle.substring(earlier.length + 1)}';
+    await Process.start(
+      '$moved/${File(Platform.resolvedExecutable).uri.pathSegments.last}',
+      const [],
+      mode: ProcessStartMode.detached,
+    );
+    exit(0);
   }
 
   Future<Map<String, dynamic>> startupSettings() async {
@@ -1411,8 +1432,8 @@ class LocalCore implements CoreBridge {
       runInShell: false,
       environment:
           syncEngine.existsSync() &&
-              !Platform.environment.containsKey('DEVICEBRIDGE_SYNCTHING_BINARY')
-          ? {'DEVICEBRIDGE_SYNCTHING_BINARY': syncEngine.path}
+              !Platform.environment.containsKey('COVEY_SYNCTHING_BINARY')
+          ? {'COVEY_SYNCTHING_BINARY': syncEngine.path}
           : null,
     );
     if (!parallelProbe) _active = process;

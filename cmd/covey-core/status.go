@@ -1,7 +1,7 @@
 package main
 
 import (
-	"devicebridge/internal/server"
+	"covey/internal/server"
 	"encoding/json"
 	"os"
 	"path/filepath"

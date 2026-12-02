@@ -2,7 +2,7 @@ package main
 
 import (
 	"bufio"
-	"devicebridge/internal/remotedesk"
+	"covey/internal/remotedesk"
 	"encoding/json"
 	"errors"
 	"io"

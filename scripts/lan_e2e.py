@@ -30,7 +30,7 @@ def main():
     work.mkdir(parents=True)
     fixture = work / 'approved-fixture'
     (fixture / 'nested' / 'empty directory').mkdir(parents=True)
-    (fixture / 'hello 空格.txt').write_bytes(b'DeviceBridge physical LAN test\n')
+    (fixture / 'hello 空格.txt').write_bytes(b'Covey physical LAN test\n')
     (fixture / 'empty').write_bytes(b'')
     (fixture / 'nested' / 'binary.bin').write_bytes(bytes(range(256)) * 16384)
     state = work / 'laptop-state'
@@ -59,7 +59,7 @@ def main():
     agent = None
     log = (work / 'agent.stderr').open('w')
     try:
-        laptop = local('init', 'DeviceBridge laptop fixture')
+        laptop = local('init', 'Covey laptop fixture')
         local('export', 'fixture', str(fixture))
         agent = subprocess.Popen([str(root / 'artifacts/linux/covey-core'), 'agent', '--state', str(state),
                                   '--interface', args.interface, '--lan-cidr', args.laptop_cidr, '--port', args.agent_port],
@@ -68,7 +68,7 @@ def main():
         import select
         if not select.select([agent.stdout], [], [], 10)[0]: raise RuntimeError('agent did not become ready')
         evidence['agent'] = json.loads(agent.stdout.readline())
-        mobile = phone('init', 'DeviceBridge phone fixture')
+        mobile = phone('init', 'Covey phone fixture')
         invitation = local('invite')
         discovered = phone('discover')
         evidence['discovery'] = discovered

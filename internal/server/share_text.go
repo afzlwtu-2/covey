@@ -1,9 +1,9 @@
 package server
 
 import (
-	"devicebridge/internal/features"
-	"devicebridge/internal/storage"
-	"devicebridge/protocol"
+	"covey/internal/features"
+	"covey/internal/storage"
+	"covey/protocol"
 	"encoding/json"
 	"errors"
 	"io"

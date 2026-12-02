@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"devicebridge/internal/files"
-	"devicebridge/internal/filesproviders"
+	"covey/internal/files"
+	"covey/internal/filesproviders"
 )
 
 func TestVerifiedMoveKeepsExcludedContent(t *testing.T) {

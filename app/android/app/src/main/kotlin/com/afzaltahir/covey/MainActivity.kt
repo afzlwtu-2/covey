@@ -88,8 +88,8 @@ class MainActivity : FlutterActivity() {
      * their data. Returns a function that brings them back if it fails.
      */
     private fun suspendRuntimeForRestore(): () -> Unit {
-        val settings = getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
-        val wgPrefs = getSharedPreferences("devicebridge-wireguard", Context.MODE_PRIVATE)
+        val settings = getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        val wgPrefs = getSharedPreferences("covey-wireguard", Context.MODE_PRIVATE)
         val agentWas = settings.getBoolean("agent_enabled", true)
         val tailnetWas = ::tailnet.isInitialized && tailnet.enabled()
         val wireguardWas = wgPrefs.getBoolean("enabled", false)
@@ -148,7 +148,7 @@ class MainActivity : FlutterActivity() {
     private var statsGpuSecondaryPath: String = ""
     private var statsGpuMaxKhz: Long = 0L
     private var cancelShareStaging: java.util.concurrent.atomic.AtomicBoolean? = null
-    private val targetPrefs by lazy { getSharedPreferences("devicebridge-targets", Context.MODE_PRIVATE) }
+    private val targetPrefs by lazy { getSharedPreferences("covey-targets", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         AgentAlerts.start(this)
@@ -710,7 +710,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun applyAwakeSetting() {
-        val enabled = getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE).getBoolean("keep_awake", false)
+        val enabled = getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("keep_awake", false)
         if (enabled && hasWindowFocus()) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -767,7 +767,7 @@ class MainActivity : FlutterActivity() {
         input: java.io.InputStream,
         binary: File = GoBinaryManager.resolve(applicationContext, "core"),
     ): String {
-        val child = ProcessBuilder(binary.path, "--state", File(filesDir, "devicebridge").path, "checksum", "-").start()
+        val child = ProcessBuilder(binary.path, "--state", File(filesDir, "covey").path, "checksum", "-").start()
         try {
             input.use { source -> child.outputStream.use { source.copyTo(it, 128 * 1024) } }
             val output = child.inputStream.bufferedReader().use { it.readText() }
@@ -843,7 +843,7 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {}
             reconcileTermuxOpenSsh()
         }
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/network").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/network").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { networkSink = events; networkStatus?.let { events.success(it) } }
             override fun onCancel(arguments: Any?) { networkSink = null }
         })
@@ -870,40 +870,40 @@ class MainActivity : FlutterActivity() {
                 usbStateReceiver = null
             }
         }
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/transfer").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/transfer").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { transferSink = events }
             override fun onCancel(arguments: Any?) { transferSink = null }
         })
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/shared_draft").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/shared_draft").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
                 sharedDraftSink = events
                 if (sharedDraft != null) events.success(true)
             }
             override fun onCancel(arguments: Any?) { sharedDraftSink = null }
         })
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/local_terminal").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/local_terminal").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { localTerminalSink = events }
             override fun onCancel(arguments: Any?) { localTerminalSink = null }
         })
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/speech").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/speech").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = speechTyping.observe(events)
             override fun onCancel(arguments: Any?) = speechTyping.observe(null)
         })
-        if (getSharedPreferences("devicebridge-settings", MODE_PRIVATE).getBoolean("desktop_host_enabled", false)) {
+        if (getSharedPreferences("covey-settings", MODE_PRIVATE).getBoolean("desktop_host_enabled", false)) {
             DesktopHost.start(applicationContext)
         }
         desktopViewer = DesktopViewer(applicationContext, engine.renderer) { event ->
             runOnUiThread { desktopEvents?.success(event) }
         }
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/desktop").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/desktop").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { desktopEvents = events }
             override fun onCancel(arguments: Any?) { desktopEvents = null }
         })
-        EventChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/termux_backup").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/termux_backup").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = termuxBackup.observeProgress(events)
             override fun onCancel(arguments: Any?) = termuxBackup.observeProgress(null)
         })
-        MethodChannel(engine.dartExecutor.binaryMessenger, "dev.devicebridge/core").setMethodCallHandler { call, result ->
+        MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success(appUpdates.version())
                 "appPackage" -> result.success(appUpdates.packageFile())
@@ -930,7 +930,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "desktopHost" -> {
-                    val prefs = getSharedPreferences("devicebridge-settings", MODE_PRIVATE)
+                    val prefs = getSharedPreferences("covey-settings", MODE_PRIVATE)
                     call.argument<Boolean>("enable")?.let { on ->
                         prefs.edit().putBoolean("desktop_host_enabled", on).apply()
                         if (on) DesktopHost.start(applicationContext) else DesktopHost.stop()
@@ -1248,7 +1248,7 @@ class MainActivity : FlutterActivity() {
                         null
                     } ?: "").trim().ifEmpty { (Build.MODEL ?: "").trim().ifEmpty { "Android phone" } }
                     result.success(mapOf(
-                        "state" to File(filesDir, "devicebridge").path,
+                        "state" to File(filesDir, "covey").path,
                         "binary" to GoBinaryManager.resolve(applicationContext, "core").path,
                         "device_name" to deviceName
                     ))
@@ -1582,7 +1582,7 @@ class MainActivity : FlutterActivity() {
                     worker.execute {
                         try {
                             val source = File(sourcePath).canonicalFile
-                            val downloads = File(filesDir, "devicebridge/downloads").canonicalFile
+                            val downloads = File(filesDir, "covey/downloads").canonicalFile
                             check(source.path.startsWith(downloads.path + File.separator) && source.exists()) { "Only verified app downloads may be exported" }
                             val treeUri = requireSafFolder(Uri.parse(treeUriStr))
                             val parentId = if (docId.isNullOrBlank()) DocumentsContract.getTreeDocumentId(treeUri) else docId
@@ -1600,7 +1600,7 @@ class MainActivity : FlutterActivity() {
                     val transfer = call.argument<Boolean>("transfer") ?: false
                     val pullLan = if (transfer && call.argument<Boolean>("resumablePull") == true) lan::approvedPullLan else null
                     val parallelProbe = !transfer && call.argument<Boolean>("parallelProbe") == true
-                    if (args.size < 3 || args[0] != "--state" || args[1] != File(filesDir, "devicebridge").path) {
+                    if (args.size < 3 || args[0] != "--state" || args[1] != File(filesDir, "covey").path) {
                         result.error("invalid_arguments", "Core state must remain inside this app", null)
                     } else {
                         if (transfer) {
@@ -1660,7 +1660,7 @@ class MainActivity : FlutterActivity() {
                         check(saveResult == null) { "A document picker is already open" }
                         val name = call.argument<String>("name") ?: ""
                         check(ShareFiles.validName(name)) { "Invalid received file name." }
-                        val inbox = File(filesDir, "devicebridge/shared-files")
+                        val inbox = File(filesDir, "covey/shared-files")
                         check(inbox.absoluteFile == inbox.canonicalFile) { "The inbox is not a private folder." }
                         val source = File(inbox, name)
                         check(source.absoluteFile == source.canonicalFile && (source.isFile || source.isDirectory)) {
@@ -1720,7 +1720,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         check(saveResult == null) { "A document picker is already open" }
                         val source = File(call.argument<String>("path") ?: "").canonicalFile
-                        val downloads = File(filesDir, "devicebridge/downloads").canonicalFile
+                        val downloads = File(filesDir, "covey/downloads").canonicalFile
                         check(source.path.startsWith(downloads.path + File.separator) && source.exists()) { "Only verified app downloads may be exported" }
                         saveSource = source
                         saveResult = result
@@ -1850,7 +1850,7 @@ class MainActivity : FlutterActivity() {
                     copyVerifiedFile(source, uri)
                 } else {
                     val parent = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
-                    if (source.parentFile == File(filesDir, "devicebridge/shared-files")) {
+                    if (source.parentFile == File(filesDir, "covey/shared-files")) {
                         copyFileOrDirToDocument(source, parent)
                     } else {
                         val name = source.name + "-" + UUID.randomUUID().toString().take(8)
@@ -1907,11 +1907,11 @@ class MainActivity : FlutterActivity() {
                 val link = if (enabled) selectedOpenSshLan() else null
                 openSshError = try {
                     val cli = GoBinaryManager.resolve(applicationContext, "core")
-                    val state = File(filesDir, "devicebridge").path
+                    val state = File(filesDir, "covey").path
                     val cmd = ProcessBuilder(cli.path, "--state", state, "--interface", link?.first.orEmpty(),
                         "--lan-cidr", link?.second.orEmpty(), "ensure-termux-ssh", "--openssh=$enabled")
-                    cmd.environment()["DEVICEBRIDGE_APP_PACKAGE"] = packageName
-                    cmd.environment()["DEVICEBRIDGE_NATIVE_LIB_DIR"] = applicationInfo.nativeLibraryDir
+                    cmd.environment()["COVEY_APP_PACKAGE"] = packageName
+                    cmd.environment()["COVEY_NATIVE_LIB_DIR"] = applicationInfo.nativeLibraryDir
                     val process = cmd.redirectErrorStream(true).start()
                     try {
                         check(process.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)) { "OpenSSH setup timed out." }
@@ -1943,7 +1943,7 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {}
         val conns = if (alive) countEstablishedTcpOnPort(8022) else 0
         val address = if (alive) runCatching {
-            File(filesDir, "terminal/files/usr/etc/ssh/devicebridge_sshd_config").useLines { lines ->
+            File(filesDir, "terminal/files/usr/etc/ssh/covey_sshd_config").useLines { lines ->
                 lines.firstOrNull { it.startsWith("ListenAddress ") }?.substringAfter(' ')
             }
         }.getOrNull() else null
@@ -1959,7 +1959,7 @@ class MainActivity : FlutterActivity() {
     private fun readAgentStatusFiles(): Map<String, Any?> {
         val snapshots = listOf("agent-status.json", "agent-direct-status.json").mapNotNull { name ->
             try {
-                JSONObject(File(filesDir, "devicebridge/$name").readText())
+                JSONObject(File(filesDir, "covey/$name").readText())
             } catch (_: Exception) {
                 null
             }

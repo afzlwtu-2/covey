@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"bufio"
 	"context"
-	"devicebridge/internal/auth"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/tailnetipc"
+	"covey/internal/auth"
+	"covey/internal/storage"
+	"covey/internal/tailnetipc"
 	"encoding/json"
 	"io"
 	"net"

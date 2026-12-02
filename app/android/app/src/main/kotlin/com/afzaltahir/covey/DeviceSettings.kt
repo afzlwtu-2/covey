@@ -13,7 +13,7 @@ class DeviceSettings(
     private val onPrivilegedAccess: () -> Unit = {},
     private val deliver: (() -> Unit) -> Unit,
 ) {
-    private val prefs = context.getSharedPreferences("devicebridge-settings", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
     private val worker = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
     @Volatile private var lastRootCheckMs: Long = 0L

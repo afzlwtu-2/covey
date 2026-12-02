@@ -127,7 +127,7 @@ func TestVaultFilesFoldersAndLongNames(t *testing.T) {
 	}
 	// Cleartext names never appear in the vault folder.
 	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if strings.Contains(p, "Docs") || strings.Contains(p, "big.bin") || strings.Contains(p, ".devicebridge-") {
+		if strings.Contains(p, "Docs") || strings.Contains(p, "big.bin") || strings.Contains(p, ".covey-") {
 			t.Errorf("leaked name or temporary file: %s", p)
 		}
 		return nil

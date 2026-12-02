@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"devicebridge/internal/auth"
-	"devicebridge/internal/client"
-	"devicebridge/internal/filesproviders"
-	"devicebridge/internal/server"
-	"devicebridge/internal/storage"
-	"devicebridge/internal/transport"
-	"devicebridge/internal/transport/relay"
-	"devicebridge/protocol"
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/server"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/relay"
+	"covey/protocol"
 )
 
 func startTestRelay(t *testing.T, fleet string) storage.RelayEndpoint {

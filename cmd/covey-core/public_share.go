@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"devicebridge/internal/publicshare"
+	"covey/internal/publicshare"
 	"golang.org/x/sys/unix"
 )
 

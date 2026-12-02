@@ -1,4 +1,4 @@
-module devicebridge
+module covey
 
 go 1.26.0
 

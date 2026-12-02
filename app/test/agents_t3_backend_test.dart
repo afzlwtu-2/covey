@@ -4,8 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:devicebridge/features/agents/agents_backend.dart';
-import 'package:devicebridge/features/agents/t3/t3_backend.dart';
+import 'package:covey/features/agents/agents_backend.dart';
+import 'package:covey/features/agents/t3/t3_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/t3/fake_t3_server.dart';
