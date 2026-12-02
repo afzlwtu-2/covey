@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-02T08:49:51Z — Agents tab (T3 Code daemon, Covey UI and transport) and agent alerts on paired devices.**
+
+- **Built.** Host route `/v1/t3/*` (mTLS, pairing, `t3 share on` off by default, ACL resource `agents`, revocation ends streams) to the loopback T3 Code server with Covey's bearer; per-agent loopback gateway (`/d/local|<peer>/…`, token, Covey routes incl. relay); `covey-core t3 setup|share|status|gateway|hosts`. Flutter Agents tab (4th destination; T3 protocol client + T3-style UI; "Ask before running commands or changing files" on by default). Alerts: `/v1/notify`, `covey-core notify` (Claude hook, Codex notify, bell), T3 watcher on the host, Android "Agent alerts" channel (AgentAlerts.kt), Linux desktop notifications opt-in. Pair/finish fall back to the relay when no LAN exists.
+- **Verified (tests).** Go: gateway → host agent → fake T3 for HTTP and WebSocket incl. a stream past the 15 s read timeout and revocation; tracker on the recorded T3 stream; notification delivery, bell suppression, cross-source dedupe, receive-off. Flutter 129 passed + 1 opt-in live test (15 protocol, 17 UI, 4 relay); `go test ./...` (26 packages); Kotlin `compileDebugKotlin` offline.
+- **Verified (Waydroid + this laptop + real relays).** Laptop T3 0.1.13 (dev data dir) shared via Covey. A fresh Waydroid Covey paired with the laptop purely through the relay (JSON invitation; no LAN), the app finished pairing over the relay 16 s after approval, the Agents tab showed Codex/Claude ready with Codex's usage window, a phone-started Codex thread created a file on the laptop, a second thread asked for approval, the phone received "Codex wants to change files" as an Android notification, and "Allow once" on the phone created the file within 1 s. Alerts from an unrelated agent session on the laptop (agent-task-done) also arrived.
+- **Not yet verified.** T3 inside Covey's Android Termux (phone as host); a physical phone; Claude Code's Notification hook firing in a new session (installed, pipe-tested); T3 `user_input_request` questions are shown as notices but cannot be answered from the tab yet.
+
+
 **2026-12-02T07:25:00Z — relays opt-in in the app; Waydroid end-to-end with emulated mobile data.**
 
 - **Built.** Settings → Relays (add by domain or IP, per-relay state, on/off, remove; owner: per-device Off/Limited/Trusted and the class for new invitations), SSH setup sheet with a device tag and relay chips (nothing selected by default; the old automatic relay join is removed), `relay settings`, Wiki card. Mobile fixes: backoff capped at 4–8 s after transport errors, last-good-address fallback when DNS fails.

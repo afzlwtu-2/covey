@@ -1,6 +1,6 @@
 # Agent tab: feasibility, architecture and milestones
 
-Status: **proposal for user approval; see §0 for the revised direction**, written 2026-12-02T07:35:07Z. Nothing here is built. The file paths below are the plan, not existing code.
+Status: **§0 approved and built (2026-12-02T08:49:51Z); see docs/IMPLEMENTATION_STATUS.md**, written 2026-12-02T07:35:07Z. Nothing here is built. The file paths below are the plan, not existing code.
 
 Scope: a native "Agents" destination in the Covey app. It shows status and quota for `claude` (Claude Code), `codex` (Codex CLI), `agy` (Antigravity CLI) and `qwen` (Qwen Code, added after the original request) on the local Covey Termux and on paired devices. It lists live and resumable sessions, launches new sessions, and runs a mobile-first session screen.
 
