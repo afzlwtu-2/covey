@@ -23,6 +23,9 @@ type Notification struct {
 	From   string `json:"from,omitempty"`   // sender device name (set by the receiver)
 	FromID string `json:"from_id,omitempty"`
 	At     int64  `json:"at,omitempty"`
+	// Agent names the Agents-tab agent behind the alert (for example "t3:<thread>"). It is used
+	// on the sending device only and is never sent or accepted over the network.
+	Agent string `json:"-"`
 }
 
 func clip(s string, n int) string {

@@ -76,7 +76,9 @@ class AgentsPalette {
     return AgentsPalette._(
       dark: dark,
       // Themes with their own backdrop (Circuit) show it through the tab.
-      screen: theme.scaffoldBackgroundColor.a == 0 ? Colors.transparent : cs.surface,
+      screen: theme.scaffoldBackgroundColor.a == 0
+          ? Colors.transparent
+          : cs.surface,
       card: cs.surfaceContainerLow,
       groupedCard: cs.surfaceContainer,
       border: cs.outlineVariant.withValues(alpha: dark ? 0.55 : 0.8),

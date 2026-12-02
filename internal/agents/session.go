@@ -30,6 +30,7 @@ type sessionMeta struct {
 	Preview      string `json:"preview"`
 	CreatedAt    string `json:"createdAt"`
 	UpdatedAt    string `json:"updatedAt"`
+	Muted        bool   `json:"muted,omitempty"`
 }
 
 // API errors carry an HTTP status and a stable code.
@@ -125,7 +126,7 @@ func newID() string {
 
 func (s *Session) summaryLocked() Summary {
 	return Summary{ID: s.meta.ID, ProviderID: s.meta.ProviderID, Title: s.meta.Title, Cwd: s.meta.Cwd,
-		Status: s.meta.Status, Model: s.meta.Model, Mode: s.meta.Mode, UpdatedAt: s.meta.UpdatedAt, Preview: s.meta.Preview}
+		Status: s.meta.Status, Model: s.meta.Model, Mode: s.meta.Mode, UpdatedAt: s.meta.UpdatedAt, Preview: s.meta.Preview, Muted: s.meta.Muted}
 }
 
 func (s *Session) Summary() Summary {
@@ -329,19 +330,28 @@ func flatten(s string, n int) string {
 }
 
 // subscribe returns the snapshot event and a channel of later events, atomically.
-func (s *Session) subscribe(since int64) ([]byte, *subscriber) {
+// subscribe returns the first event and a feed of later ones. With tail > 0 a full snapshot
+// carries only the last tail items (total and offset say how many exist and where they start);
+// older ones come from page.
+func (s *Session) subscribe(since int64, tail int) ([]byte, *subscriber) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	s.flushDirtyLocked()
 	partial := since > 0 && since <= s.seq
 	items := make([]Item, 0, len(s.items))
-	for _, it := range s.items {
+	offset := 0
+	if !partial && tail > 0 && len(s.items) > tail {
+		offset = len(s.items) - tail
+	}
+	for i := offset; i < len(s.items); i++ {
+		it := s.items[i]
 		if !partial || s.itemSeq[it.ID] > since {
 			items = append(items, it)
 		}
 	}
-	ev := map[string]any{"type": "snapshot", "seq": s.seq, "summary": s.summaryLocked(), "items": items}
+	ev := map[string]any{"type": "snapshot", "seq": s.seq, "summary": s.summaryLocked(), "items": items,
+		"total": len(s.items), "offset": offset}
 	if partial {
 		ev["partial"] = true
 	}
@@ -349,6 +359,32 @@ func (s *Session) subscribe(since int64) ([]byte, *subscriber) {
 	sub := &subscriber{ch: make(chan []byte, 1024)}
 	s.subs[sub] = struct{}{}
 	return b, sub
+}
+
+// page returns up to limit items that come before position before (the offset of the oldest
+// item the caller has), oldest first, with the position of the first one returned.
+func (s *Session) page(before, limit int) (items []Item, offset, total int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	total = len(s.items)
+	before = max(0, min(before, total))
+	limit = max(1, min(limit, 200))
+	offset = max(0, before-limit)
+	items = append([]Item(nil), s.items[offset:before]...)
+	return items, offset, total
+}
+
+// setMuted silences (or restores) this session's alerts.
+func (s *Session) setMuted(muted bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.meta.Muted == muted {
+		return
+	}
+	s.meta.Muted = muted
+	s.persistMetaLocked()
+	s.summaryChangedLocked()
 }
 
 func (s *Session) unsubscribe(sub *subscriber) {
@@ -827,7 +863,7 @@ func (s *Session) runTurn(text string) {
 }
 
 func (s *Session) alertLocked(kind, body string) {
-	if s.m.opts.Alert == nil {
+	if s.m.opts.Alert == nil || s.meta.Muted {
 		return
 	}
 	title := map[string]string{"approval": " needs your approval", "done": " finished", "failed": " failed"}[kind]

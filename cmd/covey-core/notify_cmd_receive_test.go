@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"covey/internal/agents"
 )
 
 // Being paired never turns alerts on: a device shows them once it has set up agents in its
@@ -44,5 +47,37 @@ func TestAlertsFollowAgentSetup(t *testing.T) {
 	}
 	if !(notifySettings{Receive: &on}).receives(dir) {
 		t.Fatal("explicit on was ignored")
+	}
+}
+
+// An alert reaches paired devices only when an agent the Agents tab started or opened, and has
+// not muted, is behind it.
+func TestOnlyOpenedUnmutedAgentsAlert(t *testing.T) {
+	dir := t.TempDir()
+	reg := agents.OpenRegistry(dir)
+	nt := &notifier{reg: reg}
+	if nt.agentAllowed("") || nt.agentAllowed("t3:thread-9") {
+		t.Fatal("an agent nobody opened may alert")
+	}
+	reg.Track("t3:thread-9")
+	if !nt.agentAllowed("t3:thread-9") {
+		t.Fatal("an opened agent may not alert")
+	}
+	reg.SetMuted("t3:thread-9", true)
+	if nt.agentAllowed("t3:thread-9") {
+		t.Fatal("a muted agent may alert")
+	}
+	if (&notifier{}).agentAllowed("t3:thread-9") {
+		t.Fatal("alerts allowed without an agent list")
+	}
+}
+
+// The T3 watcher names the thread behind each alert, so the gate can find it.
+func TestT3AlertsNameTheirThread(t *testing.T) {
+	tr := &t3Tracker{}
+	tr.apply(json.RawMessage(`{"kind":"snapshot","snapshot":{"threads":[{"id":"th-1","status":"running","providerInstanceId":"codex"}]}}`))
+	out := tr.apply(json.RawMessage(`{"kind":"thread.updated","thread":{"id":"th-1","status":"completed","providerInstanceId":"codex","title":"Fix it"}}`))
+	if len(out) != 1 || out[0].Agent != "t3:th-1" {
+		t.Fatalf("alerts %+v", out)
 	}
 }

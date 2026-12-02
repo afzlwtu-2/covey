@@ -426,6 +426,7 @@ class T3Backend implements AgentsBackend {
           threadId,
           () => _ThreadWatch(T3ThreadState(threadId)),
         );
+        unawaited(_track(threadId));
         w.listeners.add(controller);
         if (w.state.hasSnapshot) controller.add(w.state.toState());
         _ensureSession()
@@ -611,7 +612,9 @@ class T3Backend implements AgentsBackend {
         },
       }, timeout: const Duration(seconds: 120)),
     );
-    return asString(result['threadId']) ?? threadId;
+    final started = asString(result['threadId']) ?? threadId;
+    unawaited(_track(started));
+    return started;
   }
 
   @override
@@ -665,6 +668,41 @@ class T3Backend implements AgentsBackend {
       'requestId': requestId,
     });
   }
+
+  // The Agents tab starts and opens threads here, so alerts may come from them; the host keeps
+  // the list (agents/v1/tracked) and the mute flags.
+  final _mutedThreads = <String>{};
+
+  Future<void> _track(String threadId, {bool? muted}) async {
+    try {
+      final request = await _http
+          .postUrl(baseUri.resolve('agents/v1/tracked'))
+          .timeout(requestTimeout);
+      headers.forEach(request.headers.set);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'key': 't3:$threadId', 'muted': ?muted}));
+      final response = await request.close().timeout(requestTimeout);
+      await response.drain<void>();
+    } catch (_) {
+      // Alerts are best effort; the thread still opens.
+    }
+  }
+
+  @override
+  Future<void> setMuted(String threadId, bool muted) async {
+    await _track(threadId, muted: muted);
+    if (muted) {
+      _mutedThreads.add(threadId);
+    } else {
+      _mutedThreads.remove(threadId);
+    }
+  }
+
+  @override
+  Future<void> loadEarlier(String threadId) async {}
+
+  @override
+  void setActive(bool active) {}
 
   @override
   Future<void> interrupt(String threadId) async {

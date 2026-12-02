@@ -80,16 +80,23 @@ All bodies are JSON. Errors: `{"code": "...", "message": "..."}` with a 4xx/5xx 
 | `POST agents/v1/sessions/{id}/permission` | `{"requestId","optionId"}` → `{}` |
 | `POST agents/v1/sessions/{id}/cancel` | → `{}` (ACP `session/cancel`) |
 | `POST agents/v1/sessions/{id}/mode` | `{"mode"}` → `{}` |
+| `POST agents/v1/sessions/{id}/mute` | `{"muted"}` → `{}` (a muted session raises no alerts; `Summary.muted`) |
+| `GET agents/v1/sessions/{id}/items?before={n}&limit={k}` | the `k` (default 50, at most 200) items before position `n`, oldest first → `{"items","offset","total"}` |
+| `GET agents/v1/tracked` | → `{"agents":{key:{"muted"?,"since"}}}`: agents outside Covey's own sessions (a T3 thread, key `t3:<id>`) that the Agents tab started or opened |
+| `POST agents/v1/tracked` | `{"key","muted"?}` → `{}` (records that the tab opened it; only tracked, unmuted agents may raise alerts) |
 | `DELETE agents/v1/sessions/{id}` | → `{}` (ends the process; history kept) |
 | `GET agents/v1/events?session={id}&since={seq}` (WebSocket) | stream, below |
 | `GET agents/v1/events?since={seq}` (WebSocket, no session) | session-list changes: `{"type":"sessions","sessions":[Summary...]}` |
 
-`Summary` = `{"id","providerId","title","cwd","status","model","mode","updatedAt","preview"}` with
+`Summary` = `{"id","providerId","title","cwd","status","model","mode","updatedAt","preview","muted"?}` with
 `status` ∈ `running`, `waiting` (permission pending), `idle`, `error`, `ended`.
 
 Session event stream (text frames, one JSON object each; the server pings every 15 s):
-- `{"type":"snapshot","seq","summary":Summary,"items":[Item...]}` first (full state, or only items
-  after `since` when the journal still has them, with `"partial":true`);
+- `{"type":"snapshot","seq","summary":Summary,"items":[Item...],"total","offset"}` first (full state, or only items
+  after `since` when the journal still has them, with `"partial":true`). With `tail=N` a full snapshot
+  carries only the last `N` items: `total` is how many exist and `offset` the position of the first one sent,
+  so older ones load with `sessions/{id}/items`. A client that is not showing the session closes the
+  socket and reconnects with `since` when it is shown again;
 - `{"type":"item","seq","item":Item}` — insert or replace by `item.id` (streaming text arrives as
   repeated replacements of the same item, coalesced ≥ 50 ms);
 - `{"type":"summary","seq","summary":Summary}`.

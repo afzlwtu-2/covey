@@ -590,6 +590,108 @@ void main() {
       await rec.until((s) => s.items.length == 4);
     });
 
+    test(
+      'a long thread opens with its latest messages and pages back',
+      () async {
+        final h = await _Harness.start();
+        h.server.addSession({'id': 's', 'status': 'idle'});
+        for (var i = 1; i <= 130; i++) {
+          h.server.putItem('s', {
+            'id': 'm$i',
+            'kind': 'user',
+            'text': 'message $i',
+            'at': h.server.now(),
+          });
+        }
+        final rec = _Recorder(h.backend.watchThread('s'));
+        final first = await rec.until((s) => s.items.isNotEmpty);
+        expect(first.items.length, kAcpOpenTail);
+        expect(first.items.first.id, 'm71');
+        expect(first.earlierCount, 70);
+        expect(h.server.upgrades.last.queryParameters['tail'], '$kAcpOpenTail');
+
+        await h.backend.loadEarlier('s');
+        final second = await rec.until((s) => s.items.length > kAcpOpenTail);
+        expect(second.items.length, kAcpOpenTail + kAcpPageSize);
+        expect(second.items.first.id, 'm21');
+        expect(second.items.last.id, 'm130');
+        expect(second.earlierCount, 20);
+
+        await h.backend.loadEarlier('s');
+        final third = await rec.until((s) => s.earlierCount == 0);
+        expect(third.items.length, 130);
+        expect(third.items.map((i) => i.id).toList(), [
+          for (var i = 1; i <= 130; i++) 'm$i',
+        ]);
+        // Nothing older is left, so no further request goes out.
+        final before = h.server.requests.length;
+        await h.backend.loadEarlier('s');
+        expect(h.server.requests.length, before);
+      },
+    );
+
+    test('muting a thread tells the host and shows in its summary', () async {
+      final h = await _Harness.start();
+      h.server.addSession({'id': 's', 'status': 'idle'});
+      final rec = _Recorder(h.backend.watchThread('s'));
+      final list = _Recorder(h.backend.threads());
+      await rec.until((s) => !s.summary.muted);
+      await h.backend.setMuted('s', true);
+      expect(h.server.requests.last.path, 'sessions/s/mute');
+      expect(h.server.requests.last.body, {'muted': true});
+      await rec.until((s) => s.summary.muted);
+      await list.until((l) => l.any((t) => t.muted));
+      await h.backend.setMuted('s', false);
+      await rec.until((s) => !s.summary.muted);
+    });
+
+    test(
+      'streams stop while the app is out of sight and resume from since',
+      () async {
+        final h = await _Harness.start();
+        h.server.addSession({'id': 's', 'status': 'idle'});
+        h.server.putItem('s', {
+          'id': 'u1',
+          'kind': 'user',
+          'text': 'go',
+          'at': h.server.now(),
+        });
+        final list = _Recorder(h.backend.threads());
+        final rec = _Recorder(h.backend.watchThread('s'));
+        await rec.until((s) => s.items.length == 1);
+        await list.until((l) => l.length == 1);
+        await _waitFor(() => h.server.openSockets == 2);
+        final seq = h.server.sessions['s']!.seq;
+
+        h.backend.setActive(false);
+        await _waitFor(() => h.server.openSockets == 0);
+        // Nothing is sent to a device that is not looking; the host keeps working.
+        h.server.putItem('s', {
+          'id': 'a1',
+          'kind': 'assistant',
+          'markdown': 'Done',
+          'streaming': false,
+          'at': h.server.now(),
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(h.server.openSockets, 0);
+        expect(rec.values.last.items.length, 1);
+
+        final upgrades = h.server.upgrades.length;
+        h.backend.setActive(true);
+        final caught = await rec.until((s) => s.items.length == 2);
+        expect(caught.items.last.id, 'a1');
+        expect(
+          h.server.upgrades
+              .sublist(upgrades)
+              .firstWhere((u) => u.queryParameters['session'] == 's')
+              .queryParameters['since'],
+          '$seq',
+        );
+        expect(rec.errors, isEmpty);
+      },
+    );
+
     test('unknown kinds, types and fields are tolerated', () async {
       final h = await _Harness.start();
       h.server.addSession({

@@ -27,7 +27,11 @@ const notifyUsage = `notify [--title T] [--body B] [--source S] [--kind question
 notify --hook claude            read a Claude Code Notification/Stop hook event from stdin
 notify --codex EVENT_JSON       a Codex notify event
 notify --bell                   a terminal bell (dropped if a specific alert arrives within 1.5 s)
+notify --always ...             send even though no Agents-tab agent is behind it (a test or your own alert)
 notify receive on|off           show alerts from paired devices on this device
+                                (default: on once agents are set up in the Agents tab)
+Hooks and terminal sessions alert only through --always: alerts come from agents started or
+opened in the Agents tab, and can be muted there.
 notify status`
 
 const notifyPreference = "notify-v1"
@@ -109,10 +113,12 @@ func notificationText(n server.Notification) (string, string) {
 // notifier sends alerts to paired devices from the agent; terminal bells wait briefly so the
 // specific alert an agent raises at the same moment replaces them.
 type notifier struct {
-	mu        sync.Mutex
-	s         *storage.Store
-	dial      t3PeerDialer
-	stateDir  string
+	mu       sync.Mutex
+	s        *storage.Store
+	dial     t3PeerDialer
+	stateDir string
+	// reg lists the agents the Agents tab started or opened; alerts from any other agent are dropped.
+	reg       *agents.Registry
 	lastSpec  time.Time
 	pending   *time.Timer
 	lastKey   string
@@ -128,6 +134,13 @@ type notifier struct {
 const crossSourceWindow = 5 * time.Second
 
 const bellHold = 1500 * time.Millisecond
+
+// agentAllowed reports whether an agent the Agents tab started or opened, and has not muted,
+// is behind the alert. Agents that were never opened there (a plain terminal session, a hook)
+// cannot alert; `notify --always` is for a person sending a test or an alert of their own.
+func (nt *notifier) agentAllowed(key string) bool {
+	return key != "" && nt.reg.Allows(key)
+}
 
 func (nt *notifier) submit(n server.Notification) {
 	n = n.Sanitize()
@@ -293,6 +306,7 @@ func notifyCommand(s *storage.Store, stateDir string, a []string) error {
 		return output(out)
 	}
 	var n server.Notification
+	always := false
 	for i := 1; i < len(a); i++ {
 		val := func() string {
 			if i+1 >= len(a) {
@@ -310,6 +324,8 @@ func notifyCommand(s *storage.Store, stateDir string, a []string) error {
 			n.Source = val()
 		case "--kind":
 			n.Kind = val()
+		case "--always":
+			always = true
 		case "--bell":
 			n = server.Notification{Kind: "bell", Source: "terminal", Title: "An agent needs attention"}
 		case "--hook":
@@ -341,7 +357,10 @@ func notifyCommand(s *storage.Store, stateDir string, a []string) error {
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(n.Sanitize())
+	body, _ := json.Marshal(struct {
+		server.Notification
+		Always bool `json:"always,omitempty"`
+	}{n.Sanitize(), always})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(gi.URL, "/")+"/notify", bytes.NewReader(body))
 	req.Header.Set("X-Covey-Gateway", gi.Token)
 	res, err := http.DefaultClient.Do(req)
@@ -352,5 +371,12 @@ func notifyCommand(s *storage.Store, stateDir string, a []string) error {
 	if res.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("the Covey agent refused the alert (HTTP %d)", res.StatusCode)
 	}
-	return output(map[string]string{"status": "queued"})
+	var reply struct {
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reply)
+	if reply.Status == "" {
+		reply.Status = "queued"
+	}
+	return output(map[string]string{"status": reply.Status})
 }

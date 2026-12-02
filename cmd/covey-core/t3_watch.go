@@ -116,7 +116,7 @@ func (tr *t3Tracker) apply(raw json.RawMessage) []server.Notification {
 	who, title := providerLabel(t.Provider), t.Title
 	var out []server.Notification
 	if now.pending != "" && now.pending != prev.pending {
-		n := server.Notification{Source: "t3", Body: title}
+		n := server.Notification{Source: "t3", Body: title, Agent: "t3:" + t.ID}
 		switch t.Pending.Kind {
 		case "user-input", "question", "user_input", "elicitation":
 			n.Kind, n.Title = "question", who+" has a question"
@@ -132,9 +132,9 @@ func (tr *t3Tracker) apply(raw json.RawMessage) []server.Notification {
 	if known && t3LiveStatuses[prev.status] && !t3LiveStatuses[now.status] {
 		switch now.status {
 		case "completed":
-			out = append(out, server.Notification{Source: "t3", Kind: "done", Title: who + " finished", Body: title})
+			out = append(out, server.Notification{Source: "t3", Kind: "done", Title: who + " finished", Body: title, Agent: "t3:" + t.ID})
 		case "failed":
-			out = append(out, server.Notification{Source: "t3", Kind: "failed", Title: who + " failed", Body: title})
+			out = append(out, server.Notification{Source: "t3", Kind: "failed", Title: who + " failed", Body: title, Agent: "t3:" + t.ID})
 		}
 	}
 	return out
@@ -233,7 +233,9 @@ func watchT3Once(ctx context.Context, stateDir string, s *storage.Store, alerts 
 		case "Chunk":
 			for _, v := range msg.Values {
 				for _, n := range tr.apply(v) {
-					alerts.submit(n)
+					if alerts.agentAllowed(n.Agent) {
+						alerts.submit(n)
+					}
 				}
 			}
 			if err := write(map[string]string{"_tag": "Ack", "requestId": msg.RequestID}); err != nil {

@@ -93,6 +93,7 @@ type Summary struct {
 	Mode       string `json:"mode"`
 	UpdatedAt  string `json:"updatedAt"`
 	Preview    string `json:"preview"`
+	Muted      bool   `json:"muted,omitempty"`
 }
 
 func nowStamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }

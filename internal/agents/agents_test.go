@@ -120,7 +120,7 @@ func (h *harness) snapshot(id string, since int64) snap {
 	if s == nil {
 		h.t.Fatalf("no session %s", id)
 	}
-	b, sub := s.subscribe(since)
+	b, sub := s.subscribe(since, 0)
 	s.unsubscribe(sub)
 	var out snap
 	if err := json.Unmarshal(b, &out); err != nil {

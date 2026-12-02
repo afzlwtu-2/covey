@@ -139,6 +139,7 @@ class AgentThreadSummary {
     this.model,
     this.updatedAt,
     this.preview,
+    this.muted = false,
   });
 
   final String id;
@@ -151,6 +152,23 @@ class AgentThreadSummary {
 
   /// Last message excerpt.
   final String? preview;
+
+  /// Alerts from this agent are silenced.
+  final bool muted;
+
+  AgentThreadSummary withMuted(bool value) => value == muted
+      ? this
+      : AgentThreadSummary(
+          id: id,
+          title: title,
+          providerId: providerId,
+          status: status,
+          projectName: projectName,
+          model: model,
+          updatedAt: updatedAt,
+          preview: preview,
+          muted: value,
+        );
 }
 
 /// One entry in a thread's timeline.
@@ -324,9 +342,14 @@ class AgentThreadState {
     this.cwd,
     this.effort,
     this.tokenUsage,
+    this.earlierCount = 0,
   });
   final AgentThreadSummary summary;
   final List<AgentItem> items;
+
+  /// Messages before the first one in [items] that are not loaded yet (see
+  /// [AgentsBackend.loadEarlier]).
+  final int earlierCount;
   final String? cwd;
   final String? effort;
   final ({int input, int cachedInput, int output})? tokenUsage;
@@ -432,6 +455,16 @@ abstract class AgentsBackend {
   /// Declines to answer; the agent continues without the answers.
   Future<void> dismissQuestions(String threadId, String requestId);
   Future<void> interrupt(String threadId);
+
+  /// Silences (or restores) alerts from one agent.
+  Future<void> setMuted(String threadId, bool muted);
+
+  /// Loads the next page of older messages of a thread that opened with only its latest ones.
+  Future<void> loadEarlier(String threadId);
+
+  /// False while the Agents tab is out of sight (the app in the background): live streams stop
+  /// and pick up again from where they were when it comes back, so nothing is sent meanwhile.
+  void setActive(bool active);
 
   /// URL of the host's own T3 web app through the gateway (fallback view).
   Uri webAppUrl();

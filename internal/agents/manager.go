@@ -54,6 +54,7 @@ type providerObservation struct {
 // Manager owns every agent session of this daemon; agent processes are its children.
 type Manager struct {
 	opts    Options
+	reg     *Registry
 	ctx     context.Context
 	cancel  context.CancelFunc
 	closing atomic.Bool
@@ -84,7 +85,7 @@ func NewManager(opts Options) (*Manager, error) {
 		opts.Env = DesktopLaunchEnv
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{opts: opts, ctx: ctx, cancel: cancel, slots: make(chan struct{}, maxLiveSessions),
+	m := &Manager{opts: opts, reg: OpenRegistry(opts.StateDir), ctx: ctx, cancel: cancel, slots: make(chan struct{}, maxLiveSessions),
 		sessions: map[string]*Session{}, observed: map[string]providerObservation{},
 		listSubs: map[*subscriber]struct{}{}, listDirty: make(chan struct{}, 1)}
 	m.jobs = map[string]*InstallJob{}
@@ -127,6 +128,9 @@ func NewManager(opts Options) (*Manager, error) {
 	go m.listLoop()
 	return m, nil
 }
+
+// Registry lists the other agents (outside Covey's own sessions) that may raise alerts.
+func (m *Manager) Registry() *Registry { return m.reg }
 
 func (m *Manager) newSession(dir string, prov Provider, meta sessionMeta) *Session {
 	return &Session{m: m, dir: dir, prov: prov, meta: meta, index: map[string]int{}, itemSeq: map[string]int64{},

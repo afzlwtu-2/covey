@@ -371,13 +371,23 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 			return
 		}
 		if r.URL.Path == "/notify" && r.Method == http.MethodPost {
-			var n server.Notification
-			if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&n); err != nil {
+			var req struct {
+				server.Notification
+				Always bool `json:"always"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
 				gatewayFail(w, 400, "invalid_notification", "")
 				return
 			}
-			alerts.submit(n)
+			// Only a person's own alert (--always) passes; agent alerts come through the Agents tab.
+			status := "ignored: no agent from the Agents tab is behind this alert"
+			if req.Always {
+				alerts.submit(req.Notification)
+				status = "queued"
+			}
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 			return
 		}
 		rest, ok := strings.CutPrefix(r.URL.Path, "/d/")

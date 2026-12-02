@@ -174,6 +174,7 @@ class DemoAgentsBackend implements AgentsBackend {
     List<AgentItem>? items,
     AgentThreadStatus? status,
     String? preview,
+    bool? muted,
   }) {
     final sum = s.summary;
     return AgentThreadState(
@@ -186,6 +187,7 @@ class DemoAgentsBackend implements AgentsBackend {
         model: sum.model,
         updatedAt: DateTime.now(),
         preview: preview ?? sum.preview,
+        muted: muted ?? sum.muted,
       ),
       items: items ?? s.items,
       cwd: s.cwd,
@@ -504,6 +506,19 @@ class DemoAgentsBackend implements AgentsBackend {
       ),
     );
   }
+
+  @override
+  Future<void> setMuted(String threadId, bool muted) async {
+    final s = _states[threadId];
+    if (s == null) return;
+    _emit(_with(s, muted: muted));
+  }
+
+  @override
+  Future<void> loadEarlier(String threadId) async {}
+
+  @override
+  void setActive(bool active) {}
 
   @override
   Uri webAppUrl() => Uri.parse('http://127.0.0.1/demo/');

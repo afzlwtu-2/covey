@@ -384,6 +384,15 @@ class ThreadRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (t.muted) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.notifications_off_outlined,
+                    key: ValueKey('agents-muted-${t.id}'),
+                    size: 14,
+                    color: p.muted,
+                  ),
+                ],
                 const SizedBox(width: 8),
                 trailing,
               ],

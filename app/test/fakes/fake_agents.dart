@@ -172,6 +172,45 @@ class FakeAgentsBackend implements AgentsBackend {
   }
 
   @override
+  Future<void> setMuted(String threadId, bool muted) async {
+    calls.add(['mute', threadId, muted]);
+    final s = states[threadId];
+    if (s != null) {
+      final next = AgentThreadState(
+        summary: s.summary.withMuted(muted),
+        items: s.items,
+        earlierCount: s.earlierCount,
+        cwd: s.cwd,
+      );
+      pushState(next);
+    }
+  }
+
+  /// Pages of older messages `loadEarlier` adds, oldest page last (tests fill it).
+  final earlierPages = <String, List<List<AgentItem>>>{};
+
+  @override
+  Future<void> loadEarlier(String threadId) async {
+    calls.add(['earlier', threadId]);
+    final s = states[threadId];
+    final pages = earlierPages[threadId];
+    if (s == null || pages == null || pages.isEmpty) return;
+    final page = pages.removeAt(0);
+    final next = AgentThreadState(
+      summary: s.summary,
+      items: [...page, ...s.items],
+      earlierCount: (s.earlierCount - page.length).clamp(0, 1 << 30),
+      cwd: s.cwd,
+    );
+    pushState(next);
+  }
+
+  final activeCalls = <bool>[];
+
+  @override
+  void setActive(bool active) => activeCalls.add(active);
+
+  @override
   Uri webAppUrl() => Uri.parse('http://127.0.0.1:1/d/local/');
 
   @override

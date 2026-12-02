@@ -207,6 +207,59 @@ void main() {
       expect(dir.opened, isNot(contains('desk')));
     });
 
+    testWidgets(
+      'backgrounding the app stops the live streams; returning resumes',
+      (tester) async {
+        _phone(tester);
+        final backend = FakeAgentsBackend(
+          providerList: const [_claude],
+          threadList: [_summary('a', AgentThreadStatus.idle)],
+        );
+        final dir = FakeAgentsDirectory(
+          hosts: const [
+            AgentHost(deviceId: 'local', name: 'This phone', available: true),
+          ],
+          backends: {'local': backend},
+        );
+        await tester.pumpWidget(
+          _app(AgentsTab(directory: dir, clock: () => _now)),
+        );
+        await tester.pumpAndSettle();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(backend.activeCalls, [false]);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        expect(backend.activeCalls, [false, true]);
+      },
+    );
+
+    testWidgets('a muted agent shows a bell-off mark in the list', (
+      tester,
+    ) async {
+      _phone(tester);
+      final dir = FakeAgentsDirectory(
+        hosts: const [
+          AgentHost(deviceId: 'local', name: 'This phone', available: true),
+        ],
+        backends: {
+          'local': FakeAgentsBackend(
+            providerList: const [_claude],
+            threadList: [
+              _summary('a', AgentThreadStatus.idle).withMuted(true),
+              _summary('b', AgentThreadStatus.idle),
+            ],
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-muted-a')), findsOneWidget);
+      expect(find.byKey(const ValueKey('agents-muted-b')), findsNothing);
+    });
+
     testWidgets('Manage agents turns agents on and installs a provider', (
       tester,
     ) async {
@@ -556,6 +609,65 @@ void main() {
   });
 
   group('Thread screen', () {
+    testWidgets('mutes and unmutes alerts from the thread menu', (
+      tester,
+    ) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.idle, [
+        const AgentUserMessage(id: 'u', text: 'Hello'),
+      ]);
+      await _pumpThread(tester, backend, 't');
+      await tester.tap(find.byKey(const ValueKey('agents-thread-menu')));
+      await tester.pumpAndSettle();
+      expect(find.text('Mute alerts from this agent'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-thread-mute')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['mute', 't', true])));
+      expect(find.textContaining('🔕'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('agents-thread-menu')));
+      await tester.pumpAndSettle();
+      expect(find.text('Turn alerts back on'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-thread-mute')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['mute', 't', false])));
+      expect(find.textContaining('🔕'), findsNothing);
+    });
+
+    testWidgets('older messages load on request and join up above the latest', (
+      tester,
+    ) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = AgentThreadState(
+        summary: _summary('t', AgentThreadStatus.idle),
+        items: const [
+          AgentUserMessage(id: 'u3', text: 'Third'),
+          AgentAssistantMessage(id: 'a3', markdown: 'Latest answer'),
+        ],
+        earlierCount: 2,
+      );
+      backend.earlierPages['t'] = [
+        const [
+          AgentUserMessage(id: 'u1', text: 'First'),
+          AgentAssistantMessage(id: 'a1', markdown: 'First answer'),
+        ],
+      ];
+      await _pumpThread(tester, backend, 't');
+      expect(find.text('First'), findsNothing);
+      expect(find.text('Load earlier messages (2 more)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-load-earlier')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['earlier', 't'])));
+      expect(find.byKey(const ValueKey('agents-load-earlier')), findsNothing);
+      await tester.drag(
+        find.byKey(const ValueKey('agents-timeline')),
+        const Offset(0, 600),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('First'), findsOneWidget);
+      expect(find.text('Third'), findsOneWidget);
+    });
+
     testWidgets('streams assistant markdown updates', (tester) async {
       final backend = FakeAgentsBackend();
       backend.states['t'] = _state('t', AgentThreadStatus.running, [

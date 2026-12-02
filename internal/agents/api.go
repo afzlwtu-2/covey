@@ -160,6 +160,53 @@ func (m *Manager) Handler() http.Handler {
 		}
 		writeJSON(w, 200, struct{}{})
 	}))
+	mux.HandleFunc("POST /sessions/{id}/mute", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var req struct {
+			Muted bool `json:"muted"`
+		}
+		if err := decodeBody(w, r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.setMuted(req.Muted)
+		writeJSON(w, 200, struct{}{})
+	}))
+	mux.HandleFunc("GET /sessions/{id}/items", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		q := r.URL.Query()
+		before, err := strconv.Atoi(q.Get("before"))
+		if err != nil || before < 0 {
+			writeErr(w, errf(400, "bad_request", "before must be a position of 0 or more"))
+			return
+		}
+		limit, err := strconv.Atoi(q.Get("limit"))
+		if err != nil {
+			limit = 50
+		}
+		items, offset, total := s.page(before, limit)
+		writeJSON(w, 200, map[string]any{"items": items, "offset": offset, "total": total})
+	}))
+	mux.HandleFunc("GET /tracked", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"agents": m.reg.Snapshot()})
+	})
+	mux.HandleFunc("POST /tracked", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Key   string `json:"key"`
+			Muted *bool  `json:"muted"`
+		}
+		if err := decodeBody(w, r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ok := m.reg.Track(req.Key)
+		if ok && req.Muted != nil {
+			ok = m.reg.SetMuted(req.Key, *req.Muted)
+		}
+		if !ok {
+			writeErr(w, errf(400, "invalid_agent", "that agent cannot be tracked"))
+			return
+		}
+		writeJSON(w, 200, struct{}{})
+	})
 	mux.HandleFunc("DELETE /sessions/{id}", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		s.end()
 		writeJSON(w, 200, struct{}{})
@@ -236,7 +283,8 @@ func (m *Manager) events(w http.ResponseWriter, r *http.Request) {
 	var first []byte
 	var sub *subscriber
 	if s != nil {
-		first, sub = s.subscribe(since)
+		tail, _ := strconv.Atoi(q.Get("tail"))
+		first, sub = s.subscribe(since, min(max(tail, 0), 500))
 		defer s.unsubscribe(sub)
 	} else {
 		first, sub = m.subscribeList()

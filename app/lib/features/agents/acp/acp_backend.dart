@@ -49,6 +49,7 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
   final HttpClient _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15);
   bool _closed = false;
+  bool _active = true;
   List<AgentProvider>? _providers;
 
   Uri get apiUri => baseUri.resolve('agents/v1/');
@@ -219,7 +220,7 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
   }
 
   void _startList() {
-    if (_closed) return;
+    if (_closed || !_active) return;
     final existing = _listSocket;
     if (existing != null && existing.fatal == null) return;
     final socket = _listSocket = AcpEventSocket(
@@ -299,12 +300,14 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
   }
 
   void _startWatch(_Watch w) {
-    if (_closed) return;
+    if (_closed || !_active) return;
     final existing = w.socket;
     if (existing != null && existing.fatal == null) return;
     final socket = w.socket = AcpEventSocket(
       uri: () => _eventsUri({
         'session': w.state.id,
+        // A new connection gets only the latest messages; older ones load on request.
+        'tail': '$kAcpOpenTail',
         if (w.state.seq != null) 'since': '${w.state.seq}',
       }),
       headers: headers,
@@ -320,6 +323,56 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
       },
     );
     socket.start();
+  }
+
+  /// Streams stop while the app is out of sight and resume with `since`, so an agent's log is
+  /// never sent to a device that is not showing it.
+  @override
+  void setActive(bool active) {
+    if (_closed || _active == active) return;
+    _active = active;
+    if (active) {
+      if (_listListeners.isNotEmpty) _startList();
+      for (final w in _watches.values) {
+        if (w.listeners.isNotEmpty) _startWatch(w);
+      }
+      return;
+    }
+    final list = _listSocket;
+    _listSocket = null;
+    unawaited(list?.stop());
+    for (final w in _watches.values) {
+      final socket = w.socket;
+      w.socket = null;
+      unawaited(socket?.stop());
+    }
+  }
+
+  @override
+  Future<void> loadEarlier(String threadId) async {
+    final w = _watches[threadId];
+    if (w == null || w.state.offset <= 0 || w.loadingEarlier) return;
+    w.loadingEarlier = true;
+    try {
+      final res = await _send(
+        'GET',
+        'sessions/${_id(threadId)}/items',
+        query: {'before': '${w.state.offset}', 'limit': '$kAcpPageSize'},
+      );
+      w.state.prepend(acpList(res['items']), acpInt(res['offset']) ?? 0);
+      w.emit();
+    } finally {
+      w.loadingEarlier = false;
+    }
+  }
+
+  @override
+  Future<void> setMuted(String threadId, bool muted) async {
+    await _send(
+      'POST',
+      'sessions/${_id(threadId)}/mute',
+      body: {'muted': muted},
+    );
   }
 
   // -------------------------------------------------------------------------------------------
@@ -419,8 +472,13 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
   }
 }
 
+/// Messages a conversation opens with, and how many older ones each request adds.
+const kAcpOpenTail = 60;
+const kAcpPageSize = 50;
+
 class _Watch {
   _Watch(this.state);
+  bool loadingEarlier = false;
   final AcpSessionState state;
   final listeners = <StreamController<AgentThreadState>>{};
   AcpEventSocket? socket;

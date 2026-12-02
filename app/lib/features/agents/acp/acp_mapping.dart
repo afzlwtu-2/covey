@@ -124,6 +124,7 @@ AgentThreadSummary acpSummary(Map<String, Object?> s) {
     model: acpString(s['model']),
     updatedAt: acpTime(s['updatedAt']),
     preview: preview,
+    muted: s['muted'] == true,
   );
 }
 
@@ -252,6 +253,9 @@ class AcpSessionState {
 
   /// Highest sequence number applied; sent as `since` when reconnecting.
   int? seq;
+
+  /// Position of the first loaded item in the whole conversation: older ones are not loaded.
+  int offset = 0;
   bool get hasSnapshot => summary != null;
 
   /// Applies one event; returns true when the state changed.
@@ -259,7 +263,10 @@ class AcpSessionState {
     final eventSeq = acpInt(event['seq']);
     switch (event['type']) {
       case 'snapshot':
-        if (event['partial'] != true) _items.clear();
+        if (event['partial'] != true) {
+          _items.clear();
+          offset = acpInt(event['offset']) ?? 0;
+        }
         for (final raw in acpList(event['items'])) {
           _put(raw);
         }
@@ -296,11 +303,28 @@ class AcpSessionState {
     _items[item.id] = item;
   }
 
+  /// Adds older items (oldest first) in front of the loaded ones; [newOffset] is the position
+  /// of the first of them.
+  void prepend(List<Object?> raw, int newOffset) {
+    final older = <String, AgentItem>{};
+    for (final r in raw) {
+      final item = acpItem(r);
+      if (item != null && !_items.containsKey(item.id)) older[item.id] = item;
+    }
+    final current = Map<String, AgentItem>.of(_items);
+    _items
+      ..clear()
+      ..addAll(older)
+      ..addAll(current);
+    offset = newOffset < offset ? newOffset : offset;
+  }
+
   AgentThreadState toState() {
     final s = summary ?? {'id': id};
     return AgentThreadState(
       summary: acpSummary({'id': id, ...s}),
       items: List.unmodifiable(_items.values),
+      earlierCount: offset,
       cwd: acpString(s['cwd']),
     );
   }

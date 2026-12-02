@@ -305,10 +305,28 @@ class FakeAcpServer {
             updateSummary(id, {'status': 'idle'});
           case 'mode':
             updateSummary(id, {'mode': body?['mode']});
+          case 'mute':
+            updateSummary(id, {'muted': body?['muted'] == true});
           default:
             return error(404, 'not_found', 'no route $path');
         }
         return reply(200, <String, Object?>{});
+      case ('GET', ['sessions', final id, 'items']):
+        final s = sessions[id];
+        if (s == null) return error(404, 'not_found', 'no session $id');
+        final all = [for (final e in s.items.values) e.item];
+        final before =
+            (int.tryParse(req.uri.queryParameters['before'] ?? '') ??
+                    all.length)
+                .clamp(0, all.length);
+        final limit =
+            int.tryParse(req.uri.queryParameters['limit'] ?? '') ?? 50;
+        final offset = (before - limit).clamp(0, before);
+        return reply(200, {
+          'items': all.sublist(offset, before),
+          'offset': offset,
+          'total': all.length,
+        });
       case ('DELETE', ['sessions', final id]):
         if (sessions[id] == null) {
           return error(404, 'not_found', 'no session $id');
@@ -351,13 +369,19 @@ class FakeAcpServer {
     session.sockets.add(ws);
     ws.listen((_) {}, onDone: () => session.sockets.remove(ws));
     final partial = since != null && since <= session.seq;
+    final tail = int.tryParse(q['tail'] ?? '') ?? 0;
+    final offset = !partial && tail > 0 && session.items.length > tail
+        ? session.items.length - tail
+        : 0;
     ws.add(
       jsonEncode({
         'type': 'snapshot',
         'seq': session.seq,
         'summary': session.summary,
+        'total': session.items.length,
+        'offset': offset,
         'items': [
-          for (final e in session.items.values)
+          for (final e in session.items.values.skip(offset))
             if (!partial || e.seq > since) e.item,
         ],
         'partial': ?(partial ? true : null),

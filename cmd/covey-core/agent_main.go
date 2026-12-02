@@ -200,6 +200,7 @@ func runAgent() error {
 		fmt.Fprintf(os.Stderr, "{\"agents_error\":%q}\n", aerr.Error())
 	} else {
 		defer agentMgr.Close()
+		alerts.reg = agentMgr.Registry()
 		agentsAPI = agentMgr.Handler()
 	}
 	defer linkctl.CloseWifiDirect()

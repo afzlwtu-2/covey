@@ -43,6 +43,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
   bool _follow = true;
   bool _sending = false;
   bool _interrupting = false;
+  bool _loadingEarlier = false;
   DateTime? _runningSince;
   Timer? _ticker;
 
@@ -142,8 +143,47 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     });
   }
 
+  /// Adds the next page of older messages above the ones shown, keeping the view where it is.
+  Future<void> _loadEarlier() async {
+    if (_loadingEarlier || (_state?.earlierCount ?? 0) <= 0) return;
+    final before = _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
+    final at = _scroll.hasClients ? _scroll.position.pixels : 0.0;
+    setState(() => _loadingEarlier = true);
+    try {
+      await widget.backend.loadEarlier(widget.threadId);
+    } catch (e) {
+      _toast('Could not load earlier messages: $e');
+    }
+    if (!mounted) return;
+    setState(() => _loadingEarlier = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final grown = _scroll.position.maxScrollExtent - before;
+      if (grown > 0) _scroll.jumpTo(at + grown);
+    });
+  }
+
+  Future<void> _toggleMute() async {
+    final muted = _state?.summary.muted ?? false;
+    try {
+      await widget.backend.setMuted(widget.threadId, !muted);
+      _toast(
+        muted
+            ? 'Alerts from this agent are back on'
+            : 'Alerts from this agent are muted',
+      );
+    } catch (e) {
+      _toast('Could not change alerts: $e');
+    }
+  }
+
   bool _onScroll(ScrollNotification n) {
     if (n.metrics.axis != Axis.vertical || n.depth != 0) return false;
+    if (n is ScrollUpdateNotification &&
+        n.dragDetails != null &&
+        n.metrics.extentBefore < 80) {
+      unawaited(_loadEarlier());
+    }
     final atEnd = n.metrics.extentAfter < 48;
     if (n is ScrollUpdateNotification && n.dragDetails != null) {
       // The user moved the list: stop following unless they reached the end.
@@ -299,9 +339,10 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    summary?.title.isNotEmpty == true
-                        ? summary!.title
-                        : 'Thread',
+                    (summary?.muted == true ? '🔕 ' : '') +
+                        (summary?.title.isNotEmpty == true
+                            ? summary!.title
+                            : 'Thread'),
                     key: const ValueKey('agents-thread-title'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -328,6 +369,8 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
             tooltip: 'More',
             onSelected: (v) {
               switch (v) {
+                case 'mute':
+                  unawaited(_toggleMute());
                 case 'web':
                   final url = widget.backend.webAppUrl().toString();
                   Clipboard.setData(ClipboardData(text: url));
@@ -343,6 +386,15 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const ValueKey('agents-thread-mute'),
+                value: 'mute',
+                child: Text(
+                  s?.summary.muted == true
+                      ? 'Turn alerts back on'
+                      : 'Mute alerts from this agent',
+                ),
+              ),
               const PopupMenuItem(
                 value: 'web',
                 child: Text('Copy web app link'),
@@ -449,6 +501,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     final items = s.items;
+    final hasEarlier = s.earlierCount > 0;
     return Stack(
       children: [
         NotificationListener<ScrollNotification>(
@@ -462,9 +515,33 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
               kAgentsPagePadding - 4,
               24,
             ),
-            itemCount: items.isEmpty ? 1 : items.length,
-            separatorBuilder: (_, i) => SizedBox(height: _gapAfter(items, i)),
-            itemBuilder: (context, i) {
+            itemCount:
+                (items.isEmpty ? 1 : items.length) + (hasEarlier ? 1 : 0),
+            separatorBuilder: (_, i) => SizedBox(
+              height: hasEarlier
+                  ? (i == 0 ? 8 : _gapAfter(items, i - 1))
+                  : _gapAfter(items, i),
+            ),
+            itemBuilder: (context, row) {
+              if (hasEarlier && row == 0) {
+                return Center(
+                  child: TextButton.icon(
+                    key: const ValueKey('agents-load-earlier'),
+                    onPressed: _loadingEarlier ? null : _loadEarlier,
+                    icon: _loadingEarlier
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.history, size: 18),
+                    label: Text(
+                      'Load earlier messages (${s.earlierCount} more)',
+                    ),
+                  ),
+                );
+              }
+              final i = row - (hasEarlier ? 1 : 0);
               if (items.isEmpty) {
                 return Padding(
                   padding: const EdgeInsets.only(top: 48),

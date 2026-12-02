@@ -29,7 +29,7 @@ class AgentsTab extends StatefulWidget {
   State<AgentsTab> createState() => _AgentsTabState();
 }
 
-class _AgentsTabState extends State<AgentsTab> {
+class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   late AgentsDirectory _dir = widget.directory;
   bool _demo = false;
 
@@ -59,6 +59,7 @@ class _AgentsTabState extends State<AgentsTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -75,10 +76,21 @@ class _AgentsTabState extends State<AgentsTab> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     unawaited(_threadsSub?.cancel());
     _closeBackends();
     super.dispose();
+  }
+
+  /// With the app out of sight nothing needs the agents' live logs; streams stop and pick up
+  /// from where they were when the app returns. Alerts still arrive on their own channel.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    for (final backend in _backends.values) {
+      backend.setActive(active);
+    }
   }
 
   void _closeBackends() {
