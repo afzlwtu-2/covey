@@ -1130,6 +1130,12 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (t *tailBuffer) text() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.b)
+}
+
 func (t *tailBuffer) hint() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()

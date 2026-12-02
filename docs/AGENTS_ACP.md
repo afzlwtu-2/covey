@@ -17,9 +17,27 @@ backend on computers that run it; it is not needed.
 | `agy` | `agy acp` | glibc binary: unlikely |
 
 Detection: an agent is *installed* when its launch command resolves on the host's `PATH` (on
-Android, the Covey Termux environment from `bootstrap.PrepareLocalTerminalEnvironment`). Users
-install agents themselves (Termux `pkg install nodejs-lts`, `npm i -g …`); Covey never installs
-silently. Readiness (signed in) is learned from `initialize`/`authenticate` results and errors.
+Android, the Covey Termux environment from `bootstrap.PrepareLocalTerminalEnvironment`) or in
+Covey's tools prefix. Readiness (signed in) is learned from `initialize`/`authenticate` results
+and errors.
+
+## Setup (Manage agents)
+
+Per device, `STATE/agents/settings.json` (0600): `enabled` (agents on this device; **off until
+the user turns them on**) and `providers` (explicit switches; a provider without one is on when
+installed). Creating a session needs both (`409 agents_off` / `provider_off`). Switching a
+provider on that is not installed starts an install job; jobs run one at a time (20 min limit) and
+only ever install into Covey-owned locations:
+
+| Host | Plan |
+| --- | --- |
+| Android | Covey's Termux must exist (the app runs its terminal setup first). `apt-get update` + `apt-get install -y nodejs-lts` when Node is missing, plus Termux's native `codex` for Codex; then `npm install --prefix STATE/agents/tools <package>@latest`. Claude Code and Antigravity: not available. |
+| Linux | Node.js ≥ 22 must already be installed (Covey never runs system package managers); then the same npm install into `STATE/agents/tools`. Antigravity: install it yourself. |
+
+`STATE/agents/tools/node_modules/.bin` is appended to the agents' `PATH`. The ACP adapters use the
+user's own `codex` (`CODEX_PATH`) and `claude` (`CLAUDE_CODE_EXECUTABLE`) when installed, so versions
+and sign-ins match the terminal; with `claude` present the Claude adapter installs with
+`--omit=optional` (no second ~200 MB Claude binary). Switching off never uninstalls.
 
 ## Host behaviour
 
@@ -51,7 +69,10 @@ All bodies are JSON. Errors: `{"code": "...", "message": "..."}` with a 4xx/5xx 
 
 | Method & path | Body → result |
 | --- | --- |
-| `GET agents/v1/providers` | → `{"providers":[{"id","label","installed","ready","version","protocolVersion","modes":[{"id","label"}],"models":[{"id","label"}],"message"}]}` |
+| `GET agents/v1/setup` | → `{"enabled","os","terminalReady","providers":[{"id","label","enabled","installed","installable","note"?,"job"?:{"state":"queued|running|done|failed","step","log","error"}}]}` |
+| `PUT agents/v1/setup` | `{"enabled"?,"providers"?:{id:bool}}` → setup (starts installs) |
+| `POST agents/v1/setup/providers/{id}/install` | → setup (install, retry or update; `409 not_installable`) |
+| `GET agents/v1/providers` | → `{"providers":[{"id","label","installed","enabled","ready","version","protocolVersion","modes":[{"id","label"}],"models":[{"id","label"}],"message"}]}` |
 | `GET agents/v1/dirs?path=` | → `{"path","directories":[...]}` (child directories; default `$HOME`) |
 | `GET agents/v1/sessions` | → `{"sessions":[Summary...]}` newest first |
 | `POST agents/v1/sessions` | `{"providerId","cwd","prompt","model"?,"mode"?}` → `{"id"}` (`mode` is one of `approval-required`, `auto-accept-edits`, `auto`, `full-access`) |

@@ -36,7 +36,7 @@ func fakeAgentsManager(t *testing.T, stateDir string, alerts chan agents.Alert) 
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), agenttest.EnvVar+"=1", "HOME="+t.TempDir())
-	m, err := agents.NewManager(agents.Options{StateDir: stateDir, Env: func() []string { return env },
+	m, err := agents.NewManager(agents.Options{StateDir: stateDir, Env: func() []string { return env }, DefaultEnabled: true,
 		Providers: []agents.Provider{{ID: "fake", Label: "Fake", Command: exe}},
 		Alert: func(a agents.Alert) {
 			select {

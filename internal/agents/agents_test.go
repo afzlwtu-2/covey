@@ -45,7 +45,7 @@ func newHarness(t *testing.T, stateDir string, extraEnv ...string) *harness {
 	h := &harness{t: t, alerts: make(chan Alert, 64), dir: stateDir, cwd: t.TempDir()}
 	env := append(os.Environ(), agenttest.EnvVar+"=1", "HOME="+h.cwd)
 	env = append(env, extraEnv...)
-	h.m, err = NewManager(Options{StateDir: stateDir, Env: func() []string { return env },
+	h.m, err = NewManager(Options{StateDir: stateDir, Env: func() []string { return env }, DefaultEnabled: true,
 		Providers: []Provider{{ID: "fake", Label: "Fake", Command: exe}, {ID: "missing", Label: "Missing", Command: "covey-no-such-agent", Package: "@x/y"}},
 		Alert:     func(a Alert) { h.alerts <- a }})
 	if err != nil {
@@ -240,7 +240,7 @@ func TestHelloTurnOverWebSocket(t *testing.T) {
 		len(fake["models"].([]any)) != 2 || len(fake["modes"].([]any)) != 3 {
 		t.Fatalf("fake provider: %v", fake)
 	}
-	if missing["installed"] != false || !strings.Contains(missing["message"].(string), "npm i -g @x/y") {
+	if missing["installed"] != false || !strings.Contains(missing["message"].(string), "Manage agents") || missing["enabled"] != false || fake["enabled"] != true {
 		t.Fatalf("missing provider: %v", missing)
 	}
 }

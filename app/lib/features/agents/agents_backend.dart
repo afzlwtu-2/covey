@@ -49,6 +49,7 @@ class AgentProvider {
     this.usage = const [],
     this.modes = const [],
     this.message,
+    this.enabled = true,
   });
 
   /// Provider kind as T3 names it (for example `claudeAgent`, `codex`, `antigravity`).
@@ -71,6 +72,9 @@ class AgentProvider {
 
   /// Human-readable status (for example "Sign in required").
   final String? message;
+
+  /// Switched on for this device (Manage agents); T3 hosts report every provider as on.
+  final bool enabled;
 }
 
 class AgentModel {
@@ -439,4 +443,82 @@ abstract class AgentsBackend {
 abstract class AgentsDirectory {
   Future<List<AgentHost>> hosts();
   AgentsBackend open(AgentHost host);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Per-device agent setup (Covey's built-in host only; docs/AGENTS_ACP.md §Setup)
+// ---------------------------------------------------------------------------------------------
+
+/// The latest install attempt of one provider on a host.
+class AgentInstallJob {
+  const AgentInstallJob({required this.state, this.step, this.log, this.error});
+
+  /// `queued`, `running`, `done` or `failed`.
+  final String state;
+  final String? step;
+  final String? log;
+  final String? error;
+
+  bool get active => state == 'queued' || state == 'running';
+  bool get failed => state == 'failed';
+}
+
+class AgentProviderSetup {
+  const AgentProviderSetup({
+    required this.id,
+    required this.label,
+    required this.enabled,
+    required this.installed,
+    required this.installable,
+    this.note,
+    this.job,
+  });
+
+  final String id;
+  final String label;
+  final bool enabled;
+  final bool installed;
+
+  /// Covey can install it on this host when switched on.
+  final bool installable;
+
+  /// Why it cannot be installed, or what happens first.
+  final String? note;
+  final AgentInstallJob? job;
+}
+
+class AgentSetup {
+  const AgentSetup({
+    required this.enabled,
+    required this.os,
+    required this.terminalReady,
+    required this.providers,
+  });
+
+  /// Agents are on for this host.
+  final bool enabled;
+
+  /// Host platform (`android`, `linux`, ...).
+  final String os;
+
+  /// Android: Covey's Termux base is installed (installs need it).
+  final bool terminalReady;
+  final List<AgentProviderSetup> providers;
+
+  bool get installing => providers.any((p) => p.job?.active ?? false);
+}
+
+/// Backends whose host can be set up from the app: agents on/off, providers on/off, and
+/// automatic installs when a provider is switched on.
+abstract class AgentSetupApi {
+  Future<AgentSetup> setup();
+  Future<AgentSetup> updateSetup({bool? enabled, Map<String, bool>? providers});
+  Future<AgentSetup> install(String providerId);
+}
+
+/// Directories that can prepare this device's terminal (Covey's Termux) before an install.
+abstract class AgentsTerminalPreparer {
+  /// Whether [host] is this device.
+  bool isLocal(AgentHost host);
+  Future<void> prepareLocalTerminal();
 }

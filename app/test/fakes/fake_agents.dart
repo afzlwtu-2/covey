@@ -179,3 +179,103 @@ class FakeAgentsBackend implements AgentsBackend {
     closed = true;
   }
 }
+
+/// A built-in (ACP) host that can be managed: switching a provider on "installs" it, and the
+/// next [setup] poll reports it installed.
+class FakeSetupBackend extends FakeAgentsBackend implements AgentSetupApi {
+  FakeSetupBackend({required this.state});
+
+  AgentSetup state;
+  final setupCalls = <List<Object?>>[];
+
+  AgentSetup _copy({bool? enabled, List<AgentProviderSetup>? providers}) =>
+      AgentSetup(
+        enabled: enabled ?? state.enabled,
+        os: state.os,
+        terminalReady: state.terminalReady,
+        providers: providers ?? state.providers,
+      );
+
+  @override
+  Future<AgentSetup> setup() async {
+    setupCalls.add(['setup']);
+    // An install finishes by the next poll.
+    state = _copy(
+      providers: [
+        for (final p in state.providers)
+          if (p.job?.active ?? false)
+            AgentProviderSetup(
+              id: p.id,
+              label: p.label,
+              enabled: true,
+              installed: true,
+              installable: true,
+              job: const AgentInstallJob(state: 'done', step: 'Installed'),
+            )
+          else
+            p,
+      ],
+    );
+    providerList = [
+      for (final p in state.providers)
+        if (p.installed)
+          AgentProvider(
+            id: p.id,
+            label: p.label,
+            installed: true,
+            ready: true,
+            enabled: state.enabled && p.enabled,
+          ),
+    ];
+    return state;
+  }
+
+  @override
+  Future<AgentSetup> updateSetup({
+    bool? enabled,
+    Map<String, bool>? providers,
+  }) async {
+    setupCalls.add(['update', enabled, providers]);
+    state = _copy(
+      enabled: enabled,
+      providers: [
+        for (final p in state.providers)
+          if (providers != null && providers.containsKey(p.id))
+            AgentProviderSetup(
+              id: p.id,
+              label: p.label,
+              enabled: providers[p.id]!,
+              installed: p.installed,
+              installable: p.installable,
+              note: p.note,
+              job: providers[p.id]! && !p.installed
+                  ? const AgentInstallJob(
+                      state: 'running',
+                      step: 'Install @qwen-code/qwen-code',
+                    )
+                  : p.job,
+            )
+          else
+            p,
+      ],
+    );
+    return state;
+  }
+
+  @override
+  Future<AgentSetup> install(String providerId) =>
+      updateSetup(providers: {providerId: true});
+}
+
+class FakePreparingDirectory extends FakeAgentsDirectory
+    implements AgentsTerminalPreparer {
+  FakePreparingDirectory({super.hosts, super.backends});
+
+  int prepared = 0;
+
+  @override
+  bool isLocal(AgentHost host) => host.deviceId == 'local';
+
+  @override
+  Future<void> prepareLocalTerminal() async => prepared++;
+}

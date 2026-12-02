@@ -1,0 +1,361 @@
+// "Manage agents" for one host: agents on/off for that device, and a switch per provider.
+// Switching on a provider that is not installed makes the host install it (Covey's Termux and
+// npm prefix on the phone, Covey's npm prefix on computers); progress is polled while it runs.
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../agents_backend.dart';
+import 'agents_style.dart';
+import 'provider_mark.dart';
+
+/// Returns true when anything changed (the caller reloads providers).
+Future<bool> showManageAgentsSheet(
+  BuildContext context, {
+  required AgentSetupApi api,
+  required String hostName,
+  Future<void> Function()? prepareTerminal,
+  Duration pollInterval = const Duration(milliseconds: 1500),
+}) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (_) => ManageAgentsSheet(
+        api: api,
+        hostName: hostName,
+        prepareTerminal: prepareTerminal,
+        pollInterval: pollInterval,
+      ),
+    ) ??
+    false;
+
+class ManageAgentsSheet extends StatefulWidget {
+  const ManageAgentsSheet({
+    super.key,
+    required this.api,
+    required this.hostName,
+    this.prepareTerminal,
+    this.pollInterval = const Duration(milliseconds: 1500),
+  });
+
+  final AgentSetupApi api;
+  final String hostName;
+
+  /// Sets up Covey's terminal on this device (Android); null for other hosts.
+  final Future<void> Function()? prepareTerminal;
+  final Duration pollInterval;
+
+  @override
+  State<ManageAgentsSheet> createState() => _ManageAgentsSheetState();
+}
+
+class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
+  AgentSetup? _setup;
+  Object? _error;
+  bool _busy = false;
+  String? _preparing;
+  bool _changed = false;
+  final _expandedLogs = <String>{};
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      _apply(await widget.api.setup());
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _apply(AgentSetup s) {
+    if (!mounted) return;
+    setState(() {
+      _setup = s;
+      _error = null;
+    });
+    _poll?.cancel();
+    if (s.installing) {
+      _poll = Timer(widget.pollInterval, () {
+        _changed = true;
+        _load();
+      });
+    }
+  }
+
+  Future<void> _run(Future<AgentSetup> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      _changed = true;
+      _apply(await action());
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+      }
+      await _load();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _ensureTerminal() async {
+    final s = _setup;
+    if (s == null || s.terminalReady || widget.prepareTerminal == null) return;
+    setState(() => _preparing = 'Setting up Covey’s terminal (Termux)…');
+    try {
+      await widget.prepareTerminal!();
+    } finally {
+      if (mounted) setState(() => _preparing = null);
+    }
+  }
+
+  Future<void> _toggleProvider(AgentProviderSetup pr, bool on) =>
+      _run(() async {
+        if (on && !pr.installed) await _ensureTerminal();
+        return widget.api.updateSetup(providers: {pr.id: on});
+      });
+
+  Future<void> _toggleAgents(bool on) =>
+      _run(() => widget.api.updateSetup(enabled: on));
+
+  Future<void> _retry(AgentProviderSetup pr) => _run(() async {
+    await _ensureTerminal();
+    return widget.api.install(pr.id);
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final s = _setup;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_changed);
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
+          child: ListView(
+            key: const ValueKey('agents-manage-sheet'),
+            shrinkWrap: true,
+            children: [
+              Text(
+                'Agents on ${widget.hostName}',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Switch an agent on to install it and set it up on this device. '
+                'Sign in to it once in a terminal.',
+                style: TextStyle(fontSize: 13, color: p.muted, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              if (_error != null && s == null)
+                Text(
+                  'Could not load: ${agentsErrorText(_error!)}',
+                  key: const ValueKey('agents-manage-error'),
+                  style: TextStyle(color: p.danger),
+                )
+              else if (s == null)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...[
+                AgentsCard(
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      key: const ValueKey('agents-setup-enabled'),
+                      title: const Text('Agents on this device'),
+                      subtitle: Text(
+                        s.enabled
+                            ? 'Threads can run here.'
+                            : 'Off: no agent runs on ${widget.hostName}.',
+                      ),
+                      value: s.enabled,
+                      onChanged: _busy ? null : _toggleAgents,
+                    ),
+                  ),
+                ),
+                if (_preparing != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Row(
+                      key: const ValueKey('agents-setup-preparing'),
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(_preparing!)),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                AgentsCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < s.providers.length; i++)
+                        Container(
+                          decoration: i == 0
+                              ? null
+                              : BoxDecoration(
+                                  border: Border(
+                                    top: BorderSide(color: p.border),
+                                  ),
+                                ),
+                          child: _providerRow(p, s, s.providers[i]),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _providerRow(AgentsPalette p, AgentSetup s, AgentProviderSetup pr) {
+    final job = pr.job;
+    final installing = job?.active ?? false;
+    final String status;
+    Color statusColor = p.muted;
+    if (installing) {
+      status = job!.state == 'queued'
+          ? 'Waiting for another install…'
+          : 'Installing… ${job.step ?? ''}'.trim();
+    } else if (pr.installed) {
+      status = pr.enabled ? 'Installed · on' : 'Installed · off';
+    } else if (job?.failed ?? false) {
+      status = job!.error ?? 'Install failed';
+      statusColor = p.danger;
+    } else if (!pr.installable) {
+      status = pr.note ?? 'Not available on this device';
+    } else {
+      status = pr.note != null && pr.note!.isNotEmpty
+          ? 'Not installed · ${pr.note}'
+          : 'Not installed · switch on to install';
+    }
+    final canSwitch =
+        !_busy &&
+        _preparing == null &&
+        s.enabled &&
+        !installing &&
+        (pr.installed || pr.installable);
+    final logOpen = _expandedLogs.contains(pr.id);
+    return Padding(
+      key: ValueKey('agents-setup-row-${pr.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ProviderMark(providerId: pr.id, size: 18, running: installing),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pr.label,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      status,
+                      key: ValueKey('agents-setup-status-${pr.id}'),
+                      style: TextStyle(fontSize: 13, color: statusColor),
+                    ),
+                  ],
+                ),
+              ),
+              if (installing)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else
+                Switch(
+                  key: ValueKey('agents-setup-provider-${pr.id}'),
+                  value: pr.enabled && (pr.installed || installing),
+                  onChanged: canSwitch ? (v) => _toggleProvider(pr, v) : null,
+                ),
+            ],
+          ),
+          if ((job?.failed ?? false) && !pr.installed)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 4),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    key: ValueKey('agents-setup-retry-${pr.id}'),
+                    onPressed: canSwitch ? () => _retry(pr) : null,
+                    child: const Text('Retry'),
+                  ),
+                  if ((job!.log ?? '').isNotEmpty)
+                    TextButton(
+                      key: ValueKey('agents-setup-log-${pr.id}'),
+                      onPressed: () => setState(
+                        () => logOpen
+                            ? _expandedLogs.remove(pr.id)
+                            : _expandedLogs.add(pr.id),
+                      ),
+                      child: Text(logOpen ? 'Hide log' : 'Show log'),
+                    ),
+                ],
+              ),
+            ),
+          if (logOpen && (job?.log ?? '').isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 30, top: 4, right: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.codeBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(
+                job!.log!,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

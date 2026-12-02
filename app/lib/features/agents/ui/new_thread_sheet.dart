@@ -100,7 +100,10 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
     });
     try {
       final backend = await widget.backendFor(_host);
-      final providers = await backend.providers();
+      // Only agents switched on for this host (Manage agents) can start threads.
+      final providers = (await backend.providers())
+          .where((p) => p.enabled)
+          .toList();
       List<AgentProject> projects = const [];
       try {
         projects = await backend.projects();

@@ -40,6 +40,14 @@ class FakeAcpServer {
   final upgrades = <Uri>[];
 
   List<Map<String, Object?>> providers = [];
+
+  /// `GET setup` reply; `PUT setup` merges `enabled` and `providers` switches into it.
+  Map<String, Object?> setup = {
+    'enabled': false,
+    'os': 'linux',
+    'terminalReady': true,
+    'providers': <Map<String, Object?>>[],
+  };
   Map<String, List<String>> dirs = {};
   String home = '/home/u';
   final sessions = <String, FakeAcpSession>{};
@@ -191,6 +199,29 @@ class FakeAcpServer {
     switch ((req.method, parts)) {
       case ('GET', ['providers']):
         return reply(200, {'providers': providers});
+      case ('GET', ['setup']):
+        return reply(200, setup);
+      case ('PUT', ['setup']):
+        if (body?['enabled'] is bool) setup['enabled'] = body!['enabled'];
+        final sw = body?['providers'];
+        if (sw is Map) {
+          for (final p in (setup['providers'] as List).cast<Map>()) {
+            if (sw[p['id']] is bool) {
+              p['enabled'] = sw[p['id']];
+              if (sw[p['id']] == true && p['installed'] != true) {
+                p['job'] = {'state': 'running', 'step': 'Install ${p['id']}'};
+              }
+            }
+          }
+        }
+        return reply(200, setup);
+      case ('POST', ['setup', 'providers', final id, 'install']):
+        for (final p in (setup['providers'] as List).cast<Map>()) {
+          if (p['id'] == id) {
+            p['job'] = {'state': 'running', 'step': 'Install $id'};
+          }
+        }
+        return reply(200, setup);
       case ('GET', ['dirs']):
         final p = req.uri.queryParameters['path'] ?? home;
         final children = dirs[p];

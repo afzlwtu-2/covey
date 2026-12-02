@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,12 @@ type Options struct {
 	// Providers overrides the registry (tests).
 	Providers     []Provider
 	ClientVersion string
+	// DefaultEnabled is whether agents are on before the user decides (settings.json).
+	DefaultEnabled bool
+	// GOOS overrides runtime.GOOS for install plans (tests).
+	GOOS string
+	// RunStep overrides running install commands (tests).
+	RunStep func(ctx context.Context, st InstallStep, env []string, log io.Writer) error
 }
 
 type providerObservation struct {
@@ -61,6 +68,8 @@ type Manager struct {
 	listSubs  map[*subscriber]struct{}
 	listSeq   int64
 	listDirty chan struct{}
+
+	installState
 }
 
 func (m *Manager) sessionsDir() string { return filepath.Join(m.opts.StateDir, "agents", "sessions") }
@@ -78,6 +87,7 @@ func NewManager(opts Options) (*Manager, error) {
 	m := &Manager{opts: opts, ctx: ctx, cancel: cancel, slots: make(chan struct{}, maxLiveSessions),
 		sessions: map[string]*Session{}, observed: map[string]providerObservation{},
 		listSubs: map[*subscriber]struct{}{}, listDirty: make(chan struct{}, 1)}
+	m.jobs = map[string]*InstallJob{}
 	if err := os.MkdirAll(m.sessionsDir(), 0o700); err != nil {
 		cancel()
 		return nil, err
@@ -132,8 +142,6 @@ func (m *Manager) provider(id string) (Provider, bool) {
 	}
 	return Provider{}, false
 }
-
-func (m *Manager) launchEnv() []string { return m.opts.Env() }
 
 // Home is the default directory for new sessions and the directory picker.
 func (m *Manager) Home() string {
@@ -270,8 +278,16 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
 		return "", errf(400, "invalid_cwd", "the working directory does not exist")
 	}
-	if lookPathIn(prov.Command, m.launchEnv()) == "" {
+	settings := m.loadSettings()
+	if !m.agentsEnabled(settings) {
+		return "", errf(409, "agents_off", "agents are turned off on this device")
+	}
+	installed := lookPathIn(prov.Command, m.launchEnv()) != ""
+	if !installed {
 		return "", errf(409, "provider_not_installed", "%s", installHint(prov))
+	}
+	if !providerEnabled(settings, prov.ID, installed) {
+		return "", errf(409, "provider_off", "%s is switched off on this device", prov.Label)
 	}
 	if !m.acquire() {
 		return "", errTooMany
@@ -363,6 +379,8 @@ func (m *Manager) updateObserved(id string, f func(*providerObservation)) {
 // sessions learned (protocol version, sign-in state, modes, models).
 func (m *Manager) Providers(ctx context.Context) []ProviderInfo {
 	env := m.launchEnv()
+	settings := m.loadSettings()
+	agentsOn := m.agentsEnabled(settings)
 	out := make([]ProviderInfo, len(m.opts.Providers))
 	var wg sync.WaitGroup
 	for i, p := range m.opts.Providers {
@@ -372,6 +390,7 @@ func (m *Manager) Providers(ctx context.Context) []ProviderInfo {
 		info := ProviderInfo{ID: p.ID, Label: p.Label, Modes: []NamedItem{}, Models: []NamedItem{}}
 		bin := lookPathIn(p.Command, env)
 		info.Installed = bin != ""
+		info.Enabled = agentsOn && providerEnabled(settings, p.ID, info.Installed)
 		info.ProtocolVersion = obs.ProtocolVersion
 		switch {
 		case !info.Installed:

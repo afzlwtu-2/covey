@@ -62,6 +62,29 @@ func (m *Manager) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"providers": m.Providers(r.Context())})
 	})
 	mux.HandleFunc("GET /dirs", m.dirs)
+	mux.HandleFunc("GET /setup", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, m.Setup(r.Context()))
+	})
+	mux.HandleFunc("PUT /setup", func(w http.ResponseWriter, r *http.Request) {
+		var u SetupUpdate
+		if err := decodeBody(w, r, &u); err != nil {
+			writeErr(w, err)
+			return
+		}
+		st, err := m.UpdateSetup(r.Context(), u)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, st)
+	})
+	mux.HandleFunc("POST /setup/providers/{id}/install", func(w http.ResponseWriter, r *http.Request) {
+		if err := m.StartInstall(r.Context(), r.PathValue("id")); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, m.Setup(r.Context()))
+	})
 	mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"sessions": m.List()})
 	})

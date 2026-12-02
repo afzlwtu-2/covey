@@ -65,8 +65,39 @@ AgentProvider acpProvider(Map<String, Object?> p) {
       for (final m in pairs(p['modes'])) AgentMode(id: m.id, label: m.label),
     ],
     message: acpString(p['message']),
+    // Hosts from before Manage agents have no switch: every provider is on.
+    enabled: p['enabled'] != false,
   );
 }
+
+AgentSetup acpSetup(Map<String, Object?> s) => AgentSetup(
+  enabled: s['enabled'] == true,
+  os: acpString(s['os']) ?? '',
+  terminalReady: s['terminalReady'] != false,
+  providers: [
+    for (final p in acpList(s['providers']).map(acpMap))
+      if (acpString(p['id']) != null)
+        AgentProviderSetup(
+          id: acpString(p['id'])!,
+          label: acpString(p['label']) ?? acpString(p['id'])!,
+          enabled: p['enabled'] == true,
+          installed: p['installed'] == true,
+          installable: p['installable'] == true,
+          note: acpString(p['note']),
+          job: p['job'] is Map
+              ? (() {
+                  final j = acpMap(p['job']);
+                  return AgentInstallJob(
+                    state: acpString(j['state']) ?? 'failed',
+                    step: acpString(j['step']),
+                    log: acpString(j['log']),
+                    error: acpString(j['error']),
+                  );
+                })()
+              : null,
+        ),
+  ],
+);
 
 AgentThreadStatus acpStatus(Object? status) => switch (status) {
   'running' => AgentThreadStatus.running,

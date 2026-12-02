@@ -845,7 +845,11 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Where agents run',
-                        'On hosts with T3 Code installed and its server running (t3 serve). Covey shows the threads and controls; the agent server on the host runs the agents with that computer’s own sign-ins. Hosts without it show how to install it. Covey is not affiliated with T3 Code.',
+                        'On every Covey device, the phone included: Covey’s agent host starts each agent itself over the Agent Client Protocol (Qwen Code, Gemini CLI, Codex, Claude, Antigravity). Agents use that device’s own sign-ins. Computers that already run T3 Code also appear as a separate “· T3” host. Covey is not affiliated with T3 Code or the agent vendors.',
+                      ),
+                      (
+                        'Manage agents',
+                        'Agents are off on each device until you turn them on under Manage. Switching an agent on installs it automatically: on Android into Covey’s Termux (Node.js and Codex from Termux packages, agents from npm into Covey’s own folder), on computers from npm into Covey’s own folder (Node.js 22 or newer must be installed). Covey reuses an installed codex or claude so versions and sign-ins match your terminal. Claude Code and Antigravity have no Android build. Switching an agent off hides it without uninstalling it. Sign in to each agent once in a terminal.',
                       ),
                       (
                         'How Covey connects',
@@ -861,7 +865,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Sharing and alerts',
-                        'A computer shares its agents only after covey-core t3 share on (off by default). When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and Android shows them by default while computers opt in with covey-core notify receive on. Identical in Root, Shizuku and Standard.',
+                        'A device shares its agents with paired devices only after covey-core agents share on (or t3 share on for T3 Code); both are off by default. When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and Android shows them by default while computers opt in with covey-core notify receive on. Identical in Root, Shizuku and Standard.',
                       ),
                     ],
                   ),

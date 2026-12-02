@@ -670,6 +670,97 @@ void main() {
     });
   });
 
+  group('AcpBackend setup', () {
+    test(
+      'reads setup, switches agents and providers, retries installs',
+      () async {
+        final h = await _Harness.start();
+        h.server.setup = {
+          'enabled': false,
+          'os': 'android',
+          'terminalReady': false,
+          'providers': [
+            {
+              'id': 'qwen',
+              'label': 'Qwen Code',
+              'enabled': false,
+              'installed': false,
+              'installable': true,
+              'note': 'Covey sets up its terminal first',
+            },
+            {
+              'id': 'claude',
+              'label': 'Claude',
+              'enabled': false,
+              'installed': false,
+              'installable': false,
+              'note': 'Claude Code has no Android build yet',
+            },
+            {
+              'id': 'codex',
+              'label': 'Codex',
+              'installed': false,
+              'installable': true,
+              'job': {'state': 'failed', 'error': 'npm failed', 'log': 'boom'},
+            },
+          ],
+        };
+        final s = await h.backend.setup();
+        expect(s.enabled, isFalse);
+        expect(s.os, 'android');
+        expect(s.terminalReady, isFalse);
+        expect(s.providers.map((p) => p.id), ['qwen', 'claude', 'codex']);
+        expect(s.providers[1].installable, isFalse);
+        expect(s.providers[1].note, contains('no Android build'));
+        expect(s.providers[2].job!.failed, isTrue);
+        expect(s.providers[2].job!.log, 'boom');
+        expect(s.installing, isFalse);
+
+        final on = await h.backend.updateSetup(
+          enabled: true,
+          providers: {'qwen': true},
+        );
+        final put = h.server.requests.lastWhere((r) => r.method == 'PUT');
+        expect(put.path, 'setup');
+        expect(put.body, {
+          'enabled': true,
+          'providers': {'qwen': true},
+        });
+        expect(on.enabled, isTrue);
+        expect(on.installing, isTrue);
+        expect(on.providers.first.job!.step, 'Install qwen');
+
+        await h.backend.updateSetup(enabled: false);
+        expect(h.server.requests.lastWhere((r) => r.method == 'PUT').body, {
+          'enabled': false,
+        });
+
+        final retry = await h.backend.install('codex');
+        expect(h.server.requests.last.path, 'setup/providers/codex/install');
+        expect(retry.providers.last.job!.active, isTrue);
+      },
+    );
+
+    test(
+      'providers carry their switch; hosts without one read as on',
+      () async {
+        final h = await _Harness.start();
+        h.server.providers = [
+          {
+            'id': 'qwen',
+            'label': 'Qwen',
+            'installed': true,
+            'ready': true,
+            'enabled': false,
+          },
+          {'id': 'codex', 'label': 'Codex', 'installed': true, 'ready': true},
+        ];
+        final ps = await h.backend.providers(refresh: true);
+        expect(ps.map((p) => p.enabled), [false, true]);
+      },
+    );
+  });
+
   group('CoveyAgentsDirectory', () {
     test(
       'lists hosts from `agents hosts`, local ACP first, T3 twins labelled',

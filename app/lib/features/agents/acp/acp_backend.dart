@@ -22,7 +22,7 @@ export 'acp_events.dart' show AcpApiException;
 /// API version this client speaks (the `v1` in `agents/v1/`).
 const acpApiVersion = 'covey-agents/1';
 
-class AcpBackend implements AgentsBackend {
+class AcpBackend implements AgentsBackend, AgentSetupApi {
   AcpBackend({
     required Uri baseUri,
     this.headers = const {},
@@ -134,6 +134,35 @@ class AcpBackend implements AgentsBackend {
       for (final p in acpList(res['providers']).map(acpMap))
         if (acpString(p['id']) != null) acpProvider(p),
     ];
+  }
+
+  @override
+  Future<AgentSetup> setup() async => acpSetup(await _send('GET', 'setup'));
+
+  @override
+  Future<AgentSetup> updateSetup({
+    bool? enabled,
+    Map<String, bool>? providers,
+  }) async {
+    _providers = null;
+    return acpSetup(
+      await _send(
+        'PUT',
+        'setup',
+        body: {'enabled': ?enabled, 'providers': ?providers},
+      ),
+    );
+  }
+
+  @override
+  Future<AgentSetup> install(String providerId) async {
+    _providers = null;
+    return acpSetup(
+      await _send(
+        'POST',
+        'setup/providers/${Uri.encodeComponent(providerId)}/install',
+      ),
+    );
   }
 
   @override

@@ -207,6 +207,98 @@ void main() {
       expect(dir.opened, isNot(contains('desk')));
     });
 
+    testWidgets('Manage agents turns agents on and installs a provider', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeSetupBackend(
+        state: const AgentSetup(
+          enabled: false,
+          os: 'android',
+          terminalReady: false,
+          providers: [
+            AgentProviderSetup(
+              id: 'qwen',
+              label: 'Qwen Code',
+              enabled: false,
+              installed: false,
+              installable: true,
+              note: 'Covey sets up its terminal first',
+            ),
+            AgentProviderSetup(
+              id: 'claude',
+              label: 'Claude',
+              enabled: false,
+              installed: false,
+              installable: false,
+              note: 'Claude Code has no Android build yet',
+            ),
+          ],
+        ),
+      );
+      final dir = FakePreparingDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-none-on')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('agents-manage-empty')));
+      await tester.pumpAndSettle();
+      expect(find.text('Claude Code has no Android build yet'), findsOneWidget);
+      final claudeSwitch = tester.widget<Switch>(
+        find.byKey(const ValueKey('agents-setup-provider-claude')),
+      );
+      expect(claudeSwitch.onChanged, isNull);
+      // Provider switches wait for agents to be on.
+      expect(
+        tester
+            .widget<Switch>(
+              find.byKey(const ValueKey('agents-setup-provider-qwen')),
+            )
+            .onChanged,
+        isNull,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('agents-setup-enabled')));
+      await tester.pumpAndSettle();
+      expect(backend.setupCalls.last, ['update', true, null]);
+
+      await tester.tap(
+        find.byKey(const ValueKey('agents-setup-provider-qwen')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(dir.prepared, 1, reason: 'Termux is set up before installing');
+      expect(backend.setupCalls.last, [
+        'update',
+        null,
+        {'qwen': true},
+      ]);
+      expect(
+        find.text('Installing… Install @qwen-code/qwen-code'),
+        findsOneWidget,
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('agents-setup-status-qwen')),
+            )
+            .data,
+        'Installed · on',
+      );
+
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('agents-manage-sheet'))),
+      ).maybePop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-none-on')), findsNothing);
+      expect(find.text('Qwen Code'), findsOneWidget);
+    });
+
     testWidgets('a device with both backends lists them as two hosts', (
       tester,
     ) async {

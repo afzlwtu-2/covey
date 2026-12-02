@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_backend.dart';
+import 'ui/manage_agents_sheet.dart';
 import 'ui/agents_style.dart';
 import 'ui/demo_agents.dart';
 import 'ui/home_widgets.dart';
@@ -269,6 +270,32 @@ class _AgentsTabState extends State<AgentsTab> {
     await _openThread(result.host, result.threadId);
   }
 
+  AgentSetupApi? get _setupApi {
+    final host = _host;
+    if (host == null) return null;
+    final b = _backends[host.key];
+    return b is AgentSetupApi ? b as AgentSetupApi : null;
+  }
+
+  Future<void> _manage() async {
+    final host = _host;
+    final api = _setupApi;
+    if (host == null || api == null) return;
+    final Object dir = _dir;
+    final prep = dir is AgentsTerminalPreparer && dir.isLocal(host)
+        ? dir
+        : null;
+    final changed = await showManageAgentsSheet(
+      context,
+      api: api,
+      hostName: host.name,
+      prepareTerminal: prep?.prepareLocalTerminal,
+    );
+    if (changed && mounted && _host?.key == host.key) {
+      await _selectHost(host, refresh: true);
+    }
+  }
+
   void _toast(String text) =>
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(text)));
@@ -484,7 +511,11 @@ class _AgentsTabState extends State<AgentsTab> {
         ),
       ];
     }
-    final ready = _providers.where((pr) => pr.ready).length;
+    final manageable = _setupApi != null;
+    final shown = manageable
+        ? _providers.where((pr) => pr.enabled).toList()
+        : _providers;
+    final ready = shown.where((pr) => pr.ready).length;
     return [
       AgentsSectionHeader(
         key: const ValueKey('agents-providers-header'),
@@ -492,9 +523,23 @@ class _AgentsTabState extends State<AgentsTab> {
         expanded: _providersExpanded,
         onToggle: () =>
             setState(() => _providersExpanded = !_providersExpanded),
-        trailing: Text(
-          '$ready ready',
-          style: TextStyle(fontSize: 12, color: p.tertiary),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$ready ready',
+              style: TextStyle(fontSize: 12, color: p.tertiary),
+            ),
+            if (manageable)
+              TextButton(
+                key: const ValueKey('agents-manage'),
+                onPressed: _manage,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text('Manage'),
+              ),
+          ],
         ),
       ),
       if (_providersExpanded)
@@ -502,7 +547,32 @@ class _AgentsTabState extends State<AgentsTab> {
           padding: const EdgeInsets.symmetric(
             horizontal: kAgentsPagePadding - 4,
           ),
-          child: ProviderStatusPanel(providers: _providers, now: _now),
+          child: manageable && shown.isEmpty
+              ? AgentsCard(
+                  key: const ValueKey('agents-none-on'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'No agents are on for ${_host?.name ?? 'this device'}. '
+                        'Turn agents on and pick which ones to install.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: p.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        key: const ValueKey('agents-manage-empty'),
+                        onPressed: _manage,
+                        icon: const Icon(Icons.tune),
+                        label: const Text('Manage agents'),
+                      ),
+                    ],
+                  ),
+                )
+              : ProviderStatusPanel(providers: shown, now: _now),
         ),
     ];
   }
@@ -540,10 +610,12 @@ class _AgentsTabState extends State<AgentsTab> {
           key: const ValueKey('agents-no-threads'),
           icon: Icons.chat_bubble_outline,
           title: 'No threads yet',
-          body: _providers.any((pr) => pr.ready)
+          body: _providers.any((pr) => pr.ready && pr.enabled)
               ? 'Start a thread to run an agent on ${host.name}.'
-              : 'No agent is signed in on ${host.name}. Run `claude auth login` or '
-                    '`codex login` there, then pull to refresh.',
+              : _setupApi != null && !_providers.any((pr) => pr.enabled)
+              ? 'Switch on an agent in Manage agents to run it on ${host.name}.'
+              : 'No agent is signed in on ${host.name}. Sign in to one there '
+                    '(for example `codex login`), then pull to refresh.',
           actions: [
             FilledButton.icon(
               key: const ValueKey('agents-empty-new'),

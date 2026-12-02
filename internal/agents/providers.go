@@ -36,6 +36,7 @@ type ProviderInfo struct {
 	ID              string      `json:"id"`
 	Label           string      `json:"label"`
 	Installed       bool        `json:"installed"`
+	Enabled         bool        `json:"enabled"`
 	Ready           bool        `json:"ready"`
 	Version         string      `json:"version"`
 	ProtocolVersion int         `json:"protocolVersion"`
@@ -127,10 +128,10 @@ func DesktopLaunchEnv() []string {
 func installHint(p Provider) string {
 	termux := runtime.GOOS == "android"
 	switch {
-	case p.Package != "" && termux:
-		return "Not installed. In Covey's terminal: pkg install nodejs-lts, then npm i -g " + p.Package
+	case p.ID == "claude" && termux:
+		return "Not available on Android yet"
 	case p.Package != "":
-		return "Not installed. Install it with: npm i -g " + p.Package
+		return "Not installed. Switch it on in Manage agents to install it"
 	case p.ID == "agy":
 		return "Not installed. Install the Antigravity CLI (agy) and sign in once in a terminal"
 	}

@@ -13,7 +13,7 @@ import 'acp/acp_backend.dart';
 import 'agents_backend.dart';
 import 't3/t3_backend.dart';
 
-class CoveyAgentsDirectory implements AgentsDirectory {
+class CoveyAgentsDirectory implements AgentsDirectory, AgentsTerminalPreparer {
   CoveyAgentsDirectory(this.core);
 
   final CoreBridge core;
@@ -95,6 +95,14 @@ class CoveyAgentsDirectory implements AgentsDirectory {
           h,
     ];
   }
+
+  @override
+  bool isLocal(AgentHost host) => host.deviceId == 'local';
+
+  /// Installs Covey's Termux base and tools (the same setup the Terminal runs on first use).
+  @override
+  Future<void> prepareLocalTerminal() =>
+      core.openConnectionSetup('terminal-setup');
 
   @override
   AgentsBackend open(AgentHost host) {
