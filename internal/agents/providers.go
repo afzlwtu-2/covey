@@ -92,6 +92,47 @@ func lookPathIn(cmd string, env []string) string {
 	return ""
 }
 
+// execTarget returns what to execute for a script whose `#!` interpreter does not exist on this
+// system (Android has no /usr/bin/env; Termux normally rewrites that inside libc, which Go's exec
+// bypasses): the interpreter found on the launch PATH, with the script as its first argument.
+// Binaries and scripts with a working interpreter run as they are.
+func execTarget(bin string, args []string, env []string) (string, []string) {
+	f, err := os.Open(bin)
+	if err != nil {
+		return bin, args
+	}
+	head := make([]byte, 256)
+	n, _ := f.Read(head)
+	f.Close()
+	if n < 2 || string(head[:2]) != "#!" {
+		return bin, args
+	}
+	line, _, _ := strings.Cut(string(head[2:n]), "\n")
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return bin, args
+	}
+	if st, err := os.Stat(fields[0]); err == nil && !st.IsDir() {
+		return bin, args
+	}
+	interp, rest := filepath.Base(fields[0]), fields[1:]
+	if interp == "env" {
+		if len(rest) > 0 && rest[0] == "-S" {
+			rest = rest[1:]
+		}
+		if len(rest) == 0 {
+			return bin, args
+		}
+		interp, rest = rest[0], rest[1:]
+	}
+	p := lookPathIn(interp, env)
+	if p == "" {
+		return bin, args
+	}
+	argv := append(append(append([]string{}, rest...), bin), args...)
+	return p, argv
+}
+
 // DesktopLaunchEnv is the user environment with the usual per-user tool directories added to
 // PATH: a systemd user service starts with a minimal PATH that misses npm, nvm and ~/.local/bin.
 func DesktopLaunchEnv() []string {
@@ -165,7 +206,8 @@ func (vc *versionCache) version(ctx context.Context, bin string, env []string) s
 	vc.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, bin, "--version")
+	target, argv := execTarget(bin, []string{"--version"}, env)
+	cmd := exec.CommandContext(cctx, target, argv...)
 	cmd.Env = env
 	cmd.Stdin = nil
 	var out bytes.Buffer

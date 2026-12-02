@@ -372,7 +372,8 @@ func (m *Manager) runStep(ctx context.Context, st InstallStep, env []string, log
 	if bin == "" {
 		return fmt.Errorf("%s not found", st.Argv[0])
 	}
-	cmd := exec.CommandContext(ctx, bin, st.Argv[1:]...)
+	target, argv := execTarget(bin, st.Argv[1:], env)
+	cmd := exec.CommandContext(ctx, target, argv...)
 	cmd.Env = env
 	cmd.Dir = m.ToolsDir()
 	cmd.Stdin = nil

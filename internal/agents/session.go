@@ -442,7 +442,8 @@ func (s *Session) spawn() (*agentProc, error) {
 	if bin == "" {
 		return nil, errf(409, "provider_not_installed", "%s", installHint(s.prov))
 	}
-	cmd := exec.Command(bin, s.prov.Args...)
+	target, argv := execTarget(bin, s.prov.Args, env)
+	cmd := exec.Command(target, argv...)
 	cmd.Env = setEnv(env, "COVEY_AGENT_HOST", "acp")
 	cmd.Dir = s.meta.Cwd
 	setProcAttr(cmd)
@@ -625,7 +626,20 @@ func signInMessage(p Provider, methods []acpAuthMethod) string {
 			names = append(names, m.ID)
 		}
 	}
-	msg := "Sign in required: run " + p.Command + " once in a terminal on this device and sign in"
+	login := p.Command
+	switch p.ID {
+	case "codex":
+		login = "codex login"
+	case "claude":
+		login = "claude (then /login)"
+	case "qwen":
+		login = "qwen (then /auth)"
+	case "gemini":
+		login = "gemini"
+	case "agy":
+		login = "agy"
+	}
+	msg := "Sign in required: run " + login + " once in a terminal on this device and sign in"
 	if len(names) > 0 {
 		msg += " (" + strings.Join(names, "; ") + ")"
 	}

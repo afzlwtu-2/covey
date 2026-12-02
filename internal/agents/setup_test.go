@@ -262,3 +262,37 @@ func TestSetupAPI(t *testing.T) {
 		t.Fatalf("create while off: %d %v", code, out)
 	}
 }
+
+func TestExecTargetResolvesMissingInterpreters(t *testing.T) {
+	bin := t.TempDir()
+	node := fakeBin(t, bin, "node", "exit 0")
+	env := []string{"PATH=" + bin}
+	write := func(name, shebang string) string {
+		p := filepath.Join(bin, name)
+		if err := os.WriteFile(p, []byte(shebang+"\nconsole.log(1)\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Android: /usr/bin/env does not exist there; simulate with a path that does not exist.
+	script := write("agent", "#!/nonexistent/bin/env node")
+	if target, argv := execTarget(script, []string{"--acp"}, env); target != node || !slices.Equal(argv, []string{script, "--acp"}) {
+		t.Fatalf("env shebang: %s %q", target, argv)
+	}
+	script = write("agent2", "#!/nonexistent/bin/env -S node --no-warnings")
+	if target, argv := execTarget(script, nil, env); target != node || !slices.Equal(argv, []string{"--no-warnings", script}) {
+		t.Fatalf("env -S shebang: %s %q", target, argv)
+	}
+	script = write("agent3", "#!/nonexistent/usr/bin/node")
+	if target, argv := execTarget(script, []string{"x"}, env); target != node || !slices.Equal(argv, []string{script, "x"}) {
+		t.Fatalf("direct shebang: %s %q", target, argv)
+	}
+	// A working interpreter and a binary are left alone.
+	script = write("agent4", "#!/bin/sh")
+	if target, argv := execTarget(script, []string{"a"}, env); target != script || !slices.Equal(argv, []string{"a"}) {
+		t.Fatalf("working shebang: %s %q", target, argv)
+	}
+	if target, _ := execTarget("/bin/sh", nil, env); target != "/bin/sh" {
+		t.Fatalf("binary: %s", target)
+	}
+}
