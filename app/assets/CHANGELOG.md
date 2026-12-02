@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.7
+
+- Circuit theme: screens no longer flash black for a moment when you open them (Files, Settings, Networks and every other inner screen); the Circuit background stays visible through the transition, also when going back.
+
 ## 0.0.6
 
 - An app icon for every theme: matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, redrawn as elegant adaptive icons (gradients, glows, themed-icon support). Turn on Settings → Behavior → App icon follows the theme; System follows your phone's light or dark mode.
