@@ -114,7 +114,7 @@ func TestT3OverCoveyGateway(t *testing.T) {
 		c := tls.Client(raw, phone.ClientTLS(peer))
 		return c, c.HandshakeContext(ctx)
 	}
-	go func() { _ = runT3Gateway(ctx, phoneDir, cs, dial) }()
+	go func() { _ = runT3Gateway(ctx, phoneDir, cs, dial, &notifier{s: cs, dial: dial, stateDir: phoneDir}) }()
 	var gi t3GatewayInfo
 	waitFor(t, "gateway", 5*time.Second, func() bool {
 		gi, err = readGatewayInfo(phoneDir)

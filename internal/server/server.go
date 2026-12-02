@@ -119,6 +119,8 @@ type Server struct {
 	slots         chan struct{}
 	// T3 reports the shared T3 Code server for the Agents tab (nil: none).
 	T3 func(context.Context) (T3Endpoint, bool)
+	// Notify shows an alert from a paired device on this device (nil: unsupported).
+	Notify func(context.Context, Notification) error
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -153,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/ssh", s.agentSSH)
 	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
 	mux.HandleFunc(T3PathPrefix, s.t3Proxy)
+	mux.HandleFunc("POST "+NotifyPath, s.notify)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})

@@ -1121,6 +1121,8 @@ func run() error {
 		return relayCommand(s, id, *state, a)
 	case "t3":
 		return t3Command(s, id, *state, a)
+	case "notify":
+		return notifyCommand(s, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":
 		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":
@@ -1714,6 +1716,7 @@ func run() error {
 		}
 	}
 	var p *direct.Provider
+	var lanErr error
 	policy, policyErr := s.NetworkPolicy(context.Background(), nil)
 	if policyErr != nil {
 		return policyErr
@@ -1725,7 +1728,13 @@ func run() error {
 	case "lan":
 		p, err = direct.NewCIDR(*iface, *cidr)
 		if err != nil {
-			return err
+			// Pairing can still go through the inviter's relay (for example on mobile data).
+			if a[0] != "pair" && a[0] != "finish" {
+				return err
+			}
+			lanErr = err
+			p, err = nil, nil
+			break
 		}
 		p.Discovery = func(ctx context.Context) ([]transport.Candidate, error) { return discovery.Browse(ctx, p) }
 	case "adb", "ssh":
@@ -1832,6 +1841,18 @@ func run() error {
 			}
 			return output(map[string]any{"id": status.ID, "status": status.Status, "name": status.Name, "route": "relay"})
 		}
+		if lanErr != nil {
+			if inv.Relay == nil {
+				return lanErr
+			}
+			pctx, pcancel := context.WithTimeout(ctx, 30*time.Second)
+			defer pcancel()
+			rs, rerr := pairViaRelay(pctx, s, id, inv)
+			if rerr != nil {
+				return fmt.Errorf("%w; relay: %v", lanErr, rerr)
+			}
+			return output(map[string]any{"id": rs.ID, "status": rs.Status, "name": rs.Name, "route": "relay"})
+		}
 		err = c.withPairingRoute(inv.ID, inv.LANEndpoint, func(ctx context.Context, cl *client.Client, v transport.Candidate) error {
 			var e error
 			status, e = cl.RequestPair(ctx, inv, id.Name)
@@ -1897,12 +1918,36 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if err := c.withPairingRoute(peer.ID, conn.LanEndpoint, func(ctx context.Context, cl *client.Client, v transport.Candidate) error {
-			if err := cl.FinishPair(ctx); err != nil {
-				return err
+		err = lanErr
+		if lanErr == nil && (c.overlay == nil || *transportID != "relay") {
+			err = c.withPairingRoute(peer.ID, conn.LanEndpoint, func(ctx context.Context, cl *client.Client, v transport.Candidate) error {
+				if err := cl.FinishPair(ctx); err != nil {
+					return err
+				}
+				return s.RecordVerifiedEndpoint(peer.ID, *transportID, v.Endpoint)
+			})
+		}
+		if err != nil || *transportID == "relay" {
+			// A device paired through the owner's relay finishes there when no direct route works.
+			if rp, ok := relayProvider(s, id); ok {
+				if cfg, _ := s.RelaySettings(ctx); cfg.Fleet == peer.ID {
+					rcl := client.New(id, s, rp, transport.Candidate{DeviceID: peer.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
+					fctx, fcancel := context.WithTimeout(ctx, 30*time.Second)
+					rerr := rcl.FinishPair(fctx)
+					fcancel()
+					rcl.Close()
+					if rerr == nil {
+						return output(map[string]string{"status": "paired", "id": peer.ID, "route": "relay"})
+					}
+					if err == nil {
+						err = rerr
+					} else {
+						err = fmt.Errorf("%w; relay: %v", err, rerr)
+					}
+				}
 			}
-			return s.RecordVerifiedEndpoint(peer.ID, *transportID, v.Endpoint)
-		}); err != nil {
+		}
+		if err != nil {
 			return err
 		}
 		return output(map[string]string{"status": "paired", "id": peer.ID})

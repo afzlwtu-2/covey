@@ -457,6 +457,7 @@ func runAgent() error {
 			}
 			return caps
 		}
+		srv.Notify = deliverNotification(*state, s)
 		srv.T3 = func(ctx context.Context) (server.T3Endpoint, bool) {
 			ep, cfg, err := t3Local(ctx, *state, s)
 			return ep, err == nil && cfg.Share
@@ -486,8 +487,11 @@ func runAgent() error {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	go runRelayListener(ctx, *state, s, id, newSrv)
+	peerDial := newT3PeerDialer(s, id, *state, activeIface, activeCIDR)
+	alerts := &notifier{s: s, dial: peerDial, stateDir: *state}
+	go watchT3(ctx, *state, s, alerts)
 	go func() {
-		if err := runT3Gateway(ctx, *state, s, newT3PeerDialer(s, id, *state, activeIface, activeCIDR)); err != nil {
+		if err := runT3Gateway(ctx, *state, s, peerDial, alerts); err != nil {
 			fmt.Fprintf(os.Stderr, "{\"t3_gateway_error\":%q}\n", err.Error())
 		}
 	}()

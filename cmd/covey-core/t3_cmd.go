@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -329,7 +330,7 @@ func gatewayFail(w http.ResponseWriter, status int, code, message string) {
 
 // runT3Gateway serves the Agents tab on loopback: /d/local/... reaches this device's T3 server
 // and /d/<peer>/... a paired device's, over Covey routes. Requests need the gateway token.
-func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t3PeerDialer) error {
+func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t3PeerDialer, alerts *notifier) error {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return err
@@ -360,6 +361,16 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Covey-Gateway")), []byte(token)) != 1 {
 			gatewayFail(w, 401, "gateway_token_required", "")
+			return
+		}
+		if r.URL.Path == "/notify" && r.Method == http.MethodPost {
+			var n server.Notification
+			if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&n); err != nil {
+				gatewayFail(w, 400, "invalid_notification", "")
+				return
+			}
+			alerts.submit(n)
+			w.WriteHeader(http.StatusAccepted)
 			return
 		}
 		rest, ok := strings.CutPrefix(r.URL.Path, "/d/")

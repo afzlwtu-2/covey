@@ -77,6 +77,7 @@ class BackgroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        AgentAlerts.start(this)
         val channel = "background-online"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channel, "Covey online", NotificationManager.IMPORTANCE_MIN)

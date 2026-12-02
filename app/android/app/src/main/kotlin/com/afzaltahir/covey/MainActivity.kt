@@ -151,6 +151,7 @@ class MainActivity : FlutterActivity() {
     private val targetPrefs by lazy { getSharedPreferences("devicebridge-targets", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AgentAlerts.start(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
