@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-02T11:14:17Z — Manage agents per device with automatic installs; Covey 0.0.4.**
+
+- **Built.** Per-device agent settings (`STATE/agents/settings.json`, off until turned on, per-provider switches), install jobs into Covey-owned locations only (Android: Covey Termux `apt-get` for nodejs-lts and native codex, npm into `STATE/agents/tools`; Linux: npm into the same prefix, Node.js ≥ 22 required), API `GET/PUT agents/v1/setup`, `POST setup/providers/{id}/install`, app Manage sheet. Agents reuse the user's `codex`/`claude` (`CODEX_PATH`, `CLAUDE_CODE_EXECUTABLE`). Scripts whose `#!` interpreter is missing (Android `/usr/bin/env`) run through the interpreter on the agents' PATH.
+- **Verified.** Go agent tests (19 incl. setup and shebang tests, `-race`), `cmd/covey-core`, `internal/server`; Flutter 152 passed + 1 skipped. Fresh Waydroid (debug run, real network): Manage → agents on → Qwen Code switch set up Covey Termux and installed Node.js 24 + Qwen Code 0.29.2 (about 2 min); Codex switch installed Termux codex + codex-acp (about 1 min); both listed Ready; a Codex thread started the agent over ACP and reported "Sign in required: run codex login". Claude and Antigravity shown as unavailable on Android.
+- **Not yet verified.** A signed-in agent completing a turn on a phone; installs on a physical ARM64 phone; Gemini CLI install on Android; laptop installs through Manage (Node present, not exercised).
+
 **2026-12-02T10:36:15Z — Built-in ACP agent host: agents run on the phone (Covey Termux) and on computers, without T3.**
 
 - **Built.** `internal/agents` (in-tree ACP subset over stdio, provider registry: qwen, gemini, codex-acp, claude-agent-acp, agy; sessions as children of the agent daemon, journal + seq replay, mode mapping with safer fallback, no fs/terminal capability, no automatic sign-in, alerts). API `covey-agents/1` (`docs/AGENTS_ACP.md`) via gateway `/d/<device>/agents/v1/` and mTLS `/v1/agents/` (paired, `agents share on`, ACL `agents`, revocation). `covey-core agents status|share|providers|hosts|gateway`. App `AcpBackend`; host list shows ACP hosts and T3 hosts (`· T3`). Commit `0fdff26`.
