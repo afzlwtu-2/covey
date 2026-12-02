@@ -1,12 +1,60 @@
 # Agent tab: feasibility, architecture and milestones
 
-Status: **proposal for user approval**, written 2026-12-02T07:35:07Z. Nothing here is built. The file paths below are the plan, not existing code.
+Status: **proposal for user approval; see §0 for the revised direction**, written 2026-12-02T07:35:07Z. Nothing here is built. The file paths below are the plan, not existing code.
 
 Scope: a native "Agents" destination in the Covey app. It shows status and quota for `claude` (Claude Code), `codex` (Codex CLI), `agy` (Antigravity CLI) and `qwen` (Qwen Code, added after the original request) on the local Covey Termux and on paired devices. It lists live and resumable sessions, launches new sessions, and runs a mobile-first session screen.
 
 Precedence: the user's request supersedes v4 §"Do not build in MVP" (no agent manager, no Agents tab) and §10A. The line in `docs/ARCHITECTURE.md` saying "No shell execution endpoint" is already out of date (`POST /v1/ssh`, `/v1/desktop`). If the plan is approved, record the decision in `DECISSIONS.md`.
 
 ---
+
+## 0. Revised direction (2026-12-02T07:50Z, after the user's review)
+
+The user wants the agents inside a **Covey tab**, not another app, and does not want Covey to
+chase three CLIs' changing JSON. Revised plan: **T3 Code is the agent daemon; Covey provides
+the UI and the transport.** Sections 1–6 below remain as background; where they conflict with
+this section, this section wins (the own `internal/agents` daemon and per-CLI drivers are dropped).
+
+Why it holds up (checked 2026-12-02 on GitHub):
+- T3 Code's server (`t3 serve`, Node ≥ 22.16, `node-pty`, MIT) already drives Claude Code, Codex,
+  Antigravity and any ACP agent, ships several nightlies a day and absorbs CLI changes for us.
+  It has its own usage-limit contracts (`providerUsageLimits`), so the quota card comes from it.
+- Its client–server wire protocol is **explicitly versioned**: `ORCHESTRATION_PROTOCOL_VERSION = 2`
+  (`packages/contracts/src/environment.ts`), exact-match check plus capability flags
+  (`packages/client-runtime/src/connection/compatibility.ts`). It has been bumped once. The
+  schemas themselves change constantly (93 commits to `packages/contracts` in 7 days), mostly
+  additively, so a Covey client must decode tolerantly and pin the protocol version, the same
+  deal T3's own Android app has.
+
+Shape:
+- **Hosts.** `t3 serve` bound to loopback on every laptop (official support) and, if it runs, in
+  Covey's Termux on the phone (Node + `node-pty` under bionic: **unverified**, first spike).
+  Covey's SSH setup can install it as an option, next to the relay and tag choices.
+- **Transport.** No T3 Connect and no public listener. A new mTLS agent endpoint (`/v1/t3`,
+  `Upgrade`) forwards to the host's loopback T3 port, so it rides direct, Tailscale, WireGuard and
+  covey-relay routes with Covey's pairing, ACL (new `agents` grant) and revocation. T3's own pairing
+  token is created on the host (`t3 pair`) and kept in Covey's private storage.
+- **UI.** A native Flutter "Agents" tab implementing T3's client protocol (WebSocket RPC, protocol
+  v2) with tolerant decoding: unknown fields ignored, unknown events shown as a generic card, a
+  newer protocol shows "update Covey" and offers the fallback below. No T3 name or logo in Covey's
+  UI (T3 trademark policy); MIT attribution for any ported code.
+- **Fallback, also the first milestone.** Show the host's own T3 web UI (served by the same
+  server, so always version-matched) in a WebView inside the Covey tab through the same tunnel.
+
+Milestones (replacing §6):
+1. **Spike** (days): forward `/v1/t3` over Covey routes including the relay; T3 web UI in a Covey
+   WebView on Waydroid; test `t3 serve` in Covey's Termux on Waydroid and on the phone.
+2. **Native tab**: device switcher, status and quota card, thread list with resume, new-session
+   launcher (device, agent, folder, model, effort), session screen (streaming markdown, tool cards,
+   diffs, approve/reject), notifications for pending approvals.
+3. **Install and policy**: optional T3 install in SSH setup and Termux, `agents` grant per device,
+   Wiki section for all three privilege tiers.
+
+Not chosen: **Open WebUI + open-terminal.** open-terminal (open-webui/open-terminal, Python, MIT) is
+a REST "computer for your AI agents" that Open WebUI's chat models use to run commands and files.
+It is a chat UI for API models with tools, not a controller for Claude Code/Codex/Antigravity
+subscription sessions, so it has no session resume or 5h/weekly quotas, and it overlaps Covey's own
+remote files, terminal and desktop. It could be a later, separate integration.
 
 ## 1. Verdict
 
