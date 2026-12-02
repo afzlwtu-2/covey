@@ -6139,6 +6139,7 @@ void registerRelayScreenTests() {
     await tester.ensureVisible(
       find.byKey(ValueKey('relay-approve-trusted-$peerId')),
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('relay-approve-trusted-$peerId')));
     await tester.pumpAndSettle();
     expect(
@@ -6148,6 +6149,26 @@ void registerRelayScreenTests() {
             c[1] == 'approve' &&
             c[2] == peerId &&
             c[3] == 'trusted',
+      ),
+      isTrue,
+    );
+    // An owner makes another device an owner by its device ID; there is no pairing step.
+    final ownerId = 'b' * 64;
+    await tester.ensureVisible(find.byKey(const ValueKey('relay-owner-field')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('relay-owner-field')),
+      ownerId,
+    );
+    await tester.tap(find.byKey(const ValueKey('relay-owner-add')));
+    await tester.pumpAndSettle();
+    expect(
+      core.relayCalls.any(
+        (c) =>
+            c.length == 4 &&
+            c[1] == 'owner' &&
+            c[2] == 'add' &&
+            c[3] == ownerId,
       ),
       isTrue,
     );

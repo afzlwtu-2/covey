@@ -177,9 +177,16 @@ pub struct Policy {
     pub v: u32,
     pub fleet: String,
     pub epoch: u64,
+    /// Devices that may sign the next policy and always see and dial everything. Empty
+    /// means only the fleet's first owner (the ID the relay was started with), which is
+    /// how policies from before multiple owners read.
+    #[serde(default)]
+    pub owners: Vec<String>,
     #[serde(default)]
     pub devices: HashMap<String, DevicePolicy>,
 }
+
+pub const MAX_OWNERS: usize = 16;
 
 fn matches(list: &[String], target: &str) -> bool {
     list.iter().any(|e| e == "*" || e == target)
@@ -192,24 +199,41 @@ impl Policy {
             v: 1,
             fleet: fleet.to_string(),
             epoch: 0,
+            owners: Vec::new(),
             devices: HashMap::new(),
         }
     }
 
-    pub fn rights(&self, id: &str) -> Option<DevicePolicy> {
-        match self.devices.get(id) {
-            Some(p) => Some(p.clone()),
-            None if id == self.fleet => Some(DevicePolicy {
-                listen: true,
-                see: vec!["*".into()],
-                dial: vec!["*".into()],
-            }),
-            None => None,
+    /// Owners are the fleet's first owner until a policy names others.
+    pub fn is_owner(&self, id: &str) -> bool {
+        if self.owners.is_empty() {
+            id == self.fleet
+        } else {
+            self.owners.iter().any(|o| o == id)
         }
     }
 
+    /// Who may sign the policy that replaces this one.
+    pub fn may_replace(current: Option<&Policy>, fleet: &str, signer: &str) -> bool {
+        match current {
+            None => signer == fleet,
+            Some(p) => p.is_owner(signer),
+        }
+    }
+
+    pub fn rights(&self, id: &str) -> Option<DevicePolicy> {
+        if self.is_owner(id) {
+            return Some(DevicePolicy {
+                listen: true,
+                see: vec!["*".into()],
+                dial: vec!["*".into()],
+            });
+        }
+        self.devices.get(id).cloned()
+    }
+
     pub fn member(&self, id: &str) -> bool {
-        id == self.fleet || self.devices.contains_key(id)
+        self.is_owner(id) || self.devices.contains_key(id)
     }
 
     pub fn can_see(&self, from: &str, to: &str) -> bool {
@@ -223,14 +247,15 @@ impl Policy {
     }
 }
 
-/// Verifies an owner-signed policy document. `key` must be the fleet owner's key.
+/// Verifies a policy document's signature and shape. `key` is the signer's key; the
+/// caller decides whether that signer may replace the current policy (`Policy::may_replace`).
 pub fn verify_policy(
     doc: &[u8],
     sig_hex: &str,
     key: &[u8; 32],
     fleet: &str,
 ) -> Result<Policy, &'static str> {
-    if doc.len() > MAX_POLICY || device_id(key) != fleet {
+    if doc.len() > MAX_POLICY {
         return Err("policy");
     }
     let sig = hex_array::<64>(sig_hex).ok_or("policy")?;
@@ -239,6 +264,19 @@ pub fn verify_policy(
         .map_err(|_| "policy")?;
     let p: Policy = serde_json::from_slice(doc).map_err(|_| "policy")?;
     if p.v != 1 || p.fleet != fleet || p.devices.len() > 4096 {
+        return Err("policy");
+    }
+    let mut seen = std::collections::HashSet::new();
+    if p.owners.len() > MAX_OWNERS
+        || !p
+            .owners
+            .iter()
+            .all(|o| is_device_id(o) && seen.insert(o.as_str()))
+    {
+        return Err("policy");
+    }
+    // The signer must stay an owner, so a policy can never lock every owner out.
+    if !p.is_owner(&device_id(key)) {
         return Err("policy");
     }
     for (id, d) in &p.devices {
@@ -412,5 +450,61 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn signed(k: &SigningKey, doc: &str) -> (Vec<u8>, String) {
+        (
+            doc.as_bytes().to_vec(),
+            hex::encode(k.sign(doc.as_bytes()).to_bytes()),
+        )
+    }
+
+    #[test]
+    fn several_owners_replace_each_others_policy() {
+        let (a, b, c) = (key(1), key(2), key(3));
+        let id = |k: &SigningKey| device_id(k.verifying_key().as_bytes());
+        let fleet = id(&a);
+        // The first owner names a second one.
+        let doc = format!(
+            r#"{{"v":1,"fleet":"{fleet}","epoch":1,"owners":["{}","{}"],"devices":{{}}}}"#,
+            id(&a),
+            id(&b)
+        );
+        let (d, s) = signed(&a, &doc);
+        let p1 = verify_policy(&d, &s, a.verifying_key().as_bytes(), &fleet).unwrap();
+        assert!(p1.is_owner(&id(&a)) && p1.is_owner(&id(&b)) && !p1.is_owner(&id(&c)));
+        // Owners see and dial everyone, with no device entry.
+        assert!(p1.can_dial(&id(&a), &id(&b)) && p1.member(&id(&b)));
+        // The second owner may sign the next policy and drops the first.
+        assert!(Policy::may_replace(Some(&p1), &fleet, &id(&b)));
+        assert!(!Policy::may_replace(Some(&p1), &fleet, &id(&c)));
+        let doc = format!(
+            r#"{{"v":1,"fleet":"{fleet}","epoch":2,"owners":["{}"],"devices":{{}}}}"#,
+            id(&b)
+        );
+        let (d, s) = signed(&b, &doc);
+        let p2 = verify_policy(&d, &s, b.verifying_key().as_bytes(), &fleet).unwrap();
+        // The fleet's first owner is an ordinary stranger now, and cannot sign again.
+        assert!(!p2.is_owner(&id(&a)) && !p2.member(&id(&a)));
+        assert!(!Policy::may_replace(Some(&p2), &fleet, &id(&a)));
+    }
+
+    #[test]
+    fn a_policy_cannot_lock_out_its_signer_or_repeat_owners() {
+        let (a, b) = (key(1), key(2));
+        let id = |k: &SigningKey| device_id(k.verifying_key().as_bytes());
+        let fleet = id(&a);
+        let only_b = format!(
+            r#"{{"v":1,"fleet":"{fleet}","epoch":1,"owners":["{}"],"devices":{{}}}}"#,
+            id(&b)
+        );
+        let (d, s) = signed(&a, &only_b);
+        assert!(verify_policy(&d, &s, a.verifying_key().as_bytes(), &fleet).is_err());
+        let twice = format!(
+            r#"{{"v":1,"fleet":"{fleet}","epoch":1,"owners":["{0}","{0}"],"devices":{{}}}}"#,
+            id(&a)
+        );
+        let (d, s) = signed(&a, &twice);
+        assert!(verify_policy(&d, &s, a.verifying_key().as_bytes(), &fleet).is_err());
     }
 }

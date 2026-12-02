@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,6 +44,13 @@ type RelaySettings struct {
 	Relays  []RelayEndpoint   `json:"relays"`
 	Peers   map[string]string `json:"peers,omitempty"`
 	Epoch   int64             `json:"epoch,omitempty"`
+	// Owners are the devices that may sign the relay policy, as the relay last reported
+	// them. Empty means only Fleet, the first owner. An owner can make another device an
+	// owner and remove owners; owners never pair with each other.
+	Owners []string `json:"owners,omitempty"`
+	// Dirty holds approvals this owner changed that the relay may not have yet ("off"
+	// removes), so a policy push applies them on top of the policy the relay holds.
+	Dirty map[string]string `json:"dirty,omitempty"`
 	// InviteClass (owner) is the relay class given to devices that pair with an invitation
 	// created while relays are set up: "limited" (default), "trusted" or "off".
 	InviteClass string `json:"invite_class,omitempty"`
@@ -104,6 +112,35 @@ func validateRelaySettings(in RelaySettings) (RelaySettings, error) {
 		}
 	}
 	in.Peers = peers
+	var owners []string
+	for _, o := range in.Owners {
+		oid, ok := normalizePeerID(o)
+		if !ok {
+			return in, fmt.Errorf("invalid relay owner %q", o)
+		}
+		if !slices.Contains(owners, oid) {
+			owners = append(owners, oid)
+		}
+	}
+	if len(owners) > MaxRelayOwners {
+		return in, errors.New("too many relay owners")
+	}
+	slices.Sort(owners)
+	in.Owners = owners
+	dirty := map[string]string{}
+	for id, class := range in.Dirty {
+		pid, ok := normalizePeerID(id)
+		if !ok {
+			return in, fmt.Errorf("invalid relay peer %q", id)
+		}
+		switch class {
+		case "trusted", "limited", "off":
+			dirty[pid] = class
+		default:
+			return in, fmt.Errorf("invalid relay class %q", class)
+		}
+	}
+	in.Dirty = dirty
 	switch in.InviteClass {
 	case "", "limited", "trusted", "off":
 	default:
@@ -118,6 +155,47 @@ func validateRelaySettings(in RelaySettings) (RelaySettings, error) {
 	}
 	in.Invites = invites
 	return in, nil
+}
+
+// MaxRelayOwners bounds the owner list (the relay enforces the same limit).
+const MaxRelayOwners = 16
+
+// IsOwner reports whether id may sign the relay policy: any listed owner, or the first
+// owner (Fleet) while no list is known.
+func (r RelaySettings) IsOwner(id string) bool {
+	if id == "" {
+		return false
+	}
+	if len(r.Owners) == 0 {
+		return r.Fleet == id
+	}
+	return slices.Contains(r.Owners, id)
+}
+
+// OwnerList is every owner ID, never empty once a fleet is set.
+func (r RelaySettings) OwnerList() []string {
+	if len(r.Owners) > 0 {
+		return append([]string(nil), r.Owners...)
+	}
+	if r.Fleet != "" {
+		return []string{r.Fleet}
+	}
+	return nil
+}
+
+// ErrOwnersDoNotPair is returned when two relay owners would pair with each other.
+var ErrOwnersDoNotPair = errors.New("two relay owner devices cannot pair with each other")
+
+// CheckOwnerPair refuses a pairing between two owners. self is this device's ID.
+func (s *Store) CheckOwnerPair(ctx context.Context, self, other string) error {
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil {
+		return err
+	}
+	if cfg.IsOwner(self) && cfg.IsOwner(other) {
+		return ErrOwnersDoNotPair
+	}
+	return nil
 }
 
 // EffectiveInviteClass is the class new invitations grant ("limited" unless changed).
@@ -142,6 +220,10 @@ func (s *Store) ClaimRelayInvite(ctx context.Context, token, peer string) error 
 	delete(cfg.Invites, Hash(token))
 	if _, exists := cfg.Peers[peer]; !exists {
 		cfg.Peers[peer] = inv.Class
+		if cfg.Dirty == nil {
+			cfg.Dirty = map[string]string{}
+		}
+		cfg.Dirty[peer] = inv.Class
 	}
 	_, err = s.SaveRelaySettings(ctx, cfg)
 	return err

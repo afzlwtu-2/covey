@@ -1231,7 +1231,7 @@ func run() error {
 		if len(req.Relays) > 0 {
 			// Relays are opt-in per install: only the ones the user picked.
 			ownerRelay, _ := s.RelaySettings(context.Background())
-			if !ownerRelay.Enabled || ownerRelay.Fleet != id.ID {
+			if !ownerRelay.Enabled || !ownerRelay.IsOwner(id.ID) {
 				return errors.New("set up covey-relay on this device before choosing relays for a new device")
 			}
 			switch req.RelayClass {
@@ -1935,7 +1935,7 @@ func run() error {
 		if err != nil || *transportID == "relay" {
 			// A device paired through the owner's relay finishes there when no direct route works.
 			if rp, ok := relayProvider(s, id); ok {
-				if cfg, _ := s.RelaySettings(ctx); cfg.Fleet == peer.ID {
+				if cfg, _ := s.RelaySettings(ctx); cfg.IsOwner(peer.ID) {
 					rcl := client.New(id, s, rp, transport.Candidate{DeviceID: peer.ID, Endpoint: relay.EndpointHost, Transport: relay.ID})
 					fctx, fcancel := context.WithTimeout(ctx, 30*time.Second)
 					rerr := rcl.FinishPair(fctx)

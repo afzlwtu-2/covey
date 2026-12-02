@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
@@ -17,10 +18,13 @@ class RelayScreen extends StatefulWidget {
 
 class _RelayScreenState extends State<RelayScreen> {
   final _hostCtrl = TextEditingController();
+  final _ownerCtrl = TextEditingController();
   bool _loading = true;
   bool _busy = false;
   String? _error;
   bool _owner = false;
+  String _deviceId = '';
+  List<String> _owners = const [];
   Map<String, dynamic> _settings = const {};
   Map<String, dynamic> _agent = const {};
   Map<String, dynamic> _relayErrors = const {};
@@ -42,6 +46,7 @@ class _RelayScreenState extends State<RelayScreen> {
   @override
   void dispose() {
     _hostCtrl.dispose();
+    _ownerCtrl.dispose();
     super.dispose();
   }
 
@@ -58,6 +63,8 @@ class _RelayScreenState extends State<RelayScreen> {
       if (!mounted) return;
       setState(() {
         _owner = owner;
+        _deviceId = '${res['device'] ?? ''}';
+        _owners = [for (final o in res['owners'] as List? ?? const []) '$o'];
         _settings = Map<String, dynamic>.from(res['settings'] as Map? ?? {});
         _peers = owner ? paired : const [];
         _pairedNames = {for (final p in paired) '${p['id']}': '${p['name']}'};
@@ -248,6 +255,23 @@ class _RelayScreenState extends State<RelayScreen> {
                     ),
                   if (!_owner && _settings['fleet'] is String)
                     _ownerNote(theme, _settings['fleet'] as String),
+                  if (_deviceId.isNotEmpty)
+                    ListTile(
+                      key: const ValueKey('relay-device-id'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('This device ID'),
+                      subtitle: SelectableText(
+                        _deviceId,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Copy device ID',
+                        icon: const Icon(Icons.copy_outlined),
+                        onPressed: () => unawaited(
+                          Clipboard.setData(ClipboardData(text: _deviceId)),
+                        ),
+                      ),
+                    ),
                 ],
                 if (_owner && relays.isNotEmpty) ...[
                   const SizedBox(height: 16),
@@ -354,6 +378,59 @@ class _RelayScreenState extends State<RelayScreen> {
                     const Text(
                       'No paired devices yet. Pair a device first, then approve it here.',
                     ),
+                  const SizedBox(height: 16),
+                  Text('Owners', style: theme.textTheme.titleMedium),
+                  Text(
+                    'An owner approves devices and can make another device an '
+                    'owner or remove one. Owners see every device on the relays '
+                    'but never pair with each other, so they cannot reach each '
+                    "other's files, terminals or desktops.",
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final o in _owners)
+                    ListTile(
+                      key: ValueKey('relay-owner-$o'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: Text(
+                        o == _deviceId
+                            ? 'This device'
+                            : '${o.substring(0, 12)}…',
+                      ),
+                      subtitle: o == _deviceId
+                          ? null
+                          : Text(o, style: theme.textTheme.bodySmall),
+                      trailing: IconButton(
+                        key: ValueKey('relay-owner-remove-$o'),
+                        tooltip: 'Remove owner',
+                        icon: const Icon(Icons.person_remove_outlined),
+                        onPressed: _busy || _owners.length < 2
+                            ? null
+                            : () => _run(['relay', 'owner', 'remove', o]),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('relay-owner-field'),
+                          controller: _ownerCtrl,
+                          enabled: !_busy,
+                          decoration: const InputDecoration(
+                            labelText: 'Make a device an owner',
+                            hintText: 'Device ID shown on that device',
+                          ),
+                          onSubmitted: (_) => _addOwner(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        key: const ValueKey('relay-owner-add'),
+                        onPressed: _busy ? null : _addOwner,
+                        child: const Text('Add owner'),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -393,11 +470,14 @@ class _RelayScreenState extends State<RelayScreen> {
     final short = '${fleet.substring(0, 12)}…';
     final text = name != null
         ? 'Waiting devices are approved on $name. Open Covey there, go to '
-              'Networks → Relays, and approve this device.'
-        : 'The owner device ($short) is not paired with this device. Pair with '
-              'it, then approve this device from Networks → Relays in Covey '
-              'there. If that device is gone, its approvals cannot be signed '
-              'any more.';
+              'Networks → Relays, and approve this device. To approve devices '
+              'yourself, an owner can add this device as an owner using the '
+              'device ID below.'
+        : 'An owner ($short) approves devices on these relays. Pair with an '
+              'owner and approve this device from Networks → Relays there, or '
+              'ask an owner to add this device as an owner with the device ID '
+              'below. If every owner is gone, the relay server needs a new '
+              'first owner.';
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Text(
@@ -405,6 +485,16 @@ class _RelayScreenState extends State<RelayScreen> {
         key: const ValueKey('relay-owner-note'),
         style: theme.textTheme.bodySmall,
       ),
+    );
+  }
+
+  void _addOwner() {
+    final id = _ownerCtrl.text.trim().toLowerCase();
+    if (id.isEmpty) return;
+    unawaited(
+      _run(['relay', 'owner', 'add', id]).then((_) {
+        if (mounted && _error == null) _ownerCtrl.clear();
+      }),
     );
   }
 

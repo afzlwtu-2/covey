@@ -25,6 +25,7 @@ type Client struct {
 	HTTP             *http.Client
 	StreamHTTP       *http.Client
 	Endpoint, PeerID string
+	SelfID           string
 	Store            *storage.Store
 }
 
@@ -45,6 +46,7 @@ func New(id *auth.Identity, s *storage.Store, p streamDialer, c transport.Candid
 		StreamHTTP: &http.Client{Transport: h, CheckRedirect: noRedirect},
 		Endpoint:   c.Endpoint,
 		PeerID:     c.DeviceID,
+		SelfID:     id.ID,
 		Store:      s,
 	}
 }
@@ -216,6 +218,9 @@ func (c *Client) RequestPair(ctx context.Context, inv protocol.Invitation, name 
 	var status protocol.PairStatus
 	if inv.Version != 1 || inv.ID != c.PeerID || time.Now().After(inv.Expires) {
 		return status, errors.New("invitation expired or invalid")
+	}
+	if err := c.Store.CheckOwnerPair(ctx, c.SelfID, inv.ID); err != nil {
+		return status, err
 	}
 	res, err := c.request(ctx, "POST", "/v1/pair", nil, protocol.PairRequest{Token: inv.Token, Name: name})
 	if err != nil {

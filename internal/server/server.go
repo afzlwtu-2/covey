@@ -304,6 +304,10 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := peerID(r)
+	if err := s.Store.CheckOwnerPair(r.Context(), s.Identity.ID, id); err != nil {
+		fail(w, 403, "owners_do_not_pair")
+		return
+	}
 	if err := s.Store.RequestPair(req.Token, id, req.Name); err != nil {
 		fail(w, 403, "pairing_denied")
 		return

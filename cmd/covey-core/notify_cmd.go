@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"covey/internal/agents"
 	"covey/internal/server"
 	"covey/internal/storage"
 )
@@ -38,12 +39,25 @@ type notifySettings struct {
 	Receive *bool `json:"receive,omitempty"`
 }
 
-// Android shows alerts by default; computers usually send them, so they opt in.
-func (n notifySettings) receives() bool {
+// A device shows alerts from paired devices only when asked to (notify receive on) or, by
+// default, once it has set up agents in its own Agents tab. Being paired is not enough.
+func (n notifySettings) receives(stateDir string) bool {
 	if n.Receive != nil {
 		return *n.Receive
 	}
-	return runtime.GOOS == "android"
+	return agents.SetUp(stateDir)
+}
+
+// receiveReason says why alerts are on or off, for notify status.
+func (n notifySettings) receiveReason(stateDir string) string {
+	switch {
+	case n.Receive != nil:
+		return "set by notify receive"
+	case agents.SetUp(stateDir):
+		return "agents are set up on this device"
+	default:
+		return "no agents are set up on this device"
+	}
 }
 
 func loadNotifySettings(ctx context.Context, s *storage.Store) notifySettings {
@@ -67,7 +81,7 @@ func notifyInbox(stateDir string) string { return filepath.Join(stateDir, "notif
 // the private inbox and posts it to its "Agent alerts" channel. Linux: a desktop notification.
 func deliverNotification(stateDir string, s *storage.Store) func(context.Context, server.Notification) error {
 	return func(ctx context.Context, n server.Notification) error {
-		if !loadNotifySettings(ctx, s).receives() {
+		if !loadNotifySettings(ctx, s).receives(stateDir) {
 			return errors.New("notifications off")
 		}
 		b, _ := json.Marshal(n)
@@ -271,7 +285,8 @@ func notifyCommand(s *storage.Store, stateDir string, a []string) error {
 		return output(map[string]bool{"receive": on})
 	}
 	if len(a) == 2 && a[1] == "status" {
-		out := map[string]any{"receive": loadNotifySettings(ctx, s).receives()}
+		ns := loadNotifySettings(ctx, s)
+		out := map[string]any{"receive": ns.receives(stateDir), "reason": ns.receiveReason(stateDir)}
 		if raw, err := os.ReadFile(filepath.Join(stateDir, "notify", "last-sent.json")); err == nil {
 			out["last_sent"] = json.RawMessage(raw)
 		}

@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -136,6 +137,8 @@ type serverMsg struct {
 	Via         string          `json:"via,omitempty"`
 	Epoch       int64           `json:"epoch,omitempty"`
 	Peers       json.RawMessage `json:"peers,omitempty"`
+	Owners      []string        `json:"owners,omitempty"`
+	Devices     json.RawMessage `json:"devices,omitempty"`
 }
 
 // ServerError is a relay refusal such as "unreachable" or "auth".
@@ -265,7 +268,7 @@ func (c *Client) openURL(ctx context.Context, ep Endpoint, u, role, to, stream s
 	}
 	ws.SetReadLimit(maxMessage)
 	h := c.Signer.hello(role, ep.Name, c.Fleet, to, stream)
-	if role == "dial" && to == c.Fleet && c.Grant != "" {
+	if role == "dial" && c.Grant != "" {
 		h.Grant, h.GrantSig = c.Grant, c.GrantSig
 	}
 	b, _ := json.Marshal(h)
@@ -603,10 +606,83 @@ type DevicePolicy struct {
 }
 
 type Policy struct {
-	V       int                     `json:"v"`
-	Fleet   string                  `json:"fleet"`
-	Epoch   int64                   `json:"epoch"`
+	V     int    `json:"v"`
+	Fleet string `json:"fleet"`
+	Epoch int64  `json:"epoch"`
+	// Owners may sign the next policy and see and dial everything. Older policies have
+	// none, which means only the fleet's first owner.
+	Owners  []string                `json:"owners,omitempty"`
 	Devices map[string]DevicePolicy `json:"devices"`
+}
+
+// PolicyState is the policy a relay holds, as an owner reads it before changing it.
+type PolicyState struct {
+	Epoch   int64
+	Owners  []string
+	Devices map[string]DevicePolicy
+}
+
+// Classes reads each non-owner device's class back from its rights.
+func (p PolicyState) Classes() map[string]string {
+	out := map[string]string{}
+	for id, d := range p.Devices {
+		if slices.Contains(p.Owners, id) {
+			continue
+		}
+		if slices.Contains(d.See, "*") {
+			out[id] = ClassTrusted
+		} else {
+			out[id] = ClassLimited
+		}
+	}
+	return out
+}
+
+// PolicyState reads the policy from every relay that answers and returns the newest.
+// Only owners may ask; an older relay without this message answers with an error.
+func (c *Client) PolicyState(ctx context.Context) (PolicyState, map[string]error) {
+	var best PolicyState
+	found := false
+	errs := map[string]error{}
+	for _, ep := range c.Relays {
+		st, err := c.policyState(ctx, ep)
+		if err != nil {
+			errs[ep.Name] = err
+			continue
+		}
+		if !found || st.Epoch > best.Epoch {
+			best, found = st, true
+		}
+	}
+	if !found {
+		return PolicyState{}, errs
+	}
+	return best, errs
+}
+
+func (c *Client) policyState(ctx context.Context, ep Endpoint) (PolicyState, error) {
+	ws, _, err := c.open(ctx, ep, "query", "", "")
+	if err != nil {
+		return PolicyState{}, err
+	}
+	defer ws.CloseNow()
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"t":"policy_get"}`)); err != nil {
+		return PolicyState{}, err
+	}
+	m, err := readMsg(ctx, ws)
+	if err != nil {
+		return PolicyState{}, err
+	}
+	if m.T != "policy_state" {
+		return PolicyState{}, &ServerError{Code: m.Code, Relay: ep.Name}
+	}
+	st := PolicyState{Epoch: m.Epoch, Owners: m.Owners, Devices: map[string]DevicePolicy{}}
+	if len(m.Devices) > 0 {
+		if err := json.Unmarshal(m.Devices, &st.Devices); err != nil {
+			return PolicyState{}, err
+		}
+	}
+	return st, nil
 }
 
 const (
@@ -614,21 +690,29 @@ const (
 	ClassLimited = "limited"
 )
 
-// BuildPolicy turns owner-approved peers into a relay policy. Trusted devices see and dial
-// every approved device; limited devices see and dial only the owner.
+// BuildPolicy is BuildPolicyFor with the fleet's first owner as the only owner.
 func BuildPolicy(owner string, peers map[string]string, epoch int64) ([]byte, error) {
-	p := Policy{V: 1, Fleet: owner, Epoch: epoch, Devices: map[string]DevicePolicy{
-		owner: {Listen: true, See: []string{"*"}, Dial: []string{"*"}},
-	}}
+	return BuildPolicyFor(owner, []string{owner}, peers, epoch)
+}
+
+// BuildPolicyFor turns approved peers into a relay policy for a fleet. Owners see and
+// dial everything. Trusted devices see and dial every approved device; limited devices
+// see and dial only the owners.
+func BuildPolicyFor(fleet string, owners []string, peers map[string]string, epoch int64) ([]byte, error) {
+	owners = slices.Compact(slices.Sorted(slices.Values(owners)))
+	if len(owners) == 0 {
+		owners = []string{fleet}
+	}
+	p := Policy{V: 1, Fleet: fleet, Epoch: epoch, Owners: owners, Devices: map[string]DevicePolicy{}}
 	for id, class := range peers {
-		if id == owner {
+		if slices.Contains(owners, id) {
 			continue
 		}
 		switch class {
 		case ClassTrusted:
 			p.Devices[id] = DevicePolicy{Listen: true, See: []string{"*"}, Dial: []string{"*"}}
 		case ClassLimited:
-			p.Devices[id] = DevicePolicy{Listen: true, See: []string{owner}, Dial: []string{owner}}
+			p.Devices[id] = DevicePolicy{Listen: true, See: slices.Clone(owners), Dial: slices.Clone(owners)}
 		default:
 			return nil, fmt.Errorf("unknown relay class %q", class)
 		}
@@ -646,6 +730,7 @@ type Listener struct {
 	mu      sync.Mutex
 	status  map[string]string
 	epochs  map[string]int64
+	owners  []string
 	closeMu sync.Once
 }
 
@@ -665,6 +750,13 @@ func (l *Listener) MarkPolicy(epoch int64) {
 	for k, v := range l.epochs {
 		l.epochs[k] = max(v, epoch)
 	}
+}
+
+// Owners are the owner devices the relays last announced.
+func (l *Listener) Owners() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.owners)
 }
 
 // PolicyEpochs reports the policy epoch each connected relay announced.
@@ -754,6 +846,7 @@ func (l *Listener) control(ep Endpoint) {
 		l.mu.Lock()
 		l.status[ep.Name] = "connected"
 		l.epochs[ep.Name] = ready.PolicyEpoch
+		l.owners = ready.Owners
 		l.mu.Unlock()
 		ctx, cancel := context.WithCancel(l.ctx)
 		go func() {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"covey/internal/auth"
@@ -37,26 +38,49 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 	// syncPolicy (owner only) pushes the signed policy when approvals, pairings or
 	// revocations change, or when a relay reconnects holding an older policy.
 	syncPolicy := func(cfg storage.RelaySettings) {
-		if ln == nil || cfg.Fleet != id.ID {
-			return
-		}
-		_, digest := desiredRelayPeers(cfg, s)
-		stale := false
-		for _, e := range ln.PolicyEpochs() {
-			stale = stale || e < cfg.Epoch
-		}
-		if digest == pushed && !stale {
+		if ln == nil {
 			return
 		}
 		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
+		// A device the relays name as an owner learns it here, so it can approve devices
+		// and add or remove owners without any extra step.
+		if !cfg.IsOwner(id.ID) {
+			if owners := ln.Owners(); slices.Contains(owners, id.ID) {
+				cfg.Owners = owners
+				if _, err := s.SaveRelaySettings(ctx, cfg); err == nil {
+					pushed = "\x00"
+				}
+			}
+			return
+		}
+		digest := relayPeerDigest(cfg, s)
+		stale, ahead := false, false
+		for _, e := range ln.PolicyEpochs() {
+			stale = stale || e < cfg.Epoch
+			ahead = ahead || e > cfg.Epoch
+		}
+		if ahead {
+			// Another owner pushed a newer policy: show it here, and keep what this
+			// device changed since.
+			if fresh, err := refreshRelayCache(pctx, s, id); err == nil {
+				cfg = fresh
+				digest = relayPeerDigest(cfg, s)
+				if len(cfg.Dirty) == 0 {
+					pushed = digest
+				}
+			}
+		}
+		if digest == pushed && !stale {
+			return
+		}
 		if res, err := pushRelayPolicy(pctx, s, id); err != nil {
 			pushErr = fmt.Sprintf("%v %v", err, res)
 			return
 		}
 		pushErr = ""
-		pushed = digest
 		if latest, err := s.RelaySettings(ctx); err == nil {
+			pushed = relayPeerDigest(latest, s)
 			ln.MarkPolicy(latest.Epoch)
 		}
 	}

@@ -63,6 +63,23 @@ Relay classes chosen on the owner:
 The owner itself is always `trusted`. Using the relay is an explicit per-device approval, as
 required by the project policy for relayed or internet routes.
 
+## Owners
+
+The fleet ID is the first owner's device ID and never changes; it is what each relay is started
+with (`--fleet`). The signed policy also lists **owners**: devices that may sign the next policy,
+and that always see and dial every device on the relay.
+
+- Any owner can make another device an owner or remove one (`covey-core relay owner add|remove
+  DEVICE_ID`, or Networks → Relays → Owners). The new policy is signed by an owner of the policy
+  now in force. A policy cannot remove its own signer, so a fleet is never left without an owner.
+- The device is named by its ID, shown on its own Relays screen. **Owners never pair with each
+  other**: adding a device that is paired with this one is refused, and two owners refuse to pair.
+  Owners co-administer the relay only; they cannot reach each other's files, terminals or desktops.
+- Before changing anything an owner reads the policy in force (`policy_get`), applies its edit
+  and signs the result, so one owner's approvals are never discarded by another's push.
+- A relay without a saved policy (epoch 0) starts from the owner's saved approvals.
+- If every owner is lost, restart the relay with `--fleet NEW_OWNER_ID`.
+
 ## Device identity on the relay
 
 A Covey device ID is `sha256(SubjectPublicKeyInfo)` of its Ed25519 certificate key. For Ed25519

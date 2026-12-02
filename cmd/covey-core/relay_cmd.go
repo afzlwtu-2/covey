@@ -33,6 +33,8 @@ relay setup --relay NAME=ws://HOST/.covey-relay/v1/ws[,wss://HOST/...] [--relay 
                                             ws:// avoids TLS-in-TLS, wss:// is the fallback)
 relay join --fleet OWNER_ID --relay NAME=URL[,FALLBACK] [--relay ...]   (other devices)
 relay approve PEER trusted|limited|off     (owner; pushes the policy)
+relay owners                               (the devices that may sign the relay policy)
+relay owner add DEVICE_ID | remove DEVICE_ID   (owner; owners never pair with each other)
 relay invite-class limited|trusted|off     (owner; class for devices paired by new invitations)
 relay push                                 (owner)
 relay enable | relay disable
@@ -86,37 +88,95 @@ func parseRelayFlags(args []string) (fleet string, relays []storage.RelayEndpoin
 	return fleet, relays, nil
 }
 
-// desiredRelayPeers is the owner's approved relay devices that are still paired, and a
-// digest of that set for change detection.
-func desiredRelayPeers(cfg storage.RelaySettings, s *storage.Store) (map[string]string, string) {
-	peers := map[string]string{}
-	ids := []string{}
-	for pid, class := range cfg.Peers {
-		if p, e := s.Peer(pid); e == nil && p.Status == "paired" {
-			peers[pid] = class
-			ids = append(ids, pid+"="+class)
+// relayPeerDigest summarises what an owner has approved, and which local approvals still
+// wait for a relay, so the agent knows when to push again.
+func relayPeerDigest(cfg storage.RelaySettings, s *storage.Store) string {
+	parts := []string{"owners=" + strings.Join(cfg.OwnerList(), ",")}
+	add := func(tag string, m map[string]string) {
+		ids := []string{}
+		for pid, class := range m {
+			status := "unknown"
+			if p, e := s.Peer(pid); e == nil {
+				status = p.Status
+			}
+			ids = append(ids, pid+"="+class+"/"+status)
 		}
+		sort.Strings(ids)
+		parts = append(parts, tag+"="+strings.Join(ids, ","))
 	}
-	sort.Strings(ids)
-	return peers, strings.Join(ids, ",")
+	add("peers", cfg.Peers)
+	add("dirty", cfg.Dirty)
+	return strings.Join(parts, ";")
 }
 
+// relayPlan is the next policy: the relay's current one, with this owner's edits applied.
+type relayPlan struct {
+	owners []string
+	peers  map[string]string
+	epoch  int64
+}
+
+// planRelayPolicy starts from the policy the relays hold, so one owner's edit never discards
+// another's, then applies this device's pending approvals and revocations. A relay too old
+// to answer leaves the saved approvals as the base. edit may change owners and peers.
+func planRelayPolicy(ctx context.Context, s *storage.Store, c *relay.Client, cfg storage.RelaySettings, edit func(owners *[]string, peers map[string]string) error) (relayPlan, error) {
+	plan := relayPlan{owners: cfg.OwnerList(), peers: map[string]string{}, epoch: cfg.Epoch}
+	for pid, class := range cfg.Peers {
+		plan.peers[pid] = class
+	}
+	// A relay that has no policy yet (epoch 0) has nothing to merge: the saved approvals
+	// are the base, which is also how an owner restores a relay that lost its state.
+	if st, errs := c.PolicyState(ctx); len(errs) < len(c.Relays) && st.Epoch > 0 {
+		if len(st.Owners) > 0 {
+			plan.owners = st.Owners
+		}
+		plan.peers = st.Classes()
+		plan.epoch = max(plan.epoch, st.Epoch)
+	}
+	for pid, class := range cfg.Dirty {
+		if class == "off" {
+			delete(plan.peers, pid)
+		} else {
+			plan.peers[pid] = class
+		}
+	}
+	// A device this one has revoked, or has not finished pairing, has no relay access yet.
+	for pid := range plan.peers {
+		if p, e := s.Peer(pid); e == nil && p.Status != "paired" {
+			delete(plan.peers, pid)
+		}
+	}
+	if edit != nil {
+		if err := edit(&plan.owners, plan.peers); err != nil {
+			return plan, err
+		}
+	}
+	plan.epoch = max(time.Now().UnixMilli(), plan.epoch+1)
+	return plan, nil
+}
+
+// pushRelayPolicy signs and pushes the next policy. Any owner may push it.
 func pushRelayPolicy(ctx context.Context, s *storage.Store, id *auth.Identity) (map[string]string, error) {
+	return pushRelayPolicyWith(ctx, s, id, nil)
+}
+
+func pushRelayPolicyWith(ctx context.Context, s *storage.Store, id *auth.Identity, edit func(owners *[]string, peers map[string]string) error) (map[string]string, error) {
 	cfg, err := s.RelaySettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Fleet != id.ID {
-		return nil, errors.New("only the relay owner device can push the policy")
+	if !cfg.IsOwner(id.ID) {
+		return nil, errors.New("only a relay owner device can push the policy")
 	}
-	// Only devices that are still paired keep relay access.
-	peers, _ := desiredRelayPeers(cfg, s)
-	epoch := max(time.Now().UnixMilli(), cfg.Epoch+1)
-	doc, err := relay.BuildPolicy(id.ID, peers, epoch)
+	c, _, err := relayClient(s, id)
 	if err != nil {
 		return nil, err
 	}
-	c, _, err := relayClient(s, id)
+	plan, err := planRelayPolicy(ctx, s, c, cfg, edit)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := relay.BuildPolicyFor(cfg.Fleet, plan.owners, plan.peers, plan.epoch)
 	if err != nil {
 		return nil, err
 	}
@@ -137,9 +197,51 @@ func pushRelayPolicy(ctx context.Context, s *storage.Store, id *auth.Identity) (
 	if cfg, err = s.RelaySettings(ctx); err != nil {
 		return results, err
 	}
-	cfg.Epoch = max(cfg.Epoch, epoch)
+	cfg.Epoch = max(cfg.Epoch, plan.epoch)
+	cfg.Owners = plan.owners
+	cfg.Peers = plan.peers
+	// Approvals for devices that have not finished pairing wait for them.
+	waiting := map[string]string{}
+	for pid, class := range cfg.Dirty {
+		if p, e := s.Peer(pid); e == nil && p.Status == "pending" && class != "off" {
+			waiting[pid] = class
+			cfg.Peers[pid] = class
+		}
+	}
+	cfg.Dirty = waiting
 	_, err = s.SaveRelaySettings(ctx, cfg)
 	return results, err
+}
+
+// refreshRelayCache copies the owners and approvals the relays hold into the saved
+// settings, so this device shows what other owners changed. It never pushes.
+func refreshRelayCache(ctx context.Context, s *storage.Store, id *auth.Identity) (storage.RelaySettings, error) {
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil || !cfg.IsOwner(id.ID) {
+		return cfg, err
+	}
+	c, _, err := relayClient(s, id)
+	if err != nil {
+		return cfg, err
+	}
+	st, errs := c.PolicyState(ctx)
+	if len(errs) == len(c.Relays) || st.Epoch == 0 {
+		return cfg, nil
+	}
+	if len(st.Owners) > 0 {
+		cfg.Owners = st.Owners
+	}
+	peers := st.Classes()
+	for pid, class := range cfg.Dirty {
+		if class == "off" {
+			delete(peers, pid)
+		} else {
+			peers[pid] = class
+		}
+	}
+	cfg.Peers = peers
+	cfg.Epoch = max(cfg.Epoch, st.Epoch)
+	return s.SaveRelaySettings(ctx, cfg)
 }
 
 // addRelayHost resolves what the user typed and adds (or replaces) that relay. The fleet is
@@ -179,7 +281,7 @@ func addRelayHost(ctx context.Context, s *storage.Store, id *auth.Identity, host
 	if cfg, err = s.SaveRelaySettings(ctx, cfg); err != nil {
 		return cfg, info, err
 	}
-	if cfg.Fleet == id.ID {
+	if cfg.IsOwner(id.ID) {
 		_, _ = pushRelayPolicy(ctx, s, id)
 	}
 	return cfg, info, nil
@@ -219,7 +321,7 @@ func joinRelays(ctx context.Context, s *storage.Store, inv *protocol.RelayInvite
 // which relay class the paired device will get.
 func addInvitationRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv *protocol.Invitation, class string) error {
 	cfg, err := s.RelaySettings(ctx)
-	if err != nil || !cfg.Enabled || cfg.Fleet != id.ID || len(cfg.Relays) == 0 {
+	if err != nil || !cfg.Enabled || !cfg.IsOwner(id.ID) || len(cfg.Relays) == 0 {
 		return err
 	}
 	if class == "" {
@@ -235,7 +337,7 @@ func addInvitationRelay(ctx context.Context, s *storage.Store, id *auth.Identity
 	// The pass outlives the invitation a little so the device can finish pairing.
 	expires := inv.Expires.Add(15 * time.Minute)
 	doc, sig := relay.SignGrant(signer, expires)
-	ri := &protocol.RelayInvite{Fleet: id.ID, Grant: doc, GrantSig: sig}
+	ri := &protocol.RelayInvite{Fleet: cfg.Fleet, Grant: doc, GrantSig: sig}
 	for _, r := range cfg.Relays {
 		ri.Relays = append(ri.Relays, protocol.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
 	}
@@ -252,7 +354,7 @@ func addInvitationRelay(ctx context.Context, s *storage.Store, id *auth.Identity
 
 // pairViaRelay sends the pairing request through the inviter's relays using the join pass.
 func pairViaRelay(ctx context.Context, s *storage.Store, id *auth.Identity, inv protocol.Invitation) (protocol.PairStatus, error) {
-	if inv.Relay == nil || inv.Relay.Fleet != inv.ID {
+	if inv.Relay == nil || inv.Relay.Fleet == "" {
 		return protocol.PairStatus{}, errors.New("this invitation has no relay")
 	}
 	signer, err := relay.NewSigner(id.Certificate)
@@ -291,7 +393,7 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		if err != nil {
 			return err
 		}
-		return output(map[string]any{"added": info.Name, "relay_version": info.Version, "settings": cfg, "owner": cfg.Fleet == id.ID})
+		return output(map[string]any{"added": info.Name, "relay_version": info.Version, "settings": cfg, "owner": cfg.IsOwner(id.ID)})
 	case "remove":
 		if len(a) != 3 {
 			return errors.New("relay remove NAME")
@@ -323,7 +425,7 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		if err != nil {
 			return err
 		}
-		return output(map[string]any{"device": id.ID, "owner": cfg.Fleet != "" && cfg.Fleet == id.ID, "settings": cfg})
+		return output(map[string]any{"device": id.ID, "owner": cfg.IsOwner(id.ID), "owners": cfg.OwnerList(), "settings": cfg})
 	case "bench":
 		return relayBench(s, id, a[2:])
 	case "invite-class":
@@ -344,7 +446,7 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		if err != nil {
 			return err
 		}
-		status := map[string]any{"device": id.ID, "settings": cfg, "owner": cfg.Fleet != "" && cfg.Fleet == id.ID}
+		status := map[string]any{"device": id.ID, "settings": cfg, "owner": cfg.IsOwner(id.ID), "owners": cfg.OwnerList()}
 		if raw, e := os.ReadFile(filepath.Join(stateDir, relayStatusFile)); e == nil {
 			status["agent"] = json.RawMessage(raw)
 		}
@@ -403,17 +505,27 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		if len(a) != 4 {
 			return errors.New("relay approve PEER trusted|limited|off")
 		}
+		if a[3] != "trusted" && a[3] != "limited" && a[3] != "off" {
+			return errors.New("relay approve PEER trusted|limited|off")
+		}
 		cfg, err := s.RelaySettings(ctx)
 		if err != nil {
 			return err
 		}
-		if cfg.Fleet != id.ID {
-			return errors.New("only the relay owner device approves relay access")
+		if !cfg.IsOwner(id.ID) {
+			return errors.New("only a relay owner device approves relay access")
 		}
 		peer, ok := matchAgentSSHPeer(s, a[2])
 		if !ok {
 			return errors.New("paired peer not found")
 		}
+		if cfg.IsOwner(peer.ID) {
+			return errors.New("that device is a relay owner; use relay owner remove first")
+		}
+		if cfg.Dirty == nil {
+			cfg.Dirty = map[string]string{}
+		}
+		cfg.Dirty[peer.ID] = a[3]
 		if a[3] == "off" {
 			delete(cfg.Peers, peer.ID)
 		} else {
@@ -427,6 +539,14 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 			return fmt.Errorf("saved, but policy push failed: %w (%v)", err, res)
 		}
 		return output(map[string]any{"peer": peer.ID, "name": peer.Name, "class": a[3], "policy": res})
+	case "owners":
+		cfg, err := refreshRelayCache(ctx, s, id)
+		if err != nil {
+			return err
+		}
+		return output(map[string]any{"device": id.ID, "owner": cfg.IsOwner(id.ID), "owners": cfg.OwnerList(), "fleet": cfg.Fleet})
+	case "owner":
+		return relayOwnerCommand(ctx, s, id, a[2:])
 	case "push":
 		res, err := pushRelayPolicy(ctx, s, id)
 		if err != nil {
@@ -516,4 +636,65 @@ func relayProvider(s *storage.Store, id *auth.Identity) (transport.Provider, boo
 		return nil, false
 	}
 	return &relay.Provider{Client: c}, true
+}
+
+// relayOwnerCommand makes another device a relay owner, or removes one. Any owner may do
+// either. A device cannot be an owner while it is paired with this one: two owners never
+// pair with each other, so an owner sees every device on the relay but not each other's
+// files, terminals or desktops.
+func relayOwnerCommand(ctx context.Context, s *storage.Store, id *auth.Identity, a []string) error {
+	if len(a) != 2 || (a[0] != "add" && a[0] != "remove") {
+		return errors.New("relay owner add DEVICE_ID | remove DEVICE_ID")
+	}
+	target := strings.ToLower(strings.TrimSpace(a[1]))
+	if len(target) != 64 {
+		return errors.New("a relay owner is named by its full 64-character device ID")
+	}
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil {
+		return err
+	}
+	if !cfg.IsOwner(id.ID) {
+		return errors.New("only a relay owner can add or remove owners")
+	}
+	add := a[0] == "add"
+	if add {
+		if cfg.IsOwner(target) {
+			return errors.New("that device is already a relay owner")
+		}
+		if p, e := s.Peer(target); e == nil && (p.Status == "paired" || p.Status == "pending") {
+			return fmt.Errorf("%s is paired with this device; owners cannot pair with each other. Remove the pairing first", p.Name)
+		}
+	} else if !cfg.IsOwner(target) {
+		return errors.New("that device is not a relay owner")
+	}
+	res, err := pushRelayPolicyWith(ctx, s, id, func(owners *[]string, peers map[string]string) error {
+		if add {
+			if len(*owners) >= storage.MaxRelayOwners {
+				return errors.New("too many relay owners")
+			}
+			*owners = append(*owners, target)
+			delete(peers, target)
+			return nil
+		}
+		next := (*owners)[:0:0]
+		for _, o := range *owners {
+			if o != target {
+				next = append(next, o)
+			}
+		}
+		if len(next) == 0 {
+			return errors.New("the last relay owner cannot be removed")
+		}
+		*owners = next
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w (%v)", err, res)
+	}
+	cfg, err = s.RelaySettings(ctx)
+	if err != nil {
+		return err
+	}
+	return output(map[string]any{"owners": cfg.OwnerList(), "owner": cfg.IsOwner(id.ID), "policy": res})
 }

@@ -57,17 +57,21 @@ func relayBench(s *storage.Store, id *auth.Identity, args []string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Fleet != id.ID {
-		return errors.New("run relay bench on the relay owner device")
+	if !cfg.IsOwner(id.ID) {
+		return errors.New("run relay bench on a relay owner device")
 	}
 	echoID, err := relay.NewEphemeralSigner()
 	if err != nil {
 		return err
 	}
-	peers, _ := desiredRelayPeers(cfg, s)
-	peers[echoID.ID] = relay.ClassLimited
-	epoch := max(time.Now().UnixMilli(), cfg.Epoch+1)
-	doc, err := relay.BuildPolicy(id.ID, peers, epoch)
+	plan, err := planRelayPolicy(ctx, s, owner, cfg, func(_ *[]string, peers map[string]string) error {
+		peers[echoID.ID] = relay.ClassLimited
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	doc, err := relay.BuildPolicyFor(cfg.Fleet, plan.owners, plan.peers, plan.epoch)
 	if err != nil {
 		return err
 	}
@@ -86,7 +90,7 @@ func relayBench(s *storage.Store, id *auth.Identity, args []string) error {
 	// the relays as stale and remove the bench identity mid-run; the cleanup push below
 	// uses a newer epoch anyway.
 
-	echo := &relay.Client{Signer: echoID, Fleet: id.ID, Relays: owner.Relays, Parked: 2}
+	echo := &relay.Client{Signer: echoID, Fleet: cfg.Fleet, Relays: owner.Relays, Parked: 2}
 	l := echo.Listen(ctx)
 	defer l.Close()
 	go func() {
@@ -101,7 +105,7 @@ func relayBench(s *storage.Store, id *auth.Identity, args []string) error {
 
 	report := map[string]any{"samples": samples, "started_utc": time.Now().UTC().Format(time.RFC3339)}
 	for _, ep := range owner.Relays {
-		one := &relay.Client{Signer: owner.Signer, Fleet: id.ID, Relays: []relay.Endpoint{ep}}
+		one := &relay.Client{Signer: owner.Signer, Fleet: cfg.Fleet, Relays: []relay.Endpoint{ep}}
 		r := map[string]any{}
 		report[ep.Name] = r
 		var conn net.Conn

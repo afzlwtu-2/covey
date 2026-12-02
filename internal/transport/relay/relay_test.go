@@ -323,3 +323,95 @@ func TestRelayFallbackURL(t *testing.T) {
 		t.Fatalf("fallback not preferred after primary failure: %v", got)
 	}
 }
+
+// Any owner may name another owner, and a second owner may take the first one out. Each
+// reads the policy before changing it, so neither discards the other's approvals.
+func TestSeveralOwnersShareThePolicy(t *testing.T) {
+	a, b, device, stranger := signer(t), signer(t), signer(t), signer(t)
+	ep := startRelay(t, "dxb", a.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ac := &Client{Signer: a, Fleet: a.ID, Relays: []Endpoint{ep}}
+	bc := &Client{Signer: b, Fleet: a.ID, Relays: []Endpoint{ep}}
+	dc := &Client{Signer: device, Fleet: a.ID, Relays: []Endpoint{ep}}
+	sc := &Client{Signer: stranger, Fleet: a.ID, Relays: []Endpoint{ep}}
+
+	// Before it is named, b cannot read or sign anything.
+	if _, errs := bc.PolicyState(ctx); errs["dxb"] == nil {
+		t.Fatal("a device that is not an owner read the policy")
+	}
+	doc, _ := BuildPolicyFor(a.ID, []string{a.ID}, map[string]string{device.ID: ClassLimited}, 1)
+	if errs := ac.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	doc, _ = BuildPolicyFor(a.ID, []string{a.ID, b.ID}, map[string]string{device.ID: ClassLimited}, 2)
+	if errs := ac.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+
+	st, errs := bc.PolicyState(ctx)
+	if errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	if len(st.Owners) != 2 || st.Classes()[device.ID] != ClassLimited {
+		t.Fatalf("b reads %+v", st)
+	}
+	// b approves a stranger on top of what a approved, then a sees both.
+	next := st.Classes()
+	next[stranger.ID] = ClassLimited
+	doc, _ = BuildPolicyFor(a.ID, st.Owners, next, 3)
+	if errs := bc.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	if st, _ = ac.PolicyState(ctx); len(st.Classes()) != 2 {
+		t.Fatalf("a reads %+v", st)
+	}
+	// An approved device cannot sign, and a limited device sees both owners but not others.
+	if errs := dc.PushPolicy(ctx, doc); errs["dxb"] == nil {
+		t.Fatal("a limited device signed a policy")
+	}
+	if peers, _ := ac.List(ctx); len(peers) != 0 {
+		t.Fatalf("nobody listens yet, got %v", peers)
+	}
+
+	// b removes a. a is an ordinary stranger from then on and cannot sign again.
+	doc, _ = BuildPolicyFor(a.ID, []string{b.ID}, st.Classes(), 4)
+	if errs := bc.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	doc, _ = BuildPolicyFor(a.ID, []string{a.ID}, map[string]string{}, 5)
+	if errs := ac.PushPolicy(ctx, doc); errs["dxb"] == nil {
+		t.Fatal("a removed owner still signed a policy")
+	}
+	if _, errs := ac.PolicyState(ctx); errs["dxb"] == nil {
+		t.Fatal("a removed owner still read the policy")
+	}
+	// The relay never leaves a fleet without an owner: b cannot drop itself.
+	doc, _ = BuildPolicyFor(a.ID, []string{a.ID}, map[string]string{}, 6)
+	if errs := bc.PushPolicy(ctx, doc); errs["dxb"] == nil {
+		t.Fatal("a policy locked its own signer out")
+	}
+	_ = sc
+}
+
+// The saved policy keeps the owners through a relay restart.
+func TestOwnersSurviveRelayRestart(t *testing.T) {
+	a, b := signer(t), signer(t)
+	addr, state := freeAddr(t), t.TempDir()
+	stop := runRelay(t, "dxb", a.ID, addr, state)
+	ep := Endpoint{Name: "dxb", URL: "ws://" + addr + Path}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ac := &Client{Signer: a, Fleet: a.ID, Relays: []Endpoint{ep}}
+	doc, _ := BuildPolicyFor(a.ID, []string{a.ID, b.ID}, map[string]string{}, 1)
+	if errs := ac.PushPolicy(ctx, doc); errs["dxb"] != nil {
+		t.Fatal(errs["dxb"])
+	}
+	stop()
+	runRelay(t, "dxb", a.ID, addr, state)
+	bc := &Client{Signer: b, Fleet: a.ID, Relays: []Endpoint{ep}}
+	st, errs := bc.PolicyState(ctx)
+	if errs["dxb"] != nil || len(st.Owners) != 2 {
+		t.Fatalf("after restart: %+v %v", st, errs)
+	}
+}

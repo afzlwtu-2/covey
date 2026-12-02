@@ -107,6 +107,26 @@ func (m *Manager) saveSettingsLocked(s Settings) error {
 	return os.Rename(tmp, p)
 }
 
+// SetUp reports whether the user has turned agents on in this device's Agents tab and
+// picked at least one. Pairing alone never counts: a device that has not set up agents has
+// nothing to be told about, so it receives no agent alerts.
+func SetUp(stateDir string) bool {
+	var s Settings
+	raw, err := os.ReadFile(filepath.Join(stateDir, "agents", "settings.json"))
+	if err != nil || json.Unmarshal(raw, &s) != nil {
+		return false
+	}
+	if s.Enabled == nil || !*s.Enabled {
+		return false
+	}
+	for _, on := range s.Providers {
+		if on {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) agentsEnabled(s Settings) bool {
 	if s.Enabled != nil {
 		return *s.Enabled

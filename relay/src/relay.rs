@@ -71,7 +71,8 @@ struct Pending {
 #[derive(Default)]
 struct Inner {
     policies: HashMap<String, Arc<Policy>>,
-    owner_keys: HashMap<String, [u8; 32]>,
+    /// Keys of owner devices that have connected, by fleet then device ID, for join passes.
+    owner_keys: HashMap<String, HashMap<String, [u8; 32]>>,
     devices: HashMap<(String, String), Device>,
     pending: HashMap<String, Pending>,
     nonces: HashMap<String, i64>,
@@ -145,13 +146,18 @@ impl Relay {
                         .ok()?;
                     let mut key = [0u8; 32];
                     hex::decode_to_slice(&s.key, &mut key).ok()?;
-                    Some((proto::verify_policy(&doc, &s.sig, &key, fleet).ok()?, key))
+                    let p = proto::verify_policy(&doc, &s.sig, &key, fleet).ok()?;
+                    Some((p, key))
                 });
             match parsed {
                 Some((p, key)) => {
                     tracing::info!(fleet = &fleet[..12], epoch = p.epoch, "loaded policy");
+                    inner
+                        .owner_keys
+                        .entry(fleet.clone())
+                        .or_default()
+                        .insert(proto::device_id(&key), key);
                     inner.policies.insert(fleet.clone(), Arc::new(p));
-                    inner.owner_keys.insert(fleet.clone(), key);
                 }
                 None => tracing::warn!(path = %path.display(), "ignoring invalid saved policy"),
             }
@@ -326,11 +332,17 @@ impl Relay {
         let epoch = p.epoch;
         {
             let mut inner = self.inner.lock().unwrap();
-            if inner
-                .policies
-                .get(fleet)
-                .is_some_and(|cur| cur.epoch >= epoch)
+            let current = inner.policies.get(fleet).cloned();
+            // Only an owner under the policy now in force may replace it. A policy that
+            // names no owners would drop the others, so it cannot replace one that does.
+            if !Policy::may_replace(current.as_deref(), fleet, &proto::device_id(key))
+                || current
+                    .as_ref()
+                    .is_some_and(|c| !c.owners.is_empty() && p.owners.is_empty())
             {
+                return Err("policy");
+            }
+            if current.as_ref().is_some_and(|cur| cur.epoch >= epoch) {
                 return Err("stale");
             }
             // Devices removed from the policy lose their connections at once.
@@ -347,7 +359,11 @@ impl Relay {
                 }
             }
             inner.policies.insert(fleet.into(), Arc::new(p));
-            inner.owner_keys.insert(fleet.into(), *key);
+            inner
+                .owner_keys
+                .entry(fleet.into())
+                .or_default()
+                .insert(proto::device_id(key), *key);
         }
         if let Some(path) = self.policy_path(fleet) {
             let saved = SavedPolicy {
@@ -364,12 +380,29 @@ impl Relay {
         Ok(epoch)
     }
 
+    fn note_owner_key(&self, fleet: &str, id: &str, key: [u8; 32]) {
+        let mut inner = self.inner.lock().unwrap();
+        inner
+            .owner_keys
+            .entry(fleet.into())
+            .or_default()
+            .insert(id.into(), key);
+    }
+
     fn grant_ok(&self, fleet: &str, h: &Hello, now: i64) -> bool {
         if h.grant.is_empty() {
             return false;
         }
-        let key = self.inner.lock().unwrap().owner_keys.get(fleet).copied();
-        key.is_some_and(|k| proto::verify_grant(&h.grant, &h.grant_sig, &k, fleet, now))
+        let keys: Vec<[u8; 32]> = self
+            .inner
+            .lock()
+            .unwrap()
+            .owner_keys
+            .get(fleet)
+            .map(|m| m.values().copied().collect())
+            .unwrap_or_default();
+        keys.iter()
+            .any(|k| proto::verify_grant(&h.grant, &h.grant_sig, k, fleet, now))
     }
 
     fn take_pending(&self, stream: &str, fleet: &str, id: &str) -> Option<Pending> {
@@ -489,7 +522,10 @@ pub async fn handle(relay: Arc<Relay>, tcp: TcpStream, peer: SocketAddr) {
     let mut guest = false;
     if !policy.member(&id) {
         // An invited, not yet approved device may dial only the owner with a valid pass.
-        if verified.role == Role::Dial && hello.to == fleet && relay.grant_ok(&fleet, &hello, now) {
+        if verified.role == Role::Dial
+            && policy.is_owner(&hello.to)
+            && relay.grant_ok(&fleet, &hello, now)
+        {
             guest = true;
             tracing::info!(%ip, device = &id[..12], "invited device dialing owner");
         } else {
@@ -497,6 +533,9 @@ pub async fn handle(relay: Arc<Relay>, tcp: TcpStream, peer: SocketAddr) {
             tracing::info!(%ip, device = &id[..12], "device not in policy");
             return reject(ws, "not_approved").await;
         }
+    }
+    if policy.is_owner(&id) {
+        relay.note_owner_key(&fleet, &id, verified.key);
     }
     tracing::debug!(%ip, device = &id[..12], role = ?verified.role, "authenticated");
     match verified.role {
@@ -525,7 +564,8 @@ async fn run_control(
     let epoch = relay.policy(&fleet).epoch;
     if send_json(
         &mut ws,
-        json!({"t": "ready", "relay": relay.name, "policy_epoch": epoch}),
+        json!({"t": "ready", "relay": relay.name, "policy_epoch": epoch,
+            "owners": owners_of(&relay.policy(&fleet))}),
     )
     .await
     {
@@ -560,6 +600,15 @@ async fn run_control(
     }
 }
 
+/// The owners a policy names, or just the fleet's first owner for older policies.
+fn owners_of(p: &Policy) -> Vec<String> {
+    if p.owners.is_empty() {
+        vec![p.fleet.clone()]
+    } else {
+        p.owners.clone()
+    }
+}
+
 fn control_message(
     relay: &Relay,
     fleet: &str,
@@ -581,7 +630,16 @@ fn control_message(
                 .collect();
             Some(json!({"t": "peers", "peers": peers}))
         }
-        Some("policy") if id == fleet => {
+        Some("policy_get") if relay.policy(fleet).is_owner(id) => {
+            // Owners read the policy in force before changing it, so one owner's edit
+            // never discards another's.
+            let p = relay.policy(fleet);
+            Some(
+                json!({"t": "policy_state", "epoch": p.epoch, "owners": owners_of(&p),
+                "devices": p.devices}),
+            )
+        }
+        Some("policy") if relay.policy(fleet).is_owner(id) => {
             let doc = v.get("doc").and_then(|d| d.as_str()).unwrap_or_default();
             let sig = v.get("sig").and_then(|d| d.as_str()).unwrap_or_default();
             let Ok(doc) = base64::engine::general_purpose::STANDARD.decode(doc) else {

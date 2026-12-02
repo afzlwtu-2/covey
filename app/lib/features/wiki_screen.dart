@@ -865,7 +865,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Sharing and alerts',
-                        'A device shares its agents with paired devices only after covey-core agents share on (or t3 share on for T3 Code); both are off by default. When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and Android shows them by default while computers opt in with covey-core notify receive on. Identical in Root, Shizuku and Standard.',
+                        'A device shares its agents with paired devices only after covey-core agents share on (or t3 share on for T3 Code); both are off by default. When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Identical in Root, Shizuku and Standard.',
                       ),
                     ],
                   ),
