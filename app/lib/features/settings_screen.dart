@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import '../core/linux_shell.dart';
-import 'acl_screen.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
@@ -388,10 +387,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Widget section(
     String title,
-    String caption,
     IconData icon,
-    List<Widget> children,
-  ) {
+    List<Widget> children, {
+    String? caption,
+  }) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
@@ -418,11 +417,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    Text(
-                      caption,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
-                    ),
+                    if (caption != null)
+                      Text(
+                        caption,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
                   ],
                 ),
               ),
@@ -453,9 +453,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
 
   String _modeLabel(String mode) => switch (mode) {
-    'root' => 'Root mode (UID 0 verified)',
-    'shizuku' => 'Shizuku mode (shell)',
-    _ => 'Standard mode (no Root / Shizuku)',
+    'root' => 'Root mode',
+    'shizuku' => 'Shizuku mode',
+    _ => 'Standard mode',
   };
 
   @override
@@ -491,51 +491,6 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  margin: const EdgeInsets.only(bottom: 24),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(26),
-                    gradient: LinearGradient(
-                      colors: [
-                        cs.primaryContainer,
-                        cs.tertiaryContainer.withValues(alpha: .65),
-                      ],
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 36,
-                        color: cs.onPrimaryContainer,
-                      ),
-                      const SizedBox(width: 18),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Your device. Your rules.',
-                              style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(
-                                    color: cs.onPrimaryContainer,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              android
-                                  ? '${_modeLabel(execMode)} · Go core v$goVersion'
-                                  : 'Desktop mode · Go core v$goVersion',
-                              style: TextStyle(color: cs.onPrimaryContainer),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 if (loading || saving) const LinearProgressIndicator(),
                 if (error != null)
                   Padding(
@@ -563,23 +518,22 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ],
                     ),
                   ),
-                if (android) ...[
+                if (android)
                   ListTile(
                     key: const ValueKey('settings-permissions-wizard'),
                     leading: const Icon(Icons.verified_user_outlined),
-                    title: const Text('Permissions & setup wizard'),
+                    title: const Text('Permissions & setup'),
                     subtitle: Text(() {
                       final items =
                           (permissions['permissions'] as List? ?? const [])
                               .whereType<Map>()
                               .toList();
-                      if (items.isEmpty) {
-                        return 'Review storage, Wi-Fi, notifications, and privilege auto-grant';
-                      }
+                      final mode = _modeLabel(execMode);
+                      if (items.isEmpty) return mode;
                       final granted = items
                           .where((p) => p['granted'] == true)
                           .length;
-                      return '$granted/${items.length} granted · ${_modeLabel(execMode)}';
+                      return '$granted/${items.length} granted · $mode';
                     }()),
                     trailing: const Icon(Icons.chevron_right),
                     enabled: !saving,
@@ -594,367 +548,152 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
                   ),
-                ],
                 if (android) KeyboardVoiceSettings(core: widget.core),
                 if (!android && Platform.isLinux)
                   LinuxTraySettings(core: widget.core),
                 const DesktopHostSettings(),
-                ListTile(
-                  key: const ValueKey('whats-new'),
-                  leading: const Icon(Icons.new_releases_outlined),
-                  title: const Text('What’s new'),
-                  subtitle: const Text('Changes in each Covey release'),
-                  onTap: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ChangelogScreen()),
-                  ),
-                ),
-                ListTile(
-                  key: const ValueKey('check-app-update'),
-                  leading: const Icon(Icons.system_update_outlined),
-                  title: const Text('Check for updates'),
-                  subtitle: Text(
-                    appVersion == null
-                        ? 'GitHub Releases'
-                        : 'Covey $appVersion',
-                  ),
-                  enabled: !saving,
-                  onTap: () => action(() async {
-                    final message = await AppUpdates.check(
-                      context,
-                      manual: true,
-                      core: widget.core,
-                    );
-                    if (mounted) setState(() => notice = message);
-                  }),
-                ),
-                ListTile(
-                  key: const ValueKey('app-data-backup'),
-                  leading: const Icon(Icons.backup_outlined),
-                  title: const Text('Back up Covey data'),
-                  subtitle: const Text(
-                    'Encrypted file with identity, pairings, settings, vaults and network state',
-                  ),
-                  onTap: () => backUpAppData(context, widget.core),
-                ),
-                FutureBuilder<bool>(
-                  future: legacyAppPresent(),
-                  builder: (context, snap) => snap.data != true
-                      ? const SizedBox.shrink()
-                      : ListTile(
-                          key: const ValueKey('legacy-import'),
-                          leading: const Icon(Icons.move_down),
-                          title: const Text('Move data from DeviceBridge'),
-                          subtitle: const Text(
-                            'The old app is installed. Root: bring its identity, pairings and data into Covey',
-                          ),
-                          onTap: () => moveFromOldApp(context),
+                const SizedBox(height: 16),
+                section('Behavior', Icons.tune_rounded, [
+                  if (android) ...[
+                    toggle(
+                      'keep_awake',
+                      'Keep screen awake',
+                      'While Covey is open',
+                    ),
+                    const Divider(height: 1),
+                    toggle(
+                      'theme_icon',
+                      'App icon follows the theme',
+                      'Updates after you leave Covey; some launchers drop the shortcut',
+                    ),
+                    const Divider(height: 1),
+                    toggle(
+                      'stay_online_background',
+                      'Stay online in the background',
+                      'Agent, SSH and Tailscale keep running',
+                    ),
+                    if (values['stay_online_background'] != false)
+                      ListTile(
+                        key: const ValueKey('battery-unrestricted'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
                         ),
-                ),
-                ListTile(
-                  key: const ValueKey('app-data-restore'),
-                  leading: const Icon(Icons.settings_backup_restore),
-                  title: const Text('Restore Covey data'),
-                  subtitle: const Text(
-                    'After a reinstall or a new package: keeps every pairing',
-                  ),
-                  onTap: () => restoreAppData(context, widget.core),
-                ),
-                if (Platform.isAndroid)
+                        leading: Icon(
+                          values['battery_unrestricted'] == true
+                              ? Icons.battery_charging_full
+                              : Icons.battery_alert_outlined,
+                        ),
+                        title: const Text('Unrestricted battery use'),
+                        subtitle: Text(
+                          values['battery_unrestricted'] == true
+                              ? 'Allowed'
+                              : 'Recommended, so Android never pauses Covey',
+                        ),
+                        onTap: values['battery_unrestricted'] == true
+                            ? null
+                            : () => action(() async {
+                                await LocalCore.channel.invokeMethod<bool>(
+                                  'requestBatteryExemption',
+                                );
+                              }),
+                      ),
+                    const Divider(height: 1),
+                  ],
                   ListTile(
-                    key: const ValueKey('share-app-package'),
-                    leading: const Icon(Icons.share_outlined),
-                    title: const Text('Share this app'),
+                    key: const ValueKey('settings-relay-tile'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.cloud_sync_outlined),
+                    title: const Text('Relays'),
                     subtitle: const Text(
-                      'Serve the Covey APK over HTTP/FTP for 24 hours',
+                      'Optional · reach devices over mobile data',
                     ),
-                    onTap: () => shareAppPackage(context, widget.core),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => RelayScreen(core: widget.core),
+                      ),
+                    ),
                   ),
+                ]),
                 if (android) ...[
-                  section(
-                    'Root',
-                    'Verified live on launch; disabled automatically if root is removed',
-                    Icons.admin_panel_settings_outlined,
-                    [
-                      toggle(
-                        'root_enabled',
-                        'Root access',
-                        '${values['root_status'] ?? 'Not requested'}. Enable to request permission and verify access.',
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 6,
-                        ),
-                        leading: const Icon(Icons.account_tree_outlined),
-                        title: const Text('Root features'),
-                        subtitle: Text(
-                          rootOn
-                              ? 'Configure network helpers and background Termux sessions'
-                              : 'Inspect Root-specific options (requires Root access above)',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: saving
-                            ? null
-                            : () => _openSubmenu(
-                                title: 'Root features',
-                                subtitle:
-                                    'Used only when Root access is verified',
-                                banner: rootOn
-                                    ? 'Root access is active (UID 0).'
-                                    : 'Root access is currently off. Enable Root access above before using these.',
-                                parentActive: rootOn,
-                                items: const [
-                                  (
-                                    'root_feature_direct_link',
-                                    'Root direct-link control',
-                                    'Use root cmd wifi & wifip2p for 5 GHz / 6 GHz Hotspot and Wi-Fi Direct.',
-                                  ),
-                                  (
-                                    'root_feature_neighbors',
-                                    'Root neighbor & ARP lookup',
-                                    'Query AP/P2P peer IPs directly from ip neigh when unprivileged netlink is restricted.',
-                                  ),
-                                  (
-                                    'root_feature_shell_diag',
-                                    'Root link diagnostics',
-                                    'Include privileged interface diagnostics in verbose logs.',
-                                  ),
-                                  (
-                                    'root_feature_keep_terminal',
-                                    'Keep Termux running',
-                                    'Keep new sessions running after closing Covey, without a notification. Turn off to end background sessions.',
-                                  ),
-                                ],
-                              ),
-                      ),
-                      if (rootOn)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: saving
-                                  ? null
-                                  : () => save('root_enabled', true),
-                              icon: const Icon(Icons.fact_check_outlined),
-                              label: const Text('Recheck root permission'),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  section(
-                    'Shizuku',
-                    'Use an existing Shizuku service without root',
-                    Icons.shield_outlined,
-                    [
-                      toggle(
-                        'shizuku_enabled',
-                        'Shizuku access',
-                        '${values['shizuku_status'] ?? 'Service not running'}. Enable to request permission for Covey.',
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 6,
-                        ),
-                        leading: const Icon(Icons.tune),
-                        title: const Text('Shizuku features'),
-                        subtitle: Text(
-                          shizukuOn
-                              ? 'Configure ADB-shell network helpers. Termux uses the app lifecycle.'
-                              : 'Inspect Shizuku helpers (works alongside non-root fallback)',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: saving
-                            ? null
-                            : () => _openSubmenu(
-                                title: 'Shizuku features',
-                                subtitle:
-                                    'Runs via Shizuku service without root',
-                                banner: shizukuOn
-                                    ? 'Shizuku service is connected and permitted.'
-                                    : 'Shizuku is off or unpermitted. Enable Shizuku access above, or Standard non-root APIs will be used.',
-                                parentActive: shizukuOn,
-                                items: const [
-                                  (
-                                    'shizuku_feature_direct_link',
-                                    'Shizuku direct-link control',
-                                    'Start & stop Hotspot and Wi-Fi Direct using Shizuku shell commands.',
-                                  ),
-                                  (
-                                    'shizuku_feature_wifi_join',
-                                    'Shizuku automated Wi-Fi join',
-                                    'Join and forget peer Hotspot/Direct Wi-Fi networks automatically.',
-                                  ),
-                                ],
-                              ),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 6,
-                        ),
-                        leading: const Icon(Icons.open_in_new),
-                        title: const Text('Open Shizuku'),
-                        subtitle: const Text(
-                          'Service and permission management',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: saving
-                            ? null
-                            : () => action(
-                                () =>
-                                    widget.core.openConnectionSetup('shizuku'),
-                              ),
-                      ),
-                    ],
-                  ),
-                ],
-                section(
-                  'App behavior',
-                  'Applies across Covey',
-                  Icons.phone_android_outlined,
-                  [
-                    if (android) ...[
-                      toggle(
-                        'keep_awake',
-                        'Keep screen awake',
-                        'Only while Covey is in the foreground.',
-                      ),
-                      const Divider(height: 1),
-                      toggle(
-                        'theme_icon',
-                        'App icon follows the theme',
-                        'Matte, light, dark, green or red Covey icon. It changes when you leave Covey. Some launchers remove the home-screen shortcut then; add it again from the app list.',
-                      ),
-                      const Divider(height: 1),
-                      toggle(
-                        'stay_online_background',
-                        'Stay online in the background',
-                        'Keep the agent, SSH and app Tailscale running after Covey leaves the screen or Recents. Shows a silent notification.',
-                      ),
-                      if (values['stay_online_background'] != false)
-                        ListTile(
-                          key: const ValueKey('battery-unrestricted'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                          ),
-                          leading: Icon(
-                            values['battery_unrestricted'] == true
-                                ? Icons.battery_charging_full
-                                : Icons.battery_alert_outlined,
-                          ),
-                          title: const Text('Unrestricted battery use'),
-                          subtitle: Text(
-                            values['battery_unrestricted'] == true
-                                ? 'Allowed. Android will not pause Covey in the background.'
-                                : 'Recommended: some phones stop background apps despite the notification.',
-                          ),
-                          onTap: values['battery_unrestricted'] == true
-                              ? null
-                              : () => action(() async {
-                                  await LocalCore.channel.invokeMethod<bool>(
-                                    'requestBatteryExemption',
-                                  );
-                                }),
-                        ),
-                      const Divider(height: 1),
-                    ],
+                  section('Root', Icons.admin_panel_settings_outlined, [
                     toggle(
-                      'verbose_logging',
-                      'Verbose debug logging',
-                      'Emit detailed Go core and direct-link diagnostics in debug logs.',
+                      'root_enabled',
+                      'Root access',
+                      '${values['root_status'] ?? 'Off'} · checked at every launch',
                     ),
-                    const Divider(height: 1),
-                    toggle(
-                      'debug_mode',
-                      'Debug & flow tracker',
-                      'Keep runtime failures, screen transitions, and transport/direct-link flows in the persistent tracker.',
-                    ),
-                    if (android) ...[
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.monitor_heart_outlined),
-                        title: const Text('Battery & CPU diagnostics'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => showDialog<void>(
-                          context: context,
-                          builder: (_) =>
-                              _ResourceDiagnosticsDialog(core: widget.core),
-                        ),
-                      ),
-                    ],
                     const Divider(height: 1),
                     ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 6,
                       ),
-                      leading: const Icon(Icons.bug_report_outlined),
-                      title: const Text('Debug & flow log'),
+                      leading: const Icon(Icons.account_tree_outlined),
+                      title: const Text('Root features'),
                       subtitle: Text(
-                        '${DebugTrace.instance.entries.length} events · ${DebugTrace.instance.errorCount} errors recorded',
+                        rootOn
+                            ? 'Network helpers and background Termux'
+                            : 'Turn on Root access first',
                       ),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            settings: const RouteSettings(
-                              name: 'DebugLogScreen',
+                      onTap: saving
+                          ? null
+                          : () => _openSubmenu(
+                              title: 'Root features',
+                              subtitle:
+                                  'Used only while Root access is verified',
+                              banner: rootOn
+                                  ? 'Root access is active (UID 0).'
+                                  : 'Root access is off. Turn it on in Settings first.',
+                              parentActive: rootOn,
+                              items: const [
+                                (
+                                  'root_feature_direct_link',
+                                  'Root direct-link control',
+                                  '5 GHz / 6 GHz hotspot and Wi-Fi Direct via cmd wifi',
+                                ),
+                                (
+                                  'root_feature_neighbors',
+                                  'Root neighbor & ARP lookup',
+                                  'Find peer IPs with ip neigh when netlink is restricted',
+                                ),
+                                (
+                                  'root_feature_shell_diag',
+                                  'Root link diagnostics',
+                                  'Privileged interface details in verbose logs',
+                                ),
+                                (
+                                  'root_feature_keep_terminal',
+                                  'Keep Termux running',
+                                  'Sessions keep running after Covey closes, without a notification',
+                                ),
+                              ],
                             ),
-                            builder: (_) => const DebugLogScreen(),
+                    ),
+                    if (rootOn)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: saving
+                                ? null
+                                : () => save('root_enabled', true),
+                            icon: const Icon(Icons.fact_check_outlined),
+                            label: const Text('Recheck root permission'),
                           ),
-                        );
-                        if (mounted) {
-                          setState(() {});
-                        }
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      key: const ValueKey('settings-acl-tile'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
-                      ),
-                      leading: const Icon(Icons.security_outlined),
-                      title: const Text('ACL rules & device groups'),
-                      subtitle: const Text(
-                        'Control what trusted and non-trusted devices can access',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => AclScreen(core: widget.core),
                         ),
                       ),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      key: const ValueKey('settings-relay-tile'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
-                      ),
-                      leading: const Icon(Icons.cloud_sync_outlined),
-                      title: const Text('Relays'),
-                      subtitle: const Text(
-                        'Optional: reach your devices over mobile data. Off means local-only.',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => RelayScreen(core: widget.core),
-                        ),
-                      ),
+                  ]),
+                  section('Shizuku', Icons.shield_outlined, [
+                    toggle(
+                      'shizuku_enabled',
+                      'Shizuku access',
+                      '${values['shizuku_status'] ?? 'Service not running'}',
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -962,182 +701,354 @@ class _SettingsScreenState extends State<SettingsScreen>
                         horizontal: 20,
                         vertical: 6,
                       ),
-                      leading: const Icon(Icons.menu_book_outlined),
-                      title: const Text('Covey Wiki'),
-                      subtitle: const Text(
-                        'Permissions, battery & efficiency rankings, Termux targetSdk & binaries',
+                      leading: const Icon(Icons.tune),
+                      title: const Text('Shizuku features'),
+                      subtitle: Text(
+                        shizukuOn
+                            ? 'Hotspot, Wi-Fi Direct and Wi-Fi join helpers'
+                            : 'Turn on Shizuku access first',
                       ),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(
+                      onTap: saving
+                          ? null
+                          : () => _openSubmenu(
+                              title: 'Shizuku features',
+                              subtitle:
+                                  'Runs through the Shizuku service, no root',
+                              banner: shizukuOn
+                                  ? 'Shizuku is connected and permitted.'
+                                  : 'Shizuku is off: Covey uses standard Android APIs.',
+                              parentActive: shizukuOn,
+                              items: const [
+                                (
+                                  'shizuku_feature_direct_link',
+                                  'Shizuku direct-link control',
+                                  'Start and stop hotspot and Wi-Fi Direct',
+                                ),
+                                (
+                                  'shizuku_feature_wifi_join',
+                                  'Shizuku automated Wi-Fi join',
+                                  'Join and forget peer networks automatically',
+                                ),
+                              ],
+                            ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.open_in_new),
+                      title: const Text('Open Shizuku'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: saving
+                          ? null
+                          : () => action(
+                              () => widget.core.openConnectionSetup('shizuku'),
+                            ),
+                    ),
+                  ]),
+                ],
+                section('Data', Icons.inventory_2_outlined, [
+                  ListTile(
+                    key: const ValueKey('app-data-backup'),
+                    leading: const Icon(Icons.backup_outlined),
+                    title: const Text('Back up Covey data'),
+                    subtitle: const Text(
+                      'Identity, pairings, settings and vaults, encrypted',
+                    ),
+                    onTap: () => backUpAppData(context, widget.core),
+                  ),
+                  ListTile(
+                    key: const ValueKey('app-data-restore'),
+                    leading: const Icon(Icons.settings_backup_restore),
+                    title: const Text('Restore Covey data'),
+                    subtitle: const Text(
+                      'Keeps every pairing after a reinstall',
+                    ),
+                    onTap: () => restoreAppData(context, widget.core),
+                  ),
+                  FutureBuilder<bool>(
+                    future: legacyAppPresent(),
+                    builder: (context, snap) => snap.data != true
+                        ? const SizedBox.shrink()
+                        : ListTile(
+                            key: const ValueKey('legacy-import'),
+                            leading: const Icon(Icons.move_down),
+                            title: const Text('Move data from DeviceBridge'),
+                            subtitle: const Text(
+                              'Root: bring the old app\'s identity and pairings',
+                            ),
+                            onTap: () => moveFromOldApp(context),
+                          ),
+                  ),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      key: const ValueKey('share-app-package'),
+                      leading: const Icon(Icons.share_outlined),
+                      title: const Text('Share this app'),
+                      subtitle: const Text(
+                        'Serve the APK over HTTP/FTP for 24 hours',
+                      ),
+                      onTap: () => shareAppPackage(context, widget.core),
+                    ),
+                  if (android) ...[
+                    const Divider(height: 1),
+                    if (_backupBusy || _backupNotice != null)
+                      _termuxBackupStatus(),
+                    ListTile(
+                      key: const ValueKey('termux-backup-create'),
+                      leading: const Icon(Icons.terminal),
+                      title: const Text('Back up Termux Home'),
+                      subtitle: const Text(
+                        'Includes hidden and .env files; skips caches and builds',
+                      ),
+                      enabled: !saving && !_backupBusy,
+                      onTap: () => termuxBackup(restore: false),
+                    ),
+                    ListTile(
+                      key: const ValueKey('termux-backup-restore'),
+                      leading: const Icon(Icons.restore),
+                      title: const Text('Restore Termux backup'),
+                      enabled: !saving && !_backupBusy,
+                      onTap: () => termuxBackup(restore: true),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.content_copy),
+                      title: const Text('Copy package install command'),
+                      enabled: !saving && !_backupBusy,
+                      onTap: copyTermuxPackages,
+                    ),
+                  ],
+                ]),
+                section('Help', Icons.help_outline, [
+                  ListTile(
+                    key: const ValueKey('whats-new'),
+                    leading: const Icon(Icons.new_releases_outlined),
+                    title: const Text('What’s new'),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ChangelogScreen(),
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    key: const ValueKey('check-app-update'),
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: const Text('Check for updates'),
+                    subtitle: Text(
+                      appVersion == null
+                          ? 'GitHub Releases'
+                          : 'Covey $appVersion',
+                    ),
+                    enabled: !saving,
+                    onTap: () => action(() async {
+                      final message = await AppUpdates.check(
+                        context,
+                        manual: true,
+                        core: widget.core,
+                      );
+                      if (mounted) setState(() => notice = message);
+                    }),
+                  ),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.menu_book_outlined),
+                    title: const Text('Covey Wiki'),
+                    subtitle: const Text(
+                      'Permissions, battery, Termux and binaries',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => WikiScreen(core: widget.core),
+                      ),
+                    ),
+                  ),
+                ]),
+                section('Diagnostics', Icons.monitor_heart_outlined, [
+                  toggle(
+                    'debug_mode',
+                    'Debug & flow tracker',
+                    'Record errors, screens and connection flows',
+                  ),
+                  const Divider(height: 1),
+                  toggle(
+                    'verbose_logging',
+                    'Verbose debug logging',
+                    'More detail from the Go core and direct links',
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    leading: const Icon(Icons.bug_report_outlined),
+                    title: const Text('Debug & flow log'),
+                    subtitle: Text(
+                      '${DebugTrace.instance.entries.length} events · ${DebugTrace.instance.errorCount} errors recorded',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.push(
                         context,
                         MaterialPageRoute<void>(
-                          builder: (_) => WikiScreen(core: widget.core),
+                          settings: const RouteSettings(name: 'DebugLogScreen'),
+                          builder: (_) => const DebugLogScreen(),
                         ),
+                      );
+                      if (mounted) {
+                        setState(() {});
+                      }
+                    },
+                  ),
+                  if (android) ...[
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.battery_charging_full_outlined),
+                      title: const Text('Battery & CPU diagnostics'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (_) =>
+                            _ResourceDiagnosticsDialog(core: widget.core),
                       ),
                     ),
                   ],
-                ),
-                if (android)
-                  section(
-                    'Termux backup',
-                    'Back up hidden files and .env files. Generated caches, dependencies, '
-                        'and build outputs are excluded by default.',
-                    Icons.inventory_2_outlined,
-                    [
-                      if (_backupBusy || _backupNotice != null)
-                        _termuxBackupStatus(),
-                      ListTile(
-                        key: const ValueKey('termux-backup-create'),
-                        title: const Text('Back up Termux Home'),
-                        enabled: !saving && !_backupBusy,
-                        onTap: () => termuxBackup(restore: false),
-                      ),
-                      ListTile(
-                        key: const ValueKey('termux-backup-restore'),
-                        title: const Text('Restore Termux backup'),
-                        enabled: !saving && !_backupBusy,
-                        onTap: () => termuxBackup(restore: true),
-                      ),
-                      ListTile(
-                        title: const Text('Copy package install command'),
-                        enabled: !saving && !_backupBusy,
-                        onTap: copyTermuxPackages,
-                      ),
-                    ],
+                ]),
+                section('Go core libraries', Icons.memory_outlined, [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    leading: const Icon(Icons.verified_outlined),
+                    title: Text('Go core v$goVersion'),
+                    subtitle: Text(
+                      [
+                        if (goToolchain.isNotEmpty) goToolchain,
+                        if ('${goRuntime['arch'] ?? ''}'.isNotEmpty)
+                          '${goRuntime['arch']}',
+                        goHotCount > 0
+                            ? '$goHotCount hot-swapped'
+                            : 'All bundled libraries active',
+                      ].join(' · '),
+                    ),
                   ),
-                section(
-                  'Go core libraries',
-                  'Loaded Go version & hot-swap control',
-                  Icons.memory_outlined,
-                  [
+                  for (final lib in goLibs) ...[
+                    const Divider(height: 1),
                     ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
-                        vertical: 8,
+                        vertical: 6,
                       ),
-                      leading: const Icon(Icons.verified_outlined),
-                      title: Text('Go core v$goVersion'),
+                      title: Text(() {
+                        final ver = '${lib['version'] ?? 'unknown'}'.trim();
+                        final verLabel =
+                            ver.isEmpty ||
+                                ver.startsWith('v') ||
+                                !RegExp(r'^[0-9]').hasMatch(ver)
+                            ? ver
+                            : 'v$ver';
+                        return '${lib['role']} · $verLabel (${lib['source'] ?? 'bundled'})';
+                      }()),
                       subtitle: Text(
                         [
-                          if (goToolchain.isNotEmpty) goToolchain,
-                          if ('${goRuntime['arch'] ?? ''}'.isNotEmpty)
-                            '${goRuntime['arch']}',
-                          goHotCount > 0
-                              ? '$goHotCount hot-swapped'
-                              : 'All bundled libraries active',
+                          if ('${lib['xxh64'] ?? ''}'.isNotEmpty)
+                            'xxh64:${'${lib['xxh64']}'.substring(0, ('${lib['xxh64']}'.length > 12 ? 12 : '${lib['xxh64']}'.length))}',
+                          if ('${lib['size_bytes'] ?? ''}'.isNotEmpty &&
+                              (lib['size_bytes'] as num? ?? 0) > 0)
+                            '${((lib['size_bytes'] as num) / (1024 * 1024)).toStringAsFixed(1)} MiB',
+                          if ('${lib['last_error'] ?? ''}'.isNotEmpty)
+                            'Note: ${lib['last_error']}',
                         ].join(' · '),
                       ),
-                    ),
-                    for (final lib in goLibs) ...[
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 6,
-                        ),
-                        title: Text(() {
-                          final ver = '${lib['version'] ?? 'unknown'}'.trim();
-                          final verLabel =
-                              ver.isEmpty ||
-                                  ver.startsWith('v') ||
-                                  !RegExp(r'^[0-9]').hasMatch(ver)
-                              ? ver
-                              : 'v$ver';
-                          return '${lib['role']} · $verLabel (${lib['source'] ?? 'bundled'})';
-                        }()),
-                        subtitle: Text(
-                          [
-                            if ('${lib['xxh64'] ?? ''}'.isNotEmpty)
-                              'xxh64:${'${lib['xxh64']}'.substring(0, ('${lib['xxh64']}'.length > 12 ? 12 : '${lib['xxh64']}'.length))}',
-                            if ('${lib['size_bytes'] ?? ''}'.isNotEmpty &&
-                                (lib['size_bytes'] as num? ?? 0) > 0)
-                              '${((lib['size_bytes'] as num) / (1024 * 1024)).toStringAsFixed(1)} MiB',
-                            if ('${lib['last_error'] ?? ''}'.isNotEmpty)
-                              'Note: ${lib['last_error']}',
-                          ].join(' · '),
-                        ),
-                        trailing:
-                            android &&
-                                (lib['role'] == 'core' || lib['role'] == 'sync')
-                            ? TextButton(
-                                onPressed: saving
-                                    ? null
-                                    : () => action(() async {
-                                        final res = await widget.core
-                                            .pickGoBinaryFile('${lib['role']}');
-                                        await load();
-                                        if (res != null && mounted) {
-                                          setState(() {
-                                            notice = res['activated'] == true
-                                                ? 'Replaced ${lib['role']} library cleanly (previous binary removed).'
-                                                : res['unchanged'] == true
-                                                ? '${lib['role']} already matches the selected binary.'
-                                                : '${res['error'] ?? 'Could not activate picked binary'}';
-                                          });
-                                        }
-                                      }),
-                                child: const Text('Replace…'),
-                              )
-                            : null,
-                      ),
-                    ],
-                    if (android) ...[
-                      const Divider(height: 1),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.tonalIcon(
+                      trailing:
+                          android &&
+                              (lib['role'] == 'core' || lib['role'] == 'sync')
+                          ? TextButton(
                               onPressed: saving
                                   ? null
                                   : () => action(() async {
                                       final res = await widget.core
-                                          .syncGoBinariesFromAssets();
+                                          .pickGoBinaryFile('${lib['role']}');
                                       await load();
-                                      if (mounted) {
-                                        final sr =
-                                            res['sync_results'] as Map? ??
-                                            const {};
-                                        final errs = sr.values
-                                            .whereType<Map>()
-                                            .map((m) => m['error'])
-                                            .whereType<String>()
-                                            .where((s) => s.isNotEmpty)
-                                            .toList();
+                                      if (res != null && mounted) {
                                         setState(() {
-                                          notice = errs.isNotEmpty
-                                              ? errs.first
-                                              : 'Checked Flutter assets and refreshed Go libraries.';
+                                          notice = res['activated'] == true
+                                              ? 'Replaced ${lib['role']} library cleanly (previous binary removed).'
+                                              : res['unchanged'] == true
+                                              ? '${lib['role']} already matches the selected binary.'
+                                              : '${res['error'] ?? 'Could not activate picked binary'}';
                                         });
                                       }
                                     }),
-                              icon: const Icon(Icons.sync),
-                              label: const Text('Reload from Flutter assets'),
-                            ),
-                            if (goHotCount > 0)
-                              OutlinedButton.icon(
-                                onPressed: saving
-                                    ? null
-                                    : () => action(() async {
-                                        await widget.core.revertGoBinaries();
-                                        await load();
-                                        if (mounted) {
-                                          setState(() {
-                                            notice = 'Reverted to APK-bundled Go binaries.';
-                                          });
-                                        }
-                                      }),
-                                icon: const Icon(Icons.restore),
-                                label: const Text('Revert to bundled'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+                              child: const Text('Replace…'),
+                            )
+                          : null,
+                    ),
                   ],
-                ),
+                  if (android) ...[
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: saving
+                                ? null
+                                : () => action(() async {
+                                    final res = await widget.core
+                                        .syncGoBinariesFromAssets();
+                                    await load();
+                                    if (mounted) {
+                                      final sr =
+                                          res['sync_results'] as Map? ??
+                                          const {};
+                                      final errs = sr.values
+                                          .whereType<Map>()
+                                          .map((m) => m['error'])
+                                          .whereType<String>()
+                                          .where((s) => s.isNotEmpty)
+                                          .toList();
+                                      setState(() {
+                                        notice = errs.isNotEmpty ? errs.first : 'Checked Flutter assets and refreshed Go libraries.';
+                                      });
+                                    }
+                                  }),
+                            icon: const Icon(Icons.sync),
+                            label: const Text('Reload from Flutter assets'),
+                          ),
+                          if (goHotCount > 0)
+                            OutlinedButton.icon(
+                              onPressed: saving
+                                  ? null
+                                  : () => action(() async {
+                                      await widget.core.revertGoBinaries();
+                                      await load();
+                                      if (mounted) {
+                                        setState(() {
+                                          notice = 'Reverted to APK-bundled Go binaries.';
+                                        });
+                                      }
+                                    }),
+                              icon: const Icon(Icons.restore),
+                              label: const Text('Revert to bundled'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ]),
                 if (android)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),

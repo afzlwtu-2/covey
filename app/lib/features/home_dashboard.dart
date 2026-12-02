@@ -10,7 +10,6 @@ import 'tailnet_panel.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
 import 'vaults.dart';
-import 'wiki_screen.dart';
 
 class _HomeAlert {
   const _HomeAlert({
@@ -623,16 +622,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                   ),
                   icon: const Icon(Icons.shield_outlined, size: 18),
                   label: const Text('Vaults'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => WikiScreen(core: widget.core),
-                    ),
-                  ),
-                  icon: const Icon(Icons.menu_book_outlined, size: 18),
-                  label: const Text('Wiki'),
                 ),
               ],
             ),

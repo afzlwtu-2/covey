@@ -871,17 +871,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      expect(find.text('Your device. Your rules.'), findsOneWidget);
+      // No slogan hero: the mode is shown once, on the permissions row.
+      expect(find.text('Your device. Your rules.'), findsNothing);
       expect(find.text('Show hidden files by default'), findsNothing);
       expect(find.text('Recover on unmetered Wi-Fi'), findsNothing);
       expect(find.text('Laptop'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Root access'), 250);
-      await tester.scrollUntilVisible(find.text('Shizuku access'), 250);
-      expect(find.text('Shizuku access'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Keep screen awake'), 250);
       await tester.tap(find.text('Keep screen awake'));
       await tester.pumpAndSettle();
       expect(core.settings['keep_awake'], isFalse);
+      await tester.scrollUntilVisible(find.text('Root access'), 250);
+      await tester.scrollUntilVisible(find.text('Shizuku access'), 250);
+      expect(find.text('Shizuku access'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1031,11 +1032,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Scan or enter invitation'), findsOneWidget);
       expect(find.text('Show my invitation'), findsOneWidget);
-      expect(find.text('SSH Only Device'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('add-device-method')));
-      await tester.pumpAndSettle();
-      expect(find.text('Agent'), findsOneWidget);
-      expect(find.text('SSH Only Device'), findsOneWidget);
+      // One flat sheet: no nested "Add Device" step.
+      expect(find.byKey(const ValueKey('add-device-method')), findsNothing);
+      expect(find.text('Nearby Covey agent'), findsOneWidget);
+      expect(find.text('SSH-only device'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('add-device-ssh-agent')));
       await tester.pumpAndSettle();
       expect(find.text('Agent via SSH'), findsOneWidget);
@@ -1439,7 +1439,7 @@ void main() {
       expect(find.text('arch-laptop'), findsNothing);
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
-      expect(find.textContaining('No active devices yet.'), findsOneWidget);
+      expect(find.textContaining('No devices yet.'), findsOneWidget);
       expect(find.text('Revoked devices (1)'), findsOneWidget);
       await tester.tap(find.text('arch-laptop'));
       await tester.pumpAndSettle();
@@ -2268,7 +2268,6 @@ void mainAdditionalTests() {
       await tester.pumpWidget(MaterialApp(home: SettingsScreen(core: core)));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Go core v1.4.0'), findsWidgets);
       await tester.scrollUntilVisible(find.text('Root features'), 200);
       await tester.ensureVisible(find.text('Root features'));
       await tester.pumpAndSettle();
@@ -2292,6 +2291,7 @@ void mainAdditionalTests() {
         200,
       );
       expect(find.text('Reload from Flutter assets'), findsOneWidget);
+      expect(find.textContaining('Go core v1.4.0'), findsWidgets);
     },
   );
 
@@ -2364,9 +2364,17 @@ void mainAdditionalTests() {
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
-      // Redundant Wiki icon was removed from top AppBar; Wiki remains on Home & Settings.
+      // The Wiki lives in Settings → Help only (no top-bar icon, no Home button).
       expect(find.byTooltip('Wiki & architecture'), findsNothing);
-      await tester.tap(find.text('Wiki'));
+      expect(find.text('Wiki'), findsNothing);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Covey Wiki'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Covey Wiki'));
       await tester.pumpAndSettle();
 
       expect(find.text('Covey Wiki'), findsOneWidget);
@@ -2807,9 +2815,9 @@ void mainAdditionalTests() {
       );
       await tester.pumpAndSettle();
 
-      // Scroll down to App behavior -> Debug & flow tracker
+      // Scroll down to Diagnostics -> Debug & flow tracker
       await tester.scrollUntilVisible(
-        find.text('Covey Wiki'),
+        find.text('Debug & flow log'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -5513,9 +5521,7 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add Device'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('add-device-method')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('SSH Only Device'));
+      await tester.tap(find.text('SSH-only device'));
       await tester.pumpAndSettle();
       expect(find.text('Install Covey agent'), findsNothing);
       await tester.enterText(
@@ -6064,7 +6070,10 @@ class _RelayScreenCore extends _RelayOwnerCore {
               'fleet': 'a' * 64,
               'relays': [
                 if (added)
-                  {'name': 'dxb', 'url': 'ws://relay-dxb.example.com/.covey-relay/v1/ws'},
+                  {
+                    'name': 'dxb',
+                    'url': 'ws://relay-dxb.example.com/.covey-relay/v1/ws',
+                  },
               ],
               'peers': <String, String>{},
             },
@@ -6103,12 +6112,16 @@ void registerRelayScreenTests() {
     await tester.pumpAndSettle();
     expect(
       core.relayCalls.any(
-        (c) => c.length == 3 && c[1] == 'add' && c[2] == 'relay-dxb.example.com',
+        (c) =>
+            c.length == 3 && c[1] == 'add' && c[2] == 'relay-dxb.example.com',
       ),
       isTrue,
     );
     expect(find.text('dxb'), findsOneWidget);
-    expect(find.textContaining('relay-dxb.example.com · connected'), findsOneWidget);
+    expect(
+      find.textContaining('relay-dxb.example.com · connected'),
+      findsOneWidget,
+    );
     final peerId =
         (await core.run(['peers']) as List).whereType<Map>().firstWhere(
               (p) => p['status'] == 'paired',

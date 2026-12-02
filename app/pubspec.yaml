@@ -75,6 +75,13 @@ flutter:
     - family: UnexpectedKeyboard
       fonts:
         - asset: assets/fonts/special_font.ttf
+    # Circuit theme (SIL Open Font License; licenses next to the files).
+    - family: SpaceGrotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Variable.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -270,6 +270,10 @@ class _AgentsTabState extends State<AgentsTab> {
     await _openThread(result.host, result.threadId);
   }
 
+  /// A manageable host where no agent is switched on yet.
+  bool get _noneSwitchedOn =>
+      _setupApi != null && !_providers.any((pr) => pr.enabled);
+
   AgentSetupApi? get _setupApi {
     final host = _host;
     if (host == null) return null;
@@ -359,7 +363,8 @@ class _AgentsTabState extends State<AgentsTab> {
               ),
             ],
           ),
-          if (_connected)
+          // Nothing can start until an agent is switched on (Manage agents says so).
+          if (_connected && !_noneSwitchedOn)
             Positioned(
               right: 16,
               bottom: 16,
@@ -530,7 +535,7 @@ class _AgentsTabState extends State<AgentsTab> {
               '$ready ready',
               style: TextStyle(fontSize: 12, color: p.tertiary),
             ),
-            if (manageable)
+            if (manageable && shown.isNotEmpty)
               TextButton(
                 key: const ValueKey('agents-manage'),
                 onPressed: _manage,
@@ -554,8 +559,8 @@ class _AgentsTabState extends State<AgentsTab> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'No agents are on for ${_host?.name ?? 'this device'}. '
-                        'Turn agents on and pick which ones to install.',
+                        'No agents are on yet. Turn them on and pick which '
+                        'ones to install.',
                         style: TextStyle(
                           fontSize: 14,
                           color: p.muted,
@@ -605,25 +610,17 @@ class _AgentsTabState extends State<AgentsTab> {
       (t) => t.status != AgentThreadStatus.archived,
     );
     if (visible.isEmpty && threads.isEmpty) {
+      // The "No agents are on" card already explains what to do.
+      if (_noneSwitchedOn) return const [];
       return [
         AgentsMessage(
           key: const ValueKey('agents-no-threads'),
           icon: Icons.chat_bubble_outline,
           title: 'No threads yet',
           body: _providers.any((pr) => pr.ready && pr.enabled)
-              ? 'Start a thread to run an agent on ${host.name}.'
-              : _setupApi != null && !_providers.any((pr) => pr.enabled)
-              ? 'Switch on an agent in Manage agents to run it on ${host.name}.'
+              ? 'Start one with New thread.'
               : 'No agent is signed in on ${host.name}. Sign in to one there '
                     '(for example `codex login`), then pull to refresh.',
-          actions: [
-            FilledButton.icon(
-              key: const ValueKey('agents-empty-new'),
-              onPressed: _newThread,
-              icon: const Icon(Icons.add),
-              label: const Text('New thread'),
-            ),
-          ],
         ),
       ];
     }

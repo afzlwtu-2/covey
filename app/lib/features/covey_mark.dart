@@ -57,7 +57,7 @@ class CoveyPalette {
   /// The icon variant for an app theme.
   static String variantFor(String appearance) => switch (appearance) {
     'light' => 'light',
-    'dark' || 'amoled' => 'dark',
+    'dark' || 'amoled' || 'circuit' => 'dark',
     'amoled-green' => 'green',
     'amoled-red' => 'red',
     _ => 'matte',

@@ -670,12 +670,12 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             : 'Standby',
         level: running ? TrafficLightLevel.green : TrafficLightLevel.off,
         detail:
-            'Files, sharing and paired-device features. ${agent['active_conns'] ?? 0} active connections.',
+            '${agent['active_conns'] ?? 0} active connections',
         extra: _android
             ? toggle(
                 'service',
                 'Agent service',
-                'Receive Agent connections on this device. SSH backends have separate controls below.',
+                'Accept connections from paired devices',
                 _settings['agent_enabled'] != false,
                 (value) async {
                   await widget.core.appSettings(
@@ -698,7 +698,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
         key: const ValueKey('network-ssh-service'),
         icon: Icons.terminal,
         title: 'SSH',
-        detail: 'Incoming access to this device. Open SSH from a device’s details to connect out.',
+        detail: 'Incoming SSH to this device',
         extra: Column(
           children: [
             toggle(
@@ -746,7 +746,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                           (openSshAddress == null
                               ? 'Waiting for the selected LAN link'
                               : 'Listening on $openSshAddress:8022 · Key auth only')
-                    : 'Off · Key-based SSH on the selected LAN link',
+                    : 'Off · key-based, on the selected LAN link',
                 openssh,
                 (value) async {
                   if (value && !openSshReady) {

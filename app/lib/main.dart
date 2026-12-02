@@ -20,6 +20,7 @@ import 'features/pair_dialog.dart';
 import 'features/connections_hub.dart';
 import 'features/home_dashboard.dart';
 import 'features/appearance.dart';
+import 'features/circuit_theme.dart';
 import 'features/amoled_editor.dart';
 import 'features/matte_editor.dart';
 import 'features/settings_screen.dart';
@@ -77,6 +78,7 @@ class _CoveyAppState extends State<CoveyApp> {
   List<MatteArtItem> matteItems = defaultMatteItems();
   bool matteNight = false;
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
+  CircuitConfig circuitConfig = const CircuitConfig();
   bool _appearanceReady = false;
   final _homeKey = GlobalKey<_BridgeHomeState>();
 
@@ -109,6 +111,7 @@ class _CoveyAppState extends State<CoveyApp> {
         matteItems = decodeMatteItems(rawMatte);
       }
       matteNight = values['matte_night'] == true;
+      circuitConfig = CircuitConfig.decode(values['circuit_config'] as String?);
       amoledConfig = decodeAmoledConfig(
         values['amoled_config'] as String?,
         appearance: appearance,
@@ -126,6 +129,7 @@ class _CoveyAppState extends State<CoveyApp> {
   }
 
   ThemeData get dark {
+    if (isCircuitTheme(appearance)) return circuitTheme();
     if (isAmoledTheme(appearance)) {
       return amoledTheme(appearance, config: amoledConfig);
     }
@@ -163,6 +167,7 @@ class _CoveyAppState extends State<CoveyApp> {
         matteItems: matteItems,
         matteNight: matteNight,
         amoledConfig: amoledConfig,
+        circuitConfig: circuitConfig,
         child: TerminalWorkspaceScope(
           openRemote: (target) =>
               _homeKey.currentState?._openRemoteTerminal(target),
@@ -181,6 +186,10 @@ class _CoveyAppState extends State<CoveyApp> {
         matteItems: matteItems,
         matteNight: matteNight,
         amoledConfig: amoledConfig,
+        circuitConfig: circuitConfig,
+        onCircuitConfig: (cfg) {
+          if (mounted) setState(() => circuitConfig = cfg);
+        },
         onAppearance: (value) {
           if (mounted) {
             setState(() => appearance = value);
@@ -215,6 +224,8 @@ class BridgeHome extends StatefulWidget {
     required this.onAppearance,
     required this.onMatteItems,
     required this.onAmoledConfig,
+    this.circuitConfig = const CircuitConfig(),
+    this.onCircuitConfig,
   });
   final CoreBridge core;
   final String appearance;
@@ -224,6 +235,8 @@ class BridgeHome extends StatefulWidget {
   final ValueChanged<String> onAppearance;
   final void Function(List<MatteArtItem> items, bool night) onMatteItems;
   final ValueChanged<AmoledStyleConfig> onAmoledConfig;
+  final CircuitConfig circuitConfig;
+  final ValueChanged<CircuitConfig>? onCircuitConfig;
   @override
   State<BridgeHome> createState() => _BridgeHomeState();
 }
@@ -1007,6 +1020,23 @@ class _BridgeHomeState extends State<BridgeHome> {
                       }
                       return;
                     }
+                    if (value == circuitAppearance) {
+                      await showCircuitOptions(
+                        context,
+                        config: widget.circuitConfig,
+                        onChanged: (cfg) {
+                          widget.onCircuitConfig?.call(cfg);
+                          unawaited(() async {
+                            try {
+                              await widget.core.appSettings(
+                                update: {'circuit_config': cfg.encode()},
+                              );
+                            } catch (_) {}
+                          }());
+                        },
+                      );
+                      return;
+                    }
                     if (value == 'amoled') {
                       _openingThemeEditor = true;
                       try {
@@ -1043,6 +1073,10 @@ class _BridgeHomeState extends State<BridgeHome> {
                     PopupMenuItem(value: 'dark', child: Text('Dark')),
                     PopupMenuItem(value: 'amoled', child: Text('AMOLED')),
                     PopupMenuItem(value: 'matte', child: Text('Matte')),
+                    PopupMenuItem(
+                      value: circuitAppearance,
+                      child: Text('Circuit'),
+                    ),
                   ],
                 ),
                 IconButton(
@@ -1513,7 +1547,8 @@ class _BridgeHomeState extends State<BridgeHome> {
   );
 
   Future<void> _addDevice() async {
-    final choice = await _deviceChoices('Devices', const [
+    // One flat list: invitations first, then agents and SSH.
+    final choice = await _deviceChoices('Add a device', const [
       (
         'add-device-scan-invite',
         Icons.qr_code_scanner,
@@ -1521,7 +1556,24 @@ class _BridgeHomeState extends State<BridgeHome> {
         null,
       ),
       ('add-device-show-invite', Icons.qr_code, 'Show my invitation', null),
-      ('add-device-method', Icons.add, 'Add Device', null),
+      (
+        'add-device-agent',
+        Icons.devices,
+        'Nearby Covey agent',
+        'Pair with an agent already running',
+      ),
+      (
+        'add-device-ssh-agent',
+        Icons.dns_outlined,
+        'Install over SSH',
+        'Set up Covey on a computer or phone',
+      ),
+      (
+        'add-device-ssh-only',
+        Icons.terminal,
+        'SSH-only device',
+        'Save a login, no Covey needed',
+      ),
     ]);
     if (!mounted) return;
     switch (choice) {
@@ -1529,31 +1581,12 @@ class _BridgeHomeState extends State<BridgeHome> {
         await _pairWithInvitation();
       case 'add-device-show-invite':
         await _createInvitation();
-      case 'add-device-method':
-        final method = await _deviceChoices('Add Device', const [
-          (
-            'add-device-agent',
-            Icons.devices,
-            'Agent',
-            'Pair with a running Covey agent',
-          ),
-          (
-            'add-device-ssh-agent',
-            Icons.dns_outlined,
-            'Agent via SSH',
-            'Pair an Android app or install a Linux agent',
-          ),
-          ('add-device-ssh-only', Icons.terminal, 'SSH Only Device', null),
-        ]);
-        if (!mounted) return;
-        switch (method) {
-          case 'add-device-agent':
-            await _addRunningAgent();
-          case 'add-device-ssh-agent':
-            await _openSshBootstrap();
-          case 'add-device-ssh-only':
-            await _openSshHost();
-        }
+      case 'add-device-agent':
+        await _addRunningAgent();
+      case 'add-device-ssh-agent':
+        await _openSshBootstrap();
+      case 'add-device-ssh-only':
+        await _openSshHost();
     }
   }
 
@@ -1669,9 +1702,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           if (activePeers.isEmpty && nearby.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                'No active devices yet. Tap Add Device to pair via invitation or deploy an agent over SSH.',
-              ),
+              child: Text('No devices yet. Tap Add Device to pair one.'),
             ),
           if (nearby.isNotEmpty) ...[
             const SizedBox(height: 24),
@@ -1737,7 +1768,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Text(
-                'No SSH devices saved yet. Choose Add Device → SSH Only Device.',
+                'No SSH devices yet. Add one with Add Device → SSH-only device.',
               ),
             ),
         ],

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -355,5 +356,26 @@ func TestPeerAliasAndLastHandshakePreserveIdentityAndRoute(t *testing.T) {
 	}
 	if err := s.RenamePeer(id, "another name"); err != ErrDenied {
 		t.Fatalf("rename of revoked peer returned %v", err)
+	}
+}
+
+func TestThemeAcceptsCircuit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := s.Theme(""); err != nil || got != "matte" {
+		t.Fatalf("default theme = %q, %v", got, err)
+	}
+	if got, err := s.Theme("circuit"); err != nil || got != "circuit" {
+		t.Fatalf("circuit = %q, %v", got, err)
+	}
+	if _, err := s.Theme("neon"); err == nil {
+		t.Fatal("unknown theme accepted")
 	}
 }

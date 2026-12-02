@@ -439,12 +439,13 @@ class _EditorLayerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (night && !foreground) paintMatteNight(canvas, size);
+    final lit = night ? matteLitFlowers(items) : const <MatteArtItem>{};
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
       if (item.foreground != foreground) {
         continue;
       }
-      drawMatteItem(canvas, size, item, night: night);
+      drawMatteItem(canvas, size, item, night: night, lit: lit.contains(item));
       if (i == selectedIndex) {
         final center = Offset(size.width * item.x, size.height * item.y);
         final radius = (item.kind == 'bird' ? 48.0 : 32.0) * item.scale;

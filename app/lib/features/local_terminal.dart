@@ -12,6 +12,7 @@ import '../core/linux_shell.dart';
 import 'folder_name_dialog.dart';
 import 'terminal_voice.dart';
 import 'appearance.dart';
+import 'circuit_theme.dart';
 
 class _TerminalVisualPalette {
   const _TerminalVisualPalette({
@@ -117,6 +118,59 @@ class _TerminalVisualPalette {
         lockedLabelColor: olive,
         subLabelColor: const Color(0xff4b503a),
         spaceLabelColor: const Color(0xff4b503a),
+      );
+    }
+
+    if (isCircuitTheme(appearance)) {
+      final c = CircuitPalette.night;
+      return _TerminalVisualPalette(
+        terminalTheme: TerminalTheme(
+          cursor: c.accent,
+          selection: c.accent2.withValues(alpha: 0.32),
+          foreground: c.text,
+          background: c.void0,
+          black: const Color(0xff1b2439),
+          red: c.danger,
+          green: c.signal,
+          yellow: c.warn,
+          blue: c.info,
+          magenta: c.accent2,
+          cyan: c.accent,
+          white: const Color(0xffb7c4dc),
+          brightBlack: c.faint,
+          brightRed: const Color(0xffff8aa0),
+          brightGreen: const Color(0xffd0ff8f),
+          brightYellow: const Color(0xffffd77f),
+          brightBlue: const Color(0xff86d8ff),
+          brightMagenta: const Color(0xffb3a9ff),
+          brightCyan: const Color(0xff8bfbe9),
+          brightWhite: Colors.white,
+          searchHitBackground: c.warn,
+          searchHitBackgroundCurrent: c.accent,
+          searchHitForeground: c.onAccent,
+        ),
+        backgroundOpacity: 0.0,
+        terminalCardColor: c.void0.withValues(alpha: 0.86),
+        terminalCardBorder: Border.all(color: c.border),
+        terminalCardMargin: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+        terminalCardRadius: BorderRadius.circular(16),
+        deckColor: Colors.transparent,
+        keyColor: const Color(0xff0e1424),
+        actionKeyColor: const Color(0xff0a0f1c),
+        spaceBarColor: const Color(0xff111829),
+        activeKeyColor: Color.alphaBlend(
+          c.accent.withValues(alpha: 0.28),
+          c.void1,
+        ),
+        pressedKeyColor: const Color(0xff1b2439),
+        borderColor: c.border,
+        activeBorderColor: c.accent,
+        borderWidth: 1.0,
+        labelColor: c.text,
+        activeLabelColor: c.accent,
+        lockedLabelColor: c.accent2,
+        subLabelColor: c.muted,
+        spaceLabelColor: c.faint,
       );
     }
 
@@ -2819,7 +2873,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      // Has its own key and touch feedback settings.
+      CircuitHapticsOptOut(child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     if (_workspace.sessions.isEmpty) {
       return const SizedBox.shrink();
     }

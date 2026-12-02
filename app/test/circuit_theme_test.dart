@@ -1,0 +1,179 @@
+import 'package:devicebridge/features/circuit_theme.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  group('Circuit palette', () {
+    const p = CircuitPalette.night;
+    test('text and accents meet contrast targets on the void', () {
+      expect(contrastRatio(p.text, p.void0), greaterThanOrEqualTo(7));
+      expect(contrastRatio(p.text, p.void1), greaterThanOrEqualTo(7));
+      expect(contrastRatio(p.muted, p.void1), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(p.accent, p.void1), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(p.onAccent, p.accent), greaterThanOrEqualTo(7));
+      for (final c in [p.signal, p.warn, p.danger, p.info, p.accent2]) {
+        expect(
+          contrastRatio(c, p.void1),
+          greaterThanOrEqualTo(4.5),
+          reason: '$c',
+        );
+      }
+    });
+
+    test('theme carries the palette, fonts and dark scheme', () {
+      final t = circuitTheme();
+      expect(t.brightness, Brightness.dark);
+      expect(t.colorScheme.primary, p.accent);
+      expect(t.extension<CircuitPalette>(), p);
+      expect(t.textTheme.titleLarge!.fontFamily, 'SpaceGrotesk');
+      expect(t.textTheme.bodyMedium!.fontFamily, 'Inter');
+      expect(t.scaffoldBackgroundColor, Colors.transparent);
+    });
+
+    test('config round-trips and tolerates bad input', () {
+      const c = CircuitConfig(motion: false, haptics: true);
+      final back = CircuitConfig.decode(c.encode());
+      expect(back.motion, isFalse);
+      expect(back.haptics, isTrue);
+      expect(CircuitConfig.decode('not json').motion, isTrue);
+      expect(CircuitConfig.decode(null).haptics, isTrue);
+      expect(isCircuitTheme('circuit'), isTrue);
+      expect(isCircuitTheme('matte'), isFalse);
+    });
+  });
+
+  group('Circuit backdrop', () {
+    Future<CircuitBackdropState> pump(
+      WidgetTester tester, {
+      bool motion = true,
+      bool reduce = false,
+    }) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: CircuitBackdrop(motion: motion),
+        ),
+      );
+      return tester.state<CircuitBackdropState>(find.byType(CircuitBackdrop));
+    }
+
+    testWidgets('animates only with motion on, resumed, animations allowed', (
+      tester,
+    ) async {
+      var s = await pump(tester);
+      expect(s.animating, isTrue);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(s.phase.value, greaterThan(0));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      expect(s.animating, isFalse, reason: 'stops in the background');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(s.animating, isTrue);
+
+      s = await pump(tester, motion: false);
+      expect(s.animating, isFalse);
+      s = await pump(tester, reduce: true);
+      expect(s.animating, isFalse, reason: 'honours "remove animations"');
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Circuit tap haptics', () {
+    late List<String> haptics;
+    setUp(() {
+      haptics = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'HapticFeedback.vibrate') {
+              haptics.add(call.arguments as String);
+            }
+            return null;
+          });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+      CoveyHaptics.enabled = false;
+    });
+
+    Widget app({required bool enabled}) => MaterialApp(
+      theme: circuitTheme(),
+      home: CircuitTapHaptics(
+        enabled: enabled,
+        child: Scaffold(
+          body: ListView(
+            children: [
+              FilledButton(
+                key: const ValueKey('on'),
+                onPressed: () {},
+                child: const Text('Enabled'),
+              ),
+              const FilledButton(
+                key: ValueKey('off'),
+                onPressed: null,
+                child: Text('Disabled'),
+              ),
+              const Text('Plain text', key: ValueKey('plain')),
+              SwitchListTile(
+                key: const ValueKey('switch'),
+                value: false,
+                onChanged: (_) {},
+                title: const Text('Switch'),
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('ticks on enabled controls only', (tester) async {
+      await tester.pumpWidget(app(enabled: true));
+      await tester.tap(find.byKey(const ValueKey('on')));
+      expect(haptics, ['HapticFeedbackType.selectionClick']);
+      await tester.tap(find.byKey(const ValueKey('switch')));
+      expect(haptics, hasLength(2));
+
+      haptics.clear();
+      await tester.tap(find.byKey(const ValueKey('off')), warnIfMissed: false);
+      await tester.tap(find.byKey(const ValueKey('plain')));
+      expect(haptics, isEmpty);
+
+      await tester.drag(
+        find.byKey(const ValueKey('on')),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      expect(haptics, isEmpty, reason: 'a drag is not a tap');
+    });
+
+    testWidgets('screens can opt out', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CircuitTapHaptics(
+            enabled: true,
+            child: Scaffold(
+              body: CircuitHapticsOptOut(
+                child: Center(
+                  child: FilledButton(
+                    onPressed: () {},
+                    child: const Text('Key'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Key'));
+      expect(haptics, isEmpty);
+    });
+
+    testWidgets('silent when turned off', (tester) async {
+      await tester.pumpWidget(app(enabled: false));
+      await tester.tap(find.byKey(const ValueKey('on')));
+      expect(haptics, isEmpty);
+    });
+  });
+}

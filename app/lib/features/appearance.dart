@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'circuit_theme.dart';
+
 bool isAmoledTheme(String appearance) =>
     appearance == 'amoled' ||
     appearance == 'amoled-green' ||
@@ -289,11 +291,13 @@ class AppearanceSurface extends StatelessWidget {
     this.matteItems,
     this.amoledConfig,
     this.matteNight = false,
+    this.circuitConfig = const CircuitConfig(),
   });
   final String appearance;
   final Widget child;
   final List<MatteArtItem>? matteItems;
   final AmoledStyleConfig? amoledConfig;
+  final CircuitConfig circuitConfig;
 
   /// Matte at night: a dark jungle where the birds and flowers glow.
   final bool matteNight;
@@ -305,6 +309,7 @@ class AppearanceSurface extends StatelessWidget {
         AmoledStyleConfig.defaults(red: appearance == 'amoled-red');
     final isDarkUi =
         isAmoledTheme(appearance) ||
+        isCircuitTheme(appearance) ||
         appearance == 'dark' ||
         Theme.of(context).brightness == Brightness.dark;
     final overlayStyle = SystemUiOverlayStyle(
@@ -332,7 +337,12 @@ class AppearanceSurface extends StatelessWidget {
                 painter: _MattePaperArt(items: items, night: matteNight),
               ),
             ),
-          child,
+          if (isCircuitTheme(appearance))
+            CircuitBackdrop(motion: circuitConfig.motion),
+          if (isCircuitTheme(appearance))
+            CircuitTapHaptics(enabled: circuitConfig.haptics, child: child)
+          else
+            child,
           if (appearance == 'matte' && items.any((e) => e.foreground))
             Positioned.fill(
               child: IgnorePointer(
@@ -787,8 +797,17 @@ class _MattePaperArt extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (night) {
       paintMatteNight(canvas, size);
+      final lit = matteLitFlowers(items);
       for (final item in items) {
-        if (!item.foreground) drawMatteItem(canvas, size, item, night: true);
+        if (!item.foreground) {
+          drawMatteItem(
+            canvas,
+            size,
+            item,
+            night: true,
+            lit: lit.contains(item),
+          );
+        }
       }
       return;
     }
@@ -843,9 +862,16 @@ class _MatteForegroundArt extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final lit = night ? matteLitFlowers(items) : const <MatteArtItem>{};
     for (final item in items) {
       if (item.foreground) {
-        drawMatteItem(canvas, size, item, night: night);
+        drawMatteItem(
+          canvas,
+          size,
+          item,
+          night: night,
+          lit: lit.contains(item),
+        );
       }
     }
   }
@@ -919,7 +945,9 @@ void paintMatteNight(Canvas canvas, Size size) {
   final glow = Paint()
     ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 7);
   final core = Paint();
-  final count = (size.width * size.height / 26000).clamp(18, 70).round();
+  // A few drifting through the dark; most gather around the flowers that
+  // carry their own light (drawn with those flowers).
+  final count = (size.width * size.height / 90000).clamp(5, 18).round();
   for (var i = 0; i < count; i++) {
     final p = Offset(next() * size.width, next() * size.height);
     final bright = 0.45 + 0.55 * next();
@@ -930,6 +958,31 @@ void paintMatteNight(Canvas canvas, Size size) {
     canvas.drawCircle(p, r, core);
   }
 }
+
+/// The flowers that carry their own light at night; the rest stay dark
+/// silhouettes. About a third, chosen from each flower's position and color so
+/// the choice is stable between frames and restarts, and at least one when
+/// there are flowers.
+Set<MatteArtItem> matteLitFlowers(List<MatteArtItem> items) {
+  final flowers = [
+    for (final item in items)
+      if (item.kind != 'bird') item,
+  ];
+  final lit = <MatteArtItem>{
+    for (final f in flowers)
+      if (_matteSeed(f) % 100 < 34) f,
+  };
+  if (lit.isEmpty && flowers.isNotEmpty) {
+    lit.add(flowers.reduce((a, b) => _matteSeed(a) <= _matteSeed(b) ? a : b));
+  }
+  return lit;
+}
+
+int _matteSeed(MatteArtItem item) =>
+    (((item.x * 10000).round() * 73856093) ^
+        ((item.y * 10000).round() * 19349663) ^
+        (item.color * 83492791)) &
+    0x7fffffff;
 
 /// Glow color for a matte item at night: flowers glow in their petal color,
 /// birds in pale moonlight.
@@ -944,11 +997,13 @@ void drawMatteItem(
   Size size,
   MatteArtItem item, {
   bool night = false,
+  bool lit = false,
 }) {
   final center = Offset(size.width * item.x, size.height * item.y);
-  if (night) {
+  final bird = item.kind == 'bird';
+  // At night only lit flowers (and birds, in moonlight) glow.
+  if (night && (bird || lit)) {
     final glow = _matteGlow(item);
-    final bird = item.kind == 'bird';
     final radius = (bird ? 46.0 : 26.0) * item.scale;
     final focus = bird ? center : center + Offset(0, -6 * item.scale);
     canvas.drawCircle(
@@ -966,7 +1021,7 @@ void drawMatteItem(
         ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, radius * 0.45),
     );
   }
-  if (item.kind == 'bird') {
+  if (bird) {
     _drawCoolCrow(
       canvas,
       center,
@@ -975,7 +1030,41 @@ void drawMatteItem(
       tilt: item.tilt,
     );
   } else {
-    _drawFlower(canvas, center, Color(item.color), item.scale, tilt: item.tilt);
+    _drawFlower(
+      canvas,
+      center,
+      Color(item.color),
+      item.scale,
+      tilt: item.tilt,
+      silhouette: night && !lit,
+    );
+    if (night && lit) _drawFlowerFireflies(canvas, center, item);
+  }
+}
+
+/// Two or three fireflies hovering around a lit flower.
+void _drawFlowerFireflies(Canvas canvas, Offset center, MatteArtItem item) {
+  var value = _matteSeed(item) | 1;
+  double next() {
+    value = (value * 48271) % 2147483647;
+    return value / 2147483647;
+  }
+
+  final glow = Paint()
+    ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 6);
+  final core = Paint();
+  final count = 2 + (next() * 2).floor();
+  for (var i = 0; i < count; i++) {
+    final angle = next() * 2 * math.pi;
+    final distance = (24 + 30 * next()) * item.scale;
+    final p =
+        center + Offset(math.cos(angle), math.sin(angle) - 0.4) * distance;
+    final bright = 0.55 + 0.45 * next();
+    final r = (1.1 + 1.2 * next()) * item.scale.clamp(0.7, 1.4);
+    glow.color = const Color(0xffdff77a).withValues(alpha: 0.45 * bright);
+    core.color = const Color(0xfff6ffc8).withValues(alpha: 0.92 * bright);
+    canvas.drawCircle(p, r * 4, glow);
+    canvas.drawCircle(p, r, core);
   }
 }
 
@@ -992,9 +1081,16 @@ void _drawFlower(
   Color petalColor,
   double s, {
   double tilt = 0,
+  bool silhouette = false,
 }) {
+  // A flower in the dark: the shape is there, the color is not.
+  const night = Color(0xff09130c);
+  Color dim(Color c, double t) => silhouette ? Color.lerp(c, night, t)! : c;
+  final dayPetal = petalColor;
+  petalColor = dim(petalColor, 0.86);
+  final leafColor = dim(_MatteMeadowArt.leaf, 0.72);
   final outline = Paint()
-    ..color = _MatteMeadowArt.ink
+    ..color = silhouette ? const Color(0xff1f3527) : _MatteMeadowArt.ink
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.9 * s
     ..strokeJoin = StrokeJoin.round;
@@ -1039,7 +1135,7 @@ void _drawFlower(
         stemBottom.dx,
         stemBottom.dy - 4 * s,
       );
-    canvas.drawPath(leaf, Paint()..color = _MatteMeadowArt.leaf);
+    canvas.drawPath(leaf, Paint()..color = leafColor);
     canvas.drawPath(leaf, outline);
   }
 
@@ -1059,9 +1155,12 @@ void _drawFlower(
     canvas.restore();
   }
 
-  final centerColor = petalColor == _MatteMeadowArt.gold
-      ? const Color(0xffd47922)
-      : _MatteMeadowArt.gold;
+  final centerColor = dim(
+    dayPetal == _MatteMeadowArt.gold
+        ? const Color(0xffd47922)
+        : _MatteMeadowArt.gold,
+    0.78,
+  );
   canvas.drawCircle(center, 4.6 * s, Paint()..color = centerColor);
   canvas.drawCircle(center, 4.6 * s, outline);
 

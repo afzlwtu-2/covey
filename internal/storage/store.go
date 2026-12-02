@@ -216,7 +216,7 @@ PRAGMA user_version=1;`)
 func (s *Store) Theme(value string) (string, error) {
 	if value != "" {
 		switch value {
-		case "system", "light", "dark", "amoled", "amoled-green", "amoled-red", "matte":
+		case "system", "light", "dark", "amoled", "amoled-green", "amoled-red", "matte", "circuit":
 		default:
 			return "", errors.New("unsupported theme")
 		}

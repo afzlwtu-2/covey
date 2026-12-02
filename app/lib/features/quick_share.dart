@@ -301,8 +301,6 @@ class _QuickShareState extends State<QuickShare> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text('Quick Share', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
         if (_paired.isEmpty)
           const Text('Pair a device to share text or files.')
         else ...[

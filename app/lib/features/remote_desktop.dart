@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'circuit_theme.dart';
 
 import '../core/bridge.dart';
 
@@ -661,7 +662,11 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
   // --- UI ------------------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      // Has its own key and touch feedback settings.
+      CircuitHapticsOptOut(child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final texture = _texture;
     return Scaffold(
@@ -1222,10 +1227,10 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
           title: const Text('Share this phone\'s screen'),
           subtitle: Text(
             !on
-                ? 'Off. Turn on to let devices you allow see or control this phone.'
+                ? 'Let allowed devices view or control it'
                 : privileged
-                ? 'On. Root/Shizuku: sessions start without a prompt and control is fully available.'
-                : 'On. Each session asks for permission on this phone.',
+                ? 'On · no prompt (Root/Shizuku)'
+                : 'On · asks before each session',
           ),
           value: on,
           onChanged: (v) => _call(v),

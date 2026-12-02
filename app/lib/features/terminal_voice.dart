@@ -571,10 +571,7 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings> {
       key: const ValueKey('settings-use-system-keyboard'),
       secondary: const Icon(Icons.keyboard_outlined),
       title: const Text('Use device keyboard in Termux'),
-      subtitle: const Text(
-        'Type in Termux with your phone keyboard instead of the built-in one. '
-        'Voice typing: swipe up on Enter in the built-in keyboard.',
-      ),
+      subtitle: const Text('Instead of Covey\'s keyboard'),
       value: terminal['use_system_keyboard'] == true,
       onChanged: setSystemKeyboard,
     );

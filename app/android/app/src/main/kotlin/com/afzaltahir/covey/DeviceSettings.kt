@@ -89,6 +89,7 @@ class DeviceSettings(
         "matte_items" to (prefs.getString("matte_items", "") ?: ""),
         "matte_night" to prefs.getBoolean("matte_night", false),
         "amoled_config" to (prefs.getString("amoled_config", "") ?: ""),
+        "circuit_config" to (prefs.getString("circuit_config", "") ?: ""),
         "terminal_keyboard_config" to (
             prefs.getString("terminal_keyboard_config", null)
                 ?: prefs.getString("termux_keyboard_config", "")
@@ -190,6 +191,7 @@ class DeviceSettings(
             val ok = when (key) {
                 "matte_items" -> value is String && value.length <= 32768
                 "amoled_config",
+                "circuit_config",
                 "terminal_keyboard_config",
                 "termux_keyboard_config" -> value is String && value.length <= 8192
                 "tsnet_exit_node_id" -> value is String && value.length <= 1024
@@ -293,7 +295,7 @@ class DeviceSettings(
         val editor = prefs.edit()
         for ((key, value) in values) {
             when (key) {
-                "matte_items", "amoled_config", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id" ->
+                "matte_items", "amoled_config", "circuit_config", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id" ->
                     editor.putString(key, value as String)
                 "tsnet_socks5_port" ->
                     editor.putInt(key, (value as Number).toInt().coerceIn(1024, 65535))
