@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'network_card.dart';
-import 'traffic_light.dart';
 
 const List<(String, String)> aclResourceChoices = [
   ('*', 'Everything (*)'),
@@ -146,6 +145,10 @@ class _AclScreenState extends State<AclScreen> {
       setState(() => _applySnapshot(snap, peers));
     }
   });
+
+  /// Rules apply as soon as there is one; with none, devices keep their usual access.
+  Future<void> _saveRules(List<Map<String, dynamic>> rules) =>
+      _savePolicy({..._policy, 'rules': rules, 'enabled': rules.isNotEmpty});
 
   Future<void> _applyPresetTrusted() => _runOp(() async {
     final snap = await widget.core.run(['acl', 'preset', 'trusted']);
@@ -345,7 +348,7 @@ class _AclScreenState extends State<AclScreen> {
       if (descText.isNotEmpty) 'description': descText,
     };
     currentRules.add(newRule);
-    await _savePolicy({..._policy, 'rules': currentRules});
+    await _saveRules(currentRules);
   }
 
   String _evalSummary(Map<String, dynamic> ev) {
@@ -413,7 +416,6 @@ class _AclScreenState extends State<AclScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = _policy['enabled'] == true;
     final rules = (_policy['rules'] as List? ?? const [])
         .whereType<Map>()
         .toList();
@@ -445,39 +447,6 @@ class _AclScreenState extends State<AclScreen> {
                       ),
                     ],
                   ),
-                NetworkCard(
-                  icon: Icons.security_outlined,
-                  title: 'Rules for tagged devices',
-                  status: enabled ? 'Enforced' : 'Off',
-                  level: enabled
-                      ? TrafficLightLevel.green
-                      : TrafficLightLevel.off,
-                  detail: enabled
-                      ? 'Default-deny is active: a device with no setting of its own can use only what an Allow rule gives its tags. A device whose page has its own access list ignores these rules.'
-                      : 'Rules are off. Devices keep their usual access until you turn rules on. To set one device, open it from Devices; use tags and rules to set many at once.',
-                  extra: SwitchListTile.adaptive(
-                    key: const ValueKey('acl-enforce-switch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Apply rules to devices without their own setting',
-                    ),
-                    subtitle: const Text(
-                      'Default deny. An explicit Deny rule beats any Allow rule.',
-                    ),
-                    value: enabled,
-                    onChanged: _busy
-                        ? null
-                        : (v) => _savePolicy({..._policy, 'enabled': v}),
-                  ),
-                  actions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('acl-preset-trusted'),
-                      onPressed: _busy ? null : _applyPresetTrusted,
-                      icon: const Icon(Icons.verified_user_outlined),
-                      label: const Text('Apply Trusted / Guest preset'),
-                    ),
-                  ],
-                ),
                 ListTile(
                   key: const ValueKey('acl-tailnet-pair-tags'),
                   leading: const Icon(Icons.vpn_lock_outlined),
@@ -545,7 +514,7 @@ class _AclScreenState extends State<AclScreen> {
                 NetworkCard(
                   icon: Icons.rule_outlined,
                   title: 'ACL rules',
-                  detail: 'Each rule names who (a tag, one device or everyone) and what they may use on this device.',
+                  detail: 'Each rule names who (a tag, one device or everyone) and what they may use here. Once there is a rule, a device with no setting of its own can use only what a rule gives it; an explicit Deny beats any Allow. A device you set on its own page ignores rules.',
                   extra: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -553,7 +522,7 @@ class _AclScreenState extends State<AclScreen> {
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
                           child: Text(
-                            'No ACL rules yet. Add a rule or apply the Trusted / Guest preset.',
+                            'No rules yet, so devices keep their usual access.',
                           ),
                         ),
                       for (var i = 0; i < rules.length; i++)
@@ -583,13 +552,19 @@ class _AclScreenState extends State<AclScreen> {
                                             (r) => Map<String, dynamic>.from(r),
                                           ),
                                         )..removeAt(i);
-                                    _savePolicy({..._policy, 'rules': next});
+                                    _saveRules(next);
                                   },
                           ),
                         ),
                     ],
                   ),
                   actions: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('acl-preset-trusted'),
+                      onPressed: _busy ? null : _applyPresetTrusted,
+                      icon: const Icon(Icons.verified_user_outlined),
+                      label: const Text('Trusted tag rule'),
+                    ),
                     FilledButton.tonalIcon(
                       key: const ValueKey('acl-add-rule'),
                       onPressed: _busy ? null : _addRuleDialog,

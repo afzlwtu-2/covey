@@ -40,6 +40,50 @@ class LinuxShell {
     }
   }
 
+  static String _decorationsFile(LocalCore core) =>
+      '${core.stateDir}/window-decorations';
+
+  /// "on", "off", or null when left to the window manager (tiling ones get no title bar).
+  static String? windowDecorationsSetting(LocalCore core) {
+    try {
+      final text = File(_decorationsFile(core)).readAsStringSync().trim();
+      return text == 'on' || text == 'off' ? text : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether the window has a title bar right now.
+  static Future<bool> windowDecorated() async {
+    try {
+      return await _channel.invokeMethod<bool>('decorated') ?? true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  /// Shows or hides the title bar now and remembers it for the next start. [value] null goes
+  /// back to the automatic choice.
+  static Future<void> setWindowDecorations(LocalCore core, bool? value) async {
+    final file = File(_decorationsFile(core));
+    if (value == null) {
+      if (file.existsSync()) file.deleteSync();
+    } else {
+      file.writeAsStringSync(value ? 'on' : 'off');
+    }
+    if (value != null) {
+      try {
+        await _channel.invokeMethod<void>('setDecorated', value);
+      } on MissingPluginException {
+        // No native window (a test): nothing to change.
+      } on PlatformException {
+        // The saved choice still applies at the next start.
+      }
+    }
+  }
+
   static String get bundleDir => File(Platform.resolvedExecutable).parent.path;
 
   /// The version Flutter wrote into this bundle.

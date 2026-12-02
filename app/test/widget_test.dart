@@ -5769,7 +5769,7 @@ void registerNetworkRefactorTests() {
       await tester.tap(find.byKey(const ValueKey('devices-acl-button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Rules for tagged devices'), findsOneWidget);
+      expect(find.text('Tags & ACL rules'), findsWidgets);
       await tester.tap(find.byKey(const ValueKey('acl-preset-trusted')));
       await tester.pumpAndSettle();
 

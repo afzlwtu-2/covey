@@ -41,7 +41,8 @@ class _Pane {
   String device = 'local', root = 'internal', path = '';
   List<Map<String, dynamic>> roots = [], entries = [];
   String? error;
-  bool busy = false;
+  // True from the start so the first frame shows loading, not "Folder is empty".
+  bool busy = true;
 }
 
 class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
@@ -105,7 +106,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => notice = '$e');
+        setState(() {
+          notice = '$e';
+          for (final pane in panes) {
+            pane.busy = false;
+          }
+        });
       }
     }
   }
@@ -1777,7 +1783,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             _paneLocation(index, pane),
             _paneToolbar(index, pane, inTrash: inTrash, canSync: canSync),
             if (pane.selecting) _selectionBar(index, pane, entries),
-            if (pane.busy) const LinearProgressIndicator(),
+            // A fixed-height slot, so the list does not jump when loading starts or ends.
+            SizedBox(
+              height: 4,
+              child: pane.busy ? const LinearProgressIndicator() : null,
+            ),
             if (pane.error != null)
               Padding(
                 padding: const EdgeInsets.all(8),

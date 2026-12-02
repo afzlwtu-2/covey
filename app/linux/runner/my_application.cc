@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <cstdlib>
 #include <cstring>
 
 #include "desktop_texture.h"
@@ -56,6 +57,34 @@ static void restore_session_backend() {
   backend_preferred = FALSE;
 }
 
+// Whether the window has a title bar. Settings → Window writes "on" or "off"
+// to <data dir>/covey/window-decorations; with no file, tiling window managers
+// (which draw their own borders) get no title bar and everything else does.
+static gboolean window_decorated() {
+  g_autofree gchar* path = g_build_filename(g_get_user_data_dir(), "covey",
+                                            "window-decorations", nullptr);
+  g_autofree gchar* text = nullptr;
+  if (g_file_get_contents(path, &text, nullptr, nullptr) && text != nullptr) {
+    g_strstrip(text);
+    if (g_strcmp0(text, "off") == 0) return FALSE;
+    if (g_strcmp0(text, "on") == 0) return TRUE;
+  }
+  const gchar* names[] = {g_getenv("XDG_CURRENT_DESKTOP"),
+                          g_getenv("XDG_SESSION_DESKTOP"),
+                          g_getenv("DESKTOP_SESSION")};
+  const gchar* tiling[] = {"sway", "i3",     "hyprland", "niri",
+                           "river", "bspwm", "awesome",  "qtile",
+                           "herbstluftwm", "xmonad", "dwm", nullptr};
+  for (const gchar* name : names) {
+    if (name == nullptr) continue;
+    g_autofree gchar* lower = g_ascii_strdown(name, -1);
+    for (int i = 0; tiling[i] != nullptr; i++) {
+      if (strstr(lower, tiling[i]) != nullptr) return FALSE;
+    }
+  }
+  return TRUE;
+}
+
 // Pages come from the tray ("open-page" action) or --page=; Dart shows
 // them (see LinuxShell in lib/core/linux_shell.dart).
 static void open_page(MyApplication* self, const gchar* page) {
@@ -86,6 +115,17 @@ static void shell_call_cb(FlMethodChannel* channel, FlMethodCall* call,
   } else if (g_strcmp0(method, "present") == 0) {
     if (self->window != nullptr) gtk_window_present(self->window);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "setDecorated") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    if (self->window != nullptr && args != nullptr &&
+        fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+      gtk_window_set_decorated(self->window, fl_value_get_bool(args));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "decorated") == 0) {
+    g_autoptr(FlValue) value = fl_value_new_bool(
+        self->window == nullptr ? TRUE : gtk_window_get_decorated(self->window));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -143,6 +183,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "Covey");
+  gtk_window_set_decorated(window, window_decorated());
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

@@ -86,3 +86,84 @@ class _LinuxTraySettingsState extends State<LinuxTraySettings> {
     );
   }
 }
+
+/// Settings → Window (Linux): the title bar. Tiling window managers draw their own borders, so
+/// the bar can be turned off; by default it is off there and on elsewhere.
+class LinuxWindowSettings extends StatefulWidget {
+  const LinuxWindowSettings({super.key, required this.core});
+  final CoreBridge core;
+
+  @override
+  State<LinuxWindowSettings> createState() => _LinuxWindowSettingsState();
+}
+
+class _LinuxWindowSettingsState extends State<LinuxWindowSettings> {
+  bool decorated = true;
+  bool automatic = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final core = widget.core;
+    final saved = core is LocalCore
+        ? LinuxShell.windowDecorationsSetting(core)
+        : null;
+    final now = await LinuxShell.windowDecorated();
+    if (!mounted) return;
+    setState(() {
+      automatic = saved == null;
+      decorated = now;
+    });
+  }
+
+  Future<void> _set(bool? value) async {
+    final core = widget.core;
+    if (core is! LocalCore) return;
+    await LinuxShell.setWindowDecorations(core, value);
+    if (value != null) {
+      setState(() {
+        decorated = value;
+        automatic = false;
+      });
+    } else {
+      // Back to automatic: the choice applies at the next start.
+      setState(() => automatic = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SwitchListTile(
+          key: const ValueKey('settings-linux-titlebar'),
+          secondary: const Icon(Icons.web_asset_outlined),
+          title: const Text('Window title bar'),
+          subtitle: Text(
+            decorated
+                ? 'Shown. Turn off on a tiling window manager, which draws its own borders.'
+                : 'Hidden. Move and close the window with your window manager.',
+          ),
+          value: decorated,
+          onChanged: _set,
+        ),
+        if (!automatic)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 72),
+              child: TextButton(
+                key: const ValueKey('settings-linux-titlebar-auto'),
+                onPressed: () => _set(null),
+                child: const Text('Choose automatically at start'),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

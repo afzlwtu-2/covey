@@ -550,6 +550,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (android) KeyboardVoiceSettings(core: widget.core),
                 if (!android && Platform.isLinux)
                   LinuxTraySettings(core: widget.core),
+                if (!android && Platform.isLinux)
+                  LinuxWindowSettings(core: widget.core),
                 const DesktopHostSettings(),
                 const SizedBox(height: 16),
                 if (android)
