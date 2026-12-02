@@ -1,0 +1,325 @@
+// Contract between the Agents tab UI and the agent daemon client.
+//
+// The daemon is T3 Code (`t3 serve`) on each host. The UI never talks to T3 directly: it uses
+// [AgentsBackend], implemented by the T3 protocol client in `t3/`, so screens stay independent
+// of T3's wire format and can be tested with a fake. Covey's local gateway carries every request
+// (`/d/<device>/...`), locally or to a paired device over LAN, Tailscale, WireGuard or covey-relay.
+
+import 'dart:async';
+
+/// A device that may host agents: `local` (this device) or a paired device ID.
+class AgentHost {
+  const AgentHost({
+    required this.deviceId,
+    required this.name,
+    this.available = false,
+    this.detail,
+  });
+
+  final String deviceId;
+  final String name;
+
+  /// True when a T3 server answered on this host.
+  final bool available;
+
+  /// Why it is unavailable, or its route/version when available.
+  final String? detail;
+}
+
+/// Status of one agent CLI (provider) on a host, e.g. claude, codex, agy.
+class AgentProvider {
+  const AgentProvider({
+    required this.id,
+    required this.label,
+    required this.installed,
+    required this.ready,
+    this.version,
+    this.models = const [],
+    this.defaultModel,
+    this.efforts = const [],
+    this.usage = const [],
+    this.message,
+  });
+
+  /// Provider kind as T3 names it (for example `claudeAgent`, `codex`, `antigravity`).
+  final String id;
+  final String label;
+  final bool installed;
+
+  /// Installed and signed in, so a thread can start.
+  final bool ready;
+  final String? version;
+  final List<AgentModel> models;
+  final String? defaultModel;
+
+  /// Reasoning/effort levels offered for this provider (may be empty).
+  final List<String> efforts;
+  final List<AgentUsageWindow> usage;
+
+  /// Human-readable status (for example "Sign in required").
+  final String? message;
+}
+
+class AgentModel {
+  const AgentModel({
+    required this.id,
+    required this.label,
+    this.efforts = const [],
+  });
+  final String id;
+  final String label;
+  final List<String> efforts;
+}
+
+/// One usage-limit window, for example the 5-hour or weekly limit.
+class AgentUsageWindow {
+  const AgentUsageWindow({
+    required this.label,
+    this.usedPercent,
+    this.resetsAt,
+    this.source,
+  });
+
+  /// For example "5h" or "Weekly".
+  final String label;
+
+  /// 0–100, or null when unknown.
+  final double? usedPercent;
+  final DateTime? resetsAt;
+
+  /// Where the number came from (for the UI's "as of" note).
+  final String? source;
+}
+
+/// A workspace folder T3 knows as a project.
+class AgentProject {
+  const AgentProject({
+    required this.id,
+    required this.name,
+    required this.path,
+  });
+  final String id;
+  final String name;
+  final String path;
+}
+
+enum AgentThreadStatus { idle, running, waitingApproval, error, archived }
+
+class AgentThreadSummary {
+  const AgentThreadSummary({
+    required this.id,
+    required this.title,
+    required this.providerId,
+    required this.status,
+    this.projectName,
+    this.model,
+    this.updatedAt,
+    this.preview,
+  });
+
+  final String id;
+  final String title;
+  final String providerId;
+  final AgentThreadStatus status;
+  final String? projectName;
+  final String? model;
+  final DateTime? updatedAt;
+
+  /// Last message excerpt.
+  final String? preview;
+}
+
+/// One entry in a thread's timeline.
+sealed class AgentItem {
+  const AgentItem({required this.id, this.at});
+  final String id;
+  final DateTime? at;
+}
+
+class AgentUserMessage extends AgentItem {
+  const AgentUserMessage({required super.id, super.at, required this.text});
+  final String text;
+}
+
+class AgentAssistantMessage extends AgentItem {
+  const AgentAssistantMessage({
+    required super.id,
+    super.at,
+    required this.markdown,
+    this.streaming = false,
+  });
+  final String markdown;
+  final bool streaming;
+}
+
+class AgentReasoning extends AgentItem {
+  const AgentReasoning({
+    required super.id,
+    super.at,
+    required this.text,
+    this.streaming = false,
+  });
+  final String text;
+  final bool streaming;
+}
+
+enum AgentToolKind { shell, edit, read, search, web, mcp, other }
+
+enum AgentToolStatus { running, done, failed }
+
+class AgentToolCall extends AgentItem {
+  const AgentToolCall({
+    required super.id,
+    super.at,
+    required this.kind,
+    required this.title,
+    required this.status,
+    this.input,
+    this.output,
+    this.diff,
+  });
+  final AgentToolKind kind;
+  final String title;
+  final AgentToolStatus status;
+  final String? input;
+  final String? output;
+
+  /// Unified diff, when the tool changed files.
+  final String? diff;
+}
+
+class AgentApprovalOption {
+  const AgentApprovalOption({
+    required this.id,
+    required this.label,
+    this.allow = true,
+  });
+  final String id;
+  final String label;
+  final bool allow;
+}
+
+class AgentApprovalRequest extends AgentItem {
+  const AgentApprovalRequest({
+    required super.id,
+    super.at,
+    required this.requestId,
+    required this.summary,
+    this.detail,
+    this.options = const [],
+    this.resolved,
+  });
+  final String requestId;
+  final String summary;
+  final String? detail;
+  final List<AgentApprovalOption> options;
+
+  /// The chosen option ID once answered.
+  final String? resolved;
+}
+
+class AgentPlan extends AgentItem {
+  const AgentPlan({required super.id, super.at, required this.steps});
+  final List<({String text, bool done})> steps;
+}
+
+class AgentNotice extends AgentItem {
+  const AgentNotice({
+    required super.id,
+    super.at,
+    required this.text,
+    this.error = false,
+  });
+  final String text;
+  final bool error;
+}
+
+/// Full state of one thread; emitted again on every change.
+class AgentThreadState {
+  const AgentThreadState({
+    required this.summary,
+    required this.items,
+    this.cwd,
+    this.effort,
+    this.tokenUsage,
+  });
+  final AgentThreadSummary summary;
+  final List<AgentItem> items;
+  final String? cwd;
+  final String? effort;
+  final ({int input, int cachedInput, int output})? tokenUsage;
+
+  bool get hasPendingApproval =>
+      items.any((i) => i is AgentApprovalRequest && i.resolved == null);
+}
+
+class AgentStartRequest {
+  const AgentStartRequest({
+    required this.providerId,
+    required this.cwd,
+    required this.prompt,
+    this.model,
+    this.effort,
+    this.projectId,
+  });
+  final String providerId;
+  final String cwd;
+  final String prompt;
+  final String? model;
+  final String? effort;
+  final String? projectId;
+}
+
+/// Thrown when the host's T3 speaks a protocol version this Covey build does not support.
+class AgentProtocolMismatch implements Exception {
+  const AgentProtocolMismatch(this.serverVersion, this.supportedVersion);
+  final int serverVersion;
+  final int supportedVersion;
+  @override
+  String toString() =>
+      'Agent server protocol $serverVersion, this app supports $supportedVersion';
+}
+
+/// One connection to the agent daemon on one host.
+abstract class AgentsBackend {
+  /// Connects and checks the protocol version (throws [AgentProtocolMismatch]).
+  Future<void> connect();
+
+  Future<List<AgentProvider>> providers({bool refresh = false});
+  Future<List<AgentProject>> projects();
+
+  /// Child directories of [path] on the host (for the folder picker); [path] null = home.
+  Future<({String path, List<String> directories})> listDirectories(
+    String? path,
+  );
+
+  /// Live list of threads, newest first; re-emitted on every change.
+  Stream<List<AgentThreadSummary>> threads();
+
+  /// Live state of one thread; replays the full state first, then changes.
+  Stream<AgentThreadState> watchThread(String threadId);
+
+  /// Starts a new thread and its first turn; returns the thread ID.
+  Future<String> startThread(AgentStartRequest request);
+
+  /// Sends a follow-up prompt in an existing thread (resumes, never restarts).
+  Future<void> sendMessage(String threadId, String text);
+
+  Future<void> respondToApproval(
+    String threadId,
+    String requestId,
+    String optionId,
+  );
+  Future<void> interrupt(String threadId);
+
+  /// URL of the host's own T3 web app through the gateway (fallback view).
+  Uri webAppUrl();
+
+  Future<void> close();
+}
+
+/// Finds hosts and opens backends; implemented on top of Covey's gateway.
+abstract class AgentsDirectory {
+  Future<List<AgentHost>> hosts();
+  AgentsBackend open(AgentHost host);
+}

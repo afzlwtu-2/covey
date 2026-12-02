@@ -117,6 +117,8 @@ type Server struct {
 	// UpdatePackage is the installed APK that paired phones may update from.
 	UpdatePackage string
 	slots         chan struct{}
+	// T3 reports the shared T3 Code server for the Agents tab (nil: none).
+	T3 func(context.Context) (T3Endpoint, bool)
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -150,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/connections/commit", s.commitConnection)
 	mux.HandleFunc("POST /v1/ssh", s.agentSSH)
 	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
+	mux.HandleFunc(T3PathPrefix, s.t3Proxy)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -176,6 +179,13 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
+			w.Header().Set("Cache-Control", "no-store")
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, T3PathPrefix) {
+			// Agents tab traffic (HTTP and long-lived WebSockets) has its own limits in T3.
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)
 			return

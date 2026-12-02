@@ -1119,6 +1119,8 @@ func run() error {
 		return aclCommand(s, a)
 	case "relay":
 		return relayCommand(s, id, *state, a)
+	case "t3":
+		return t3Command(s, id, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":
 		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":

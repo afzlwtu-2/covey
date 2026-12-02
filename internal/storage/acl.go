@@ -42,6 +42,7 @@ var AllACLResources = []string{
 	"link",
 	"desktop:view",
 	"desktop:control",
+	"agents",
 }
 
 type ACLRule struct {

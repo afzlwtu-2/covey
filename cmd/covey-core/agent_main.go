@@ -457,6 +457,10 @@ func runAgent() error {
 			}
 			return caps
 		}
+		srv.T3 = func(ctx context.Context) (server.T3Endpoint, bool) {
+			ep, cfg, err := t3Local(ctx, *state, s)
+			return ep, err == nil && cfg.Share
+		}
 		srv.LinkActive = func(ctx context.Context) bool { return linkctl.ActiveDirectLink(ctx, *state)["active"] == true }
 		srv.PrepareLink = func(pctx context.Context, req protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error) {
 			return linkctl.Prepare(pctx, *state, req, startDynamic)
@@ -482,6 +486,11 @@ func runAgent() error {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	go runRelayListener(ctx, *state, s, id, newSrv)
+	go func() {
+		if err := runT3Gateway(ctx, *state, s, newT3PeerDialer(s, id, *state, activeIface, activeCIDR)); err != nil {
+			fmt.Fprintf(os.Stderr, "{\"t3_gateway_error\":%q}\n", err.Error())
+		}
+	}()
 	refreshRoutes()
 	lbPort := *loopbackPort
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {
