@@ -50,6 +50,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   List<Map<String, dynamic>> localRoots = [];
   List<dynamic> peers = [];
   bool transferring = false, showHidden = false;
+  // The panes fade in once the first listing is ready. Themes with transparent pages (Circuit)
+  // show the outgoing screen through a new one, so a list that fills in late flickers.
+  bool firstLoaded = false;
   String? notice;
   String? hoverFolderKey;
   int? hoverPaneIndex;
@@ -104,10 +107,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       for (final pane in panes) {
         await load(pane, roots: true);
       }
+      if (mounted) setState(() => firstLoaded = true);
     } catch (e) {
       if (mounted) {
         setState(() {
           notice = '$e';
+          firstLoaded = true;
           for (final pane in panes) {
             pane.busy = false;
           }
@@ -2222,12 +2227,17 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             ),
           ),
         Expanded(
-          child: Row(
-            children: [
-              Expanded(child: pane(0)),
-              const VerticalDivider(width: 1),
-              Expanded(child: pane(1)),
-            ],
+          child: AnimatedOpacity(
+            key: const ValueKey('file-panes-fade'),
+            opacity: firstLoaded ? 1 : 0,
+            duration: const Duration(milliseconds: 160),
+            child: Row(
+              children: [
+                Expanded(child: pane(0)),
+                const VerticalDivider(width: 1),
+                Expanded(child: pane(1)),
+              ],
+            ),
           ),
         ),
       ],

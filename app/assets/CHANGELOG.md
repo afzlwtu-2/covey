@@ -7,7 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - Linux: Settings → Window title bar. Turn the bar off on a tiling window manager. With no choice made, the bar is hidden on sway, i3, Hyprland, niri, river, bspwm, awesome, qtile, herbstluftwm, xmonad and dwm, and shown elsewhere.
 - Tags & ACL rules: the "Rules for tagged devices" card and its switch are gone. Rules apply as soon as one exists; with none, devices keep their usual access. The Trusted tag rule button sits with the rules.
-- Files: the file manager no longer flashes "Folder is empty" or shifts its list while it opens.
+- Files: the file manager no longer flickers when it opens (seen with the Circuit theme): its panes fade in once the first listing is ready, and the loading bar no longer shifts the list.
 
 ## 0.0.9
 
