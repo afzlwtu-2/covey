@@ -746,6 +746,21 @@ void main() {
     expect(find.textContaining('File delivered and verified'), findsOneWidget);
   });
 
+  testWidgets('A device paired from outside shows up on the open Devices tab', (
+    tester,
+  ) async {
+    final core = _LatePairingCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    expect(find.text('POCO late'), findsNothing);
+    core.paired = true;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('POCO late'), findsWidgets);
+  });
+
   testWidgets('The first app screen uses the saved theme', (tester) async {
     final core = _PendingThemeCore();
     await tester.pumpWidget(CoveyApp(core: core));
@@ -2069,6 +2084,20 @@ void main() {
   registerRelayOptionTests();
   registerRelayScreenTests();
   mainAdditionalTests();
+}
+
+class _LatePairingCore extends FakeCore {
+  bool paired = false;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.first == 'peers') {
+      return [
+        if (paired) {'id': 'poco', 'name': 'POCO late', 'status': 'paired'},
+      ];
+    }
+    return super.run(arguments, input: input);
+  }
 }
 
 class _AutomaticPairingCore extends FakeCore {

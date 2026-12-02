@@ -277,6 +277,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   String? listenerState;
   Timer? networkRefresh;
   Timer? invitationRefresh;
+  Timer? _peerListPoll;
   Timer? incomingPairingExpiry;
   bool checkingInvitations = false;
   Timer? pairingCompletion;
@@ -438,6 +439,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     unawaited(_linuxPages?.cancel());
     networkRefresh?.cancel();
     invitationRefresh?.cancel();
+    _peerListPoll?.cancel();
     incomingPairingExpiry?.cancel();
     pairingCompletion?.cancel();
     widget.core.shutdown();
@@ -803,6 +805,31 @@ class _BridgeHomeState extends State<BridgeHome> {
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
     setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
+    _watchPeerList(v == 1);
+  }
+
+  /// A device can pair from outside this screen (its own side finishing, the CLI, a relay
+  /// invitation), so the Devices tab re-reads the list on opening and every few seconds while
+  /// it is visible.
+  void _watchPeerList(bool on) {
+    _peerListPoll?.cancel();
+    _peerListPoll = null;
+    if (!on) return;
+    Future<void> reload() async {
+      if (!mounted || tab != 1 || busy || checkingInvitations) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      final before = jsonEncode(peers);
+      try {
+        await refreshPeers();
+      } catch (_) {
+        return;
+      }
+      if (mounted && jsonEncode(peers) != before) setState(() {});
+    }
+
+    unawaited(reload());
+    _peerListPoll = Timer.periodic(const Duration(seconds: 3), (_) => reload());
   }
 
   Widget _navigationRail() => NavigationRail(
