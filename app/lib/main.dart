@@ -33,6 +33,8 @@ import 'features/remote_desktop.dart' show openRemoteDesktop;
 import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
+import 'features/agents/agents_tab.dart';
+import 'features/agents/covey_agents_directory.dart';
 
 void main() {
   if (kDebugMode) {
@@ -238,6 +240,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     'homeCache',
   );
   int tab = 0;
+  late final _agentsDirectory = CoveyAgentsDirectory(widget.core);
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
@@ -780,7 +783,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
 
   void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share'];
+    const names = ['Home', 'Devices', 'Share', 'Agents'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
     setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
@@ -788,7 +791,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
-    selectedIndex: tab.clamp(0, 2),
+    selectedIndex: tab.clamp(0, 3),
     onDestinationSelected: _selectTab,
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
@@ -797,6 +800,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         (Icons.home_outlined, Icons.home, 'Home'),
         (Icons.devices_outlined, Icons.devices, 'Devices'),
         (Icons.send_outlined, Icons.send, 'Share'),
+        (Icons.smart_toy_outlined, Icons.smart_toy, 'Agents'),
       ])
         NavigationRailDestination(
           icon: Icon(icon),
@@ -855,7 +859,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
-                      ['Covey', 'Devices', 'Share'][tab.clamp(0, 2)],
+                      ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1086,6 +1090,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
+                                3 => AgentsTab(directory: _agentsDirectory),
                                 _ => QuickShare(
                                   core: widget.core,
                                   peers: peers,
@@ -1162,7 +1167,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: tab.clamp(0, 2),
+              selectedIndex: tab.clamp(0, 3),
               onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
@@ -1194,6 +1199,16 @@ class _BridgeHomeState extends State<BridgeHome> {
                     config: widget.amoledConfig,
                   ),
                   label: 'Share',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.smart_toy_outlined),
+                  selectedIcon: amoledNavIcon(
+                    context,
+                    Icons.smart_toy,
+                    widget.appearance,
+                    config: widget.amoledConfig,
+                  ),
+                  label: 'Agents',
                 ),
               ],
             ),

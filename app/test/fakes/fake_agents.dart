@@ -1,0 +1,166 @@
+// Controllable fakes of the Agents contract for widget tests.
+
+import 'dart:async';
+
+import 'package:devicebridge/features/agents/agents_backend.dart';
+
+class FakeAgentsDirectory implements AgentsDirectory {
+  FakeAgentsDirectory({
+    List<AgentHost>? hosts,
+    this.hostsError,
+    Map<String, FakeAgentsBackend>? backends,
+  }) : hostList =
+           hosts ??
+           const [
+             AgentHost(deviceId: 'local', name: 'This phone', available: true),
+           ],
+       backends = backends ?? {};
+
+  List<AgentHost> hostList;
+  Object? hostsError;
+  final Map<String, FakeAgentsBackend> backends;
+  final opened = <String>[];
+  int hostCalls = 0;
+
+  @override
+  Future<List<AgentHost>> hosts() async {
+    hostCalls++;
+    if (hostsError != null) throw hostsError!;
+    return hostList;
+  }
+
+  @override
+  AgentsBackend open(AgentHost host) {
+    opened.add(host.deviceId);
+    return backends.putIfAbsent(host.deviceId, FakeAgentsBackend.new);
+  }
+}
+
+class FakeAgentsBackend implements AgentsBackend {
+  FakeAgentsBackend({
+    this.providerList = const [],
+    this.projectList = const [],
+    this.threadList = const [],
+    Map<String, AgentThreadState>? states,
+    Map<String, List<String>>? directories,
+    this.connectError,
+  }) : states = states ?? {},
+       directories = directories ?? {};
+
+  List<AgentProvider> providerList;
+  List<AgentProject> projectList;
+  List<AgentThreadSummary> threadList;
+  final Map<String, AgentThreadState> states;
+  final Map<String, List<String>> directories;
+  Object? connectError;
+  String homePath = '/home/u';
+  String nextThreadId = 'new-1';
+  AgentStartRequest? lastStart;
+  final calls = <List<Object?>>[];
+  bool closed = false;
+
+  final _threadListeners = <StreamController<List<AgentThreadSummary>>>{};
+  final _stateListeners = <String, Set<StreamController<AgentThreadState>>>{};
+
+  /// Live `watchThread` subscriptions per thread.
+  int watchers(String threadId) => _stateListeners[threadId]?.length ?? 0;
+
+  void pushThreads(List<AgentThreadSummary> list) {
+    threadList = list;
+    for (final c in [..._threadListeners]) {
+      c.add(list);
+    }
+  }
+
+  void pushState(AgentThreadState s) {
+    states[s.summary.id] = s;
+    for (final c in [...?_stateListeners[s.summary.id]]) {
+      c.add(s);
+    }
+  }
+
+  @override
+  Future<void> connect() async {
+    calls.add(['connect']);
+    if (connectError != null) throw connectError!;
+  }
+
+  @override
+  Future<List<AgentProvider>> providers({bool refresh = false}) async {
+    calls.add(['providers', refresh]);
+    return providerList;
+  }
+
+  @override
+  Future<List<AgentProject>> projects() async => projectList;
+
+  @override
+  Future<({String path, List<String> directories})> listDirectories(
+    String? path,
+  ) async {
+    calls.add(['list', path]);
+    final p = path ?? homePath;
+    return (path: p, directories: directories[p] ?? const <String>[]);
+  }
+
+  @override
+  Stream<List<AgentThreadSummary>> threads() {
+    late final StreamController<List<AgentThreadSummary>> c;
+    c = StreamController(
+      onListen: () {
+        _threadListeners.add(c);
+        c.add(threadList);
+      },
+      onCancel: () => _threadListeners.remove(c),
+    );
+    return c.stream;
+  }
+
+  @override
+  Stream<AgentThreadState> watchThread(String threadId) {
+    late final StreamController<AgentThreadState> c;
+    c = StreamController(
+      onListen: () {
+        _stateListeners.putIfAbsent(threadId, () => {}).add(c);
+        final s = states[threadId];
+        if (s != null) c.add(s);
+      },
+      onCancel: () => _stateListeners[threadId]?.remove(c),
+    );
+    return c.stream;
+  }
+
+  @override
+  Future<String> startThread(AgentStartRequest request) async {
+    lastStart = request;
+    calls.add(['start', request.providerId, request.cwd, request.prompt]);
+    return nextThreadId;
+  }
+
+  @override
+  Future<void> sendMessage(String threadId, String text) async {
+    calls.add(['send', threadId, text]);
+  }
+
+  @override
+  Future<void> respondToApproval(
+    String threadId,
+    String requestId,
+    String optionId,
+  ) async {
+    calls.add(['respond', threadId, requestId, optionId]);
+  }
+
+  @override
+  Future<void> interrupt(String threadId) async {
+    calls.add(['interrupt', threadId]);
+  }
+
+  @override
+  Uri webAppUrl() => Uri.parse('http://127.0.0.1:1/d/local/');
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}

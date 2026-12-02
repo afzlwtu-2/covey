@@ -1,0 +1,602 @@
+// The Agents tab: pick a host, see each agent's status and usage, browse threads grouped like
+// the T3 Code home list (apps/mobile/src/features/home/HomeScreen.tsx), and start or open a
+// thread. Everything goes through [AgentsDirectory] / [AgentsBackend], so the tab is independent
+// of the agent server's wire protocol.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'agents_backend.dart';
+import 'ui/agents_style.dart';
+import 'ui/demo_agents.dart';
+import 'ui/home_widgets.dart';
+import 'ui/new_thread_sheet.dart';
+import 'ui/thread_screen.dart';
+
+class AgentsTab extends StatefulWidget {
+  const AgentsTab({super.key, required this.directory, this.clock});
+
+  final AgentsDirectory directory;
+
+  /// Time source for relative times and countdowns (tests pass a fixed clock).
+  final DateTime Function()? clock;
+
+  @override
+  State<AgentsTab> createState() => _AgentsTabState();
+}
+
+class _AgentsTabState extends State<AgentsTab> {
+  late AgentsDirectory _dir = widget.directory;
+  bool _demo = false;
+
+  List<AgentHost>? _hosts;
+  Object? _hostsError;
+  bool _loadingHosts = true;
+
+  AgentHost? _host;
+  final _backends = <String, AgentsBackend>{};
+  final _pending = <String, Future<AgentsBackend>>{};
+  bool _connecting = false;
+  Object? _connectError;
+  String? _webUrl;
+
+  List<AgentProvider> _providers = const [];
+  StreamSubscription<List<AgentThreadSummary>>? _threadsSub;
+  List<AgentThreadSummary>? _threads;
+  Object? _threadsError;
+
+  bool _providersExpanded = true;
+  bool _archivedExpanded = false;
+  int _gen = 0;
+  Timer? _clockTimer;
+
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+    unawaited(_loadHosts());
+  }
+
+  @override
+  void didUpdateWidget(AgentsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.directory, widget.directory) && !_demo) {
+      _switchDirectory(widget.directory);
+    }
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    unawaited(_threadsSub?.cancel());
+    _closeBackends();
+    super.dispose();
+  }
+
+  void _closeBackends() {
+    for (final b in _backends.values) {
+      unawaited(b.close().catchError((_) {}));
+    }
+    _backends.clear();
+    _pending.clear();
+  }
+
+  void _switchDirectory(AgentsDirectory dir) {
+    unawaited(_threadsSub?.cancel());
+    _threadsSub = null;
+    _closeBackends();
+    setState(() {
+      _dir = dir;
+      _hosts = null;
+      _host = null;
+      _threads = null;
+      _providers = const [];
+      _connectError = null;
+    });
+    unawaited(_loadHosts());
+  }
+
+  Future<void> _loadHosts() async {
+    setState(() {
+      _loadingHosts = true;
+      _hostsError = null;
+    });
+    try {
+      final hosts = await _dir.hosts();
+      if (!mounted) return;
+      final keep = hosts
+          .where((h) => h.deviceId == _host?.deviceId)
+          .firstOrNull;
+      final pick =
+          keep ??
+          hosts.where((h) => h.available).firstOrNull ??
+          hosts.firstOrNull;
+      setState(() {
+        _hosts = hosts;
+        _loadingHosts = false;
+      });
+      final changed =
+          pick?.deviceId != _host?.deviceId ||
+          pick?.available != _host?.available;
+      if (pick != null && (changed || _backends[pick.deviceId] == null)) {
+        await _selectHost(pick);
+      } else if (pick != null) {
+        setState(() => _host = pick);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hostsError = e;
+        _loadingHosts = false;
+      });
+    }
+  }
+
+  Future<AgentsBackend> _backendFor(AgentHost host) {
+    final cached = _backends[host.deviceId];
+    if (cached != null) return Future.value(cached);
+    return _pending.putIfAbsent(host.deviceId, () async {
+      final b = _dir.open(host);
+      try {
+        await b.connect();
+        _backends[host.deviceId] = b;
+        return b;
+      } catch (e) {
+        try {
+          _webUrl = b.webAppUrl().toString();
+        } catch (_) {}
+        unawaited(b.close().catchError((_) {}));
+        rethrow;
+      } finally {
+        _pending.remove(host.deviceId);
+      }
+    });
+  }
+
+  Future<void> _selectHost(AgentHost host, {bool refresh = false}) async {
+    final gen = ++_gen;
+    unawaited(_threadsSub?.cancel());
+    _threadsSub = null;
+    setState(() {
+      _host = host;
+      _providers = const [];
+      _threads = null;
+      _threadsError = null;
+      _connectError = null;
+      _webUrl = null;
+      _connecting = host.available;
+    });
+    if (!host.available) return;
+    try {
+      final backend = await _backendFor(host);
+      final providers = await backend.providers(refresh: refresh);
+      if (!mounted || gen != _gen) return;
+      setState(() {
+        _providers = providers;
+        _connecting = false;
+      });
+      _threadsSub = backend.threads().listen(
+        (list) {
+          if (mounted && gen == _gen) {
+            setState(() {
+              _threads = list;
+              _threadsError = null;
+            });
+          }
+        },
+        onError: (Object e) {
+          if (mounted && gen == _gen) setState(() => _threadsError = e);
+        },
+      );
+    } catch (e) {
+      if (!mounted || gen != _gen) return;
+      setState(() {
+        _connecting = false;
+        _connectError = e;
+      });
+    }
+  }
+
+  Future<void> _refresh() async {
+    final host = _host;
+    if (_hostsError != null || _hosts == null || host == null) {
+      await _loadHosts();
+      return;
+    }
+    try {
+      final hosts = await _dir.hosts();
+      if (mounted) setState(() => _hosts = hosts);
+    } catch (_) {}
+    final current =
+        _hosts?.where((h) => h.deviceId == host.deviceId).firstOrNull ?? host;
+    await _selectHost(current, refresh: true);
+  }
+
+  Future<void> _pickHost() async {
+    final hosts = _hosts;
+    if (hosts == null || hosts.isEmpty) return;
+    final h = await showHostPicker(
+      context,
+      hosts: hosts,
+      selectedId: _host?.deviceId,
+    );
+    if (h != null && mounted) await _selectHost(h);
+  }
+
+  Future<void> _openThread(
+    AgentHost host,
+    String threadId, {
+    AgentThreadSummary? summary,
+  }) async {
+    final AgentsBackend backend;
+    try {
+      backend = await _backendFor(host);
+    } catch (e) {
+      _toast('Could not open thread: ${agentsErrorText(e)}');
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AgentThreadScreen(
+          backend: backend,
+          threadId: threadId,
+          hostName: host.name,
+          providers: host.deviceId == _host?.deviceId ? _providers : const [],
+          initialSummary: summary,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _newThread() async {
+    final host = _host;
+    final hosts = _hosts;
+    if (host == null || hosts == null) return;
+    final result = await showNewThreadSheet(
+      context,
+      hosts: hosts,
+      initialHost: host,
+      backendFor: _backendFor,
+    );
+    if (result == null || !mounted) return;
+    if (result.host.deviceId != _host?.deviceId) {
+      unawaited(_selectHost(result.host));
+    }
+    await _openThread(result.host, result.threadId);
+  }
+
+  void _toast(String text) =>
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+
+  bool get _connected =>
+      _host != null &&
+      _host!.available &&
+      !_connecting &&
+      _connectError == null &&
+      _backends[_host!.deviceId] != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return ColoredBox(
+      key: const ValueKey('agents-tab'),
+      color: p.screen,
+      child: Stack(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  kAgentsPagePadding - 4,
+                  10,
+                  8,
+                  2,
+                ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: HostSwitcherButton(
+                        host: _host,
+                        onTap: (_hosts?.isNotEmpty ?? false) ? _pickHost : null,
+                      ),
+                    ),
+                    if (_demo) ...[
+                      const SizedBox(width: 8),
+                      AgentsPill(label: 'Demo', color: p.warning),
+                    ],
+                    const Spacer(),
+                    IconButton(
+                      key: const ValueKey('agents-refresh'),
+                      tooltip: 'Refresh',
+                      onPressed: _loadingHosts || _connecting ? null : _refresh,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) => c.maxWidth >= 760 && _connected
+                      ? _wide(p)
+                      : _scrollable(const ValueKey('agents-home-list'), [
+                          ..._statusChildren(p),
+                          ..._threadChildren(p),
+                        ]),
+                ),
+              ),
+            ],
+          ),
+          if (_connected)
+            Positioned(
+              right: 16,
+              bottom: 16,
+              child: FloatingActionButton.extended(
+                key: const ValueKey('agents-new-thread'),
+                heroTag: null,
+                onPressed: _newThread,
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('New thread'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scrollable(Key key, List<Widget> children) => RefreshIndicator(
+    onRefresh: _refresh,
+    child: ListView(
+      key: key,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: 96),
+      children: children,
+    ),
+  );
+
+  Widget _wide(AgentsPalette p) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(
+        width: 360,
+        child: _scrollable(
+          const ValueKey('agents-status-list'),
+          _statusChildren(p),
+        ),
+      ),
+      VerticalDivider(width: 1, color: p.border),
+      Expanded(
+        child: _scrollable(
+          const ValueKey('agents-home-list'),
+          _threadChildren(p),
+        ),
+      ),
+    ],
+  );
+
+  List<Widget> _statusChildren(AgentsPalette p) {
+    if (_hostsError != null) {
+      return [
+        AgentsMessage(
+          key: const ValueKey('agents-hosts-error'),
+          icon: Icons.cloud_off_outlined,
+          tone: p.danger,
+          title: 'Agents are unavailable',
+          body:
+              'Covey could not reach its agent gateway: ${agentsErrorText(_hostsError!)}. '
+              'The Agents tab needs the Covey agent running on this device.',
+          actions: [
+            OutlinedButton(
+              key: const ValueKey('agents-retry'),
+              onPressed: _loadHosts,
+              child: const Text('Retry'),
+            ),
+            if (kDebugMode && !_demo) _demoButton(),
+          ],
+        ),
+      ];
+    }
+    if (_hosts == null) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    if (_hosts!.isEmpty) {
+      return [
+        AgentsMessage(
+          key: const ValueKey('agents-no-hosts'),
+          icon: Icons.devices_outlined,
+          title: 'No hosts yet',
+          body:
+              'Agents run on computers with T3 Code installed. Pair a computer in Devices, '
+              'then set up the agent server on it.',
+          commands: kAgentsInstallCommands,
+          actions: [if (kDebugMode && !_demo) _demoButton()],
+        ),
+      ];
+    }
+    final host = _host!;
+    if (!host.available) {
+      return [
+        AgentsMessage(
+          key: const ValueKey('agents-host-unavailable'),
+          icon: Icons.terminal,
+          tone: p.warning,
+          title: 'No agent server on ${host.name}',
+          body:
+              '${host.detail == null ? '' : '${host.detail}. '}'
+              'Agents run on hosts with T3 Code installed. Install it on ${host.name}, sign in '
+              'to an agent such as Claude Code or Codex, then start the server. Covey reaches it '
+              'over your paired routes, including the relay.',
+          commands: kAgentsInstallCommands,
+          actions: [
+            OutlinedButton(
+              key: const ValueKey('agents-retry'),
+              onPressed: _refresh,
+              child: const Text('Check again'),
+            ),
+          ],
+        ),
+      ];
+    }
+    if (_connecting) {
+      return const [
+        SizedBox(height: 120),
+        Center(child: CircularProgressIndicator()),
+      ];
+    }
+    if (_connectError != null) {
+      final mismatch = _connectError is AgentProtocolMismatch;
+      return [
+        AgentsMessage(
+          key: const ValueKey('agents-connect-error'),
+          icon: mismatch ? Icons.system_update_outlined : Icons.link_off,
+          tone: mismatch ? p.warning : p.danger,
+          title: mismatch
+              ? 'Update Covey to use ${host.name}'
+              : 'Could not connect to ${host.name}',
+          body: mismatch
+              ? '${agentsErrorText(_connectError!)}. Update Covey, or use the agent server’s own '
+                    'web app on that host.'
+              : agentsErrorText(_connectError!),
+          actions: [
+            OutlinedButton(
+              key: const ValueKey('agents-retry'),
+              onPressed: () => _selectHost(host),
+              child: const Text('Retry'),
+            ),
+            if (_webUrl != null)
+              TextButton(
+                key: const ValueKey('agents-copy-web-url'),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: _webUrl!));
+                  _toast('Web app link copied');
+                },
+                child: const Text('Copy web app link'),
+              ),
+          ],
+        ),
+      ];
+    }
+    final ready = _providers.where((pr) => pr.ready).length;
+    return [
+      AgentsSectionHeader(
+        key: const ValueKey('agents-providers-header'),
+        label: 'Agents',
+        expanded: _providersExpanded,
+        onToggle: () =>
+            setState(() => _providersExpanded = !_providersExpanded),
+        trailing: Text(
+          '$ready ready',
+          style: TextStyle(fontSize: 12, color: p.tertiary),
+        ),
+      ),
+      if (_providersExpanded)
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: kAgentsPagePadding - 4,
+          ),
+          child: ProviderStatusPanel(providers: _providers, now: _now),
+        ),
+    ];
+  }
+
+  List<Widget> _threadChildren(AgentsPalette p) {
+    if (!_connected) return const [];
+    final host = _host!;
+    if (_threadsError != null) {
+      return [
+        Padding(
+          padding: const EdgeInsets.all(kAgentsPagePadding),
+          child: Text(
+            'Threads could not be loaded: ${agentsErrorText(_threadsError!)}',
+            key: const ValueKey('agents-threads-error'),
+            style: TextStyle(color: p.danger),
+          ),
+        ),
+      ];
+    }
+    final threads = _threads;
+    if (threads == null) {
+      return const [
+        Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    final visible = threads.where(
+      (t) => t.status != AgentThreadStatus.archived,
+    );
+    if (visible.isEmpty && threads.isEmpty) {
+      return [
+        AgentsMessage(
+          key: const ValueKey('agents-no-threads'),
+          icon: Icons.chat_bubble_outline,
+          title: 'No threads yet',
+          body: _providers.any((pr) => pr.ready)
+              ? 'Start a thread to run an agent on ${host.name}.'
+              : 'No agent is signed in on ${host.name}. Run `claude auth login` or '
+                    '`codex login` there, then pull to refresh.',
+          actions: [
+            FilledButton.icon(
+              key: const ValueKey('agents-empty-new'),
+              onPressed: _newThread,
+              icon: const Icon(Icons.add),
+              label: const Text('New thread'),
+            ),
+          ],
+        ),
+      ];
+    }
+    final labels = {for (final pr in _providers) pr.id: pr.label};
+    final groups = groupThreads(threads);
+    final out = <Widget>[];
+    for (final entry in groups.entries) {
+      final archived = entry.key == ThreadGroup.archived;
+      out.add(
+        AgentsSectionHeader(
+          key: ValueKey('agents-group-${entry.key.name}'),
+          label: archived && !_archivedExpanded
+              ? '${threadGroupLabel(entry.key)} (${entry.value.length})'
+              : threadGroupLabel(entry.key),
+          expanded: archived ? _archivedExpanded : null,
+          onToggle: archived
+              ? () => setState(() => _archivedExpanded = !_archivedExpanded)
+              : null,
+        ),
+      );
+      if (archived && !_archivedExpanded) continue;
+      for (final t in entry.value) {
+        out.add(
+          ThreadRow(
+            thread: t,
+            now: _now,
+            providerLabel: labels[t.providerId],
+            onTap: () => _openThread(host, t.id, summary: t),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  Widget _demoButton() => TextButton(
+    key: const ValueKey('agents-demo'),
+    onPressed: () {
+      _demo = true;
+      _switchDirectory(DemoAgentsDirectory());
+    },
+    child: const Text('Open demo'),
+  );
+}

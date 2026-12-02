@@ -1120,7 +1120,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tailscale connectivity'), findsNothing);
     expect(find.byTooltip('Networks'), findsOneWidget);
-    expect(find.byType(NavigationDestination), findsNWidgets(3));
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Sync'), findsNothing);
     for (final label in ['Home', 'Files', 'Devices', 'Share']) {
       expect(find.text(label), findsWidgets);
@@ -4476,7 +4476,7 @@ void _syncModeTests() {
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.byType(NavigationDestination), findsNWidgets(4));
       expect(find.widgetWithText(FilledButton, 'Termux'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Termux'));

@@ -1,0 +1,779 @@
+import 'package:devicebridge/core/bridge.dart';
+import 'package:devicebridge/features/agents/agents_backend.dart';
+import 'package:devicebridge/features/agents/covey_agents_directory.dart';
+import 'package:devicebridge/features/agents/agents_tab.dart';
+import 'package:devicebridge/features/agents/ui/diff_view.dart';
+import 'package:devicebridge/features/agents/ui/markdown.dart';
+import 'package:devicebridge/features/agents/ui/thread_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fakes/fake_agents.dart';
+
+final _now = DateTime.utc(2026, 12, 2, 8, 0);
+
+Widget _app(Widget child, {ThemeMode mode = ThemeMode.light}) => MaterialApp(
+  theme: ThemeData(useMaterial3: true),
+  darkTheme: ThemeData(useMaterial3: true, brightness: Brightness.dark),
+  themeMode: mode,
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: true),
+    child: child!,
+  ),
+  home: Scaffold(body: child),
+);
+
+void _phone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(420, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+const _claude = AgentProvider(
+  id: 'claudeAgent',
+  label: 'Claude',
+  installed: true,
+  ready: true,
+  version: '2.1.334',
+  models: [
+    AgentModel(id: 'opus', label: 'Opus', efforts: ['low', 'high']),
+    AgentModel(id: 'sonnet', label: 'Sonnet'),
+  ],
+  defaultModel: 'opus',
+);
+
+const _agy = AgentProvider(
+  id: 'antigravity',
+  label: 'Antigravity',
+  installed: true,
+  ready: false,
+  message: 'Sign in required',
+);
+
+AgentThreadSummary _summary(
+  String id,
+  AgentThreadStatus status, {
+  String providerId = 'claudeAgent',
+  Duration ago = const Duration(minutes: 5),
+}) => AgentThreadSummary(
+  id: id,
+  title: 'Thread $id',
+  providerId: providerId,
+  status: status,
+  projectName: 'covey',
+  model: 'opus',
+  updatedAt: _now.subtract(ago),
+);
+
+AgentThreadState _state(
+  String id,
+  AgentThreadStatus status,
+  List<AgentItem> items,
+) => AgentThreadState(
+  summary: _summary(id, status),
+  items: items,
+  cwd: '/home/u/covey',
+);
+
+Future<void> _pumpThread(
+  WidgetTester tester,
+  FakeAgentsBackend backend,
+  String id,
+) async {
+  _phone(tester);
+  await tester.pumpWidget(
+    _app(AgentThreadScreen(backend: backend, threadId: id, hostName: 'Laptop')),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
+/// A core that answers every command with `{}`, like the app's widget-test FakeCore.
+class _EmptyCore implements CoreBridge {
+  final calls = <List<String>>[];
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    calls.add(arguments);
+    return <String, dynamic>{};
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('Agents home', () {
+    testWidgets(
+      'Covey directory over a core without agent support explains it',
+      (tester) async {
+        _phone(tester);
+        final core = _EmptyCore();
+        await tester.pumpWidget(
+          _app(AgentsTab(directory: CoveyAgentsDirectory(core))),
+        );
+        await tester.pumpAndSettle();
+        expect(core.calls.first, ['t3', 'gateway']);
+        expect(
+          find.byKey(const ValueKey('agents-hosts-error')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('unexpected reply'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      },
+    );
+
+    testWidgets('hosts() failure shows an explanatory error, not a spinner', (
+      tester,
+    ) async {
+      _phone(tester);
+      final dir = FakeAgentsDirectory(
+        hostsError: StateError('gateway not running'),
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-hosts-error')), findsOneWidget);
+      expect(find.text('Agents are unavailable'), findsOneWidget);
+      expect(find.textContaining('gateway not running'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byKey(const ValueKey('agents-new-thread')), findsNothing);
+
+      dir.hostsError = null;
+      dir.backends['local'] = FakeAgentsBackend(providerList: const [_claude]);
+      await tester.tap(find.byKey(const ValueKey('agents-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-hosts-error')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-no-threads')), findsOneWidget);
+    });
+
+    testWidgets('host switcher shows reasons and switches backends', (
+      tester,
+    ) async {
+      _phone(tester);
+      final dir = FakeAgentsDirectory(
+        hosts: const [
+          AgentHost(deviceId: 'local', name: 'This phone', available: true),
+          AgentHost(
+            deviceId: 'laptop',
+            name: 'Laptop',
+            available: true,
+            detail: 'LAN',
+          ),
+          AgentHost(
+            deviceId: 'desk',
+            name: 'Desktop',
+            detail: 'No agent server answered',
+          ),
+        ],
+        backends: {
+          'local': FakeAgentsBackend(
+            providerList: const [_claude],
+            threadList: [_summary('a', AgentThreadStatus.idle)],
+          ),
+          'laptop': FakeAgentsBackend(
+            providerList: const [_claude],
+            threadList: [_summary('b', AgentThreadStatus.idle)],
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thread a'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('agents-host-switcher')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-host-desk')), findsOneWidget);
+      expect(find.text('No agent server answered'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-host-laptop')));
+      await tester.pumpAndSettle();
+      expect(dir.opened, contains('laptop'));
+      expect(find.text('Thread b'), findsOneWidget);
+      expect(find.text('Thread a'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('agents-host-switcher')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-host-desk')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agents-host-unavailable')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('T3 Code installed'), findsOneWidget);
+      expect(dir.opened, isNot(contains('desk')));
+    });
+
+    testWidgets('provider card renders usage, countdowns and unknown values', (
+      tester,
+    ) async {
+      _phone(tester);
+      final dir = FakeAgentsDirectory(
+        backends: {
+          'local': FakeAgentsBackend(
+            providerList: [
+              AgentProvider(
+                id: 'claudeAgent',
+                label: 'Claude',
+                installed: true,
+                ready: true,
+                version: '2.1.334',
+                usage: [
+                  AgentUsageWindow(
+                    label: '5h',
+                    usedPercent: 40,
+                    resetsAt: _now.add(const Duration(hours: 2, minutes: 5)),
+                    source: 'provider API',
+                  ),
+                  const AgentUsageWindow(label: 'Weekly'),
+                ],
+              ),
+              _agy,
+              const AgentProvider(
+                id: 'qwen',
+                label: 'Qwen',
+                installed: false,
+                ready: false,
+              ),
+            ],
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      final claude = find.byKey(const ValueKey('agents-provider-claudeAgent'));
+      expect(claude, findsOneWidget);
+      expect(
+        find.descendant(of: claude, matching: find.text('· 2.1.334')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: claude, matching: find.text('Ready')),
+        findsOneWidget,
+      );
+      final fiveH = find.byKey(const ValueKey('agents-usage-claudeAgent-5h'));
+      expect(
+        find.descendant(of: fiveH, matching: find.text('60% left')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: fiveH, matching: find.text('resets in 2h 05m')),
+        findsOneWidget,
+      );
+      final weekly = find.byKey(
+        const ValueKey('agents-usage-claudeAgent-Weekly'),
+      );
+      expect(
+        find.descendant(of: weekly, matching: find.text('unknown')),
+        findsOneWidget,
+      );
+      expect(find.text('Usage from provider API'), findsOneWidget);
+      expect(find.text('Needs setup'), findsOneWidget);
+      expect(find.text('Sign in required'), findsOneWidget);
+      expect(find.text('Not installed'), findsOneWidget);
+      expect(find.text('1 ready'), findsOneWidget);
+    });
+
+    testWidgets('thread list groups working, approval and recent threads', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeAgentsBackend(
+        providerList: const [_claude],
+        threadList: [
+          _summary(
+            'idle',
+            AgentThreadStatus.idle,
+            ago: const Duration(hours: 3),
+          ),
+          _summary('run', AgentThreadStatus.running, providerId: 'codex'),
+          _summary('wait', AgentThreadStatus.waitingApproval),
+          _summary('err', AgentThreadStatus.error),
+          _summary('old', AgentThreadStatus.archived),
+        ],
+      );
+      final dir = FakeAgentsDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+
+      double y(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(y('agents-group-working'), lessThan(y('agents-thread-run')));
+      expect(y('agents-thread-run'), lessThan(y('agents-group-approval')));
+      expect(y('agents-group-approval'), lessThan(y('agents-thread-wait')));
+      expect(y('agents-thread-wait'), lessThan(y('agents-group-recent')));
+      expect(y('agents-group-recent'), lessThan(y('agents-thread-err')));
+      expect(y('agents-thread-err'), lessThan(y('agents-thread-idle')));
+      expect(find.text('Approval'), findsOneWidget);
+      expect(find.text('Failed'), findsOneWidget);
+      expect(find.text('3h'), findsOneWidget);
+      expect(find.text('Archived (1)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('agents-thread-old')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('agents-group-archived')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-thread-old')), findsOneWidget);
+
+      // Live updates re-group without a refresh.
+      backend.pushThreads([_summary('run', AgentThreadStatus.idle)]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-group-working')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-group-recent')), findsOneWidget);
+    });
+
+    testWidgets('new thread sheet picks folder, model and effort and starts', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeAgentsBackend(
+        providerList: const [_claude, _agy],
+        directories: {
+          '/home/u': ['covey', 'notes'],
+          '/home/u/covey': ['app'],
+        },
+        threadList: [_summary('a', AgentThreadStatus.idle)],
+      );
+      backend.states['new-1'] = _state('new-1', AgentThreadStatus.running, [
+        const AgentUserMessage(id: 'u', text: 'Fix the tests'),
+      ]);
+      final dir = FakeAgentsDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('agents-new-thread')));
+      await tester.pumpAndSettle();
+      final agy = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey('agents-new-provider-antigravity')),
+      );
+      expect(agy.onSelected, isNull, reason: 'unready providers are disabled');
+      final claude = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey('agents-new-provider-claudeAgent')),
+      );
+      expect(claude.selected, isTrue);
+      FilledButton start() => tester.widget<FilledButton>(
+        find.byKey(const ValueKey('agents-new-start')),
+      );
+      expect(start().onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('agents-new-folder')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['list', null])));
+      await tester.tap(find.byKey(const ValueKey('agents-folder-entry-covey')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['list', '/home/u/covey'])));
+      expect(
+        find.byKey(const ValueKey('agents-folder-entry-app')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-folder-up')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-folder-entry-covey')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-folder-select')));
+      await tester.pumpAndSettle();
+      expect(find.text('/home/u/covey'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('agents-new-effort-high')),
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-new-effort-high')));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('agents-new-prompt')),
+        'Fix the tests',
+      );
+      await tester.pump();
+      expect(start().onPressed, isNotNull);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('agents-new-start')),
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-new-start')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      final req = backend.lastStart!;
+      expect(req.providerId, 'claudeAgent');
+      expect(req.cwd, '/home/u/covey');
+      expect(req.prompt, 'Fix the tests');
+      expect(req.model, 'opus');
+      expect(req.effort, 'high');
+      expect(find.byKey(const ValueKey('agents-thread-title')), findsOneWidget);
+      expect(find.text('Thread new-1'), findsWidgets);
+      expect(find.text('Fix the tests'), findsOneWidget);
+    });
+  });
+
+  group('Thread screen', () {
+    testWidgets('streams assistant markdown updates', (tester) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.running, [
+        const AgentUserMessage(id: 'u', text: 'Hello'),
+        const AgentAssistantMessage(id: 'a', markdown: 'Work', streaming: true),
+      ]);
+      await _pumpThread(tester, backend, 't');
+      expect(find.text('Hello'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agents-streaming-caret')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-working-indicator')),
+        findsOneWidget,
+      );
+
+      backend.pushState(
+        _state('t', AgentThreadStatus.running, [
+          const AgentUserMessage(id: 'u', text: 'Hello'),
+          const AgentAssistantMessage(
+            id: 'a',
+            markdown: 'Working on **it**\n\n```dart\nvoid main() {',
+            streaming: true,
+          ),
+        ]),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.textContaining('Working on', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('md-code-copy-1')), findsOneWidget);
+      expect(find.text('void main() {'), findsOneWidget);
+
+      backend.pushState(
+        _state('t', AgentThreadStatus.idle, [
+          const AgentUserMessage(id: 'u', text: 'Hello'),
+          const AgentAssistantMessage(id: 'a', markdown: 'Done.'),
+        ]),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Done.', findRichText: true), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agents-streaming-caret')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-working-indicator')),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'tool cards expand; shell shows command and output, edit shows diff',
+      (tester) async {
+        final backend = FakeAgentsBackend();
+        backend.states['t'] = _state('t', AgentThreadStatus.idle, [
+          const AgentToolCall(
+            id: 'sh',
+            kind: AgentToolKind.shell,
+            title: 'Run ls',
+            status: AgentToolStatus.done,
+            input: 'ls -la',
+            output: 'go.mod\napp',
+          ),
+          const AgentToolCall(
+            id: 'ed',
+            kind: AgentToolKind.edit,
+            title: 'Edit main.go',
+            status: AgentToolStatus.failed,
+            diff:
+                'diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n'
+                '@@ -1,3 +1,3 @@\n package main\n-old line\n+new line\n',
+          ),
+        ]);
+        await _pumpThread(tester, backend, 't');
+        expect(find.byKey(const ValueKey('agents-tool-body-sh')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('agents-tool-sh')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('agents-tool-body-sh')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('\$ ls -la', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('go.mod', findRichText: true),
+          findsOneWidget,
+        );
+
+        expect(find.text('Failed'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('agents-tool-ed')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('agents-diff-file-header')),
+          findsOneWidget,
+        );
+        expect(find.text('main.go'), findsOneWidget);
+        expect(find.text('+1'), findsOneWidget);
+        expect(find.text('−1'), findsOneWidget);
+        final added = tester.widget<Text>(find.text('new line'));
+        final removed = tester.widget<Text>(find.text('old line'));
+        expect(added.style!.color, const Color(0xFF047857));
+        expect(removed.style!.color, const Color(0xFFBE123C));
+      },
+    );
+
+    testWidgets('approval buttons call respondToApproval with the right IDs', (
+      tester,
+    ) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.waitingApproval, [
+        const AgentApprovalRequest(
+          id: 'ap',
+          requestId: 'req-9',
+          summary: 'Run rm -rf build',
+          detail: 'rm -rf build',
+          options: [
+            AgentApprovalOption(id: 'yes', label: 'Allow once'),
+            AgentApprovalOption(id: 'always', label: 'Always allow'),
+            AgentApprovalOption(id: 'no', label: 'Deny', allow: false),
+          ],
+        ),
+      ]);
+      await _pumpThread(tester, backend, 't');
+      expect(
+        find.byKey(const ValueKey('agents-pending-approval-banner')),
+        findsOneWidget,
+      );
+      expect(find.text('APPROVAL NEEDED'), findsOneWidget);
+      final deny = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('agents-approval-req-9-no')),
+      );
+      expect(
+        deny.style!.backgroundColor!.resolve({}),
+        const Color(0xFFFCEBEC),
+        reason: 'deny is styled as a danger action',
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-approval-req-9-no')));
+      await tester.pump();
+      expect(backend.calls, contains(equals(['respond', 't', 'req-9', 'no'])));
+
+      backend.pushState(
+        _state('t', AgentThreadStatus.running, [
+          const AgentApprovalRequest(
+            id: 'ap',
+            requestId: 'req-9',
+            summary: 'Run rm -rf build',
+            options: [
+              AgentApprovalOption(id: 'yes', label: 'Allow once'),
+              AgentApprovalOption(id: 'no', label: 'Deny', allow: false),
+            ],
+            resolved: 'no',
+          ),
+        ]),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('agents-pending-approval-banner')),
+        findsNothing,
+      );
+      expect(find.textContaining('Declined · Deny'), findsOneWidget);
+    });
+
+    testWidgets('composer sends and interrupts while running', (tester) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.running, [
+        const AgentUserMessage(id: 'u', text: 'Start'),
+      ]);
+      await _pumpThread(tester, backend, 't');
+      expect(
+        find.byKey(const ValueKey('agents-composer-interrupt')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('agents-composer-send')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('agents-composer-interrupt')));
+      await tester.pump();
+      expect(backend.calls, contains(equals(['interrupt', 't'])));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('agents-composer-field')),
+        'Also update docs\nplease',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('agents-composer-send')));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        backend.calls,
+        contains(equals(['send', 't', 'Also update docs\nplease'])),
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('agents-composer-field')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+
+      backend.pushState(_state('t', AgentThreadStatus.idle, const []));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('agents-composer-interrupt')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('agents-composer-send')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'follows new output until the user scrolls up; cancels on dispose',
+      (tester) async {
+        final backend = FakeAgentsBackend();
+        List<AgentItem> items(int n) => [
+          for (var i = 0; i < n; i++)
+            AgentAssistantMessage(
+              id: 'm$i',
+              markdown: 'Message $i\n\nline two',
+            ),
+        ];
+        backend.states['t'] = _state('t', AgentThreadStatus.running, items(30));
+        await _pumpThread(tester, backend, 't');
+        await tester.pump();
+        final list = find.byKey(const ValueKey('agents-timeline'));
+        ScrollPosition pos() => tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: list, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        expect(pos().extentAfter, lessThan(1));
+        expect(backend.watchers('t'), 1);
+
+        backend.pushState(_state('t', AgentThreadStatus.running, items(32)));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        expect(pos().extentAfter, lessThan(1));
+
+        await tester.drag(list, const Offset(0, 400));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('agents-jump-latest')),
+          findsOneWidget,
+        );
+        final before = pos().pixels;
+        backend.pushState(_state('t', AgentThreadStatus.running, items(34)));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        expect(pos().pixels, closeTo(before, 1));
+        expect(pos().extentAfter, greaterThan(100));
+
+        await tester.tap(find.byKey(const ValueKey('agents-jump-latest')));
+        await tester.pumpAndSettle();
+        expect(pos().extentAfter, lessThan(1));
+
+        await tester.pumpWidget(_app(const SizedBox()));
+        await tester.pump();
+        expect(backend.watchers('t'), 0);
+      },
+    );
+  });
+
+  group('Markdown', () {
+    test('parses blocks including an unterminated code fence', () {
+      final blocks = parseMarkdown(
+        '# Title\n\nSome *text* here\nsame paragraph\n\n- one\n  - nested\n1. first\n\n'
+        '> quoted\n\n---\n\n```py\nprint(1)\n',
+      );
+      expect(blocks[0], isA<MdHeading>());
+      expect((blocks[0] as MdHeading).text, 'Title');
+      expect(
+        (blocks[1] as MdParagraph).text,
+        'Some *text* here same paragraph',
+      );
+      final list = blocks[2] as MdList;
+      expect(list.items.map((i) => i.depth), [0, 1, 0]);
+      expect(list.items[2].ordered, isTrue);
+      expect(blocks[3], isA<MdQuote>());
+      expect(blocks[4], isA<MdRule>());
+      final code = blocks[5] as MdCodeBlock;
+      expect(code.language, 'py');
+      expect(code.code, 'print(1)\n');
+      expect(code.closed, isFalse);
+      final closed = parseMarkdown('```\na\n```\nafter');
+      expect((closed[0] as MdCodeBlock).closed, isTrue);
+      expect((closed[1] as MdParagraph).text, 'after');
+    });
+
+    test('inline formatting and partial markers', () {
+      final runs = parseInline(
+        'a **bold** _it_ `code` [link](https://x.y) ~~gone~~ **open',
+      );
+      MdInline run(String t) => runs.firstWhere((r) => r.text == t);
+      expect(run('bold').bold, isTrue);
+      expect(run('it').italic, isTrue);
+      expect(run('code').code, isTrue);
+      expect(run('link').link, 'https://x.y');
+      expect(run('gone').strike, isTrue);
+      expect(runs.map((r) => r.text).join(), contains('**open'));
+      expect(parseInline('snake_case_name').single.text, 'snake_case_name');
+      expect(parseInline('see https://a.b/c.').first.text, 'see ');
+      expect(parseInline('see https://a.b/c.')[1].link, 'https://a.b/c');
+      expect(parseInline('`unclosed').single.text, '`unclosed');
+    });
+
+    testWidgets('renders code blocks with copy and handles link taps', (
+      tester,
+    ) async {
+      String? tapped;
+      await tester.pumpWidget(
+        _app(
+          MarkdownView(
+            selectable: false,
+            onLinkTap: (u) => tapped = u,
+            data: '## Head\n\n[docs](https://docs.example)\n\n```sh\necho hi\n```',
+          ),
+        ),
+      );
+      expect(find.text('echo hi'), findsOneWidget);
+      expect(find.text('sh'), findsOneWidget);
+      expect(find.byKey(const ValueKey('md-code-copy-2')), findsOneWidget);
+      await tester.tapOnText(find.textRange.ofSubstring('docs'));
+      expect(tapped, 'https://docs.example');
+    });
+
+    testWidgets('renders in dark mode', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          const MarkdownView(
+            data: '- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |',
+          ),
+          mode: ThemeMode.dark,
+        ),
+      );
+      expect(find.byType(Table), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  test('unified diff parser counts lines per file', () {
+    final files = parseUnifiedDiff(
+      '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+b\n c\n'
+      '--- a/y.txt\n+++ b/y.txt\n@@ -0,0 +1 @@\n+new\n',
+    );
+    expect(files.map((f) => f.path), ['x.txt', 'y.txt']);
+    expect(files[0].added, 1);
+    expect(files[0].removed, 1);
+    expect(files[1].added, 1);
+    expect(files[0].lines.last.text, 'c');
+  });
+}

@@ -261,6 +261,7 @@ class AgentStartRequest {
     this.model,
     this.effort,
     this.projectId,
+    this.askBeforeChanges,
   });
   final String providerId;
   final String cwd;
@@ -268,6 +269,10 @@ class AgentStartRequest {
   final String? model;
   final String? effort;
   final String? projectId;
+
+  /// True: the agent asks before running commands or changing files; false: full access;
+  /// null: the host's default.
+  final bool? askBeforeChanges;
 }
 
 /// Thrown when the host's T3 speaks a protocol version this Covey build does not support.

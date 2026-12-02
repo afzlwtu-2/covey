@@ -1,0 +1,604 @@
+// Thread screen: header with the provider mark, a live timeline, a pending-approval banner, a
+// working indicator and a sticky composer. Layout follows T3 Code's ThreadDetailScreen.tsx,
+// ThreadFeed.tsx, ThreadComposer.tsx and floating-working-control.tsx.
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../agents_backend.dart';
+import 'agents_style.dart';
+import 'provider_mark.dart';
+import 'timeline.dart';
+
+class AgentThreadScreen extends StatefulWidget {
+  const AgentThreadScreen({
+    super.key,
+    required this.backend,
+    required this.threadId,
+    this.hostName,
+    this.providers = const [],
+    this.initialSummary,
+  });
+
+  final AgentsBackend backend;
+  final String threadId;
+  final String? hostName;
+  final List<AgentProvider> providers;
+  final AgentThreadSummary? initialSummary;
+
+  @override
+  State<AgentThreadScreen> createState() => _AgentThreadScreenState();
+}
+
+class _AgentThreadScreenState extends State<AgentThreadScreen> {
+  final _scroll = ScrollController();
+  final _composer = TextEditingController();
+  final _composerFocus = FocusNode();
+  final _approvalKeys = <String, GlobalKey>{};
+  StreamSubscription<AgentThreadState>? _sub;
+  AgentThreadState? _state;
+  Object? _streamError;
+  bool _follow = true;
+  bool _sending = false;
+  bool _interrupting = false;
+  DateTime? _runningSince;
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _composer.addListener(_onComposerChanged);
+    _subscribe();
+  }
+
+  @override
+  void didUpdateWidget(AgentThreadScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.threadId != widget.threadId ||
+        !identical(oldWidget.backend, widget.backend)) {
+      _state = null;
+      _follow = true;
+      _runningSince = null;
+      _approvalKeys.clear();
+      _subscribe();
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_sub?.cancel());
+    _ticker?.cancel();
+    _composer.removeListener(_onComposerChanged);
+    _composer.dispose();
+    _composerFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onComposerChanged() => setState(() {});
+
+  void _subscribe() {
+    unawaited(_sub?.cancel());
+    _streamError = null;
+    _sub = widget.backend
+        .watchThread(widget.threadId)
+        .listen(
+          _onState,
+          onError: (Object e) {
+            if (mounted) setState(() => _streamError = e);
+          },
+        );
+  }
+
+  void _onState(AgentThreadState s) {
+    if (!mounted) return;
+    final running = s.summary.status == AgentThreadStatus.running;
+    setState(() {
+      _state = s;
+      _streamError = null;
+      if (running) {
+        _runningSince ??= DateTime.now();
+      } else {
+        _runningSince = null;
+      }
+    });
+    _syncTicker(running);
+    if (_follow) _scrollToEnd();
+  }
+
+  void _syncTicker(bool running) {
+    if (running && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!running) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  void _scrollToEnd({bool animate = false, int passes = 3}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !_scroll.hasClients) return;
+      final max = _scroll.position.maxScrollExtent;
+      if (animate) {
+        await _scroll.animateTo(
+          max,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _scroll.jumpTo(max);
+      }
+      // A lazy list only estimates its extent; settle on the real end.
+      if (mounted &&
+          _scroll.hasClients &&
+          passes > 1 &&
+          _scroll.position.maxScrollExtent - _scroll.position.pixels > 1) {
+        _scrollToEnd(passes: passes - 1);
+      }
+    });
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical || n.depth != 0) return false;
+    final atEnd = n.metrics.extentAfter < 48;
+    if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      // The user moved the list: stop following unless they reached the end.
+      if (_follow != atEnd) setState(() => _follow = atEnd);
+    } else if (n is ScrollEndNotification && atEnd && !_follow) {
+      setState(() => _follow = true);
+    }
+    return false;
+  }
+
+  void _toast(String text) =>
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _send() async {
+    final text = _composer.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.backend.sendMessage(widget.threadId, text);
+      if (!mounted) return;
+      if (_composer.text.trim() == text) _composer.clear();
+      setState(() => _follow = true);
+      _scrollToEnd(animate: true);
+    } catch (e) {
+      _toast('Could not send: ${agentsErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _interrupt() async {
+    if (_interrupting) return;
+    setState(() => _interrupting = true);
+    try {
+      await widget.backend.interrupt(widget.threadId);
+    } catch (e) {
+      _toast('Could not stop: ${agentsErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _interrupting = false);
+    }
+  }
+
+  Future<void> _respond(String requestId, String optionId) async {
+    try {
+      await widget.backend.respondToApproval(
+        widget.threadId,
+        requestId,
+        optionId,
+      );
+    } catch (e) {
+      _toast('Could not answer: ${agentsErrorText(e)}');
+    }
+  }
+
+  void _revealApproval() {
+    final s = _state;
+    if (s == null) return;
+    final pending = s.items
+        .whereType<AgentApprovalRequest>()
+        .where((a) => a.resolved == null)
+        .firstOrNull;
+    if (pending == null) return;
+    final ctx = _approvalKeys[pending.requestId]?.currentContext;
+    if (ctx != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.1,
+          duration: const Duration(milliseconds: 220),
+        ),
+      );
+    } else {
+      setState(() => _follow = true);
+      _scrollToEnd(animate: true);
+    }
+  }
+
+  String _providerLabel(String id) =>
+      widget.providers.where((p) => p.id == id).firstOrNull?.label ??
+      providerFallbackLabel(id);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final s = _state;
+    final summary = s?.summary ?? widget.initialSummary;
+    final running = summary?.status == AgentThreadStatus.running;
+    final subtitle = [
+      if (summary != null) _providerLabel(summary.providerId),
+      if (summary?.model != null) summary!.model!,
+      if (summary?.projectName != null)
+        summary!.projectName!
+      else if (s?.cwd != null)
+        s!.cwd!.split('/').where((x) => x.isNotEmpty).lastOrNull ?? s.cwd!,
+      if (widget.hostName != null) widget.hostName!,
+    ].join(' · ');
+    return Scaffold(
+      backgroundColor: p.screen,
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            if (summary != null) ...[
+              ProviderMark(
+                providerId: summary.providerId,
+                size: 20,
+                running: running,
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    summary?.title.isNotEmpty == true
+                        ? summary!.title
+                        : 'Thread',
+                    key: const ValueKey('agents-thread-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (subtitle.isNotEmpty)
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            key: const ValueKey('agents-thread-menu'),
+            tooltip: 'More',
+            onSelected: (v) {
+              switch (v) {
+                case 'web':
+                  final url = widget.backend.webAppUrl().toString();
+                  Clipboard.setData(ClipboardData(text: url));
+                  _toast('Web app link copied');
+                case 'id':
+                  Clipboard.setData(ClipboardData(text: widget.threadId));
+                  _toast('Thread ID copied');
+                case 'cwd':
+                  if (s?.cwd != null) {
+                    Clipboard.setData(ClipboardData(text: s!.cwd!));
+                    _toast('Folder path copied');
+                  }
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'web',
+                child: Text('Copy web app link'),
+              ),
+              const PopupMenuItem(value: 'id', child: Text('Copy thread ID')),
+              if (s?.cwd != null)
+                const PopupMenuItem(
+                  value: 'cwd',
+                  child: Text('Copy folder path'),
+                ),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (s?.hasPendingApproval == true) _approvalBanner(p),
+          if (_streamError != null) _streamErrorBanner(p),
+          Expanded(child: _timeline(p, s)),
+          if (running) _workingRow(p, summary!),
+          _composerBar(p, running),
+        ],
+      ),
+    );
+  }
+
+  Widget _approvalBanner(AgentsPalette p) => Material(
+    color: p.warningBg,
+    child: InkWell(
+      key: const ValueKey('agents-pending-approval-banner'),
+      onTap: _revealApproval,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: kAgentsPagePadding,
+          vertical: 10,
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.shield_outlined, size: 18, color: p.warning),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Waiting for your approval',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: p.warning,
+                ),
+              ),
+            ),
+            Text(
+              'Review',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: p.warning,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _streamErrorBanner(AgentsPalette p) => Material(
+    color: p.dangerBg,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 4, 8, 4),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, size: 18, color: p.danger),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Connection lost: ${agentsErrorText(_streamError!)}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: p.danger),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('agents-thread-reconnect'),
+            onPressed: () => setState(_subscribe),
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _timeline(AgentsPalette p, AgentThreadState? s) {
+    if (s == null) {
+      if (_streamError != null) {
+        return Center(
+          child: Text(
+            'This thread could not be loaded.',
+            style: TextStyle(color: p.muted),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+    final items = s.items;
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: ListView.separated(
+            key: const ValueKey('agents-timeline'),
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(
+              kAgentsPagePadding - 4,
+              16,
+              kAgentsPagePadding - 4,
+              24,
+            ),
+            itemCount: items.isEmpty ? 1 : items.length,
+            separatorBuilder: (_, i) => SizedBox(height: _gapAfter(items, i)),
+            itemBuilder: (context, i) {
+              if (items.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 48),
+                  child: Text(
+                    'No messages yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.muted),
+                  ),
+                );
+              }
+              final item = items[i];
+              return AgentTimelineEntry(
+                key: ValueKey('agents-item-${item.id}'),
+                item: item,
+                onRespond: _respond,
+                approvalKey: item is AgentApprovalRequest
+                    ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
+                    : null,
+              );
+            },
+          ),
+        ),
+        if (!_follow)
+          Positioned(
+            right: 16,
+            bottom: 12,
+            child: FloatingActionButton.small(
+              key: const ValueKey('agents-jump-latest'),
+              heroTag: null,
+              tooltip: 'Jump to latest',
+              onPressed: () {
+                setState(() => _follow = true);
+                _scrollToEnd(animate: true);
+              },
+              child: const Icon(Icons.arrow_downward),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Work rows sit close together; messages and cards get more room (T3 feed rhythm).
+  double _gapAfter(List<AgentItem> items, int i) {
+    if (i + 1 >= items.length) return 0;
+    bool compact(AgentItem x) => x is AgentToolCall || x is AgentReasoning;
+    return compact(items[i]) && compact(items[i + 1]) ? 2 : 14;
+  }
+
+  Widget _workingRow(AgentsPalette p, AgentThreadSummary summary) {
+    final since = _runningSince;
+    return Padding(
+      key: const ValueKey('agents-working-indicator'),
+      padding: const EdgeInsets.fromLTRB(
+        kAgentsPagePadding,
+        6,
+        kAgentsPagePadding,
+        0,
+      ),
+      child: Row(
+        children: [
+          ProviderMark(providerId: summary.providerId, size: 16, running: true),
+          const SizedBox(width: 8),
+          Text(
+            'Working',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: providerColor(summary.providerId, dark: p.dark),
+            ),
+          ),
+          if (since != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              agentsElapsed(DateTime.now().difference(since)),
+              style: TextStyle(
+                fontSize: 12,
+                color: p.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _composerBar(AgentsPalette p, bool running) {
+    final hasText = _composer.text.trim().isNotEmpty;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.groupedCard,
+            borderRadius: BorderRadius.circular(27),
+            border: Border.all(color: p.border),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('agents-composer-field'),
+                  controller: _composer,
+                  focusNode: _composerFocus,
+                  minLines: 1,
+                  maxLines: 6,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(fontSize: 15, color: p.foreground),
+                  decoration: InputDecoration(
+                    hintText: running ? 'Steer or queue a message…' : 'Reply…',
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              if (running) ...[
+                const SizedBox(width: 4),
+                _roundButton(
+                  key: const ValueKey('agents-composer-interrupt'),
+                  tooltip: 'Stop',
+                  icon: Icons.stop_rounded,
+                  background: p.foreground,
+                  foreground: p.screen,
+                  onPressed: _interrupting ? null : _interrupt,
+                ),
+              ],
+              if (!running || hasText) ...[
+                const SizedBox(width: 4),
+                _roundButton(
+                  key: const ValueKey('agents-composer-send'),
+                  tooltip: 'Send',
+                  icon: Icons.arrow_upward_rounded,
+                  background: hasText ? p.primary : p.subtle,
+                  foreground: hasText ? p.onPrimary : p.muted,
+                  onPressed: hasText && !_sending ? _send : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _roundButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required Color background,
+    required Color foreground,
+    required VoidCallback? onPressed,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Tooltip(
+      message: tooltip,
+      child: Material(
+        color: onPressed == null
+            ? background.withValues(alpha: 0.5)
+            : background,
+        shape: const CircleBorder(),
+        child: InkWell(
+          key: key,
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox.square(
+            dimension: 36,
+            child: Icon(icon, size: 20, color: foreground),
+          ),
+        ),
+      ),
+    ),
+  );
+}

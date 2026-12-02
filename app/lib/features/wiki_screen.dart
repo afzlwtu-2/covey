@@ -25,6 +25,7 @@ class _WikiScreenState extends State<WikiScreen> {
     ('all', 'All'),
     ('modes', 'Privilege Modes'),
     ('connections', 'Connections & Battery'),
+    ('agents', 'Agents'),
     ('files', 'File Access'),
     ('binaries', 'Binaries & Termux'),
   ];
@@ -818,6 +819,49 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Speed, battery and mobile data',
                         'Plain WebSocket over HTTP with a TLS fallback, so carriers treat it like web traffic and nothing is encrypted twice. Idle connections ping every 25 s; open sessions every 10 s so a dead mobile path is dropped within about 15 s. After two devices meet through a relay they exchange LAN addresses inside the encrypted stream and use the direct route when they share a network. Root, Shizuku and Standard use the same relay path with the same speed and battery cost.',
+                      ),
+                    ],
+                  ),
+                ],
+
+                if (_showSection(
+                  'agents',
+                  'agents agent tab claude codex antigravity qwen t3 code coding threads approvals usage quota 5h weekly relay tailscale wireguard lan root shizuku standard battery',
+                )) ...[
+                  _sectionHeader(
+                    context,
+                    Icons.smart_toy_outlined,
+                    'Agents',
+                    'Coding agents on your computers, from any Covey device',
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Agents tab',
+                    badges: const [
+                      ('Same on Root, Shizuku and Standard', true),
+                      ('Works over the relay', false),
+                    ],
+                    summary: 'Watch and steer coding agents such as Claude Code, Codex and Antigravity from the Agents tab: see each agent’s status and 5-hour and weekly usage, start threads in a folder, follow replies and tool calls live, read diffs and answer approval requests with one tap.',
+                    rows: const [
+                      (
+                        'Where agents run',
+                        'On hosts with T3 Code installed and its server running (t3 serve). Covey shows the threads and controls; the agent server on the host runs the agents with that computer’s own sign-ins. Hosts without it show how to install it. Covey is not affiliated with T3 Code.',
+                      ),
+                      (
+                        'How Covey connects',
+                        'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or covey-relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
+                      ),
+                      (
+                        'Root, Shizuku and Standard',
+                        'Behave the same: the tab only uses Covey’s own network connection, so no privileged operation is involved and speed and battery use are identical in all three modes.',
+                      ),
+                      (
+                        'Approvals',
+                        'Covey never approves on your behalf. The buttons are the agent’s own choices; Deny is shown in red. New threads ask before running commands or changing files unless you switch that off when starting them.',
+                      ),
+                      (
+                        'Sharing and alerts',
+                        'A computer shares its agents only after covey-core t3 share on (off by default). When an agent there needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Agents in a terminal can send the same alerts through covey-core notify (Claude Code Notification hook, Codex notify, terminal bell). Alerts use the same paired routes, including covey-relay, and Android shows them by default while computers opt in with covey-core notify receive on. Identical in Root, Shizuku and Standard.',
                       ),
                     ],
                   ),

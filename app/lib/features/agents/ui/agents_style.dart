@@ -1,0 +1,281 @@
+// Visual tokens for the Agents tab.
+//
+// Layout, spacing, radii and the semantic status colours follow the T3 Code mobile app
+// (github.com/pingdotgg/t3code, MIT: apps/mobile/generated-uniwind-default-theme-variables.json,
+// src/lib/designTokens.ts, src/features/usage/providerColors.ts). Neutral surfaces come from the
+// Covey theme so every Covey appearance (light, dark, AMOLED, matte) keeps working.
+
+import 'package:material_ui/material_ui.dart';
+
+/// Radius of cards in the thread feed (T3: `rounded-[20px]`).
+const double kAgentsCardRadius = 20;
+
+/// Horizontal page padding (T3: `px-5`).
+const double kAgentsPagePadding = 20;
+
+/// Monospace family bundled with Covey.
+const String kAgentsMono = 'MesloLGS NF';
+
+class AgentsPalette {
+  const AgentsPalette._({
+    required this.dark,
+    required this.screen,
+    required this.card,
+    required this.groupedCard,
+    required this.border,
+    required this.foreground,
+    required this.muted,
+    required this.tertiary,
+    required this.primary,
+    required this.onPrimary,
+    required this.userBubble,
+    required this.onUserBubble,
+    required this.codeBg,
+    required this.subtle,
+    required this.warning,
+    required this.warningBg,
+    required this.danger,
+    required this.dangerBg,
+    required this.success,
+    required this.working,
+    required this.diffAddBg,
+    required this.diffAddFg,
+    required this.diffDelBg,
+    required this.diffDelFg,
+  });
+
+  final bool dark;
+  final Color screen;
+  final Color card;
+  final Color groupedCard;
+  final Color border;
+  final Color foreground;
+  final Color muted;
+  final Color tertiary;
+  final Color primary;
+  final Color onPrimary;
+  final Color userBubble;
+  final Color onUserBubble;
+  final Color codeBg;
+  final Color subtle;
+  final Color warning;
+  final Color warningBg;
+  final Color danger;
+  final Color dangerBg;
+  final Color success;
+  final Color working;
+  final Color diffAddBg;
+  final Color diffAddFg;
+  final Color diffDelBg;
+  final Color diffDelFg;
+
+  static AgentsPalette of(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return AgentsPalette._(
+      dark: dark,
+      screen: cs.surface,
+      card: cs.surfaceContainerLow,
+      groupedCard: cs.surfaceContainer,
+      border: cs.outlineVariant.withValues(alpha: dark ? 0.55 : 0.8),
+      foreground: cs.onSurface,
+      muted: cs.onSurfaceVariant,
+      tertiary: cs.onSurfaceVariant.withValues(alpha: 0.85),
+      primary: cs.primary,
+      onPrimary: cs.onPrimary,
+      userBubble: cs.surfaceContainerHighest,
+      onUserBubble: cs.onSurface,
+      codeBg: dark ? cs.surfaceContainerLowest : cs.surfaceContainerLow,
+      subtle: cs.surfaceContainerHigh,
+      // T3 default palette, semantic roles.
+      warning: dark ? const Color(0xFFFFB900) : const Color(0xFFBB4D00),
+      warningBg: dark ? const Color(0xFF312108) : const Color(0xFFFCF4E8),
+      danger: dark ? const Color(0xFFFF6467) : const Color(0xFFC10007),
+      dangerBg: dark ? const Color(0xFF301214) : const Color(0xFFFCEBEC),
+      success: dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+      working: dark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+      diffAddBg: dark ? const Color(0x2610B981) : const Color(0x1F10B981),
+      diffAddFg: dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+      diffDelBg: dark ? const Color(0x26F43F5E) : const Color(0x1FF43F5E),
+      diffDelFg: dark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C),
+    );
+  }
+}
+
+/// Small rounded status label (T3 `StatusPill`).
+class AgentsPill extends StatelessWidget {
+  const AgentsPill({
+    super.key,
+    required this.label,
+    required this.color,
+    this.background,
+    this.icon,
+  });
+
+  final String label;
+  final Color color;
+  final Color? background;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: background ?? color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+        ],
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: color,
+            height: 1.2,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Section divider with a label and a hairline (T3 `ThreadListV2Section`).
+class AgentsSectionHeader extends StatelessWidget {
+  const AgentsSectionHeader({
+    super.key,
+    required this.label,
+    this.expanded,
+    this.onToggle,
+    this.trailing,
+  });
+
+  final String label;
+  final bool? expanded;
+  final VoidCallback? onToggle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final row = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        kAgentsPagePadding,
+        16,
+        kAgentsPagePadding,
+        6,
+      ),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: p.tertiary,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 1, color: p.border)),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          if (expanded != null) ...[
+            const SizedBox(width: 8),
+            AnimatedRotation(
+              turns: expanded! ? 0.5 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: Icon(Icons.expand_more, size: 16, color: p.muted),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (onToggle == null) return row;
+    return InkWell(onTap: onToggle, child: row);
+  }
+}
+
+/// Bordered card used in the feed and on the home screen (T3 `rounded-[20px] border bg-card-alt`).
+class AgentsCard extends StatelessWidget {
+  const AgentsCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.color,
+    this.borderColor,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color? color;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? p.card,
+        borderRadius: BorderRadius.circular(kAgentsCardRadius),
+        border: Border.all(color: borderColor ?? p.border),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Short relative time, as in T3's thread rows: `now`, `5m`, `3h`, `2d`, `4w`.
+String agentsRelativeTime(DateTime? at, DateTime now) {
+  if (at == null) return '';
+  final d = now.difference(at);
+  if (d.inSeconds < 45) return 'now';
+  if (d.inMinutes < 60) return '${d.inMinutes.clamp(1, 59)}m';
+  if (d.inHours < 24) return '${d.inHours}h';
+  if (d.inDays < 7) return '${d.inDays}d';
+  if (d.inDays < 60) return '${d.inDays ~/ 7}w';
+  return '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
+}
+
+/// Countdown until [at], for usage resets: `resets in 2h 05m`, `resets in 3d 4h`.
+String agentsResetLabel(DateTime? at, DateTime now) {
+  if (at == null) return 'reset time unknown';
+  final d = at.difference(now);
+  if (d.inSeconds <= 0) return 'resets now';
+  if (d.inDays >= 1) return 'resets in ${d.inDays}d ${d.inHours % 24}h';
+  if (d.inHours >= 1) {
+    return 'resets in ${d.inHours}h ${(d.inMinutes % 60).toString().padLeft(2, '0')}m';
+  }
+  return 'resets in ${d.inMinutes.clamp(1, 59)}m';
+}
+
+/// Elapsed time for running work: `12s`, `3m 04s`, `1h 02m`.
+String agentsElapsed(Duration d) {
+  if (d.isNegative) return '0s';
+  if (d.inHours >= 1) {
+    return '${d.inHours}h ${(d.inMinutes % 60).toString().padLeft(2, '0')}m';
+  }
+  if (d.inMinutes >= 1) {
+    return '${d.inMinutes}m ${(d.inSeconds % 60).toString().padLeft(2, '0')}s';
+  }
+  return '${d.inSeconds}s';
+}
+
+/// Message for an error thrown by a backend or directory.
+String agentsErrorText(Object error) {
+  // A malformed or empty reply from an older Covey agent fails a cast while decoding.
+  if (error is TypeError) {
+    return 'the Covey agent on this device gave an unexpected reply (it may need an update)';
+  }
+  final s = error.toString();
+  final m = RegExp(r'"message":"([^"]+)"').firstMatch(s);
+  if (m != null) return m.group(1)!;
+  return s
+      .replaceFirst(RegExp(r'^(Exception|StateError|Bad state): ?'), '')
+      .trim();
+}
