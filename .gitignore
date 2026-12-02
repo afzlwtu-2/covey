@@ -32,3 +32,6 @@ __pycache__/
 **/.agent-mode
 /docs/test-evidence/
 /dist/
+
+# covey-relay (Rust) build output
+relay/target/

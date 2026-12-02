@@ -9,7 +9,7 @@ import (
 
 // NetworkPolicy stores availability, independently of runtime readiness.
 func (s *Store) NetworkPolicy(ctx context.Context, update map[string]bool) (map[string]bool, error) {
-	defaults := map[string]bool{"network_agent_ssh": true, "network_direct": true, "network_tailnet": true, "network_wireguard": true, "network_adb": true, "network_wifi": true, "network_hotspot": true, "network_wifi_direct": true, "network_usb": true, "network_cellular": true}
+	defaults := map[string]bool{"network_agent_ssh": true, "network_direct": true, "network_tailnet": true, "network_wireguard": true, "network_adb": true, "network_wifi": true, "network_hotspot": true, "network_wifi_direct": true, "network_usb": true, "network_cellular": true, "network_relay": true}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0
+	github.com/coder/websocket v1.8.14
 	github.com/ebitengine/purego v0.9.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/pkg/sftp v1.13.12

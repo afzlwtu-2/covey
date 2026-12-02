@@ -48,6 +48,10 @@ type DeviceCapabilities struct {
 	CanSetRegdom       bool          `json:"can_set_regdom,omitempty"`
 	TailnetEndpoint    string        `json:"tailnet_endpoint,omitempty"`
 	WireGuardEndpoints []string      `json:"wireguard_endpoints,omitempty"`
+	// LANEndpoints are this device's current direct listener addresses. Peers learn them
+	// over an authenticated stream (for example through covey-relay) and use them only
+	// if they fall inside their own approved local subnet.
+	LANEndpoints []string `json:"lan_endpoints,omitempty"`
 	Link               *WifiLinkInfo `json:"link,omitempty"`
 	CheckedAt          int64         `json:"checked_at_utc,omitempty"`
 }

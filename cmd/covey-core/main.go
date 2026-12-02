@@ -18,6 +18,7 @@ import (
 	"devicebridge/internal/transfer"
 	"devicebridge/internal/transport"
 	"devicebridge/internal/transport/direct"
+	"devicebridge/internal/transport/relay"
 	"devicebridge/internal/transport/tailnet"
 	"devicebridge/internal/transport/tailscaled"
 	"devicebridge/internal/transport/wireguard"
@@ -1079,6 +1080,8 @@ func run() error {
 		return sshHostsCommand(s, bootstrap.TailnetOptions{StateDir: *state, ControlSocket: *controlSocket, Mode: *tailnetMode}, a)
 	case "acl":
 		return aclCommand(s, a)
+	case "relay":
+		return relayCommand(s, id, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":
 		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":
@@ -1633,7 +1636,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-	case "tailnet", "wireguard":
+	case "tailnet", "wireguard", "relay":
 	default:
 		return errors.New("unsupported selected transport")
 	}
@@ -1666,6 +1669,18 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		if err = reg.Register(c.overlay); err != nil {
+			return err
+		}
+	} else if *transportID == "relay" {
+		if !overlayAllowed {
+			return errors.New("allow internet and relay transfers for this device before sending file data over covey-relay")
+		}
+		rp, ok := relayProvider(s, id)
+		if !ok {
+			return errors.New("covey-relay is not set up on this device")
+		}
+		c.overlay, c.endpoint = rp, relay.EndpointHost
 		if err = reg.Register(c.overlay); err != nil {
 			return err
 		}

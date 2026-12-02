@@ -1,0 +1,242 @@
+package relay
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "DeviceBridge"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func signer(t *testing.T) *Signer {
+	t.Helper()
+	s, err := NewSigner(testCert(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// relayBinary finds the Rust relay built by `cargo build` in relay/.
+func relayBinary(t *testing.T) string {
+	if p := os.Getenv("COVEY_RELAY_BIN"); p != "" {
+		return p
+	}
+	_, file, _, _ := runtime.Caller(0)
+	p := filepath.Join(filepath.Dir(file), "..", "..", "..", "relay", "target", "debug", "covey-relay")
+	if _, err := os.Stat(p); err != nil {
+		t.Skip("covey-relay not built; run `cargo build` in relay/ or set COVEY_RELAY_BIN")
+	}
+	return p
+}
+
+func startRelay(t *testing.T, name, fleet string) Endpoint {
+	t.Helper()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	cmd := exec.Command(relayBinary(t), "--name", name, "--fleet", fleet, "--listen", addr, "--state", t.TempDir())
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	for i := 0; i < 100; i++ {
+		if c, err := net.Dial("tcp4", addr); err == nil {
+			_ = c.Close()
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return Endpoint{Name: name, URL: "ws://" + addr + Path}
+}
+
+func echo(l *Listener) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+	}
+}
+
+func roundTrip(t *testing.T, c net.Conn, size int) {
+	t.Helper()
+	payload := make([]byte, size)
+	_, _ = rand.Read(payload)
+	go func() { _, _ = c.Write(payload) }()
+	got := make([]byte, size)
+	_ = c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if _, err := io.ReadFull(c, got); err != nil {
+		t.Fatalf("read echo: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatal("echo mismatch")
+	}
+}
+
+func waitOnline(t *testing.T, c *Client, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		peers, _ := c.List(context.Background())
+		for _, p := range peers {
+			if p.ID == id {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s never appeared online", id[:12])
+}
+
+func TestRelayPolicyStreamsAndVisibility(t *testing.T) {
+	owner, trusted, limited, stranger := signer(t), signer(t), signer(t), signer(t)
+	dxb := startRelay(t, "dxb", owner.ID)
+	sin := startRelay(t, "sin", owner.ID)
+	relays := []Endpoint{dxb, sin}
+	client := func(s *Signer, parked int) *Client {
+		return &Client{Signer: s, Fleet: owner.ID, Relays: relays, Parked: parked}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Before a policy only the owner may connect.
+	if _, err := client(trusted, 0).Dial(ctx, owner.ID); err == nil {
+		t.Fatal("unapproved device dialed before policy")
+	}
+	doc, err := BuildPolicy(owner.ID, map[string]string{trusted.ID: ClassTrusted, limited.ID: ClassLimited}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range client(owner, 0).PushPolicy(ctx, doc) {
+		if err != nil {
+			t.Fatalf("push policy to %s: %v", name, err)
+		}
+	}
+	stale, _ := BuildPolicy(owner.ID, map[string]string{}, 9)
+	for _, err := range client(owner, 0).PushPolicy(ctx, stale) {
+		var se *ServerError
+		if !errors.As(err, &se) || se.Code != "stale" {
+			t.Fatalf("stale policy accepted or wrong error: %v", err)
+		}
+	}
+	if errs := client(trusted, 0).PushPolicy(ctx, doc); errs["dxb"] == nil {
+		t.Fatal("non-owner pushed a policy")
+	}
+
+	ownerL := client(owner, 0).Listen(ctx)
+	defer ownerL.Close()
+	go echo(ownerL)
+	// The trusted device listens without parked connections to exercise the accept path.
+	trustedL := client(trusted, -1).Listen(ctx)
+	defer trustedL.Close()
+	go echo(trustedL)
+	waitOnline(t, client(trusted, 0), owner.ID)
+	waitOnline(t, client(owner, 0), trusted.ID)
+
+	t.Run("parked path and large transfer", func(t *testing.T) {
+		c, err := client(trusted, 0).Dial(ctx, owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		roundTrip(t, c, 8<<20)
+	})
+	t.Run("accept path", func(t *testing.T) {
+		c, err := client(owner, 0).Dial(ctx, trusted.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		roundTrip(t, c, 4096)
+	})
+	t.Run("limited device sees and dials only the owner", func(t *testing.T) {
+		lc := client(limited, 0)
+		peers, failures := lc.List(ctx)
+		if len(failures) != 0 {
+			t.Fatal(failures)
+		}
+		if len(peers) != 1 || peers[0].ID != owner.ID || len(peers[0].Relay) != 2 {
+			t.Fatalf("limited device saw %+v", peers)
+		}
+		if _, err := lc.Dial(ctx, trusted.ID); !errors.Is(err, ErrUnreachable) {
+			t.Fatalf("limited dialed trusted device: %v", err)
+		}
+		c, err := lc.Dial(ctx, owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip(t, c, 1024)
+		_ = c.Close()
+	})
+	t.Run("unknown device is rejected and learns nothing", func(t *testing.T) {
+		_, err := client(stranger, 0).Dial(ctx, owner.ID)
+		var se *ServerError
+		if !errors.As(errors.Unwrap(err), &se) && !strings.Contains(fmt.Sprint(err), "auth") {
+			t.Fatalf("stranger got %v", err)
+		}
+		if _, err := client(trusted, 0).Dial(ctx, stranger.ID); !errors.Is(err, ErrUnreachable) {
+			t.Fatalf("dial to unknown device: %v", err)
+		}
+	})
+	t.Run("removed device loses access", func(t *testing.T) {
+		doc, _ := BuildPolicy(owner.ID, map[string]string{trusted.ID: ClassTrusted}, 11)
+		for name, err := range client(owner, 0).PushPolicy(ctx, doc) {
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if _, err := client(limited, 0).Dial(ctx, owner.ID); err == nil {
+			t.Fatal("revoked device still dials")
+		}
+	})
+	t.Run("one relay down", func(t *testing.T) {
+		c := &Client{Signer: trusted, Fleet: owner.ID, Relays: []Endpoint{{Name: "dead", URL: "ws://127.0.0.1:1" + Path}, dxb}}
+		conn, err := c.Dial(ctx, owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip(t, conn, 1024)
+		_ = conn.Close()
+	})
+}
+
+func TestBuildPolicyRejectsUnknownClass(t *testing.T) {
+	if _, err := BuildPolicy(strings.Repeat("a", 64), map[string]string{strings.Repeat("b", 64): "admin"}, 1); err == nil {
+		t.Fatal("unknown class accepted")
+	}
+}

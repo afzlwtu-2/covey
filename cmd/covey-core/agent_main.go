@@ -442,6 +442,13 @@ func runAgent() error {
 				refreshRoutes()
 				caps.TailnetEndpoint, caps.WireGuardEndpoints = overlays.endpoints()
 			}
+			primaryMu.Lock()
+			if primaryLn != nil {
+				if a, ok := primaryLn.Addr().(*net.TCPAddr); ok && !a.IP.IsLoopback() {
+					caps.LANEndpoints = []string{a.String()}
+				}
+			}
+			primaryMu.Unlock()
 			if runtime.GOOS == "android" {
 				caps.TailnetEndpoint = sidecarRoute(ctx, *state, "tailnet")
 				if ep := sidecarRoute(ctx, *state, "wireguard"); ep != "" {
@@ -474,6 +481,7 @@ func runAgent() error {
 	if runtime.GOOS == "linux" || (runtime.GOOS == "android" && (p.Address.IsLoopback() || *loopbackPort > 0)) {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
+	go runRelayListener(ctx, *state, s, id, newSrv)
 	refreshRoutes()
 	lbPort := *loopbackPort
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {
