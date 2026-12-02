@@ -1,9 +1,11 @@
 import 'package:devicebridge/features/circuit_theme.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  circuitTransitionTests();
   group('Circuit palette', () {
     const p = CircuitPalette.night;
     test('text and accents meet contrast targets on the void', () {
@@ -174,6 +176,71 @@ void main() {
       await tester.pumpWidget(app(enabled: false));
       await tester.tap(find.byKey(const ValueKey('on')));
       expect(haptics, isEmpty);
+    });
+  });
+}
+
+void circuitTransitionTests() {
+  group('Circuit page transitions', () {
+    // A bright backdrop stands in for the Circuit backdrop behind the navigator. While a screen
+    // is pushed, nothing opaque (the theme's near-black surface) may cover it.
+    testWidgets('keep the backdrop visible while a screen opens', (
+      tester,
+    ) async {
+      const backdrop = Color(0xFFFF0000);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            theme: circuitTheme(),
+            builder: (context, child) => Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: backdrop),
+                child!,
+              ],
+            ),
+            home: Scaffold(
+              body: Center(
+                child: Builder(
+                  builder: (context) => FilledButton(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => const Scaffold(body: SizedBox.expand()),
+                      ),
+                    ),
+                    child: const Text('Open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      // Part-way through the transition, sample the bottom-left corner (empty on both pages).
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final pixel = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final data = (await image.toByteData())!;
+        final offset = ((image.height - 4) * image.width + 4) * 4;
+        return [
+          data.getUint8(offset),
+          data.getUint8(offset + 1),
+          data.getUint8(offset + 2),
+        ];
+      });
+      expect(
+        pixel![0],
+        greaterThan(200),
+        reason: 'backdrop red shows through, got $pixel',
+      );
+      expect(pixel[1] + pixel[2], lessThan(60));
+      await tester.pumpAndSettle();
     });
   });
 }

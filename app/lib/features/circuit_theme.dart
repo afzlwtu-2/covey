@@ -561,12 +561,23 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
       backgroundColor: p.danger,
       textColor: Colors.white,
     ),
+    // The transition normally fills screens with ColorScheme.surface (near-black here) while they
+    // fade, which hides the backdrop behind the navigator and flashes black before each screen
+    // appears. Transparent keeps the backdrop visible throughout.
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(
+          backgroundColor: Colors.transparent,
+        ),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(
+          backgroundColor: Colors.transparent,
+        ),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(
+          backgroundColor: Colors.transparent,
+        ),
+        TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(
+          backgroundColor: Colors.transparent,
+        ),
       },
     ),
   );
