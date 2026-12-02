@@ -96,7 +96,6 @@ class _CoveyAppState extends State<CoveyApp> {
       try {
         final saved = await core.run(['theme']) as Map;
         appearance = saved['theme'] as String? ?? 'matte';
-        unawaited(LauncherIcon.apply(appearance));
       } catch (e) {
         DebugTrace.logCore('Appearance', 'Saved theme unavailable: $e');
       }
@@ -111,6 +110,7 @@ class _CoveyAppState extends State<CoveyApp> {
         matteItems = decodeMatteItems(rawMatte);
       }
       matteNight = values['matte_night'] == true;
+      unawaited(LauncherIcon.apply(appearance, matteNight: matteNight));
       circuitConfig = CircuitConfig.decode(values['circuit_config'] as String?);
       amoledConfig = decodeAmoledConfig(
         values['amoled_config'] as String?,
@@ -196,6 +196,9 @@ class _CoveyAppState extends State<CoveyApp> {
           }
         },
         onMatteItems: (items, night) {
+          if (appearance == 'matte') {
+            unawaited(LauncherIcon.apply(appearance, matteNight: night));
+          }
           if (mounted) {
             setState(() {
               matteItems = items;
@@ -985,7 +988,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                       return;
                     }
                     widget.onAppearance(value);
-                    unawaited(LauncherIcon.apply(value));
+                    unawaited(
+                      LauncherIcon.apply(value, matteNight: widget.matteNight),
+                    );
                     unawaited(() async {
                       try {
                         await widget.core.run(['theme', value]);

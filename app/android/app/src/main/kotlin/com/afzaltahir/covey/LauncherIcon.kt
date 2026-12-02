@@ -14,7 +14,7 @@ import android.content.pm.PackageManager
 internal object LauncherIcon {
     const val PREF = "theme_icon"
     private const val VARIANT_PREF = "theme_icon_variant"
-    private val variants = listOf("matte", "light", "dark", "green", "red")
+    private val variants = listOf("matte", "night", "light", "dark", "amoled", "green", "red", "circuit")
 
     private fun component(context: Context, variant: String) = ComponentName(
         context.packageName,
