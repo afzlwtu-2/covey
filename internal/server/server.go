@@ -121,6 +121,10 @@ type Server struct {
 	T3 func(context.Context) (T3Endpoint, bool)
 	// Notify shows an alert from a paired device on this device (nil: unsupported).
 	Notify func(context.Context, Notification) error
+	// Agents serves covey-agents/1 relative to agents/v1 (nil: no agent host).
+	Agents http.Handler
+	// AgentsShared reports `covey-core agents share on`.
+	AgentsShared func(context.Context) bool
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -155,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/ssh", s.agentSSH)
 	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
 	mux.HandleFunc(T3PathPrefix, s.t3Proxy)
+	mux.HandleFunc(AgentsPathPrefix, s.agentsRoute)
 	mux.HandleFunc("POST "+NotifyPath, s.notify)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
@@ -186,8 +191,9 @@ func (s *Server) Handler() http.Handler {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, T3PathPrefix) {
-			// Agents tab traffic (HTTP and long-lived WebSockets) has its own limits in T3.
+		if strings.HasPrefix(r.URL.Path, T3PathPrefix) || strings.HasPrefix(r.URL.Path, AgentsPathPrefix) {
+			// Agents tab traffic (HTTP and long-lived WebSockets) has its own limits in T3 and
+			// in the ACP agent host.
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)

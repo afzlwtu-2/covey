@@ -231,20 +231,18 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
             _label('Host', p),
             DropdownButtonFormField<String>(
               key: const ValueKey('agents-new-host'),
-              initialValue: _host.deviceId,
+              initialValue: _host.key,
               isExpanded: true,
               decoration: _fieldDecoration(p),
               items: [
                 for (final h in available.isEmpty ? [_host] : available)
-                  DropdownMenuItem(value: h.deviceId, child: Text(h.name)),
+                  DropdownMenuItem(value: h.key, child: Text(h.name)),
               ],
               onChanged: _starting
                   ? null
                   : (id) {
-                      final h = widget.hosts.firstWhere(
-                        (h) => h.deviceId == id,
-                      );
-                      if (h.deviceId == _host.deviceId) return;
+                      final h = widget.hosts.firstWhere((h) => h.key == id);
+                      if (h.key == _host.key) return;
                       setState(() {
                         _host = h;
                         _cwd = null;

@@ -1,10 +1,15 @@
 // Covey's [AgentsDirectory]: hosts are this device plus paired devices; every request goes
 // through the local Covey agent's loopback gateway (`covey-core t3 gateway`), which reaches the
-// host's T3 server locally or over Covey routes (LAN, Tailscale, WireGuard, covey-relay).
+// host locally or over Covey routes (LAN, Tailscale, WireGuard, covey-relay).
+//
+// Hosts come from `covey-core agents hosts` (docs/AGENTS_ACP.md): each entry names its backend,
+// `acp` (Covey's built-in agent host, `/d/<device>/agents/v1/`) or `t3` (T3 Code, `/d/<device>/`).
+// An older core without that command falls back to `covey-core t3 hosts` (T3 only).
 
 import 'dart:async';
 
 import '../../core/bridge.dart';
+import 'acp/acp_backend.dart';
 import 'agents_backend.dart';
 import 't3/t3_backend.dart';
 
@@ -31,17 +36,63 @@ class CoveyAgentsDirectory implements AgentsDirectory {
   @override
   Future<List<AgentHost>> hosts() async {
     await _ensureGateway();
-    final res = Map<String, dynamic>.from(
-      await core.run(['t3', 'hosts']) as Map,
-    );
+    List<AgentHost> hosts;
+    try {
+      hosts = _parse(await core.run(['agents', 'hosts']), null);
+    } catch (_) {
+      // A core without the built-in agent host: T3 hosts only.
+      hosts = _parse(await core.run(['t3', 'hosts']), 't3');
+    }
+    return _order(hosts);
+  }
+
+  /// Decodes `{"hosts":[{"device","name","backend","available","detail"}]}`; throws when the
+  /// reply has no host list.
+  static List<AgentHost> _parse(Object? reply, String? forcedBackend) {
+    final list = (reply as Map)['hosts'] as List;
     return [
-      for (final h in res['hosts'] as List? ?? const [])
-        AgentHost(
-          deviceId: (h as Map)['device'] as String,
-          name: h['name'] as String? ?? h['device'] as String,
-          available: h['available'] == true,
-          detail: h['detail'] as String?,
-        ),
+      for (final raw in list)
+        if (raw is Map && raw['device'] is String)
+          AgentHost(
+            deviceId: raw['device'] as String,
+            name: raw['name'] is String && (raw['name'] as String).isNotEmpty
+                ? raw['name'] as String
+                : (raw['device'] == 'local'
+                      ? 'This device'
+                      : raw['device'] as String),
+            available: raw['available'] == true,
+            detail: raw['detail'] is String ? raw['detail'] as String : null,
+            backend: forcedBackend ?? (raw['backend'] == 't3' ? 't3' : 'acp'),
+          ),
+    ];
+  }
+
+  /// This device's built-in host first; a T3 host on a device that also has the built-in host
+  /// is labelled "`<name>` · T3" so the two can be told apart.
+  static List<AgentHost> _order(List<AgentHost> hosts) {
+    final acpDevices = {
+      for (final h in hosts)
+        if (h.backend == 'acp') h.deviceId,
+    };
+    int rank(AgentHost h) =>
+        h.deviceId == 'local' ? (h.backend == 'acp' ? 0 : 1) : 2;
+    final indexed = hosts.indexed.toList()
+      ..sort((a, b) {
+        final r = rank(a.$2).compareTo(rank(b.$2));
+        return r != 0 ? r : a.$1.compareTo(b.$1);
+      });
+    return [
+      for (final (_, h) in indexed)
+        if (h.backend == 't3' && acpDevices.contains(h.deviceId))
+          AgentHost(
+            deviceId: h.deviceId,
+            name: '${h.name} · T3',
+            available: h.available,
+            detail: h.detail,
+            backend: h.backend,
+          )
+        else
+          h,
     ];
   }
 
@@ -50,6 +101,9 @@ class CoveyAgentsDirectory implements AgentsDirectory {
     if (_gateway == null) {
       throw StateError('call hosts() before open()');
     }
-    return T3Backend(baseUri: _base(host.deviceId), headers: _headers);
+    final base = _base(host.deviceId);
+    return host.backend == 't3'
+        ? T3Backend(baseUri: base, headers: _headers)
+        : AcpBackend(baseUri: base, headers: _headers);
   }
 }

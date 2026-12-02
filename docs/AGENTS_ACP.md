@@ -81,3 +81,54 @@ Session event stream (text frames, one JSON object each; the server pings every 
 - `{"id","kind":"permission","requestId","summary","detail"?,"options":[{"id","label","allow"}],"resolved"?,"at"}`
 - `{"id","kind":"plan","steps":[{"text","done"}],"at"}`
 - `{"id","kind":"notice","text","error","at"}`
+
+## Implementation decisions (covey-core, 2026-12-02)
+
+- **Prefix scheme.** Clients always call the loopback gateway at `/d/<device>/agents/v1/<path>`.
+  `local` is served in-process by the daemon's agent manager; for a paired device the gateway
+  forwards to that device's mTLS route `/v1/agents/v1/<path>` (paired, `agents share on` stored as
+  preference `agents-v1`, ACL resource `agents`, 2 s revocation/unshare watcher, slots and size
+  limits bypassed, deadlines lifted). Every other `/d/<device>/...` path is still T3 Code.
+  `covey-core t3 gateway` and `covey-core agents gateway` print the same `{url, token}`.
+- **Events.** Every frame of a stream carries a strictly increasing `seq` (summary frames take
+  their own number). `since` newer than the journal (e.g. from before a reset) returns a full
+  snapshot. The session-list stream sends `{"type":"sessions","seq","sessions"}` on connect and
+  after every change (coalesced to ≤ 5/s). A client that falls more than 1024 frames behind is
+  closed with 1013 and reconnects with `since`.
+- **Wire details.** `at`/`updatedAt` are ISO-8601 UTC with milliseconds and `Z`. `dirs` returns
+  child directory names (hidden last) and the resolved absolute `path`. Unknown body fields are
+  ignored. Error codes: `unknown_provider`, `provider_not_installed` (409, install hint),
+  `invalid_cwd`, `invalid_mode`, `mode_unavailable`, `prompt_too_large` (413), `empty_prompt`,
+  `too_many_sessions` (429), `session_not_found`, `session_ended`, `permission_not_found`,
+  `permission_resolved` (409), `invalid_option`, `sign_in_required`.
+- **ACP client.** A small in-tree subset (`internal/agents`, protocol version 1) instead of
+  `github.com/coder/acp-go-sdk` (v0.20: ~26k lines, frequent breaking releases). Covey advertises
+  no `fs` and no `terminal` capability (`fs/*`, `terminal/*` get method-not-found): agents use their
+  own tools and permission prompts in the session directory. `authenticate` is never called:
+  agent-run sign-in can open a browser or device flow on the host that a remote user cannot
+  finish. `auth_required` (-32000) at `session/new` becomes a "Sign in required: run <cmd> once in
+  a terminal…" notice and `ready:false` in `providers`.
+- **Modes.** Advertised modes (`session/set_mode`, or a `configOptions` entry with category
+  `mode` → `session/set_config_option`) are matched on normalized id, then name:
+  `approval-required` ← default/ask/manual/read-only; `auto-accept-edits` ← acceptEdits/auto-edit;
+  `auto` ← auto; `full-access` ← bypassPermissions/yolo/full-access. Without a match Covey uses
+  the next *less* permissive UI mode (never a more permissive one), reports it in `mode` and adds
+  a notice naming the chosen agent mode. Verified tables: Qwen (default/auto-edit/auto/yolo),
+  Claude (default/acceptEdits/—→acceptEdits/bypassPermissions), Codex (read-only/—→read-only/
+  auto/full-access), Gemini (default/autoEdit/—→autoEdit/yolo). Without `mode` at creation the
+  agent's own current mode is kept and reported (Qwen with a user default of YOLO shows
+  `full-access`). Models: `configOptions` category `model`, else the older `models` +
+  `session/set_model`.
+- **Providers.** `modes`/`models`/`protocolVersion`/sign-in state come from the last session of
+  that provider (`STATE/agents/providers.json`); before any session all four modes are listed and
+  `models` is empty. Linux adds `~/.local/bin`, npm/bun/volta and nvm/fnm bins to the systemd
+  PATH; Android uses the Covey Termux environment. Agents run with `COVEY_AGENT_HOST=acp` so
+  their own completion hooks can skip duplicate alerts.
+- **Sessions.** A failed turn sets `error` but the session keeps accepting prompts. An ended
+  (DELETE) session continues on the next prompt when the agent supports `loadSession`;
+  `session/load`'s history replay is discarded (the journal already has it). Alerts: `approval`
+  on a permission request, `done` when a turn ends with `end_turn` and nothing is queued,
+  `failed` on errors and on `refusal`/`max_tokens`/`max_turn_requests`; none on cancel.
+- **Journal.** `meta.json` + `journal.jsonl`; streaming versions are stored at most once per
+  second (sequence markers keep numbers monotonic across restarts); at 32 MiB the journal is
+  rewritten with the latest items, trimming the oldest tool output/diffs to 2 KiB first.

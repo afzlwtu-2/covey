@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -190,6 +191,17 @@ func runAgent() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	peerDial := newT3PeerDialer(s, id, *state, activeIface, activeCIDR)
+	alerts := &notifier{s: s, dial: peerDial, stateDir: *state}
+	// The built-in ACP agent host: sessions are children of this daemon and are stopped
+	// gracefully when it exits.
+	var agentsAPI http.Handler
+	if agentMgr, aerr := newAgentsManager(*state, alerts); aerr != nil {
+		fmt.Fprintf(os.Stderr, "{\"agents_error\":%q}\n", aerr.Error())
+	} else {
+		defer agentMgr.Close()
+		agentsAPI = agentMgr.Handler()
+	}
 	defer linkctl.CloseWifiDirect()
 	var primaryMu sync.Mutex
 	var currentPrimaryP = p
@@ -462,6 +474,8 @@ func runAgent() error {
 			ep, cfg, err := t3Local(ctx, *state, s)
 			return ep, err == nil && cfg.Share
 		}
+		srv.Agents = agentsAPI
+		srv.AgentsShared = func(ctx context.Context) bool { return loadAgentsSettings(ctx, s).Share }
 		srv.LinkActive = func(ctx context.Context) bool { return linkctl.ActiveDirectLink(ctx, *state)["active"] == true }
 		srv.PrepareLink = func(pctx context.Context, req protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error) {
 			return linkctl.Prepare(pctx, *state, req, startDynamic)
@@ -487,11 +501,9 @@ func runAgent() error {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	go runRelayListener(ctx, *state, s, id, newSrv)
-	peerDial := newT3PeerDialer(s, id, *state, activeIface, activeCIDR)
-	alerts := &notifier{s: s, dial: peerDial, stateDir: *state}
 	go watchT3(ctx, *state, s, alerts)
 	go func() {
-		if err := runT3Gateway(ctx, *state, s, peerDial, alerts); err != nil {
+		if err := runT3Gateway(ctx, *state, s, peerDial, alerts, agentsAPI); err != nil {
 			fmt.Fprintf(os.Stderr, "{\"t3_gateway_error\":%q}\n", err.Error())
 		}
 	}()

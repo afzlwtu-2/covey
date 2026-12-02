@@ -50,23 +50,7 @@ func (s *Server) t3Proxy(w http.ResponseWriter, r *http.Request) {
 	_ = rc.SetWriteDeadline(time.Time{})
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go func() {
-		t := time.NewTicker(2 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				_, shared := s.T3(ctx)
-				enabled, allowed, err := s.Store.CheckPeerACL(ctx, peer, agentsACLResource)
-				if !s.pairedID(peer) || !shared || err != nil || (enabled && !allowed) {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
+	go s.watchPeerAccess(ctx, cancel, peer, func(ctx context.Context) bool { _, ok := s.T3(ctx); return ok })
 	target := "127.0.0.1:" + strconv.Itoa(ep.Port)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {

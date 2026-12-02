@@ -218,16 +218,21 @@ func t3Command(s *storage.Store, id *auth.Identity, stateDir string, a []string)
 		}
 		return output(cfg)
 	case "gateway":
-		gi, err := readGatewayInfo(stateDir)
-		if err != nil {
-			return err
-		}
-		return output(map[string]string{"url": gi.URL, "token": gi.Token})
+		return gatewayCommand(stateDir)
 	case "hosts":
 		return output(map[string]any{"hosts": t3Hosts(ctx, s, id, stateDir)})
 	default:
 		return errors.New(t3Usage)
 	}
+}
+
+// gatewayCommand prints the loopback gateway URL and token (`t3 gateway`, `agents gateway`).
+func gatewayCommand(stateDir string) error {
+	gi, err := readGatewayInfo(stateDir)
+	if err != nil {
+		return err
+	}
+	return output(map[string]string{"url": gi.URL, "token": gi.Token})
 }
 
 type t3Host struct {
@@ -329,8 +334,10 @@ func gatewayFail(w http.ResponseWriter, status int, code, message string) {
 }
 
 // runT3Gateway serves the Agents tab on loopback: /d/local/... reaches this device's T3 server
-// and /d/<peer>/... a paired device's, over Covey routes. Requests need the gateway token.
-func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t3PeerDialer, alerts *notifier) error {
+// and /d/<peer>/... a paired device's, over Covey routes. /d/<device>/agents/v1/... is the
+// built-in ACP agent host (covey-agents/1): in-process for local, the peer's mTLS route
+// /v1/agents/v1/... otherwise. Requests need the gateway token.
+func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t3PeerDialer, alerts *notifier, agentsAPI http.Handler) error {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return err
@@ -379,6 +386,15 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 			return
 		}
 		device, path, _ := strings.Cut(rest, "/")
+		acp := path == "agents/v1" || strings.HasPrefix(path, "agents/v1/")
+		if acp && device == "local" {
+			if agentsAPI == nil {
+				gatewayFail(w, 404, "agents_unavailable", "no agent host in this process")
+				return
+			}
+			http.StripPrefix("/d/local/agents/v1", agentsAPI).ServeHTTP(w, r)
+			return
+		}
 		var proxy *httputil.ReverseProxy
 		if device == "local" {
 			ep, _, err := t3Local(r.Context(), stateDir, s)
@@ -406,7 +422,12 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 				Transport: peerTransport(device),
 				Rewrite: func(pr *httputil.ProxyRequest) {
 					pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "https", "covey.peer", "covey.peer"
-					pr.Out.URL.Path, pr.Out.URL.RawPath = server.T3PathPrefix+path, ""
+					if acp {
+						pr.Out.URL.Path = server.AgentsPathPrefix + strings.TrimPrefix(path, "agents/")
+					} else {
+						pr.Out.URL.Path = server.T3PathPrefix + path
+					}
+					pr.Out.URL.RawPath = ""
 					pr.Out.Header.Del("X-Covey-Gateway")
 					pr.Out.Header.Del("Authorization")
 					pr.Out.Header.Set("X-DeviceBridge-Version", "1")

@@ -207,6 +207,47 @@ void main() {
       expect(dir.opened, isNot(contains('desk')));
     });
 
+    testWidgets('a device with both backends lists them as two hosts', (
+      tester,
+    ) async {
+      _phone(tester);
+      final dir = FakeAgentsDirectory(
+        hosts: const [
+          AgentHost(deviceId: 'laptop', name: 'Laptop', available: true),
+          AgentHost(
+            deviceId: 'laptop',
+            name: 'Laptop · T3',
+            available: true,
+            backend: 't3',
+          ),
+        ],
+        backends: {
+          'laptop': FakeAgentsBackend(
+            providerList: const [_claude],
+            threadList: [_summary('acp', AgentThreadStatus.idle)],
+          ),
+          'laptop@t3': FakeAgentsBackend(
+            providerList: const [_claude],
+            threadList: [_summary('t3', AgentThreadStatus.idle)],
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thread acp'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('agents-host-switcher')));
+      await tester.pumpAndSettle();
+      expect(find.text('Laptop · T3'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-host-laptop@t3')));
+      await tester.pumpAndSettle();
+      expect(dir.opened, ['laptop', 'laptop@t3']);
+      expect(find.text('Thread t3'), findsOneWidget);
+      expect(find.text('Thread acp'), findsNothing);
+    });
+
     testWidgets('provider card renders usage, countdowns and unknown values', (
       tester,
     ) async {

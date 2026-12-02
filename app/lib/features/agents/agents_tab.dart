@@ -111,9 +111,7 @@ class _AgentsTabState extends State<AgentsTab> {
     try {
       final hosts = await _dir.hosts();
       if (!mounted) return;
-      final keep = hosts
-          .where((h) => h.deviceId == _host?.deviceId)
-          .firstOrNull;
+      final keep = hosts.where((h) => h.key == _host?.key).firstOrNull;
       final pick =
           keep ??
           hosts.where((h) => h.available).firstOrNull ??
@@ -123,9 +121,8 @@ class _AgentsTabState extends State<AgentsTab> {
         _loadingHosts = false;
       });
       final changed =
-          pick?.deviceId != _host?.deviceId ||
-          pick?.available != _host?.available;
-      if (pick != null && (changed || _backends[pick.deviceId] == null)) {
+          pick?.key != _host?.key || pick?.available != _host?.available;
+      if (pick != null && (changed || _backends[pick.key] == null)) {
         await _selectHost(pick);
       } else if (pick != null) {
         setState(() => _host = pick);
@@ -140,13 +137,13 @@ class _AgentsTabState extends State<AgentsTab> {
   }
 
   Future<AgentsBackend> _backendFor(AgentHost host) {
-    final cached = _backends[host.deviceId];
+    final cached = _backends[host.key];
     if (cached != null) return Future.value(cached);
-    return _pending.putIfAbsent(host.deviceId, () async {
+    return _pending.putIfAbsent(host.key, () async {
       final b = _dir.open(host);
       try {
         await b.connect();
-        _backends[host.deviceId] = b;
+        _backends[host.key] = b;
         return b;
       } catch (e) {
         try {
@@ -155,7 +152,7 @@ class _AgentsTabState extends State<AgentsTab> {
         unawaited(b.close().catchError((_) {}));
         rethrow;
       } finally {
-        _pending.remove(host.deviceId);
+        _pending.remove(host.key);
       }
     });
   }
@@ -214,8 +211,7 @@ class _AgentsTabState extends State<AgentsTab> {
       final hosts = await _dir.hosts();
       if (mounted) setState(() => _hosts = hosts);
     } catch (_) {}
-    final current =
-        _hosts?.where((h) => h.deviceId == host.deviceId).firstOrNull ?? host;
+    final current = _hosts?.where((h) => h.key == host.key).firstOrNull ?? host;
     await _selectHost(current, refresh: true);
   }
 
@@ -225,7 +221,7 @@ class _AgentsTabState extends State<AgentsTab> {
     final h = await showHostPicker(
       context,
       hosts: hosts,
-      selectedId: _host?.deviceId,
+      selectedId: _host?.key,
     );
     if (h != null && mounted) await _selectHost(h);
   }
@@ -249,7 +245,7 @@ class _AgentsTabState extends State<AgentsTab> {
           backend: backend,
           threadId: threadId,
           hostName: host.name,
-          providers: host.deviceId == _host?.deviceId ? _providers : const [],
+          providers: host.key == _host?.key ? _providers : const [],
           initialSummary: summary,
         ),
       ),
@@ -267,7 +263,7 @@ class _AgentsTabState extends State<AgentsTab> {
       backendFor: _backendFor,
     );
     if (result == null || !mounted) return;
-    if (result.host.deviceId != _host?.deviceId) {
+    if (result.host.key != _host?.key) {
       unawaited(_selectHost(result.host));
     }
     await _openThread(result.host, result.threadId);
@@ -282,7 +278,7 @@ class _AgentsTabState extends State<AgentsTab> {
       _host!.available &&
       !_connecting &&
       _connectError == null &&
-      _backends[_host!.deviceId] != null;
+      _backends[_host!.key] != null;
 
   @override
   Widget build(BuildContext context) {

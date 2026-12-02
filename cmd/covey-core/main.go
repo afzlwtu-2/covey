@@ -1121,6 +1121,8 @@ func run() error {
 		return relayCommand(s, id, *state, a)
 	case "t3":
 		return t3Command(s, id, *state, a)
+	case "agents":
+		return agentsCommand(s, id, *state, a)
 	case "notify":
 		return notifyCommand(s, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":

@@ -29,6 +29,10 @@ class AgentHost {
   /// Which daemon serves this host: `acp` (Covey's built-in agent host, docs/AGENTS_ACP.md)
   /// or `t3` (T3 Code on that computer).
   final String backend;
+
+  /// Identifies the host in lists: a device can offer both backends, so T3 hosts get their own
+  /// key (`<device>@t3`); the built-in host keeps the device ID.
+  String get key => backend == 't3' ? '$deviceId@t3' : deviceId;
 }
 
 /// Status of one agent CLI (provider) on a host, e.g. claude, codex, agy.
@@ -43,6 +47,7 @@ class AgentProvider {
     this.defaultModel,
     this.efforts = const [],
     this.usage = const [],
+    this.modes = const [],
     this.message,
   });
 
@@ -61,6 +66,9 @@ class AgentProvider {
   final List<String> efforts;
   final List<AgentUsageWindow> usage;
 
+  /// Session modes the agent advertises over ACP (informational; may be empty).
+  final List<AgentMode> modes;
+
   /// Human-readable status (for example "Sign in required").
   final String? message;
 }
@@ -74,6 +82,13 @@ class AgentModel {
   final String id;
   final String label;
   final List<String> efforts;
+}
+
+/// A session mode an ACP agent advertises, for example `default` or `plan`.
+class AgentMode {
+  const AgentMode({required this.id, required this.label});
+  final String id;
+  final String label;
 }
 
 /// One usage-limit window, for example the 5-hour or weekly limit.

@@ -31,8 +31,9 @@ class FakeAgentsDirectory implements AgentsDirectory {
 
   @override
   AgentsBackend open(AgentHost host) {
-    opened.add(host.deviceId);
-    return backends.putIfAbsent(host.deviceId, FakeAgentsBackend.new);
+    // Keyed like the tab: a device offering both backends has two hosts.
+    opened.add(host.key);
+    return backends.putIfAbsent(host.key, FakeAgentsBackend.new);
   }
 }
 

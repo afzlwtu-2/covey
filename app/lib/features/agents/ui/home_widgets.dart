@@ -512,7 +512,7 @@ Future<AgentHost?> showHostPicker(
           ),
           for (final h in hosts)
             ListTile(
-              key: ValueKey('agents-host-${h.deviceId}'),
+              key: ValueKey('agents-host-${h.key}'),
               leading: Icon(
                 h.deviceId == 'local'
                     ? Icons.smartphone_outlined
@@ -532,7 +532,7 @@ Future<AgentHost?> showHostPicker(
                   color: h.available ? p.muted : p.warning,
                 ),
               ),
-              trailing: h.deviceId == selectedId
+              trailing: h.key == selectedId
                   ? Icon(Icons.check, color: p.primary)
                   : null,
               onTap: () => Navigator.pop(context, h),
