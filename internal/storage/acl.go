@@ -524,6 +524,18 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 				why = "Allowed for this device"
 			}
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
+		case !policy.Enabled && !trusted && (res == "desktop:view" || res == "desktop:control"):
+			// With rules off, remote desktop is never open by default: only the owner's own level counts.
+			level, derr := s.DesktopAccess(ctx, p.ID)
+			if derr != nil {
+				return PeerACLEvaluation{}, derr
+			}
+			ok := level == DesktopControl || (level == DesktopView && res == "desktop:view")
+			why := "Remote desktop is off until you allow it for this device"
+			if ok {
+				why = "Allowed for this device"
+			}
+			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
 		default:
 			decisions = append(decisions, evaluatePeerPolicy(policy, p.ID, tags, res, trusted))
 		}

@@ -27,6 +27,16 @@ func accessStore(t *testing.T) (*Store, string, string) {
 func TestDeviceAccessDecidesForThatDeviceOnly(t *testing.T) {
 	s, a, b := accessStore(t)
 	ctx := context.Background()
+	// With rules off, remote desktop is closed in the evaluation too (the app reads it).
+	if ev, err := s.EvaluatePeerACL(context.Background(), a); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, d := range ev.Decisions {
+			if (d.Resource == "desktop:view" || d.Resource == "desktop:control") && d.Allowed {
+				t.Fatalf("%s shown as allowed with rules off and no grant", d.Resource)
+			}
+		}
+	}
 	// Nothing is set: rules are off, so every paired device keeps today's access.
 	if enabled, ok, err := s.CheckPeerACL(ctx, a, "files:read"); err != nil || enabled || !ok {
 		t.Fatalf("default: enabled=%v ok=%v err=%v", enabled, ok, err)
