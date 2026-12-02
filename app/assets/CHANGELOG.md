@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.5
+
+- New Circuit theme (Appearance → Circuit): a dark console look with cyan and violet accents, a fine grid and slowly drifting light, crisp Space Grotesk and Inter type, and a light haptic tick on every button, switch and tab. Motion and Haptics can each be turned off; the animation stops whenever Covey is not on screen.
+- Matte at night: only some flowers carry their own light, with fireflies around them; the rest stay dark.
+- Cleaner screens: Settings is grouped (Behavior, Root, Shizuku, Data, Help, Diagnostics) with one-line descriptions; Add Device is one list; duplicate entries are gone (ACL lives under Devices, the Wiki under Settings → Help); shorter texts on Networks, Devices, Share and Agents.
+
 ## 0.0.4
 
 - Agents tab: run and steer coding agents (Qwen Code, Gemini CLI, Codex, Claude, Antigravity) from Covey, on this device or a paired one. Start threads in a folder, follow replies, tool calls, plans and diffs live, answer approvals and questions, and pick how much an agent may do on its own (Supervised, Auto-accept edits, Auto, Full access). Covey never approves for you.
