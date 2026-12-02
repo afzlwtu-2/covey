@@ -3057,6 +3057,96 @@ void mainAdditionalTests() {
     expect(find.textContaining('via Direct'), findsOneWidget);
   });
 
+  testWidgets(
+    'A device lists its relay and Tailscale routes, relay before Tailscale',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final core = _RelayAndTailnetCore()
+        ..tailnetEnabled = true
+        ..tailnetReachable = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceDetail(
+            core: core,
+            peer: const {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
+            registry: FeatureRegistry()..register(RemoteFilesFeature()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('overview-transport-choice')));
+      await tester.pumpAndSettle();
+      expect(find.text('Covey relay'), findsOneWidget);
+      expect(find.text('Tailscale'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Covey relay')).dy,
+        lessThan(tester.getTopLeft(find.text('Tailscale')).dy),
+      );
+    },
+  );
+
+  testWidgets(
+    'Automatic prefers the relay over Tailscale when no direct route works',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final core = _RelayAndTailnetCore()
+        ..lanDown = true
+        ..tailnetEnabled = true
+        ..tailnetReachable = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceDetail(
+            core: core,
+            peer: const {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
+            registry: FeatureRegistry()..register(RemoteFilesFeature()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Covey relay'), findsWidgets);
+      expect(find.textContaining('via Tailscale'), findsNothing);
+    },
+  );
+
+  testWidgets('No relay route is offered while the relay is off', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final core = _RelayAndTailnetCore()
+      ..relayOn = false
+      ..tailnetEnabled = true
+      ..tailnetReachable = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeviceDetail(
+          core: core,
+          peer: const {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
+          registry: FeatureRegistry()..register(RemoteFilesFeature()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview-transport-choice')));
+    await tester.pumpAndSettle();
+    expect(find.text('Covey relay'), findsNothing);
+    expect(find.text('Tailscale'), findsOneWidget);
+  });
+
   testWidgets('Configured Tailscale stays visible when Wi-Fi returns', (
     tester,
   ) async {
@@ -3297,6 +3387,42 @@ class _UninstallCore extends FakeCore {
       default:
         return super.run(arguments, input: input);
     }
+  }
+}
+
+class _RelayAndTailnetCore extends FakeCore {
+  bool relayOn = true;
+  bool lanDown = false;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.length == 2 &&
+        arguments[0] == 'relay' &&
+        arguments[1] == 'settings') {
+      return {
+        'settings': {
+          'enabled': relayOn,
+          'relays': [
+            {'name': 'dxb', 'url': 'ws://relay.example/.covey-relay/v1/ws'},
+          ],
+        },
+      };
+    }
+    if (lanDown &&
+        arguments.contains('resolve') &&
+        !arguments.contains('relay') &&
+        !arguments.contains('tailnet')) {
+      throw StateError('direct route unreachable');
+    }
+    if (arguments.contains('relay') && arguments.contains('resolve')) {
+      return {
+        'transport': 'relay',
+        'endpoint': 'relay.covey:443',
+        'path_kind': 'relay',
+        'rtt': 40000000,
+      };
+    }
+    return super.run(arguments, input: input);
   }
 }
 
@@ -5289,16 +5415,11 @@ class _SSHHostsCore extends FakeCore {
   Map<String, dynamic> aclPolicy = {
     'version': 1,
     'enabled': false,
-    'groups': <String, List<String>>{},
     'rules': <Map<String, dynamic>>[],
   };
 
   Map<String, dynamic> _evalFor(String id, String name) {
     final tags = List<String>.from(aclPeerTags[id] ?? const <String>[]);
-    final groups = <String>[
-      for (final e in (aclPolicy['groups'] as Map).entries)
-        if ((e.value as List).contains(id)) '${e.key}',
-    ];
     final enabled = aclPolicy['enabled'] == true;
     const resources = [
       'files:browse',
@@ -5323,11 +5444,7 @@ class _SSHHostsCore extends FakeCore {
         final srcs = (r['src'] as List).map((e) => '$e').toList();
         final dsts = (r['dst'] as List).map((e) => '$e').toList();
         final srcMatch = srcs.any(
-          (s) =>
-              s == '*' ||
-              tags.contains(s) ||
-              groups.contains(s) ||
-              s == 'peer:$id',
+          (s) => s == '*' || tags.contains(s) || s == 'peer:$id',
         );
         final dstMatch = dsts.any((d) => d == '*' || d == res);
         if (srcMatch && dstMatch) {
@@ -5349,7 +5466,6 @@ class _SSHHostsCore extends FakeCore {
       'name': name,
       'status': 'paired',
       'tags': tags,
-      'groups': groups,
       'enabled': enabled,
       'decisions': decisions,
     };
@@ -5387,7 +5503,6 @@ class _SSHHostsCore extends FakeCore {
         aclPolicy = {
           'version': 1,
           'enabled': true,
-          'groups': aclPolicy['groups'],
           'rules': [
             {
               'id': 'trusted-all',
@@ -5424,26 +5539,6 @@ class _SSHHostsCore extends FakeCore {
             : raw.split(',').where((e) => e.isNotEmpty).toList();
       }
       return {'peer_id': id, 'tags': aclPeerTags[id] ?? <String>[]};
-    }
-    if (args.first == 'acl-group') {
-      calls.add(List.of(args));
-      final grp = args[1].startsWith('group:') ? args[1] : 'group:${args[1]}';
-      final groups = Map<String, List<String>>.from(
-        (aclPolicy['groups'] as Map).map(
-          (k, v) => MapEntry('$k', List<String>.from(v as List)),
-        ),
-      );
-      if (args.length == 3) {
-        if (args[2] == 'delete') {
-          groups.remove(grp);
-        } else {
-          groups[grp] = args[2] == 'none'
-              ? []
-              : args[2].split(',').where((e) => e.isNotEmpty).toList();
-        }
-        aclPolicy = {...aclPolicy, 'groups': groups};
-      }
-      return aclPolicy;
     }
     if (args.first == 'network-policy') {
       calls.add(List.of(args));
@@ -5664,7 +5759,7 @@ void registerNetworkRefactorTests() {
     },
   );
   testWidgets(
-    'ACL rules and device groups evaluate tag:trusted full access vs untagged default-deny',
+    'ACL rules and tags evaluate tag:trusted full access vs untagged default-deny',
     (tester) async {
       final core = _SSHHostsCore();
       await tester.pumpWidget(CoveyApp(core: core));
@@ -5674,7 +5769,7 @@ void registerNetworkRefactorTests() {
       await tester.tap(find.byKey(const ValueKey('devices-acl-button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Tailscale-style ACL policy'), findsOneWidget);
+      expect(find.text('Rules for tagged devices'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('acl-preset-trusted')));
       await tester.pumpAndSettle();
 
@@ -5685,11 +5780,11 @@ void registerNetworkRefactorTests() {
           )
           .first;
       await tester.scrollUntilVisible(
-        find.text('Denied all services'),
+        find.textContaining('Denied all services'),
         200,
         scrollable: listScroll,
       );
-      expect(find.text('Denied all services'), findsOneWidget);
+      expect(find.textContaining('Denied all services'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('acl-add-tag-laptop')),
@@ -5702,11 +5797,11 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('All services allowed'),
+        find.textContaining('All services allowed'),
         200,
         scrollable: listScroll,
       );
-      expect(find.text('All services allowed'), findsOneWidget);
+      expect(find.textContaining('All services allowed'), findsOneWidget);
     },
   );
   testWidgets(

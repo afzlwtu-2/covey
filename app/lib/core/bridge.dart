@@ -1324,7 +1324,7 @@ class LocalCore implements CoreBridge {
                   'network-policy',
                   'acl',
                   'peer-tags',
-                  'acl-group',
+                  'access',
                   'desktop-access',
                   'peer-ssh-access',
                   'peer-ssh-method',

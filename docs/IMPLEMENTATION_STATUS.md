@@ -87,7 +87,7 @@
 - **Verified.** Go unit tests and mTLS end-to-end tests with the VA-API encoder. A Waydroid phone viewer to a laptop host over the LAN at 60 fps; VBR measured at 259 kbps against 9474 kbps with CBR. A headless Linux app viewer at 60 fps with 3 ms RTT. A Waydroid phone host (Standard tier) to a laptop viewer, with a decoded frame matching the phone screen and a remote tap through the accessibility service.
 - **Not yet verified.** The real COSMIC portal approval, live Wayland input, and Root/Shizuku injection on a physical phone.
 - **Fixed during testing.** Flutter texture create and release on the main thread. MediaCodec decoders and encoders that reject the low-latency keys now fall back. The Waydroid core needed rebuilding, because `flutter run` keeps the prebuilt Go binaries.
-- **ACL.** Unique rule IDs; undefined groups rejected; a group used by a rule cannot be deleted; `desktop:view` and `desktop:control` added; the per-device desktop level is cleared on revoke and remove.
+- **ACL.** Unique rule IDs; device groups were later folded into tags (see the 0.0.9 entry); `desktop:view` and `desktop:control` added; the per-device desktop level is cleared on revoke and remove.
 - **Release tooling.** `verify_release_apks.py` now accepts the build-tools 37 `apksigner` output; v1.0.11 passed with it.
 
 **2026-11-30T18:44:17Z — Audit fixes before 1.0.11.**

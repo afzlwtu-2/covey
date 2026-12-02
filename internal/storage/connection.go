@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// RelayRouteEndpoint is the stand-in host every covey-relay route uses; the relay itself is chosen
+// from the device's relay settings. internal/transport/relay.EndpointHost must stay equal.
+const RelayRouteEndpoint = "relay.covey:443"
+
 type Connection struct {
 	Transport          string   `json:"transport"`
 	PreferredTransport string   `json:"preferred_transport,omitempty"`
@@ -152,7 +156,7 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 	}
 	if update != nil {
 		switch update.Transport {
-		case "lan", "tailnet", "wireguard", "adb", "ssh":
+		case "lan", "tailnet", "wireguard", "relay", "adb", "ssh":
 		default:
 			return out, errors.New("unsupported connection choice")
 		}
@@ -161,7 +165,7 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 			preferred = update.Transport
 		}
 		switch preferred {
-		case "auto", "lan", "tailnet", "wireguard", "adb", "ssh", "hotspot", "wifi_direct":
+		case "auto", "lan", "tailnet", "wireguard", "relay", "adb", "ssh", "hotspot", "wifi_direct":
 		default:
 			return out, errors.New("unsupported preferred connection")
 		}
@@ -179,6 +183,9 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 		}
 		if update.Transport == "tailnet" && !validTailnetEndpoint(update.Endpoint) {
 			return out, errors.New("valid tailnet endpoint required")
+		}
+		if update.Transport == "relay" && update.Endpoint != "" && update.Endpoint != RelayRouteEndpoint {
+			return out, errors.New("a relay route uses the relay's own endpoint")
 		}
 		if update.Transport == "wireguard" && !validWireGuardEndpoint(update.Endpoint) {
 			return out, errors.New("wireguard requires a private/tunnel endpoint")
@@ -220,6 +227,8 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 				if update.WireGuardEndpoint != "" || (update.Transport == "wireguard" && validWireGuardEndpoint(update.Endpoint)) {
 					cleanedFallback = append(cleanedFallback, t)
 				}
+			case "relay":
+				cleanedFallback = append(cleanedFallback, t)
 			case "tailnet":
 				if validTailnetEndpoint(tailnetEp) {
 					cleanedFallback = append(cleanedFallback, t)

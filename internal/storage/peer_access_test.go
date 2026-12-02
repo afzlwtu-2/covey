@@ -1,0 +1,123 @@
+package storage
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func accessStore(t *testing.T) (*Store, string, string) {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, id := range []string{a, b} {
+		if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?, 'paired', 0)`, id, id[:4]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, a, b
+}
+
+func TestDeviceAccessDecidesForThatDeviceOnly(t *testing.T) {
+	s, a, b := accessStore(t)
+	ctx := context.Background()
+	// Nothing is set: rules are off, so every paired device keeps today's access.
+	if enabled, ok, err := s.CheckPeerACL(ctx, a, "files:read"); err != nil || enabled || !ok {
+		t.Fatalf("default: enabled=%v ok=%v err=%v", enabled, ok, err)
+	}
+	if _, err := s.SetPeerAccess(ctx, a, []string{"files:read", "ssh", "desktop:control"}); err != nil {
+		t.Fatal(err)
+	}
+	allowed := func(peer, res string) bool {
+		_, ok, err := s.CheckPeerACL(ctx, peer, res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	for _, res := range []string{"files:read", "files:browse", "ssh", "desktop:control", "desktop:view"} {
+		if !allowed(a, res) {
+			t.Errorf("%s should be allowed (reading implies browsing, control implies viewing, ssh runs commands)", res)
+		}
+	}
+	for _, res := range []string{"agents", "share:file", "sync"} {
+		if allowed(a, res) {
+			t.Errorf("%s must stay off for a device that was not granted it", res)
+		}
+	}
+	// The other device is untouched.
+	if !allowed(b, "agents") || !allowed(b, "files:read") {
+		t.Fatal("setting one device changed another")
+	}
+	if level, _ := s.DesktopAccess(ctx, a); level != DesktopControl {
+		t.Fatalf("remote desktop level = %q", level)
+	}
+	ev, err := s.EvaluatePeerACL(ctx, a)
+	if err != nil || !ev.Explicit || !ev.Enabled {
+		t.Fatalf("evaluation: %+v %v", ev, err)
+	}
+}
+
+func TestExplicitAccessBeatsRulesAndResetRestoresThem(t *testing.T) {
+	s, a, _ := accessStore(t)
+	ctx := context.Background()
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Enabled: true, Rules: []ACLRule{{ID: "all", Src: []string{"*"}, Dst: []string{"*"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetPeerAccess(ctx, a, []string{"share:text"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CheckPeerACL(ctx, a, "ssh"); ok {
+		t.Fatal("a rule that allows everything overrode the device's own access")
+	}
+	if err := s.ResetPeerAccess(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CheckPeerACL(ctx, a, "ssh"); !ok {
+		t.Fatal("reset did not hand the device back to the rules")
+	}
+}
+
+func TestStartingAccessKeepsWhatWasAllowed(t *testing.T) {
+	s, a, _ := accessStore(t)
+	ctx := context.Background()
+	if err := s.SetDesktopAccess(ctx, a, DesktopView); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := s.StartPeerAccess(ctx, a)
+	if err != nil || !acc.Explicit {
+		t.Fatalf("start: %+v %v", acc, err)
+	}
+	for _, want := range []string{"files:read", "ssh", "agents", "desktop:view"} {
+		if !slices.Contains(acc.Resources, want) {
+			t.Errorf("starting from today's access lost %s: %v", want, acc.Resources)
+		}
+	}
+	if slices.Contains(acc.Resources, "desktop:control") {
+		t.Errorf("starting must not add control: %v", acc.Resources)
+	}
+	// The legacy remote desktop switch edits the explicit grant in place.
+	if err := s.SetDesktopAccess(ctx, a, DesktopNone); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.PeerAccess(ctx, a); slices.Contains(got.Resources, "desktop:view") || !slices.Contains(got.Resources, "ssh") {
+		t.Fatalf("desktop off should only drop desktop: %v", got.Resources)
+	}
+}
+
+func TestAccessRejectsUnknownScopesAndUnpairedDevices(t *testing.T) {
+	s, a, _ := accessStore(t)
+	ctx := context.Background()
+	if _, err := s.SetPeerAccess(ctx, a, []string{"everything"}); err == nil {
+		t.Fatal("unknown scope accepted")
+	}
+	if _, err := s.SetPeerAccess(ctx, strings.Repeat("c", 64), []string{"ssh"}); err == nil {
+		t.Fatal("unknown device accepted")
+	}
+}

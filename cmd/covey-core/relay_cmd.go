@@ -156,6 +156,20 @@ func planRelayPolicy(ctx context.Context, s *storage.Store, c *relay.Client, cfg
 }
 
 // pushRelayPolicy signs and pushes the next policy. Any owner may push it.
+// relaysRefusedOwner reports that every relay answered and refused this device (it is not an
+// owner there), as opposed to relays that could not be reached.
+func relaysRefusedOwner(results map[string]string) bool {
+	if len(results) == 0 {
+		return false
+	}
+	for _, r := range results {
+		if !strings.HasSuffix(r, ": auth") {
+			return false
+		}
+	}
+	return true
+}
+
 func pushRelayPolicy(ctx context.Context, s *storage.Store, id *auth.Identity) (map[string]string, error) {
 	return pushRelayPolicyWith(ctx, s, id, nil)
 }
@@ -488,12 +502,23 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		if len(relays) > 0 {
 			cfg.Relays = relays
 		}
+		before, err := s.RelaySettings(ctx)
+		if err != nil {
+			return err
+		}
 		if cfg, err = s.SaveRelaySettings(ctx, cfg); err != nil {
 			return err
 		}
 		out := map[string]any{"settings": cfg}
 		if a[1] == "setup" {
 			res, perr := pushRelayPolicy(ctx, s, id)
+			if perr != nil && relaysRefusedOwner(res) {
+				// A refusal is final: keep nothing, so this device does not look like an owner.
+				if _, e := s.SaveRelaySettings(ctx, before); e != nil {
+					return e
+				}
+				return errors.New("the relay does not accept this device as its owner; join an existing fleet with relay add HOST, or ask a relay owner to add this device's ID")
+			}
 			out["policy"] = res
 			if perr != nil {
 				out["policy_error"] = perr.Error()

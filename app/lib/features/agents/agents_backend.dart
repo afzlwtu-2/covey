@@ -549,6 +549,14 @@ abstract class AgentSetupApi {
   Future<AgentSetup> install(String providerId);
 }
 
+/// Directories that can say whether this device lets paired devices use its agents. Turning
+/// it on also switches this device's own agent host on, so no other device ever tells the user
+/// to run a command here.
+abstract class AgentsSharing {
+  Future<bool> sharing();
+  Future<void> setSharing(bool on);
+}
+
 /// Directories that can prepare this device's terminal (Covey's Termux) before an install.
 abstract class AgentsTerminalPreparer {
   /// Whether [host] is this device.

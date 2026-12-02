@@ -62,7 +62,7 @@ Served by the local agent daemon and reached only through Covey:
 - local app: the loopback gateway, `GET/POST http://127.0.0.1:P/d/local/agents/v1/...`
   (header `X-Covey-Gateway`);
 - paired device: the gateway forwards `/d/<peer>/agents/v1/...` to the peer's mTLS route
-  `/v1/agents/...` (paired, `covey-core agents share on` — off by default — and ACL resource
+  `/v1/agents/...` (paired, `covey-core agents share on`, or Agents → Manage → Share with paired devices, which also switches the host on — off by default — and ACL resource
   `agents`; revocation ends open streams within seconds).
 
 All bodies are JSON. Errors: `{"code": "...", "message": "..."}` with a 4xx/5xx status.

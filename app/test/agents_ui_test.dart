@@ -203,8 +203,78 @@ void main() {
         find.byKey(const ValueKey('agents-host-unavailable')),
         findsOneWidget,
       );
-      expect(find.textContaining('T3 Code installed'), findsOneWidget);
+      expect(
+        find.textContaining('Agents are not available on Desktop'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('t3 serve'), findsNothing);
+      expect(find.textContaining('curl'), findsNothing);
       expect(dir.opened, isNot(contains('desk')));
+    });
+
+    testWidgets(
+      'an unshared host says what to do on that device, with no commands',
+      (tester) async {
+        _phone(tester);
+        final dir = FakeAgentsDirectory(
+          hosts: const [
+            AgentHost(
+              deviceId: 'laptop',
+              name: 'Laptop',
+              detail: 'agents not shared by that device',
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          _app(AgentsTab(directory: dir, clock: () => _now)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Laptop has not shared its agents'), findsOneWidget);
+        expect(
+          find.textContaining('Share with paired devices'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('t3'), findsNothing);
+        expect(find.textContaining('curl'), findsNothing);
+      },
+    );
+
+    testWidgets('this device can share its agents from Manage', (tester) async {
+      _phone(tester);
+      final backend = FakeSetupBackend(
+        state: const AgentSetup(
+          enabled: false,
+          os: 'linux',
+          terminalReady: true,
+          providers: [
+            AgentProviderSetup(
+              id: 'qwen',
+              label: 'Qwen Code',
+              enabled: false,
+              installed: false,
+              installable: true,
+            ),
+          ],
+        ),
+      );
+      final dir = FakePreparingDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-manage-empty')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('agents-share-switch')),
+            )
+            .value,
+        isFalse,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-share-switch')));
+      await tester.pumpAndSettle();
+      expect(dir.sharingCalls, [true]);
     });
 
     testWidgets(

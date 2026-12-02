@@ -35,8 +35,11 @@ type Options struct {
 	ClientVersion string
 	// DefaultEnabled is whether agents are on before the user decides (settings.json).
 	DefaultEnabled bool
-	// GOOS overrides runtime.GOOS for install plans (tests).
-	GOOS string
+	// GOOS and GOARCH override the runtime values for install plans (tests).
+	GOOS   string
+	GOARCH string
+	// NodeDist is the Node.js download root; default https://nodejs.org/dist (tests).
+	NodeDist string
 	// RunStep overrides running install commands (tests).
 	RunStep func(ctx context.Context, st InstallStep, env []string, log io.Writer) error
 }

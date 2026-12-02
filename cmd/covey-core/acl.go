@@ -8,8 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -80,7 +78,7 @@ func aclCommand(s *storage.Store, a []string) error {
 		if err != nil {
 			return err
 		}
-		preset := storage.PresetTrustedACLPolicy(cur.Groups)
+		preset := storage.PresetTrustedACLPolicy()
 		preset.TailnetPairTags = cur.TailnetPairTags
 		if _, err = s.SaveACLPolicy(ctx, preset); err != nil {
 			return err
@@ -135,44 +133,56 @@ func peerTagsCommand(s *storage.Store, a []string) error {
 	return output(map[string]any{"peer_id": a[1], "tags": saved})
 }
 
-func aclGroupCommand(s *storage.Store, a []string) error {
+// accessCommand reads or sets what one paired device may use on this device:
+//
+//	access PEER                 the explicit grant (if any) and what is allowed now
+//	access PEER set a,b,c|none  replace the grant; none allows nothing
+//	access PEER reset           follow ACL rules and tags again
+//	access PEER start           turn what is allowed now into an explicit grant
+func accessCommand(s *storage.Store, a []string) error {
+	if len(a) < 2 || len(a) > 4 {
+		return errors.New("access PEER [set LIST|none | reset | start]")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if len(a) < 2 || len(a) > 3 {
-		return errors.New("acl-group GROUP [PEER1,PEER2|none|delete|-]")
-	}
-	if len(a) == 2 {
-		grp, err := storage.NormalizeACLGroup(a[1])
-		if err != nil {
-			return err
-		}
-		p, err := s.ACLPolicy(ctx)
-		if err != nil {
-			return err
-		}
-		members := append([]string(nil), p.Groups[grp]...)
-		sort.Strings(members)
-		return output(map[string]any{"group": grp, "members": members})
-	}
-	deleteGroup := a[2] == "delete"
-	var members []string
-	if a[2] == "-" {
-		dec := json.NewDecoder(io.LimitReader(os.Stdin, 65536))
-		if err := dec.Decode(&members); err != nil {
-			return err
-		}
-	} else if !deleteGroup && a[2] != "none" && strings.TrimSpace(a[2]) != "" {
-		for _, part := range strings.Split(a[2], ",") {
-			if tr := strings.TrimSpace(part); tr != "" && !slices.Contains(members, tr) {
-				members = append(members, tr)
+	if len(a) >= 3 {
+		switch a[2] {
+		case "set":
+			if len(a) != 4 {
+				return errors.New("access PEER set a,b,c|none")
 			}
+			var list []string
+			if a[3] != "none" {
+				for _, part := range strings.Split(a[3], ",") {
+					if part = strings.TrimSpace(part); part != "" {
+						list = append(list, part)
+					}
+				}
+			}
+			if _, err := s.SetPeerAccess(ctx, a[1], list); err != nil {
+				return err
+			}
+		case "reset":
+			if err := s.ResetPeerAccess(ctx, a[1]); err != nil {
+				return err
+			}
+		case "start":
+			if _, err := s.StartPeerAccess(ctx, a[1]); err != nil {
+				return err
+			}
+		default:
+			return errors.New("access PEER [set LIST|none | reset | start]")
 		}
 	}
-	p, err := s.SetACLGroup(ctx, a[1], members, deleteGroup)
+	acc, err := s.PeerAccess(ctx, a[1])
 	if err != nil {
 		return err
 	}
-	return output(p)
+	ev, err := s.EvaluatePeerACL(ctx, a[1])
+	if err != nil {
+		return err
+	}
+	return output(map[string]any{"peer": a[1], "explicit": acc.Explicit, "granted": acc.Resources, "choices": storage.AccessResources, "decisions": ev.Decisions, "tags": ev.Tags})
 }
 
 // desktopAccessCommand reads or sets a peer's remote desktop level:

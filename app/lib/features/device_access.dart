@@ -1,0 +1,325 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/bridge.dart';
+import 'acl_screen.dart';
+
+/// What a paired device may use on this device, in plain words. Each row is one service; the
+/// terminal row includes running commands. The first change turns what is allowed today into a
+/// grant for this device alone, so nothing else shifts. Tags and ACL rules stay for setting many
+/// devices at once, and a device with no grant of its own follows them.
+class DeviceAccessCard extends StatefulWidget {
+  const DeviceAccessCard({
+    super.key,
+    required this.core,
+    required this.peerId,
+    required this.deviceName,
+    this.onChanged,
+  });
+
+  final CoreBridge core;
+  final String peerId;
+  final String deviceName;
+  final VoidCallback? onChanged;
+
+  @override
+  State<DeviceAccessCard> createState() => _DeviceAccessCardState();
+}
+
+class _DeviceAccessCardState extends State<DeviceAccessCard> {
+  bool _loading = true;
+  bool _busy = false;
+  bool _explicit = false;
+  Set<String> _allowed = {};
+  List<String> _tags = const [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      _apply(await widget.core.run(['access', widget.peerId]));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  void _apply(Object? reply) {
+    if (reply is! Map || !mounted) return;
+    final decisions = (reply['decisions'] as List? ?? const [])
+        .whereType<Map>();
+    setState(() {
+      _loading = false;
+      _error = null;
+      _explicit = reply['explicit'] == true;
+      _allowed = {
+        for (final d in decisions)
+          if (d['allowed'] == true) '${d['resource']}',
+      };
+      _tags = [for (final t in reply['tags'] as List? ?? const []) '$t'];
+    });
+  }
+
+  Future<void> _write(Set<String> next) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (!_explicit) {
+        await widget.core.run(['access', widget.peerId, 'start']);
+      }
+      final list = next.isEmpty ? 'none' : next.join(',');
+      _apply(await widget.core.run(['access', widget.peerId, 'set', list]));
+      widget.onChanged?.call();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reset() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      _apply(await widget.core.run(['access', widget.peerId, 'reset']));
+      widget.onChanged?.call();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Turns the resources of one row on or off, keeping everything else.
+  Set<String> _with(
+    Set<String> on,
+    Iterable<String> group,
+    Set<String> value,
+  ) => {...on.difference(group.toSet()), ...value};
+
+  Widget _switchRow({
+    required String key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Set<String> resources,
+  }) {
+    final on = resources.every(_allowed.contains);
+    return SwitchListTile(
+      key: ValueKey('access-$key'),
+      secondary: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      value: on,
+      onChanged: _busy
+          ? null
+          : (v) => _write(_with(_allowed, resources, v ? resources : {})),
+    );
+  }
+
+  Widget _levelRow({
+    required String key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required List<(String, String, Set<String>)> levels, // label, id, resources
+  }) {
+    var current = levels.first.$2;
+    for (final l in levels) {
+      if (l.$3.isNotEmpty && l.$3.every(_allowed.contains)) current = l.$2;
+    }
+    final all = {for (final l in levels) ...l.$3};
+    return ListTile(
+      key: ValueKey('access-$key'),
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: DropdownButton<String>(
+        key: ValueKey('access-$key-level'),
+        value: current,
+        onChanged: _busy
+            ? null
+            : (v) {
+                if (v == null) return;
+                final level = levels.firstWhere((l) => l.$2 == v);
+                _write(_with(_allowed, all, level.$3));
+              },
+        items: [
+          for (final l in levels)
+            DropdownMenuItem(value: l.$2, child: Text(l.$1)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.deviceName;
+    return Card(
+      key: const ValueKey('device-access-card'),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                'What $name can use on this device',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                _explicit
+                    ? 'Set for this device. Tags and ACL rules do not apply to it.'
+                    : 'Following tags and ACL rules. Change anything here to decide for this device alone.',
+                key: const ValueKey('access-mode'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Could not load: $_error'),
+              )
+            else ...[
+              _levelRow(
+                key: 'files',
+                icon: Icons.folder_outlined,
+                title: 'Files',
+                subtitle: 'Browse and download what this device shares.',
+                levels: const [
+                  ('Off', 'off', <String>{}),
+                  ('Browse', 'browse', {'files:browse'}),
+                  ('Browse & download', 'read', {'files:browse', 'files:read'}),
+                ],
+              ),
+              _levelRow(
+                key: 'desktop',
+                icon: Icons.screen_share_outlined,
+                title: 'Remote desktop',
+                subtitle: 'See this screen, or see and control it.',
+                levels: const [
+                  ('Off', 'off', <String>{}),
+                  ('View', 'view', {'desktop:view'}),
+                  ('Control', 'control', {'desktop:view', 'desktop:control'}),
+                ],
+              ),
+              _switchRow(
+                key: 'ssh',
+                icon: Icons.terminal,
+                title: 'Terminal and commands',
+                subtitle: 'Open a terminal and run commands. Allowing it allows both.',
+                resources: const {'ssh'},
+              ),
+              _switchRow(
+                key: 'agents',
+                icon: Icons.smart_toy_outlined,
+                title: 'Agents',
+                subtitle: 'Start and watch the agents on this device.',
+                resources: const {'agents'},
+              ),
+              _switchRow(
+                key: 'share',
+                icon: Icons.send_outlined,
+                title: 'Quick Share',
+                subtitle: 'Send text, files and folders here.',
+                resources: const {'share:text', 'share:file'},
+              ),
+              _switchRow(
+                key: 'sync',
+                icon: Icons.sync,
+                title: 'Folder sync',
+                subtitle: 'Keep folders in step with this device.',
+                resources: const {'sync'},
+              ),
+              ExpansionTile(
+                key: const ValueKey('access-more'),
+                title: const Text('More'),
+                children: [
+                  _switchRow(
+                    key: 'termux',
+                    icon: Icons.folder_special_outlined,
+                    title: 'Termux files',
+                    subtitle: 'Reach Termux’s own files on a phone.',
+                    resources: const {'termux'},
+                  ),
+                  _switchRow(
+                    key: 'actions',
+                    icon: Icons.bolt_outlined,
+                    title: 'Agent actions',
+                    subtitle: 'Let it trigger actions on this device.',
+                    resources: const {'actions'},
+                  ),
+                  _switchRow(
+                    key: 'link',
+                    icon: Icons.link,
+                    title: 'Direct link setup',
+                    subtitle: 'Let it start hotspot and Wi-Fi Direct links.',
+                    resources: const {'link'},
+                  ),
+                  _switchRow(
+                    key: 'notify',
+                    icon: Icons.notifications_outlined,
+                    title: 'Alerts',
+                    subtitle: 'Let it send alerts to this device.',
+                    resources: const {'notify'},
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final t in _tags) Chip(label: Text(t)),
+                    if (_explicit)
+                      TextButton(
+                        key: const ValueKey('access-reset'),
+                        onPressed: _busy ? null : _reset,
+                        child: const Text('Use tags and rules instead'),
+                      ),
+                    TextButton.icon(
+                      key: const ValueKey('device-manage-acl'),
+                      onPressed: () async {
+                        await Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AclScreen(core: widget.core),
+                          ),
+                        );
+                        if (mounted) await _load();
+                      },
+                      icon: const Icon(Icons.security_outlined),
+                      label: const Text('Tags & ACL rules'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

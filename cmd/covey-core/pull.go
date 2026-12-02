@@ -23,6 +23,7 @@ import (
 	"covey/internal/transfer"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
+	"covey/internal/transport/relay"
 	"covey/internal/transport/wireguard"
 	"covey/protocol"
 )
@@ -131,7 +132,7 @@ func (c *command) pull(initial context.Context, release func(), cl *client.Clien
 func (c *command) pullRecoveryRoutes(options pullRoutes, peer, originalEndpoint string) []transfer.Route {
 	order := []string{c.selectedTransport}
 	if options.allowFallback {
-		for _, name := range []string{"lan", "tailnet", "wireguard"} {
+		for _, name := range []string{"lan", "relay", "tailnet", "wireguard"} {
 			if name != c.selectedTransport && (name != "lan" || !options.manualLAN) {
 				order = append(order, name)
 			}
@@ -211,6 +212,15 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 			return nil, "", errors.New("explicit LAN endpoint unavailable")
 		}
 		next.endpoint, next.ctx = "", ctx
+	case "relay":
+		if !saved.RemoteApproved {
+			return nil, "", errors.New("relay bulk route not approved")
+		}
+		rp, ok := relayProvider(c.state, c.identity)
+		if !ok {
+			return nil, "", errors.New("covey-relay is not set up on this device")
+		}
+		next.overlay, next.endpoint = rp, relay.EndpointHost
 	case "tailnet":
 		next.endpoint = saved.TailnetEndpoint
 		if same && next.endpoint == "" {

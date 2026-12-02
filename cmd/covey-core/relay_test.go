@@ -263,3 +263,27 @@ func TestPairAndEnrollThroughRelay(t *testing.T) {
 		return oc.JSON(ctx, "/v1/device", nil, &device) == nil && device.ID == fresh.ID
 	})
 }
+
+func TestRelayRouteEndpointMatchesTheRelayPackage(t *testing.T) {
+	if storage.RelayRouteEndpoint != relay.EndpointHost {
+		t.Fatalf("storage %q and relay %q disagree", storage.RelayRouteEndpoint, relay.EndpointHost)
+	}
+}
+
+func TestRefusedOwnerSetupIsNotKept(t *testing.T) {
+	cases := []struct {
+		name    string
+		results map[string]string
+		refused bool
+	}{
+		{"every relay refused", map[string]string{"dxb": "relay dxb: auth", "sin": "relay sin: auth"}, true},
+		{"one unreachable", map[string]string{"dxb": "relay dxb: auth", "sin": "dial tcp: i/o timeout"}, false},
+		{"all unreachable", map[string]string{"dxb": "dial tcp: i/o timeout"}, false},
+		{"no result", map[string]string{}, false},
+	}
+	for _, c := range cases {
+		if got := relaysRefusedOwner(c.results); got != c.refused {
+			t.Errorf("%s: refused=%v, want %v", c.name, got, c.refused)
+		}
+	}
+}

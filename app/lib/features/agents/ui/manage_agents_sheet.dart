@@ -16,6 +16,7 @@ Future<bool> showManageAgentsSheet(
   required AgentSetupApi api,
   required String hostName,
   Future<void> Function()? prepareTerminal,
+  AgentsSharing? sharing,
   Duration pollInterval = const Duration(milliseconds: 1500),
 }) async =>
     await showModalBottomSheet<bool>(
@@ -27,6 +28,7 @@ Future<bool> showManageAgentsSheet(
         api: api,
         hostName: hostName,
         prepareTerminal: prepareTerminal,
+        sharing: sharing,
         pollInterval: pollInterval,
       ),
     ) ??
@@ -38,8 +40,12 @@ class ManageAgentsSheet extends StatefulWidget {
     required this.api,
     required this.hostName,
     this.prepareTerminal,
+    this.sharing,
     this.pollInterval = const Duration(milliseconds: 1500),
   });
+
+  /// Set only on this device: lets the user allow paired devices to use these agents.
+  final AgentsSharing? sharing;
 
   final AgentSetupApi api;
   final String hostName;
@@ -58,6 +64,7 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
   bool _busy = false;
   String? _preparing;
   bool _changed = false;
+  bool? _shared;
   final _expandedLogs = <String>{};
   Timer? _poll;
 
@@ -65,6 +72,45 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
   void initState() {
     super.initState();
     _load();
+    unawaited(_loadSharing());
+  }
+
+  Future<void> _loadSharing() async {
+    final api = widget.sharing;
+    if (api == null) return;
+    try {
+      final on = await api.sharing();
+      if (mounted) setState(() => _shared = on);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleSharing(bool on) async {
+    final api = widget.sharing;
+    if (api == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _shared = on;
+    });
+    try {
+      // A phone prepares Covey's Termux first; a computer needs nothing from the app. The host
+      // then installs what its platform needs by itself.
+      if (on) await _ensureTerminal();
+      await api.setSharing(on);
+      _changed = true;
+      // Turning it on switches this device's own agent host on; read the result back.
+      if (on) await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _shared = !on);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text('Could not change sharing: ${agentsErrorText(e)}'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -182,6 +228,26 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
                   child: Center(child: CircularProgressIndicator()),
                 )
               else ...[
+                if (widget.sharing != null && _shared != null) ...[
+                  AgentsCard(
+                    padding: EdgeInsets.zero,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        key: const ValueKey('agents-share-switch'),
+                        title: const Text('Share with paired devices'),
+                        subtitle: const Text(
+                          'Paired devices can start and watch '
+                          'agents here. This device sets itself up; nobody else has to run '
+                          'a command on it.',
+                        ),
+                        value: _shared!,
+                        onChanged: _busy ? null : _toggleSharing,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 AgentsCard(
                   padding: EdgeInsets.zero,
                   child: Material(

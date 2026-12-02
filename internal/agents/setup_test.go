@@ -182,13 +182,19 @@ func TestLinuxPlans(t *testing.T) {
 	r := newSetupRig(t, "linux", npmProviders)
 	ctx := context.Background()
 	env := r.m.launchEnv()
+	r.m.opts.GOARCH = "riscv64" // Covey has no Node download for it
 	if _, err := r.m.installPlan(ctx, npmProviders[0], env); err == nil || !strings.Contains(err.Error(), "Node.js 22") {
-		t.Fatalf("no node: %v", err)
+		t.Fatalf("no node, no download: %v", err)
+	}
+	r.m.opts.GOARCH = "amd64"
+	plan, err := r.m.installPlan(ctx, npmProviders[0], env)
+	if err != nil || len(plan) != 2 || plan[0].Do == nil || !strings.Contains(plan[0].Label, "Node.js 22") {
+		t.Fatalf("no node: a private Node is installed first: %+v %v", plan, err)
 	}
 	fakeBin(t, r.bin, "node", "echo v18.19.0")
 	fakeBin(t, r.bin, "npm", "exit 0")
-	if _, err := r.m.installPlan(ctx, npmProviders[0], env); err == nil || !strings.Contains(err.Error(), "found 18") {
-		t.Fatalf("old node: %v", err)
+	if plan, err = r.m.installPlan(ctx, npmProviders[0], env); err != nil || plan[0].Do == nil {
+		t.Fatalf("old node is replaced by a private one: %+v %v", plan, err)
 	}
 	if _, err := r.m.installPlan(ctx, npmProviders[3], env); err == nil || !strings.Contains(err.Error(), "install it yourself") {
 		t.Fatalf("agy: %v", err)

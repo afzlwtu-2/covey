@@ -13,7 +13,8 @@ import 'acp/acp_backend.dart';
 import 'agents_backend.dart';
 import 't3/t3_backend.dart';
 
-class CoveyAgentsDirectory implements AgentsDirectory, AgentsTerminalPreparer {
+class CoveyAgentsDirectory
+    implements AgentsDirectory, AgentsTerminalPreparer, AgentsSharing {
   CoveyAgentsDirectory(this.core);
 
   final CoreBridge core;
@@ -32,6 +33,17 @@ class CoveyAgentsDirectory implements AgentsDirectory, AgentsTerminalPreparer {
   Uri _base(String deviceId) => _gateway!.replace(path: '/d/$deviceId/');
 
   Map<String, String> get _headers => {'X-Covey-Gateway': _token!};
+
+  @override
+  Future<bool> sharing() async {
+    final res = await core.run(['agents', 'share']);
+    return res is Map && res['share'] == true;
+  }
+
+  @override
+  Future<void> setSharing(bool on) async {
+    await core.run(['agents', 'share', on ? 'on' : 'off']);
+  }
 
   @override
   Future<List<AgentHost>> hosts() async {

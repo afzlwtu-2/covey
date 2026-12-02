@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,12 +62,18 @@ type Setup struct {
 type SetupUpdate struct {
 	Enabled   *bool           `json:"enabled"`
 	Providers map[string]bool `json:"providers"`
+	// Auto lets this device set itself up for its platform: it installs the agents it already
+	// has a command-line tool for (Claude and Codex on a computer, Qwen on a phone). Agents the
+	// user switched on or off themselves are left as they chose.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // InstallStep is one command of an install plan.
 type InstallStep struct {
 	Label string
 	Argv  []string
+	// Do runs a step in-process (downloads) instead of a command.
+	Do func(ctx context.Context, log io.Writer) error `json:"-"`
 }
 
 const installTimeout = 20 * time.Minute
@@ -149,6 +156,12 @@ func (m *Manager) launchEnv() []string {
 	base := m.opts.Env()
 	env := base
 	path := envValue(env, "PATH")
+	if nb := m.nodeBin(); dirExists(nb) {
+		// Covey's own Node comes first: it is the one that is new enough.
+		path = envValue(env, "PATH")
+		env = setEnv(env, "PATH", nb+string(os.PathListSeparator)+path)
+	}
+	path = envValue(env, "PATH")
 	if bin := m.toolsBin(); !strings.Contains(string(os.PathListSeparator)+path+string(os.PathListSeparator), string(os.PathListSeparator)+bin+string(os.PathListSeparator)) {
 		if path == "" {
 			path = bin
@@ -168,6 +181,18 @@ func (m *Manager) launchEnv() []string {
 		}
 	}
 	return env
+}
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+func (m *Manager) goarch() string {
+	if m.opts.GOARCH != "" {
+		return m.opts.GOARCH
+	}
+	return runtime.GOARCH
 }
 
 func (m *Manager) goos() string {
@@ -206,23 +231,30 @@ func (m *Manager) installPlan(ctx context.Context, p Provider, env []string) ([]
 		}
 		if len(pkgs) > 0 {
 			steps = append(steps,
-				InstallStep{"Update Termux package lists", []string{"apt-get", "update"}},
-				InstallStep{"Install " + strings.Join(pkgs, ", ") + " in Termux", append([]string{"apt-get", "install", "-y",
+				InstallStep{Label: "Update Termux package lists", Argv: []string{"apt-get", "update"}},
+				InstallStep{Label: "Install " + strings.Join(pkgs, ", ") + " in Termux", Argv: append([]string{"apt-get", "install", "-y",
 					"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}, pkgs...)})
 		}
 	} else {
-		if lookPathIn("node", env) == "" || lookPathIn("npm", env) == "" {
-			return nil, errors.New("Node.js 22 or newer is required: install Node.js, then switch this agent on again")
+		missing := lookPathIn("node", env) == "" || lookPathIn("npm", env) == ""
+		old := false
+		if !missing {
+			if v := m.nodeMajor(ctx, env); v > 0 && v < nodeMajorWanted {
+				old = true
+			}
 		}
-		if v := m.nodeMajor(ctx, env); v > 0 && v < 22 {
-			return nil, fmt.Errorf("Node.js 22 or newer is required (found %d)", v)
+		if missing || old {
+			if !m.canInstallNode() {
+				return nil, fmt.Errorf("Node.js %d or newer is required, and Covey cannot fetch it on this system", nodeMajorWanted)
+			}
+			steps = append(steps, m.nodeStep())
 		}
 	}
 	argv := []string{"npm", "install", "--prefix", m.ToolsDir(), "--no-fund", "--no-audit", "--loglevel=error", "--omit=dev"}
 	if p.ID == "claude" && lookPathIn("claude", env) != "" {
 		argv = append(argv, "--omit=optional") // use the installed Claude Code, not a second ~200 MB copy
 	}
-	steps = append(steps, InstallStep{"Install " + p.Package, append(argv, p.Package+"@latest")})
+	steps = append(steps, InstallStep{Label: "Install " + p.Package, Argv: append(argv, p.Package+"@latest")})
 	return steps, nil
 }
 
@@ -285,6 +317,16 @@ func (m *Manager) UpdateSetup(ctx context.Context, u SetupUpdate) (Setup, error)
 		v := *u.Enabled
 		s.Enabled = &v
 	}
+	if u.Auto {
+		for _, id := range m.autoProviders(s, env) {
+			if u.Providers == nil {
+				u.Providers = map[string]bool{}
+			}
+			if _, set := u.Providers[id]; !set {
+				u.Providers[id] = true
+			}
+		}
+	}
 	for id, on := range u.Providers {
 		if s.Providers == nil {
 			s.Providers = map[string]bool{}
@@ -303,7 +345,7 @@ func (m *Manager) UpdateSetup(ctx context.Context, u SetupUpdate) (Setup, error)
 		return Setup{}, err
 	}
 	for _, p := range toInstall {
-		if err := m.StartInstall(ctx, p.ID); err != nil {
+		if err := m.StartInstall(ctx, p.ID); err != nil && !u.Auto {
 			return m.Setup(ctx), err
 		}
 	}
@@ -362,7 +404,11 @@ func (m *Manager) runInstall(p Provider, steps []InstallStep) {
 	}
 	for _, st := range steps {
 		m.setJob(p.ID, func(j *InstallJob) { j.Step = st.Label })
-		fmt.Fprintf(log, "$ %s\n", strings.Join(st.Argv, " "))
+		if st.Do != nil {
+			fmt.Fprintf(log, "%s\n", st.Label)
+		} else {
+			fmt.Fprintf(log, "$ %s\n", strings.Join(st.Argv, " "))
+		}
 		env := setEnv(setEnv(setEnv(m.launchEnv(), "DEBIAN_FRONTEND", "noninteractive"),
 			"npm_config_update_notifier", "false"), "COVEY_AGENT_HOST", "acp")
 		if err := m.runStep(ctx, st, env, log); err != nil {
@@ -385,6 +431,9 @@ func (m *Manager) runInstall(p Provider, steps []InstallStep) {
 }
 
 func (m *Manager) runStep(ctx context.Context, st InstallStep, env []string, log io.Writer) error {
+	if st.Do != nil {
+		return st.Do(ctx, log)
+	}
 	if m.opts.RunStep != nil {
 		return m.opts.RunStep(ctx, st, env, log)
 	}
@@ -409,4 +458,34 @@ type installState struct {
 	setupMu   sync.Mutex
 	installMu sync.Mutex
 	jobs      map[string]*InstallJob
+}
+
+// autoCLI is the tool whose presence on a computer says its user already works with that agent;
+// Covey then installs the ACP adapter for it.
+var autoCLI = map[string]string{"claude": "claude", "codex": "codex"}
+
+// autoProviders are the agents a device sets up by itself, by platform: a computer takes the
+// adapters for the Claude and Codex tools it already has; a phone takes Qwen Code, which has an
+// Android build, once Covey's terminal is ready. Anything the user decided stays as decided.
+func (m *Manager) autoProviders(s Settings, env []string) []string {
+	var ids []string
+	decided := func(id string) bool { _, ok := s.Providers[id]; return ok }
+	if m.goos() == "android" {
+		if m.terminalReady(env) && !decided("qwen") {
+			if p, ok := m.provider("qwen"); ok && lookPathIn(p.Command, env) == "" {
+				ids = append(ids, "qwen")
+			}
+		}
+		return ids
+	}
+	base := m.opts.Env()
+	for id, cli := range autoCLI {
+		p, ok := m.provider(id)
+		if !ok || decided(id) || lookPathIn(cli, base) == "" || lookPathIn(p.Command, env) != "" {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }

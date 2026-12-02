@@ -861,9 +861,7 @@ func run() error {
 			AdvertisedName string   `json:"advertised_name,omitempty"`
 			SSHTarget      string   `json:"ssh_target,omitempty"`
 			Tags           []string `json:"tags,omitempty"`
-			Groups         []string `json:"groups,omitempty"`
 		}
-		aclPolicy, _ := s.ACLPolicy(context.Background())
 		summaries := make([]peerSummary, 0, len(peers))
 		for _, peer := range peers {
 			peer.Name = protocol.DeviceDisplayName(peer.Name)
@@ -879,12 +877,6 @@ func run() error {
 			if tags, tagErr := s.PeerTags(context.Background(), peer.ID); tagErr == nil && len(tags) > 0 {
 				summary.Tags = tags
 			}
-			for g, members := range aclPolicy.Groups {
-				if slices.Contains(members, peer.ID) {
-					summary.Groups = append(summary.Groups, g)
-				}
-			}
-			slices.Sort(summary.Groups)
 			if peer.Status == "paired" {
 				if profile, err := s.PeerSSH(peer.ID, nil); err == nil && profile.Host != "" {
 					port := profile.Port
@@ -1129,8 +1121,8 @@ func run() error {
 		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":
 		return peerTagsCommand(s, a)
-	case "acl-group":
-		return aclGroupCommand(s, a)
+	case "access":
+		return accessCommand(s, a)
 	case "desktop-access":
 		return desktopAccessCommand(s, a)
 	case "desktop":

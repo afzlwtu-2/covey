@@ -25,11 +25,12 @@ Implementation references checked: [Go os.Root](https://pkg.go.dev/os#Root), [Go
 
 ## Access control (ACL) semantics
 
+- **Per-device access.** When the owner has set a device's access on its page (`covey-core access PEER [set LIST|none|reset|start]`), that list alone decides for that device, ahead of ACL rules, tags and Tailscale trust. Terminal (`ssh`) includes running commands. Scopes: files:browse, files:read, ssh, desktop:view, desktop:control, agents, share:text, share:file, sync, termux, actions, link, notify. `reset` hands the device back to rules and tags.
 - **Off (default).** Each feature uses its own per-device consent: file grants per folder, the Quick Share, Sync, Termux and SSH toggles, and the remote desktop level (`none`, `view`, `control`; `covey-core desktop-access PEER LEVEL`). Remote desktop is never allowed merely because the ACL is off.
-- **On.** Rules are evaluated for each request. Any matching `deny` wins; otherwise any matching `accept` allows; otherwise the request is denied by default. Sources: `*`, `tag:NAME`, `group:NAME` (which must be defined) and `peer:ID`. Destinations: `*`, `files` (`files:browse`, `files:read`), `ssh`, `share` (`share:text`, `share:file`), `sync`, `termux`, `actions`, `link`, `desktop` (`desktop:view`, `desktop:control`). Accepting `desktop:control` includes viewing; denying it leaves viewing to the other rules.
+- **On.** Rules are evaluated for each request. Any matching `deny` wins; otherwise any matching `accept` allows; otherwise the request is denied by default. Sources: `*`, `tag:NAME`, `peer:ID`. Destinations: `*`, `files` (`files:browse`, `files:read`), `ssh`, `share` (`share:text`, `share:file`), `sync`, `termux`, `actions`, `link`, `desktop` (`desktop:view`, `desktop:control`). Accepting `desktop:control` includes viewing; denying it leaves viewing to the other rules.
 - **What an accept replaces.** For share, Sync, Termux and SSH, an accept replaces the per-device toggle. Files still need a folder grant, so the ACL limits which granted folders a device may use rather than exporting new ones. Remote or cellular bulk Sync keeps its separate per-device approval.
 - **Verified Tailscale trust.** A device whose Tailscale `tag:trusted` was verified at pairing gets full access unless a rule matches it, while the policy keeps `tag:trusted` in its Tailscale pairing tags.
-- **Integrity.** Unnamed rules are numbered uniquely, rules naming an undefined group are rejected, a group used by a rule cannot be deleted, and revoking or removing a device deletes its tags, trust, toggles and desktop level.
+- **Integrity.** Unnamed rules are numbered uniquely, rules naming a device group are rejected (old groups become tags on their members when the policy is first read), and revoking or removing a device deletes its tags, trust, toggles, desktop level and per-device access.
 
 ## Root screen capture helper (Linux)
 

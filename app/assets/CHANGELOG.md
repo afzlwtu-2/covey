@@ -3,6 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.9
+
+- Each paired device now lists its Covey relay route next to Wi-Fi and Tailscale when the relay is on here and the other device answers through it. Automatic tries direct Wi-Fi or LAN first, then the relay, then Tailscale, then WireGuard. Sending file data over the relay still needs the device's "allow internet, relay and mobile data" setting.
+- Background downloads on Android fall back through the relay too, before Tailscale.
+- Relays → Set up as owner now stops with a clear message, and keeps nothing, when no relay accepts this device as its owner. Before, it saved a fleet that no relay knew.
+- Agents → Manage has a "Share with paired devices" switch. Turning it on switches this device's own agent host on, so a paired phone no longer tells you to run T3 commands on the laptop; it says which device has to share, and nothing has to be typed.
+- Open a paired device to see and change what it may use on this device: files (off, browse, or browse and download), remote desktop (off, view, control), terminal and commands, agents, Quick Share, folder sync, and under More: Termux files, agent actions, link setup and alerts. Allowing the terminal allows running commands. Changing a row decides for that device alone.
+- Device groups are gone. Tags label devices and ACL rules say what a tag may use; a device with no setting of its own follows them. Any group you had became a tag on its members, and rules that named it now name the tag. The Devices screen button is now "Tags & ACL".
+- Linux laptops and servers that share agents install a private Node.js and the ACP adapters themselves; Termux and Android install what they need there. T3 Code is still optional and installed by you.
+
 ## 0.0.8
 
 - Networks → Relays: a paired device that has not been approved yet waits in its own card with one-tap Approve as limited / trusted. A device that is waiting now names the device that approves it.

@@ -306,6 +306,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       api: api,
       hostName: host.name,
       prepareTerminal: prep?.prepareLocalTerminal,
+      sharing: dir is AgentsSharing && prep != null ? dir : null,
     );
     if (changed && mounted && _host?.key == host.key) {
       await _selectHost(host, refresh: true);
@@ -458,27 +459,32 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
           icon: Icons.devices_outlined,
           title: 'No hosts yet',
           body:
-              'Agents run on computers with T3 Code installed. Pair a computer in Devices, '
-              'then set up the agent server on it.',
-          commands: kAgentsInstallCommands,
+              'Agents run on your own computers and phones. Pair a device in Devices. '
+              'Each device sets its own agents up when you share them there; nothing '
+              'has to be installed by hand.',
           actions: [if (kDebugMode && !_demo) _demoButton()],
         ),
       ];
     }
     final host = _host!;
     if (!host.available) {
+      final detail = host.detail ?? '';
+      final notShared = detail.contains('not shared');
       return [
         AgentsMessage(
           key: const ValueKey('agents-host-unavailable'),
           icon: Icons.terminal,
           tone: p.warning,
-          title: 'No agent server on ${host.name}',
-          body:
-              '${host.detail == null ? '' : '${host.detail}. '}'
-              'Agents run on hosts with T3 Code installed. Install it on ${host.name}, sign in '
-              'to an agent such as Claude Code or Codex, then start the server. Covey reaches it '
-              'over your paired routes, including the relay.',
-          commands: kAgentsInstallCommands,
+          title: notShared
+              ? '${host.name} has not shared its agents'
+              : 'Agents are not available on ${host.name}',
+          body: notShared
+              ? 'On ${host.name}, open Covey, go to Agents, choose Manage and turn on '
+                    '"Share with paired devices". That device then switches its agent host '
+                    'on and sets itself up. There is nothing to type here or there.'
+              : '${detail.isEmpty ? '' : '$detail. '}'
+                    'Open Covey on ${host.name} and check Agents there, then check again '
+                    'here. Covey reaches it over your paired routes, including the relay.',
           actions: [
             OutlinedButton(
               key: const ValueKey('agents-retry'),

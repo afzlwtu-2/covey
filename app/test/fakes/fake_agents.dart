@@ -307,10 +307,21 @@ class FakeSetupBackend extends FakeAgentsBackend implements AgentSetupApi {
 }
 
 class FakePreparingDirectory extends FakeAgentsDirectory
-    implements AgentsTerminalPreparer {
+    implements AgentsTerminalPreparer, AgentsSharing {
   FakePreparingDirectory({super.hosts, super.backends});
 
   int prepared = 0;
+  bool shared = false;
+  final sharingCalls = <bool>[];
+
+  @override
+  Future<bool> sharing() async => shared;
+
+  @override
+  Future<void> setSharing(bool on) async {
+    sharingCalls.add(on);
+    shared = on;
+  }
 
   @override
   bool isLocal(AgentHost host) => host.deviceId == 'local';

@@ -16,7 +16,6 @@ import (
 const (
 	aclPolicyKey    = "acl-policy-v1"
 	peerTagsPrefix  = "peer-tags-v1:"
-	maxACLGroups    = 64
 	maxACLRules     = 256
 	maxTagsPerPeer  = 32
 	ACLResourceAll  = "*"
@@ -55,9 +54,10 @@ type ACLRule struct {
 }
 
 type ACLPolicy struct {
-	Version         int                 `json:"version"`
-	Enabled         bool                `json:"enabled"`
-	Groups          map[string][]string `json:"groups"`
+	Version int  `json:"version"`
+	Enabled bool `json:"enabled"`
+	// Groups is read only to fold old device groups into tags; it is never written.
+	Groups          map[string][]string `json:"groups,omitempty"`
 	Rules           []ACLRule           `json:"rules"`
 	TailnetPairTags []string            `json:"tailnet_pair_tags"`
 }
@@ -74,7 +74,7 @@ type PeerACLEvaluation struct {
 	Name      string        `json:"name"`
 	Status    string        `json:"status"`
 	Tags      []string      `json:"tags"`
-	Groups    []string      `json:"groups"`
+	Explicit  bool          `json:"explicit"` // the owner set this device's access by hand
 	Enabled   bool          `json:"enabled"`
 	Decisions []ACLDecision `json:"decisions"`
 }
@@ -83,7 +83,6 @@ func defaultACLPolicy() ACLPolicy {
 	return ACLPolicy{
 		Version:         1,
 		Enabled:         false,
-		Groups:          map[string][]string{},
 		Rules:           []ACLRule{},
 		TailnetPairTags: []string{trustedTailnetTag},
 	}
@@ -91,15 +90,10 @@ func defaultACLPolicy() ACLPolicy {
 
 // PresetTrustedACLPolicy returns a Tailscale-style starter policy where tag:trusted
 // devices have full access and tag:guest devices only get text sharing + file browse.
-func PresetTrustedACLPolicy(existingGroups map[string][]string) ACLPolicy {
-	groups := map[string][]string{}
-	for k, v := range existingGroups {
-		groups[k] = append([]string(nil), v...)
-	}
+func PresetTrustedACLPolicy() ACLPolicy {
 	return ACLPolicy{
 		Version: 1,
 		Enabled: true,
-		Groups:  groups,
 		Rules: []ACLRule{
 			{
 				ID:          "trusted-all",
@@ -139,13 +133,9 @@ func NormalizeACLTag(raw string) (string, error) {
 	return "tag:" + tag, nil
 }
 
-func NormalizeACLGroup(raw string) (string, error) {
-	grp := strings.ToLower(strings.TrimSpace(raw))
-	grp = strings.TrimPrefix(grp, "group:")
-	if !aclNameRe.MatchString(grp) {
-		return "", errors.New("invalid group name: use lowercase letters, digits, '-' or '_'")
-	}
-	return "group:" + grp, nil
+// legacyGroupTag is the tag an old device group becomes.
+func legacyGroupTag(raw string) (string, error) {
+	return NormalizeACLTag(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "group:"))
 }
 
 func normalizeACLSource(raw string) (string, error) {
@@ -156,7 +146,7 @@ func normalizeACLSource(raw string) (string, error) {
 	case strings.HasPrefix(s, "tag:"):
 		return NormalizeACLTag(s)
 	case strings.HasPrefix(s, "group:"):
-		return NormalizeACLGroup(s)
+		return "", errors.New("device groups were replaced by tags: use tag:" + strings.TrimPrefix(s, "group:"))
 	case strings.HasPrefix(s, "peer:"):
 		id, ok := normalizePeerID(strings.TrimPrefix(s, "peer:"))
 		if !ok {
@@ -175,7 +165,7 @@ func normalizeACLDest(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	switch d {
 	case "*", "files", "files:browse", "files:read", "ssh", "share", "share:text", "share:file", "sync", "termux", "actions", "link",
-		"desktop", "desktop:view", "desktop:control":
+		"desktop", "desktop:view", "desktop:control", "agents", "notify":
 		return d, nil
 	default:
 		return "", errors.New("invalid ACL resource scope: " + raw)
@@ -203,28 +193,8 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 			}
 		}
 	}
-	if len(in.Groups) > maxACLGroups {
-		return out, errors.New("too many ACL groups")
-	}
-	for rawGrp, members := range in.Groups {
-		grp, err := NormalizeACLGroup(rawGrp)
-		if err != nil {
-			return out, err
-		}
-		seen := map[string]bool{}
-		clean := make([]string, 0, len(members))
-		for _, m := range members {
-			id, ok := normalizePeerID(m)
-			if !ok {
-				return out, errors.New("invalid peer ID in group " + grp)
-			}
-			if !seen[id] {
-				seen[id] = true
-				clean = append(clean, id)
-			}
-		}
-		sort.Strings(clean)
-		out.Groups[grp] = clean
+	if len(in.Groups) > 0 {
+		return out, errors.New("device groups were replaced by tags")
 	}
 	if len(in.Rules) > maxACLRules {
 		return out, errors.New("too many ACL rules")
@@ -262,12 +232,6 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 			if err != nil {
 				return out, err
 			}
-			// A rule naming a missing group would silently never match.
-			if strings.HasPrefix(ns, "group:") {
-				if _, ok := out.Groups[ns]; !ok {
-					return out, fmt.Errorf("rule %s uses %s, which is not defined", id, ns)
-				}
-			}
 			if !slices.Contains(cleanSrc, ns) {
 				cleanSrc = append(cleanSrc, ns)
 			}
@@ -298,7 +262,50 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 }
 
 func (s *Store) ACLPolicy(ctx context.Context) (ACLPolicy, error) {
-	return readACLPolicy(s.DB.QueryRowContext(ctx, "SELECT value FROM preferences WHERE key=?", aclPolicyKey))
+	p, err := readACLPolicy(s.DB.QueryRowContext(ctx, "SELECT value FROM preferences WHERE key=?", aclPolicyKey))
+	if err != nil {
+		return p, err
+	}
+	if len(p.Groups) > 0 || slices.ContainsFunc(p.Rules, func(r ACLRule) bool {
+		return slices.ContainsFunc(r.Src, func(src string) bool { return strings.HasPrefix(src, "group:") })
+	}) {
+		return s.foldGroupsIntoTags(ctx, p)
+	}
+	return p, nil
+}
+
+// foldGroupsIntoTags turns every old device group into a tag on its members and rewrites the
+// rules that named it, so tags are the one way to label devices. It runs once per policy.
+func (s *Store) foldGroupsIntoTags(ctx context.Context, p ACLPolicy) (ACLPolicy, error) {
+	for grp, members := range p.Groups {
+		tag, err := legacyGroupTag(grp)
+		if err != nil {
+			continue
+		}
+		for _, m := range members {
+			cur, err := s.PeerTags(ctx, m)
+			if err != nil || slices.Contains(cur, tag) {
+				continue
+			}
+			_, _ = s.SetPeerTags(ctx, m, append(cur, tag)) // a removed device just loses the label
+		}
+	}
+	for i, r := range p.Rules {
+		src := make([]string, 0, len(r.Src))
+		for _, x := range r.Src {
+			if strings.HasPrefix(x, "group:") {
+				if tag, err := legacyGroupTag(x); err == nil {
+					x = tag
+				}
+			}
+			if !slices.Contains(src, x) {
+				src = append(src, x)
+			}
+		}
+		p.Rules[i].Src = src
+	}
+	p.Groups = nil
+	return s.SaveACLPolicy(ctx, p)
 }
 
 func readACLPolicy(row *sql.Row) (ACLPolicy, error) {
@@ -313,9 +320,6 @@ func readACLPolicy(row *sql.Row) (ACLPolicy, error) {
 	var p ACLPolicy
 	if err = json.Unmarshal([]byte(raw), &p); err != nil {
 		return defaultACLPolicy(), err
-	}
-	if p.Groups == nil {
-		p.Groups = map[string][]string{}
 	}
 	if p.Rules == nil {
 		p.Rules = []ACLRule{}
@@ -395,32 +399,6 @@ func (s *Store) SetPeerTags(ctx context.Context, peer string, tags []string) ([]
 	return clean, err
 }
 
-func (s *Store) SetACLGroup(ctx context.Context, name string, members []string, deleteGroup bool) (ACLPolicy, error) {
-	grp, err := NormalizeACLGroup(name)
-	if err != nil {
-		return ACLPolicy{}, err
-	}
-	policy, err := s.ACLPolicy(ctx)
-	if err != nil {
-		return policy, err
-	}
-	if deleteGroup {
-		var users []string
-		for _, r := range policy.Rules {
-			if slices.Contains(r.Src, grp) {
-				users = append(users, r.ID)
-			}
-		}
-		if len(users) > 0 {
-			return policy, fmt.Errorf("%s is used by rule %s; remove it from those rules first", grp, strings.Join(users, ", "))
-		}
-		delete(policy.Groups, grp)
-	} else {
-		policy.Groups[grp] = members
-	}
-	return s.SaveACLPolicy(ctx, policy)
-}
-
 func matchACLDest(ruleDst, resource string) bool {
 	if ruleDst == ACLResourceAll || ruleDst == resource {
 		return true
@@ -434,7 +412,7 @@ func matchACLDest(ruleDst, resource string) bool {
 	return ruleDst == "desktop" && strings.HasPrefix(resource, "desktop:")
 }
 
-func matchACLSource(src, peerID string, peerTags []string, groups map[string][]string) bool {
+func matchACLSource(src, peerID string, peerTags []string) bool {
 	if src == "*" {
 		return true
 	}
@@ -443,9 +421,6 @@ func matchACLSource(src, peerID string, peerTags []string, groups map[string][]s
 	}
 	if strings.HasPrefix(src, "tag:") {
 		return slices.Contains(peerTags, src)
-	}
-	if strings.HasPrefix(src, "group:") {
-		return slices.Contains(groups[src], peerID)
 	}
 	return false
 }
@@ -458,7 +433,7 @@ func evaluateRuleSet(policy ACLPolicy, peerID string, peerTags []string, resourc
 	var matchedAccept string
 	for _, r := range policy.Rules {
 		srcMatch := slices.ContainsFunc(r.Src, func(src string) bool {
-			return matchACLSource(src, peerID, peerTags, policy.Groups)
+			return matchACLSource(src, peerID, peerTags)
 		})
 		if !srcMatch {
 			continue
@@ -491,6 +466,11 @@ func (s *Store) CheckPeerACL(ctx context.Context, peer, resource string) (enable
 	p, err := s.Peer(peer)
 	if err != nil || p.Status != "paired" {
 		return false, false, ErrDenied
+	}
+	if acc, ok, err := s.explicitAccess(ctx, p.ID); err != nil {
+		return true, false, err
+	} else if ok {
+		return true, acc.allows(resource), nil
 	}
 	policy, err := s.ACLPolicy(ctx)
 	if err != nil {
@@ -528,28 +508,33 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 	if err != nil {
 		return PeerACLEvaluation{}, err
 	}
-	groups := []string{}
-	for g, members := range policy.Groups {
-		if slices.Contains(members, p.ID) {
-			groups = append(groups, g)
-		}
+	acc, explicit, err := s.explicitAccess(ctx, p.ID)
+	if err != nil {
+		return PeerACLEvaluation{}, err
 	}
-	sort.Strings(groups)
 	decisions := make([]ACLDecision, 0, len(AllACLResources))
 	for _, res := range AllACLResources {
-		if p.Status != "paired" {
+		switch {
+		case p.Status != "paired":
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: false, Reason: "Peer status is " + p.Status})
-			continue
+		case explicit:
+			ok := acc.allows(res)
+			why := "Not allowed for this device"
+			if ok {
+				why = "Allowed for this device"
+			}
+			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
+		default:
+			decisions = append(decisions, evaluatePeerPolicy(policy, p.ID, tags, res, trusted))
 		}
-		decisions = append(decisions, evaluatePeerPolicy(policy, p.ID, tags, res, trusted))
 	}
 	return PeerACLEvaluation{
 		PeerID:    p.ID,
 		Name:      p.Name,
 		Status:    p.Status,
 		Tags:      tags,
-		Groups:    groups,
-		Enabled:   policy.Enabled || trusted,
+		Explicit:  explicit,
+		Enabled:   policy.Enabled || trusted || explicit,
 		Decisions: decisions,
 	}, nil
 }
@@ -608,6 +593,22 @@ func (s *Store) SetDesktopAccess(ctx context.Context, peer, level string) error 
 	p, err := s.Peer(peer)
 	if err != nil || p.Status != "paired" {
 		return ErrDenied
+	}
+	if level != DesktopNone && level != DesktopView && level != DesktopControl {
+		return errors.New("desktop access must be none, view or control")
+	}
+	if acc, ok, aerr := s.explicitAccess(ctx, p.ID); aerr != nil {
+		return aerr
+	} else if ok {
+		res := slices.DeleteFunc(slices.Clone(acc.Resources), func(r string) bool { return r == "desktop:view" || r == "desktop:control" })
+		switch level {
+		case DesktopView:
+			res = append(res, "desktop:view")
+		case DesktopControl:
+			res = append(res, "desktop:view", "desktop:control")
+		}
+		_, err = s.SetPeerAccess(ctx, p.ID, res)
+		return err
 	}
 	switch level {
 	case DesktopNone:

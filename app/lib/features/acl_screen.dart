@@ -11,13 +11,15 @@ const List<(String, String)> aclResourceChoices = [
   ('*', 'Everything (*)'),
   ('files:browse', 'Files · Browse'),
   ('files:read', 'Files · Download / Read'),
-  ('ssh', 'Agent SSH'),
+  ('ssh', 'Terminal & commands'),
+  ('agents', 'Agents'),
   ('share:text', 'Quick Share · Text'),
   ('share:file', 'Quick Share · Files & Folders'),
   ('sync', 'Folder Sync'),
   ('termux', 'Termux File Management'),
   ('actions', 'Agent Actions'),
   ('link', 'Direct Link Setup'),
+  ('notify', 'Alerts'),
   ('desktop', 'Remote Desktop · View & Control'),
   ('desktop:view', 'Remote Desktop · View only'),
   ('desktop:control', 'Remote Desktop · Control (includes view)'),
@@ -36,13 +38,7 @@ String normalizeTagInput(String raw) {
   return cleaned.startsWith('tag:') ? cleaned : 'tag:$cleaned';
 }
 
-String normalizeGroupInput(String raw) {
-  final cleaned = raw.trim().toLowerCase();
-  if (cleaned.isEmpty) return '';
-  return cleaned.startsWith('group:') ? cleaned : 'group:$cleaned';
-}
-
-/// Tailscale-style ACL rules, device tags, and device groups for this device.
+/// ACL rules and device tags. A tag labels devices; a rule says what a tag may use.
 class AclScreen extends StatefulWidget {
   const AclScreen({super.key, required this.core});
   final CoreBridge core;
@@ -55,12 +51,7 @@ class _AclScreenState extends State<AclScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
-  Map<String, dynamic> _policy = {
-    'version': 1,
-    'enabled': false,
-    'groups': {},
-    'rules': [],
-  };
+  Map<String, dynamic> _policy = {'version': 1, 'enabled': false, 'rules': []};
   Map<String, List<String>> _peerTags = {};
   List<Map<String, dynamic>> _evaluations = [];
   List<Map<String, dynamic>> _peers = [];
@@ -180,25 +171,6 @@ class _AclScreenState extends State<AclScreen> {
         }
       });
 
-  Future<void> _saveGroup(
-    String groupName,
-    List<String> members, {
-    bool delete = false,
-  }) => _runOp(() async {
-    await widget.core.run([
-      'acl-group',
-      groupName,
-      delete ? 'delete' : (members.isEmpty ? 'none' : members.join(',')),
-    ]);
-    final results = await Future.wait([
-      widget.core.run(['acl']),
-      widget.core.run(['peers']),
-    ]);
-    if (mounted) {
-      setState(() => _applySnapshot(results[0], results[1]));
-    }
-  });
-
   Future<void> _addTagDialog(Map<String, dynamic> peer) async {
     final peerId = '${peer['id']}';
     final current = List<String>.from(_peerTags[peerId] ?? const []);
@@ -252,79 +224,7 @@ class _AclScreenState extends State<AclScreen> {
     await _setPeerTags(peerId, [...current, tag]);
   }
 
-  Future<void> _editGroupDialog([
-    String? existingGroup,
-    List<String>? existingMembers,
-  ]) async {
-    final nameCtrl = TextEditingController(text: existingGroup ?? 'group:');
-    final selected = Set<String>.from(existingMembers ?? const []);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(
-            existingGroup == null ? 'New device group' : 'Edit $existingGroup',
-          ),
-          content: SizedBox(
-            width: 380,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    readOnly: existingGroup != null,
-                    decoration: const InputDecoration(
-                      labelText: 'Group name (e.g. group:trusted)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_peers.isEmpty)
-                    const Text('No paired devices available.')
-                  else
-                    for (final p in _peers)
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${p['name']}'),
-                        value: selected.contains('${p['id']}'),
-                        onChanged: (v) => setDlg(() {
-                          if (v == true) {
-                            selected.add('${p['id']}');
-                          } else {
-                            selected.remove('${p['id']}');
-                          }
-                        }),
-                      ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save group'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final rawName = nameCtrl.text;
-    // Not disposed: the closed dialog's TextFields still use these during its
-    // exit animation, and nothing else holds them, so they are collected.
-    if (confirmed != true) return;
-    final grp = normalizeGroupInput(rawName);
-    if (grp.isEmpty) return;
-    await _saveGroup(grp, selected.toList());
-  }
-
   Future<void> _addRuleDialog() async {
-    final groups =
-        (_policy['groups'] as Map? ?? const {}).keys.map((k) => '$k').toList()
-          ..sort();
     final knownTags = <String>{
       ...commonDeviceTags,
       for (final list in _peerTags.values) ...list,
@@ -358,8 +258,7 @@ class _AclScreenState extends State<AclScreen> {
                   TextField(
                     controller: srcCtrl,
                     decoration: const InputDecoration(
-                      labelText:
-                          'Source (tag:trusted, group:name, peer:<id>, or *)',
+                      labelText: 'Source (tag:trusted, peer:<id>, or *)',
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -371,11 +270,6 @@ class _AclScreenState extends State<AclScreen> {
                         ActionChip(
                           label: Text(t),
                           onPressed: () => setDlg(() => srcCtrl.text = t),
-                        ),
-                      for (final g in groups)
-                        ActionChip(
-                          label: Text(g),
-                          onPressed: () => setDlg(() => srcCtrl.text = g),
                         ),
                       ActionChip(
                         label: const Text('* (Any paired)'),
@@ -454,13 +348,6 @@ class _AclScreenState extends State<AclScreen> {
     await _savePolicy({..._policy, 'rules': currentRules});
   }
 
-  String _peerName(String id) {
-    for (final p in _peers) {
-      if (p['id'] == id) return '${p['name']}';
-    }
-    return id.length > 12 ? '${id.substring(0, 12)}…' : id;
-  }
-
   String _evalSummary(Map<String, dynamic> ev) {
     final decisions = (ev['decisions'] as List? ?? const [])
         .whereType<Map>()
@@ -492,7 +379,7 @@ class _AclScreenState extends State<AclScreen> {
     final input = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Tailscale pairing tags'),
+        title: const Text('Tailscale tags accepted at pairing'),
         content: TextField(
           controller: controller,
           decoration: const InputDecoration(
@@ -527,13 +414,12 @@ class _AclScreenState extends State<AclScreen> {
   @override
   Widget build(BuildContext context) {
     final enabled = _policy['enabled'] == true;
-    final groups = (_policy['groups'] as Map? ?? const {});
     final rules = (_policy['rules'] as List? ?? const [])
         .whereType<Map>()
         .toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ACL rules & device groups'),
+        title: const Text('Tags & ACL rules'),
         actions: [
           IconButton(
             tooltip: 'Refresh ACL',
@@ -561,20 +447,22 @@ class _AclScreenState extends State<AclScreen> {
                   ),
                 NetworkCard(
                   icon: Icons.security_outlined,
-                  title: 'Tailscale-style ACL policy',
+                  title: 'Rules for tagged devices',
                   status: enabled ? 'Enforced' : 'Off',
                   level: enabled
                       ? TrafficLightLevel.green
                       : TrafficLightLevel.off,
                   detail: enabled
-                      ? 'Default-deny is active: only devices matched by an Allow rule can access services on this device.'
-                      : 'ACL enforcement is off. Existing per-device grants apply until you enable ACL rules.',
+                      ? 'Default-deny is active: a device with no setting of its own can use only what an Allow rule gives its tags. A device whose page has its own access list ignores these rules.'
+                      : 'Rules are off. Devices keep their usual access until you turn rules on. To set one device, open it from Devices; use tags and rules to set many at once.',
                   extra: SwitchListTile.adaptive(
                     key: const ValueKey('acl-enforce-switch'),
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Enforce ACL rules (default deny)'),
+                    title: const Text(
+                      'Apply rules to devices without their own setting',
+                    ),
                     subtitle: const Text(
-                      'Explicit Deny rules override Allow rules.',
+                      'Default deny. An explicit Deny rule beats any Allow rule.',
                     ),
                     value: enabled,
                     onChanged: _busy
@@ -596,8 +484,8 @@ class _AclScreenState extends State<AclScreen> {
                   title: const Text('Tailscale pairing tags'),
                   subtitle: Text(
                     _tailnetPairTags.isEmpty
-                        ? 'QR-free pairing disabled'
-                        : _tailnetPairTags.join(', '),
+                        ? 'Pairing from your tailnet is off'
+                        : '${_tailnetPairTags.join(', ')} — read once, when a device pairs from your tailnet',
                   ),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: _busy ? null : _editTailnetPairTags,
@@ -605,7 +493,7 @@ class _AclScreenState extends State<AclScreen> {
                 NetworkCard(
                   icon: Icons.label_outline,
                   title: 'Device tags',
-                  detail: 'Assign tags like tag:trusted or tag:guest to paired devices.',
+                  detail: 'A tag is a label you put on devices, such as tag:family or tag:work, so one rule can cover all of them. Tags are Covey’s own and separate from Tailscale tags.',
                   extra: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -655,73 +543,9 @@ class _AclScreenState extends State<AclScreen> {
                   ),
                 ),
                 NetworkCard(
-                  icon: Icons.group_outlined,
-                  title: 'Device groups',
-                  detail: 'Reference groups in ACL rules as group:<name>.',
-                  extra: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (groups.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8),
-                          child: Text('No groups created yet.'),
-                        ),
-                      for (final entry in groups.entries)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${entry.key}'),
-                          subtitle: Text(
-                            (entry.value as List? ?? const []).isEmpty
-                                ? 'No members'
-                                : (entry.value as List)
-                                      .map((m) => _peerName('$m'))
-                                      .join(', '),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Edit group',
-                                icon: const Icon(Icons.edit_outlined),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _editGroupDialog(
-                                        '${entry.key}',
-                                        (entry.value as List? ?? const [])
-                                            .map((m) => '$m')
-                                            .toList(),
-                                      ),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete group',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _saveGroup(
-                                        '${entry.key}',
-                                        const [],
-                                        delete: true,
-                                      ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                  actions: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('acl-new-group'),
-                      onPressed: _busy ? null : () => _editGroupDialog(),
-                      icon: const Icon(Icons.group_add_outlined),
-                      label: const Text('New group'),
-                    ),
-                  ],
-                ),
-                NetworkCard(
                   icon: Icons.rule_outlined,
                   title: 'ACL rules',
-                  detail:
-                      'Rules control what sources can access on this device.',
+                  detail: 'Each rule names who (a tag, one device or everyone) and what they may use on this device.',
                   extra: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -776,8 +600,8 @@ class _AclScreenState extends State<AclScreen> {
                 ),
                 NetworkCard(
                   icon: Icons.fact_check_outlined,
-                  title: 'Effective device access',
-                  detail: 'Evaluated permissions for each paired device on this device.',
+                  title: 'What each device can use now',
+                  detail: 'The result for every paired device, whichever of its own setting, rules or tags decides.',
                   extra: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -792,7 +616,9 @@ class _AclScreenState extends State<AclScreen> {
                           title: Text(
                             '${ev['name']}${((ev['tags'] as List?)?.isNotEmpty == true) ? ' (${(ev['tags'] as List).join(', ')})' : ''}',
                           ),
-                          subtitle: Text(_evalSummary(ev)),
+                          subtitle: Text(
+                            '${ev['explicit'] == true ? 'Set on its own page · ' : 'Follows tags and rules · '}${_evalSummary(ev)}',
+                          ),
                         ),
                     ],
                   ),

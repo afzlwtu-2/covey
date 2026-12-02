@@ -21,7 +21,7 @@ import (
 )
 
 const agentsUsage = `agents status
-agents share on|off      let paired devices use this device's agents over Covey (off by default)
+agents share [on|off]    let paired devices use this device's agents over Covey (off by default); on also sets this device's agent host up
 agents providers         agents installed on this device (ACP)
 agents hosts             this device and paired devices that offer agents (ACP and T3 Code)
 agents gateway           local gateway URL and token for the app (same as t3 gateway)`
@@ -103,6 +103,28 @@ func gatewayGet(ctx context.Context, gi t3GatewayInfo, path string, out any) (in
 	return 200, "", json.NewDecoder(res.Body).Decode(out)
 }
 
+// enableLocalAgentHost switches on this device's agent host through the local gateway.
+func enableLocalAgentHost(ctx context.Context, stateDir string) error {
+	gi, err := readGatewayInfo(stateDir)
+	if err != nil {
+		return errors.New("the Covey agent is not running")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, strings.TrimSuffix(gi.URL, "/")+"/d/local/agents/v1/setup", strings.NewReader(`{"enabled":true,"auto":true}`))
+	req.Header.Set("X-Covey-Gateway", gi.Token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("the agent host answered HTTP %d", res.StatusCode)
+	}
+	return nil
+}
+
 func agentsCommand(s *storage.Store, id *auth.Identity, stateDir string, a []string) error {
 	if len(a) < 2 {
 		return errors.New(agentsUsage)
@@ -132,15 +154,30 @@ func agentsCommand(s *storage.Store, id *auth.Identity, stateDir string, a []str
 		out["sessions"] = counts
 		return output(out)
 	case "share":
+		if len(a) == 2 {
+			return output(loadAgentsSettings(ctx, s))
+		}
 		if len(a) != 3 || (a[2] != "on" && a[2] != "off") {
-			return errors.New("agents share on|off")
+			return errors.New("agents share [on|off]")
 		}
 		set := loadAgentsSettings(ctx, s)
 		set.Share = a[2] == "on"
 		if err := saveAgentsSettings(ctx, s, set); err != nil {
 			return err
 		}
-		return output(set)
+		out := map[string]any{"share": set.Share}
+		if set.Share {
+			// Allowing paired devices is the moment this device's own agent host sets itself up
+			// for its platform (a private Node.js and the Claude and Codex adapters on a
+			// computer; Termux packages and Qwen Code on a phone). The other devices are never
+			// asked to run anything.
+			if err := enableLocalAgentHost(ctx, stateDir); err != nil {
+				out["host"] = "not switched on: " + err.Error()
+			} else {
+				out["host"] = "on"
+			}
+		}
+		return output(out)
 	case "providers":
 		if gi, err := readGatewayInfo(stateDir); err == nil {
 			var out map[string]any

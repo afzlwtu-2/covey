@@ -37,7 +37,7 @@ func TestACLTrustedTagVsNonTrustedDefaultDeny(t *testing.T) {
 	if _, err := s.SetPeerTags(ctx, guestID, []string{"tag:guest"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveACLPolicy(ctx, PresetTrustedACLPolicy(nil)); err != nil {
+	if _, err := s.SaveACLPolicy(ctx, PresetTrustedACLPolicy()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -85,7 +85,7 @@ func TestACLTrustedTagVsNonTrustedDefaultDeny(t *testing.T) {
 	}
 }
 
-func TestACLGroupsExplicitDenyOverridesAcceptAndRevokeCleans(t *testing.T) {
+func TestACLTagsExplicitDenyOverridesAccept(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
 		t.Fatal(err)
@@ -100,11 +100,13 @@ func TestACLGroupsExplicitDenyOverridesAcceptAndRevokeCleans(t *testing.T) {
 	policy := ACLPolicy{
 		Version: 1,
 		Enabled: true,
-		Groups:  map[string][]string{"group:dev": {peerID}},
 		Rules: []ACLRule{
-			{ID: "allow-dev", Action: "accept", Src: []string{"group:dev"}, Dst: []string{"*"}},
+			{ID: "allow-dev", Action: "accept", Src: []string{"tag:dev"}, Dst: []string{"*"}},
 			{ID: "block-ssh", Action: "deny", Src: []string{"peer:" + peerID}, Dst: []string{"ssh"}},
 		},
+	}
+	if _, err := s.SetPeerTags(ctx, peerID, []string{"dev"}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := s.SaveACLPolicy(ctx, policy); err != nil {
 		t.Fatal(err)
@@ -115,26 +117,16 @@ func TestACLGroupsExplicitDenyOverridesAcceptAndRevokeCleans(t *testing.T) {
 	}
 	for _, d := range eval.Decisions {
 		if d.Resource == "ssh" && d.Allowed {
-			t.Fatal("explicit deny did not override group accept for ssh")
+			t.Fatal("explicit deny did not override tag accept for ssh")
 		}
 		if d.Resource == "files:read" && !d.Allowed {
-			t.Fatalf("group:dev should allow files:read: %+v", d)
+			t.Fatalf("tag:dev should allow files:read: %+v", d)
 		}
 	}
 
-	if err := s.Revoke(peerID); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := s.ACLPolicy(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(loaded.Groups["group:dev"]) != 0 {
-		t.Fatalf("revoke did not remove peer from ACL groups: %+v", loaded.Groups)
-	}
 }
 
-func TestACLRuleIDsGroupsAndDesktopAccess(t *testing.T) {
+func TestACLRuleIDsAndDesktopAccess(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
 		t.Fatal(err)
@@ -167,15 +159,9 @@ func TestACLRuleIDsGroupsAndDesktopAccess(t *testing.T) {
 		seen[r.ID] = true
 	}
 
-	// Rules cannot name an undefined group, and a used group cannot be deleted.
-	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Rules: []ACLRule{{ID: "g", Src: []string{"group:missing"}, Dst: []string{"*"}}}}); err == nil {
-		t.Fatal("rule with an undefined group was accepted")
-	}
-	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Groups: map[string][]string{"group:admins": {viewer}}, Rules: []ACLRule{{ID: "admins", Src: []string{"group:admins"}, Dst: []string{"desktop:view"}}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetACLGroup(ctx, "admins", nil, true); err == nil {
-		t.Fatal("deleting a group used by a rule was allowed")
+	// Device groups are gone: a rule that names one is refused with a pointer to tags.
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Rules: []ACLRule{{ID: "g", Src: []string{"group:admins"}, Dst: []string{"*"}}}}); err == nil || !strings.Contains(err.Error(), "tag:admins") {
+		t.Fatalf("group rule: %v", err)
 	}
 
 	// With ACL off, remote desktop stays denied until the owner grants a level.
@@ -226,5 +212,39 @@ func TestACLRuleIDsGroupsAndDesktopAccess(t *testing.T) {
 	_ = s.DB.QueryRow("SELECT COUNT(*) FROM preferences WHERE key=?", desktopAccessPrefix+viewer).Scan(&n)
 	if n != 0 {
 		t.Fatal("desktop grant survived peer removal")
+	}
+}
+
+func TestOldGroupsBecomeTags(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	member := strings.Repeat("d", 64)
+	if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?, 'paired', 0)`, member, "Dev"); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"version":1,"enabled":true,"groups":{"group:admins":["` + member + `"]},"rules":[{"id":"admins","action":"accept","src":["group:admins"],"dst":["desktop:view"]}],"tailnet_pair_tags":["tag:trusted"]}`
+	if _, err := s.DB.Exec("INSERT INTO preferences(key,value) VALUES(?,?)", aclPolicyKey, old); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.ACLPolicy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Groups) != 0 || len(p.Rules) != 1 || p.Rules[0].Src[0] != "tag:admins" {
+		t.Fatalf("policy after folding: %+v", p)
+	}
+	if tags, _ := s.PeerTags(ctx, member); len(tags) != 1 || tags[0] != "tag:admins" {
+		t.Fatalf("member tags: %v", tags)
+	}
+	if d := evaluatePeerPolicy(p, member, []string{"tag:admins"}, "desktop:view", false); !d.Allowed {
+		t.Fatalf("members keep their access: %+v", d)
+	}
+	var raw string
+	if err := s.DB.QueryRow("SELECT value FROM preferences WHERE key=?", aclPolicyKey).Scan(&raw); err != nil || strings.Contains(raw, "group") {
+		t.Fatalf("stored policy still mentions groups: %v %s", err, raw)
 	}
 }

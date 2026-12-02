@@ -1697,7 +1697,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                       if (mounted) await task(refreshPeers);
                     },
               icon: const Icon(Icons.security_outlined),
-              label: const Text('ACL & Groups'),
+              label: const Text('Tags & ACL'),
             ),
           ],
         ),
@@ -1822,15 +1822,11 @@ class _BridgeHomeState extends State<BridgeHome> {
             peer: Map<String, dynamic>.from(p),
             candidates: candidates,
           ),
-          if ((p['tags'] as List?)?.isNotEmpty == true ||
-              (p['groups'] as List?)?.isNotEmpty == true)
+          if ((p['tags'] as List?)?.isNotEmpty == true)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                [
-                  ...(p['tags'] as List? ?? const []),
-                  ...(p['groups'] as List? ?? const []),
-                ].join(' · '),
+                (p['tags'] as List? ?? const []).join(' · '),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

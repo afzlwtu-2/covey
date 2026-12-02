@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,35 @@ func TestRemovePeerCleansGrantsEndpointsAndPreferences(t *testing.T) {
 	}
 	if err = s.RemovePeer(id); err == nil {
 		t.Fatal("removing absent peer succeeded")
+	}
+}
+
+func TestConnectionAcceptsARelayRoute(t *testing.T) {
+	t.Parallel()
+	s, err := Open(t.TempDir() + "/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id := strings.Repeat("e", 64)
+	if err = s.TrustOutbound(id, "poco", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.Connection(id, &Connection{
+		Transport: "relay", PreferredTransport: "auto", Endpoint: RelayRouteEndpoint,
+		RemoteApproved: true, FallbackApproved: true, FallbackTransports: []string{"lan", "relay", "tailnet"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Transport != "relay" || saved.Endpoint != RelayRouteEndpoint {
+		t.Fatalf("relay route not kept: %+v", saved)
+	}
+	if !slices.Contains(saved.FallbackTransports, "relay") {
+		t.Fatalf("relay dropped from fallbacks: %v", saved.FallbackTransports)
+	}
+	if _, err = s.Connection(id, &Connection{Transport: "relay", Endpoint: "evil.example:443"}); err == nil {
+		t.Fatal("a relay route accepted an arbitrary endpoint")
 	}
 }
 

@@ -671,10 +671,3 @@ class _CommandLine extends StatelessWidget {
     );
   }
 }
-
-/// Commands that set up the agent server on a computer (shown in empty states).
-const kAgentsInstallCommands = [
-  'curl -fsSL https://t3.codes/install.sh | sh',
-  'claude auth login   # or: codex login',
-  't3 serve',
-];

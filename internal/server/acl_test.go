@@ -67,7 +67,7 @@ func TestServerACLEnforcesTrustedTagVsNonTrustedPeer(t *testing.T) {
 	if _, err := srvStore.SetPeerTags(ctx, trustedID.ID, []string{"tag:trusted"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srvStore.SaveACLPolicy(ctx, storage.PresetTrustedACLPolicy(nil)); err != nil {
+	if _, err := srvStore.SaveACLPolicy(ctx, storage.PresetTrustedACLPolicy()); err != nil {
 		t.Fatal(err)
 	}
 

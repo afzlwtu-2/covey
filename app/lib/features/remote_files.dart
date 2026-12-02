@@ -20,7 +20,7 @@ import 'folder_name_dialog.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
-import 'acl_screen.dart';
+import 'device_access.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
 
@@ -111,8 +111,6 @@ class _DeviceDetailState extends State<DeviceDetail>
   String get _deviceName => _renamedDevice ?? '${widget.peer['name']}';
   Map<String, dynamic> get _namedPeer => {...widget.peer, 'name': _deviceName};
   Map<String, dynamic> _sshAccess = {};
-  Map<String, dynamic> _aclEval = {};
-  String? _desktopLevel;
   Map<String, dynamic> _linkOperation = {};
   String? _localLeaseStage;
   int? _localLeaseDeadlineMs;
@@ -172,7 +170,6 @@ class _DeviceDetailState extends State<DeviceDetail>
       initialIndex: widget.openConnections ? 1 : 0,
     );
     final peerId = widget.peer['id'] as String;
-    unawaited(_loadDesktopLevel(peerId));
     final snap = _peerCache[widget.core]?[peerId];
     if (snap != null) {
       connectionCfg = snap.connectionCfg;
@@ -226,6 +223,10 @@ class _DeviceDetailState extends State<DeviceDetail>
 
   bool get _canAutoConnectTailnet => !_directLinkOpen && !_savedHostOpen;
 
+  /// Routes over the internet (Tailscale or the relay) connect on their own like Tailscale does.
+  bool _overlayPath(_ReachablePath path) =>
+      path.transport == 'tailnet' || path.transport == 'relay';
+
   String get _preferredTransport =>
       '${connectionCfg?['preferred_transport'] ?? connectionCfg?['transport'] ?? 'auto'}';
 
@@ -271,7 +272,8 @@ class _DeviceDetailState extends State<DeviceDetail>
   }
 
   int _automaticRank(String kind) {
-    final order = const ['lan', 'tailnet', 'wireguard'];
+    // Direct links first, then the owner's relay, then Tailscale, then WireGuard.
+    final order = const ['lan', 'relay', 'tailnet', 'wireguard'];
     final rank = order.indexOf(kind);
     if (rank < 0) return 4;
     return kind == _preferredTransport ? -1 : rank;
@@ -300,7 +302,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         .where(
           (path) =>
               !_manualPath(path) &&
-              (path.transport != 'tailnet' || _canAutoConnectTailnet),
+              (!_overlayPath(path) || _canAutoConnectTailnet),
         )
         .toList();
     if (candidates.isEmpty) return;
@@ -744,7 +746,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         !mounted ||
         revision != _loadRevision ||
         busy ||
-        (preferred.transport == 'tailnet' && !_canAutoConnectTailnet)) {
+        (_overlayPath(preferred) && !_canAutoConnectTailnet)) {
       return;
     }
     _recoveringPath = true;
@@ -869,14 +871,6 @@ class _DeviceDetailState extends State<DeviceDetail>
           _sshAccess = Map<String, dynamic>.from(
             await widget.core.run(['peer-ssh-access', peerId]) as Map,
           );
-        } catch (_) {}
-      }(),
-      () async {
-        try {
-          final ev = await widget.core.run(['acl', 'eval', peerId]);
-          if (ev is Map) {
-            _aclEval = Map<String, dynamic>.from(ev);
-          }
         } catch (_) {}
       }(),
       () async {
@@ -1283,6 +1277,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     final lanPaths = <_ReachablePath>[];
     final tailnetPaths = <_ReachablePath>[];
     final wgPaths = <_ReachablePath>[];
+    final relayPaths = <_ReachablePath>[];
     final adbPaths = <_ReachablePath>[];
     final sshPaths = <_ReachablePath>[];
 
@@ -1412,6 +1407,32 @@ class _DeviceDetailState extends State<DeviceDetail>
     Future<void> probeTailnet() async {
       final path = await _probeTailnetPath(peerId, activeTransport);
       if (path != null) tailnetPaths.add(path);
+    }
+
+    Future<void> probeRelay() async {
+      if (_connectedTransport == 'relay') {
+        relayPaths.add(_pathFromResolve('relay', route!));
+        return;
+      }
+      // Both devices need the relay: this one has it on, and the peer answers through it.
+      try {
+        final cfg = await widget.core.run(['relay', 'settings']);
+        final saved = cfg is Map ? cfg['settings'] : null;
+        if (saved is! Map ||
+            saved['enabled'] != true ||
+            (saved['relays'] as List? ?? const []).isEmpty) {
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+      final result = await _probeOne([
+        '--transport',
+        'relay',
+        'resolve',
+        peerId,
+      ]);
+      if (result != null) relayPaths.add(_pathFromResolve('relay', result));
     }
 
     Future<void> probeWireguard() async {
@@ -1555,6 +1576,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       final s = <String>{};
       for (final p in [
         ...lanPaths,
+        ...relayPaths,
         ...tailnetPaths,
         ...wgPaths,
         ...adbPaths,
@@ -1583,6 +1605,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     await Future.wait([
       if (_rules.allows('direct')) emitAfter(probeLan()),
       if (!lanOnly) ...[
+        if (_rules.allows('relay')) emitAfter(probeRelay()),
         if (_rules.allows('tailnet')) emitAfter(probeTailnet()),
         if (_rules.allows('wireguard')) emitAfter(probeWireguard()),
         if (_rules.allows('adb') && _rules.allows('usb')) emitAfter(probeAdb()),
@@ -1900,7 +1923,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       if (p.endpoint.isNotEmpty) ...['--endpoint', p.endpoint],
       if (bulk &&
           connectionCfg?['remote_approved'] == true &&
-          (tr == 'tailnet' || tr == 'wireguard'))
+          (tr == 'tailnet' || tr == 'wireguard' || tr == 'relay'))
         '--approve-remote',
     ];
   }
@@ -1916,7 +1939,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
 
     add(_activeReachablePath());
-    for (final tr in ['lan', 'adb', 'tailnet', 'wireguard']) {
+    for (final tr in ['lan', 'adb', 'relay', 'tailnet', 'wireguard']) {
       for (final p in reachablePaths) {
         final norm = p.transport == 'direct-lan-v1' ? 'lan' : p.transport;
         if (norm == tr) add(p);
@@ -3627,6 +3650,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
 
   String _pathSubtitle(_ReachablePath path, bool isConnected) {
     final statusSuffix = isConnected ? ' · Connected' : '';
+    if (path.transport == 'relay') {
+      return 'through your relay, end-to-end encrypted$statusSuffix';
+    }
     if (path.transport == 'tailnet') {
       final relaySuffix = (path.relay ?? '').isNotEmpty
           ? ' (${path.relay})'
@@ -3657,6 +3683,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     'wireguard' || 'wireguard-v1' => 'WireGuard',
     'adb' => _activeReachablePath()?.label ?? _methodLabel('adb'),
     'ssh' => _methodLabel('ssh'),
+    'relay' => 'Connected via Covey relay',
     _ => 'Connected via Tailscale',
   };
 
@@ -3664,6 +3691,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     'direct-lan-v1' || 'lan' => 'Wi-Fi',
     'tailnet' || 'tsnet-v1' || 'tailscaled-v1' => 'Tailscale',
     'wireguard' || 'wireguard-v1' => 'WireGuard',
+    'relay' => 'Covey relay',
     'adb' => 'ADB over USB',
     'ssh' => 'SSH tunnel',
     _ => transport,
@@ -3691,7 +3719,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'When the preferred route drops, the app tries Wi-Fi or LAN, then Tailscale, then WireGuard. Manual links need Start.',
+                  'Automatic tries direct Wi-Fi or LAN first, then your Covey relay, then Tailscale, then WireGuard. Manual links need Start.',
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -3891,13 +3919,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               onPressed: _renameDevice,
               icon: const Icon(Icons.edit_outlined),
             ),
-          if (!isRevoked)
-            IconButton(
-              key: const ValueKey('device-acl-button'),
-              tooltip: 'Access & ACL',
-              onPressed: busy ? null : _openDeviceAclSheet,
-              icon: const Icon(Icons.security_outlined),
-            ),
           IconButton(
             tooltip: 'Refresh device',
             onPressed: busy
@@ -3990,56 +4011,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
           .showSnackBar(SnackBar(content: Text('$error')));
     }
   }
-
-  Future<void> _loadDesktopLevel(String peerId) async {
-    try {
-      final r = await widget.core.run(['desktop-access', peerId]) as Map;
-      if (mounted) setState(() => _desktopLevel = '${r['level']}');
-    } catch (_) {}
-  }
-
-  Future<void> _setDesktopLevel(String level) async {
-    final peerId = widget.peer['id'] as String;
-    try {
-      final r = await widget.core.run(['desktop-access', peerId, level]) as Map;
-      if (mounted) setState(() => _desktopLevel = '${r['level']}');
-      if (mounted && r['level'] != level) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Access rules decide this device\'s remote desktop access.',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
-      }
-    }
-  }
-
-  Widget _desktopAccessTile() => ListTile(
-    key: const ValueKey('device-desktop-access'),
-    contentPadding: EdgeInsets.zero,
-    leading: const Icon(Icons.screen_share_outlined),
-    title: const Text('Remote desktop access to this device'),
-    subtitle: Text(switch (_desktopLevel) {
-      'control' => '$_deviceName can see and control this screen.',
-      'view' => '$_deviceName can see this screen, without control.',
-      _ => '$_deviceName cannot see this screen.',
-    }),
-    trailing: DropdownButton<String>(
-      value: _desktopLevel ?? 'none',
-      onChanged: (v) => v == null ? null : _setDesktopLevel(v),
-      items: const [
-        DropdownMenuItem(value: 'none', child: Text('Off')),
-        DropdownMenuItem(value: 'view', child: Text('View')),
-        DropdownMenuItem(value: 'control', child: Text('Control')),
-      ],
-    ),
-  );
 
   bool _initialActionDone = false;
 
@@ -4393,10 +4364,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               ],
             ),
           ),
-        if (!isRevoked &&
-            widget.peer['status'] == 'paired' &&
-            _desktopLevel != null)
-          _desktopAccessTile(),
         if (roots.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text('Folders', style: Theme.of(context).textTheme.titleMedium),
@@ -4441,6 +4408,13 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             const {'preparing', 'needs_recovery'}.contains(_localLeaseStage))
           _recoveryCard(),
         if (!isRevoked && widget.peer['status'] == 'paired')
+          DeviceAccessCard(
+            key: ValueKey('access-${widget.peer['id']}'),
+            core: widget.core,
+            peerId: widget.peer['id'] as String,
+            deviceName: _deviceName,
+          ),
+        if (!isRevoked && widget.peer['status'] == 'paired')
           DeviceSoftwareCard(
             core: widget.core,
             peer: widget.peer,
@@ -4469,112 +4443,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
           ],
         ),
       ],
-    );
-  }
-
-  Future<void> _openDeviceAclSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final tags =
-              (_aclEval['tags'] as List? ??
-                      widget.peer['tags'] as List? ??
-                      const [])
-                  .map((e) => '$e')
-                  .toList();
-          final groups =
-              (_aclEval['groups'] as List? ??
-                      widget.peer['groups'] as List? ??
-                      const [])
-                  .map((e) => '$e')
-                  .toList();
-          final aclOn = _aclEval['enabled'] == true;
-          final decisions = (_aclEval['decisions'] as List? ?? const [])
-              .whereType<Map>()
-              .toList();
-          final allowedCount = decisions
-              .where((d) => d['allowed'] == true)
-              .length;
-          final summary = !aclOn
-              ? 'ACL enforcement is off (per-device grants apply).'
-              : (decisions.isEmpty
-                    ? 'ACL enforced'
-                    : '$allowedCount of ${decisions.length} services allowed');
-          final isTrusted = tags.contains('tag:trusted');
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Access & ACL · ${widget.peer['name']}',
-                    style: Theme.of(ctx).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(summary),
-                  const SizedBox(height: 8),
-                  SwitchListTile.adaptive(
-                    key: const ValueKey('device-trusted-tag-chip'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Trusted device (tag:trusted)'),
-                    subtitle: const Text(
-                      'Grants full access when Tailscale-style ACL rules are enforced.',
-                    ),
-                    value: isTrusted,
-                    onChanged: (select) async {
-                      final next = List<String>.from(tags);
-                      if (select && !next.contains('tag:trusted')) {
-                        next.add('tag:trusted');
-                      } else if (!select) {
-                        next.remove('tag:trusted');
-                      }
-                      await widget.core.run([
-                        'peer-tags',
-                        '${widget.peer['id']}',
-                        next.isEmpty ? 'none' : next.join(','),
-                      ]);
-                      if (mounted) {
-                        await load(background: true);
-                        if (ctx.mounted) setSheet(() {});
-                      }
-                    },
-                  ),
-                  if (tags.isNotEmpty || groups.isNotEmpty)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final t in tags) Chip(label: Text(t)),
-                        for (final g in groups) Chip(label: Text(g)),
-                      ],
-                    ),
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('device-manage-acl'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AclScreen(core: widget.core),
-                        ),
-                      );
-                      if (mounted) {
-                        await load(background: true);
-                      }
-                    },
-                    icon: const Icon(Icons.security_outlined),
-                    label: const Text('Manage ACL rules & groups'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 
@@ -5586,6 +5454,8 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
         return 'ADB over USB';
       case 'ssh':
         return 'SSH Tunnel';
+      case 'relay':
+        return 'Covey relay';
       case 'tailnet':
       case 'tsnet-v1':
       case 'tailscaled-v1':
