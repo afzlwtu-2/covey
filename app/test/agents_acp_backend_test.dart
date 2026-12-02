@@ -637,12 +637,12 @@ void main() {
       final list = _Recorder(h.backend.threads());
       await rec.until((s) => !s.summary.muted);
       await h.backend.setMuted('s', true);
-      expect(h.server.requests.last.path, 'sessions/s/mute');
-      expect(h.server.requests.last.body, {'muted': true});
+      final mutes = h.server.requests.where((r) => r.path == 'sessions/s/mute');
+      expect(mutes.single.body, {'muted': true});
       await rec.until((s) => s.summary.muted);
       await list.until((l) => l.any((t) => t.muted));
       await h.backend.setMuted('s', false);
-      await rec.until((s) => !s.summary.muted);
+      await _waitFor(() => !rec.values.last.summary.muted);
     });
 
     test(
