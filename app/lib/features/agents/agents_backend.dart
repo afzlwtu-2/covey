@@ -14,6 +14,7 @@ class AgentHost {
     required this.name,
     this.available = false,
     this.detail,
+    this.backend = 'acp',
   });
 
   final String deviceId;
@@ -24,6 +25,10 @@ class AgentHost {
 
   /// Why it is unavailable, or its route/version when available.
   final String? detail;
+
+  /// Which daemon serves this host: `acp` (Covey's built-in agent host, docs/AGENTS_ACP.md)
+  /// or `t3` (T3 Code on that computer).
+  final String backend;
 }
 
 /// Status of one agent CLI (provider) on a host, e.g. claude, codex, agy.
