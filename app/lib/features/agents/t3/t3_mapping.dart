@@ -397,7 +397,9 @@ class T3ThreadState {
   AgentThreadStatus get status {
     if (thread['archivedAt'] != null) return AgentThreadStatus.archived;
     if (requests.values.any(
-      (r) => r['status'] == 'pending' && _approvalKinds.contains(r['kind']),
+      (r) =>
+          r['status'] == 'pending' &&
+          (_approvalKinds.contains(r['kind']) || r['kind'] == 'user_input'),
     )) {
       return AgentThreadStatus.waitingApproval;
     }
@@ -672,15 +674,61 @@ AgentItem? turnItemToAgentItem(
         resolved: resolved,
       );
     case 'user_input_request':
-      final questions = asList(item['questions'])
-          .map(asMap)
-          .map((q) => asString(q['question']) ?? asString(q['header']))
-          .whereType<String>();
-      return AgentNotice(
+      final requestId = asString(item['requestId']) ?? '';
+      final request = requests[requestId];
+      final questions = <AgentQuestion>[
+        for (final q in asList(item['questions']).map(asMap))
+          if (asString(q['id']) != null)
+            AgentQuestion(
+              id: q['id'] as String,
+              question:
+                  asString(q['question']) ??
+                  asString(q['header']) ??
+                  'Question',
+              header: asString(q['header']),
+              options: [
+                for (final o in asList(q['options']).map(asMap))
+                  if (asString(o['label']) != null)
+                    AgentQuestionOption(
+                      label: o['label'] as String,
+                      description: asString(o['description']),
+                      value: asString(o['value']),
+                    ),
+              ],
+              multiSelect: q['multiSelect'] == true,
+              allowCustomAnswer: q['allowCustomAnswer'] != false,
+              initialAnswer: asString(q['initialAnswer']),
+              required: q['required'] != false,
+            ),
+      ];
+      Map<String, String>? answered;
+      final status = asString(request?['status']);
+      if (request != null && status != 'pending') {
+        final answers = asMap(request['answers']);
+        answered = answers.isNotEmpty
+            ? {
+                for (final e in answers.entries)
+                  e.key: e.value is List
+                      ? (e.value as List).join(', ')
+                      : '${e.value}',
+              }
+            : {'_status': status ?? 'answered'};
+      } else if (request == null &&
+          const {
+            'completed',
+            'failed',
+            'cancelled',
+            'interrupted',
+          }.contains(item['status'])) {
+        answered = {'_status': asString(item['status']) ?? 'closed'};
+      }
+      return AgentUserInputRequest(
         id: id,
         at: at,
-        text:
-            'The agent asked: ${questions.join(' / ')} (answer in the T3 web app)',
+        requestId: requestId,
+        questions: questions,
+        answered: answered,
+        answerByMessage: item['responseMode'] == 'message',
       );
     case 'error':
       final failure = asMap(item['failure']);

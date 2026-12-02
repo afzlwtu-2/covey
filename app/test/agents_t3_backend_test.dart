@@ -2,6 +2,7 @@
 // (test/fixtures/t3/, recorded from t3 v0.1.13 on 2026-12-02Z).
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:devicebridge/features/agents/agents_backend.dart';
 import 'package:devicebridge/features/agents/t3/t3_backend.dart';
@@ -458,6 +459,100 @@ void main() {
           .resolved,
       'accept',
     );
+  });
+
+  test('an agent question maps to a question card; answers go back as runtime-request.respond', () async {
+    final h = await _Harness.start();
+    final states = <AgentThreadState>[];
+    final sub = h.backend.watchThread(_threadId).listen(states.add);
+    addTearDown(sub.cancel);
+    final tid = await h.streamId('orchestration.subscribeThread');
+    final recorded = t3FixtureLines('thread_stream.jsonl');
+    // Replay up to the first approval item, then turn that item and its request into a
+    // question (same envelope and IDs, T3's user_input_request shape).
+    var i = 0;
+    for (; i < recorded.length; i++) {
+      final e = (recorded[i] as Map)['event'];
+      if (e is Map &&
+          e['type'] == 'turn-item.updated' &&
+          e['payload']['type'] == 'approval_request') {
+        break;
+      }
+      h.lastConn.chunk(tid, [recorded[i]]);
+    }
+    Map<String, Object?> clone(Object? v) =>
+        jsonDecode(jsonEncode(v)) as Map<String, Object?>;
+    final itemLine = clone(recorded[i]);
+    final item = (itemLine['event'] as Map)['payload'] as Map;
+    item
+      ..['type'] = 'user_input_request'
+      ..remove('requestKind')
+      ..remove('prompt')
+      ..['questions'] = [
+        {
+          'id': 'color',
+          'header': 'Colour',
+          'question': 'Which colour should the button be?',
+          'options': [
+            {'label': 'Red', 'description': 'Warm', 'value': 'red'},
+            {'label': 'Blue', 'description': 'Calm'},
+          ],
+        },
+        {
+          'id': 'notes',
+          'header': 'Notes',
+          'question': 'Anything else?',
+          'options': [],
+          'required': false,
+        },
+      ];
+    final requestLine = clone(recorded[i + 1]);
+    final request = (requestLine['event'] as Map)['payload'] as Map;
+    request['kind'] = 'user_input';
+    h.lastConn.chunk(tid, [itemLine, requestLine]);
+    final pending = await _firstWhere(
+      Stream.periodic(
+        const Duration(milliseconds: 5),
+        (_) => states.isEmpty ? null : states.last,
+      ),
+      (s) => s?.hasPendingQuestion ?? false,
+    );
+    expect(pending!.summary.status, AgentThreadStatus.waitingApproval);
+    final q = pending.items.whereType<AgentUserInputRequest>().single;
+    expect(q.answered, isNull);
+    expect(q.questions.map((x) => x.id), ['color', 'notes']);
+    expect(q.questions.first.options.map((o) => o.answer), ['red', 'Blue']);
+    expect(q.questions.last.required, isFalse);
+
+    final sent = h.nextRequest('orchestration.dispatchCommand');
+    await h.backend.answerQuestions(_threadId, q.requestId, {'color': 'red'});
+    final payload = (await sent).payload as Map;
+    expect(payload['type'], 'runtime-request.respond');
+    expect(payload['requestId'], q.requestId);
+    expect(payload['answers'], {'color': 'red'});
+    expect(payload.containsKey('decision'), isFalse);
+
+    final dismissed = h.nextRequest('orchestration.dispatchCommand');
+    await h.backend.dismissQuestions(_threadId, q.requestId);
+    expect(
+      (await dismissed).payload,
+      containsPair('type', 'thread.user-input.dismiss'),
+    );
+
+    // The server's resolution carries the answers.
+    final resolved = clone(requestLine);
+    ((resolved['event'] as Map)['payload'] as Map)
+      ..['status'] = 'resolved'
+      ..['answers'] = {'color': 'red'};
+    resolved['sequence'] = (resolved['sequence'] as int) + 1;
+    h.lastConn.chunk(tid, [resolved]);
+    final answered = await _firstWhere(
+      Stream.periodic(const Duration(milliseconds: 5), (_) => states.last),
+      (s) => !s.hasPendingQuestion,
+    );
+    expect(answered.items.whereType<AgentUserInputRequest>().single.answered, {
+      'color': 'red',
+    });
   });
 
   test(

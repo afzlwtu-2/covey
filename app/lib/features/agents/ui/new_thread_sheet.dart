@@ -63,7 +63,7 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
   String? _model;
   String? _effort;
   // Agents started from another device ask first unless the user opts out.
-  bool _askBeforeChanges = true;
+  String _permissionMode = 'approval-required';
   String? _cwd;
   int _loadToken = 0;
 
@@ -177,7 +177,7 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
           model: _model,
           effort: _effort,
           projectId: project?.id,
-          askBeforeChanges: _askBeforeChanges,
+          permissionMode: _permissionMode,
         ),
       );
       if (mounted) Navigator.pop(context, NewThreadResult(_host, id));
@@ -397,21 +397,32 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
                   ],
                 ),
               ],
-              SwitchListTile(
-                key: const ValueKey('agents-new-approval'),
-                contentPadding: EdgeInsets.zero,
-                value: _askBeforeChanges,
-                onChanged: _starting
-                    ? null
-                    : (v) => setState(() => _askBeforeChanges = v),
-                title: const Text(
-                  'Ask before running commands or changing files',
-                ),
-                subtitle: Text(
-                  _askBeforeChanges
-                      ? 'You approve each step from here or from the notification.'
-                      : 'Full access: the agent acts without asking.',
-                  style: TextStyle(fontSize: 12, color: p.muted),
+              _label('Permissions', p),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in kAgentPermissionModes.entries)
+                    ChoiceChip(
+                      key: ValueKey('agents-new-permission-${m.key}'),
+                      label: Text(m.value.label),
+                      selected: _permissionMode == m.key,
+                      onSelected: _starting
+                          ? null
+                          : (_) => setState(() => _permissionMode = m.key),
+                    ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Text(
+                  kAgentPermissionModes[_permissionMode]!.detail,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _permissionMode == 'full-access'
+                        ? p.warning
+                        : p.muted,
+                  ),
                 ),
               ),
               _label('Prompt', p),

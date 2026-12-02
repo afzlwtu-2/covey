@@ -152,6 +152,20 @@ class FakeAgentsBackend implements AgentsBackend {
   }
 
   @override
+  Future<void> answerQuestions(
+    String threadId,
+    String requestId,
+    Map<String, Object> answers,
+  ) async {
+    calls.add(['answer', threadId, requestId, answers]);
+  }
+
+  @override
+  Future<void> dismissQuestions(String threadId, String requestId) async {
+    calls.add(['dismiss', threadId, requestId]);
+  }
+
+  @override
   Future<void> interrupt(String threadId) async {
     calls.add(['interrupt', threadId]);
   }

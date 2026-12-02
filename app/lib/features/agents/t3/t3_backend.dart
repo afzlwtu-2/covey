@@ -579,11 +579,7 @@ class T3Backend implements AgentsBackend {
     final projectId = request.projectId ?? await _projectFor(request.cwd);
     final selection = await _modelSelection(request);
     final mode =
-        switch (request.askBeforeChanges) {
-          true => 'approval-required',
-          false => 'full-access',
-          null => null,
-        } ??
+        request.permissionMode ??
         runtimeMode ??
         asString(
           asMap((await _serverConfig())['settings'])['defaultRuntimeMode'],
@@ -644,6 +640,29 @@ class T3Backend implements AgentsBackend {
       'threadId': threadId,
       'requestId': requestId,
       'decision': optionId,
+    });
+  }
+
+  @override
+  Future<void> answerQuestions(
+    String threadId,
+    String requestId,
+    Map<String, Object> answers,
+  ) async {
+    await _dispatch({
+      'type': 'runtime-request.respond',
+      'threadId': threadId,
+      'requestId': requestId,
+      'answers': answers,
+    });
+  }
+
+  @override
+  Future<void> dismissQuestions(String threadId, String requestId) async {
+    await _dispatch({
+      'type': 'thread.user-input.dismiss',
+      'threadId': threadId,
+      'requestId': requestId,
     });
   }
 

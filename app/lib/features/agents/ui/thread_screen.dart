@@ -199,15 +199,53 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     }
   }
 
+  Future<void> _answer(
+    AgentUserInputRequest request,
+    Map<String, Object> answers,
+  ) async {
+    try {
+      if (request.answerByMessage) {
+        final text = [
+          for (final q in request.questions)
+            if (answers[q.id] != null)
+              '${q.header ?? q.question}: ${answers[q.id] is List ? (answers[q.id] as List).join(', ') : answers[q.id]}',
+        ].join('\n');
+        await widget.backend.sendMessage(widget.threadId, text);
+      } else {
+        await widget.backend.answerQuestions(
+          widget.threadId,
+          request.requestId,
+          answers,
+        );
+      }
+    } catch (e) {
+      _toast('Could not answer: ${agentsErrorText(e)}');
+    }
+  }
+
+  Future<void> _dismissQuestion(String requestId) async {
+    try {
+      await widget.backend.dismissQuestions(widget.threadId, requestId);
+    } catch (e) {
+      _toast('Could not dismiss: ${agentsErrorText(e)}');
+    }
+  }
+
   void _revealApproval() {
     final s = _state;
     if (s == null) return;
     final pending = s.items
-        .whereType<AgentApprovalRequest>()
-        .where((a) => a.resolved == null)
+        .where(
+          (i) =>
+              (i is AgentApprovalRequest && i.resolved == null) ||
+              (i is AgentUserInputRequest && i.answered == null),
+        )
         .firstOrNull;
     if (pending == null) return;
-    final ctx = _approvalKeys[pending.requestId]?.currentContext;
+    final requestId = pending is AgentApprovalRequest
+        ? pending.requestId
+        : (pending as AgentUserInputRequest).requestId;
+    final ctx = _approvalKeys[requestId]?.currentContext;
     if (ctx != null) {
       unawaited(
         Scrollable.ensureVisible(
@@ -321,7 +359,8 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       ),
       body: Column(
         children: [
-          if (s?.hasPendingApproval == true) _approvalBanner(p),
+          if (s?.hasPendingApproval == true || s?.hasPendingQuestion == true)
+            _approvalBanner(p, question: s?.hasPendingApproval != true),
           if (_streamError != null) _streamErrorBanner(p),
           Expanded(child: _timeline(p, s)),
           if (running) _workingRow(p, summary!),
@@ -331,7 +370,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     );
   }
 
-  Widget _approvalBanner(AgentsPalette p) => Material(
+  Widget _approvalBanner(AgentsPalette p, {bool question = false}) => Material(
     color: p.warningBg,
     child: InkWell(
       key: const ValueKey('agents-pending-approval-banner'),
@@ -347,7 +386,9 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Waiting for your approval',
+                question
+                    ? 'Waiting for your answer'
+                    : 'Waiting for your approval',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -439,7 +480,11 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
                 key: ValueKey('agents-item-${item.id}'),
                 item: item,
                 onRespond: _respond,
+                onAnswer: _answer,
+                onDismiss: _dismissQuestion,
                 approvalKey: item is AgentApprovalRequest
+                    ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
+                    : item is AgentUserInputRequest
                     ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
                     : null,
               );

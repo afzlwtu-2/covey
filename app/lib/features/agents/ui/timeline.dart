@@ -17,6 +17,14 @@ typedef ApprovalResponder = Future<void> Function(
   String optionId,
 );
 
+/// Answers an agent's questions (question ID → string or list of strings).
+typedef QuestionResponder = Future<void> Function(
+  AgentUserInputRequest request,
+  Map<String, Object> answers,
+);
+
+typedef QuestionDismisser = Future<void> Function(String requestId);
+
 /// Default choices when a provider sends an approval without its own options (T3's defaults).
 const kDefaultApprovalOptions = [
   AgentApprovalOption(id: 'accept', label: 'Allow once'),
@@ -30,11 +38,15 @@ class AgentTimelineEntry extends StatelessWidget {
     required this.item,
     required this.onRespond,
     this.approvalKey,
+    this.onAnswer,
+    this.onDismiss,
   });
 
   final AgentItem item;
   final ApprovalResponder onRespond;
   final Key? approvalKey;
+  final QuestionResponder? onAnswer;
+  final QuestionDismisser? onDismiss;
 
   @override
   Widget build(BuildContext context) => switch (item) {
@@ -47,9 +59,264 @@ class AgentTimelineEntry extends StatelessWidget {
       request: a,
       onRespond: onRespond,
     ),
+    final AgentUserInputRequest q => QuestionCard(
+      key: approvalKey,
+      request: q,
+      onAnswer: onAnswer,
+      onDismiss: onDismiss,
+    ),
     final AgentPlan p => PlanCard(plan: p),
     final AgentNotice n => NoticeRow(notice: n),
   };
+}
+
+/// An agent's questions with T3's answer rules: an option answers with its value (or label),
+/// multiple-choice questions answer with a list, typed text replaces the options when the agent
+/// allows it, and optional questions may stay empty.
+class QuestionCard extends StatefulWidget {
+  const QuestionCard({
+    super.key,
+    required this.request,
+    this.onAnswer,
+    this.onDismiss,
+  });
+
+  final AgentUserInputRequest request;
+  final QuestionResponder? onAnswer;
+  final QuestionDismisser? onDismiss;
+
+  @override
+  State<QuestionCard> createState() => _QuestionCardState();
+}
+
+class _QuestionCardState extends State<QuestionCard> {
+  final _selected = <String, Set<String>>{};
+  final _custom = <String, TextEditingController>{};
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final q in widget.request.questions) {
+      _selected[q.id] = <String>{};
+      _custom[q.id] = TextEditingController(text: q.initialAnswer ?? '');
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _custom.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// The answer for one question, or null when it has none yet.
+  Object? _answerFor(AgentQuestion q) {
+    final typed = _custom[q.id]?.text.trim() ?? '';
+    if (q.allowCustomAnswer && typed.isNotEmpty) return typed;
+    final chosen = [
+      for (final o in q.options)
+        if (_selected[q.id]!.contains(o.answer)) o.answer,
+    ];
+    if (q.multiSelect) {
+      return chosen.isNotEmpty ? chosen : (q.required ? null : <String>[]);
+    }
+    if (chosen.isNotEmpty) return chosen.first;
+    if (!q.required && q.options.isEmpty) return '';
+    return null;
+  }
+
+  Map<String, Object>? get _answers {
+    final out = <String, Object>{};
+    for (final q in widget.request.questions) {
+      final a = _answerFor(q);
+      if (a == null) {
+        if (!q.required) continue;
+        return null;
+      }
+      out[q.id] = a;
+    }
+    return out;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final r = widget.request;
+    if (r.answered != null) {
+      final status = r.answered!['_status'];
+      final summary = status != null
+          ? (status == 'dismissed' || status == 'cancelled'
+                ? 'Dismissed'
+                : 'Closed · $status')
+          : [
+              for (final q in r.questions)
+                if (r.answered![q.id] != null)
+                  '${q.header ?? q.question}: ${r.answered![q.id]}',
+            ].join(' · ');
+      return WorkRow(
+        rowKey: ValueKey('agents-question-answered-${r.requestId}'),
+        icon: status == null ? Icons.question_answer_outlined : Icons.block,
+        iconColor: status == null ? p.success : p.muted,
+        label: status == null ? 'Answered · $summary' : summary,
+      );
+    }
+    final answers = _answers;
+    return AgentsCard(
+      key: ValueKey('agents-question-${r.requestId}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            r.questions.length > 1 ? 'QUESTIONS' : 'QUESTION',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: p.warning,
+            ),
+          ),
+          for (final q in r.questions) ...[
+            const SizedBox(height: 10),
+            if (q.header != null && q.header != q.question)
+              Text(q.header!, style: TextStyle(fontSize: 12.5, color: p.muted)),
+            Text(
+              q.question,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                height: 1.3,
+                color: p.foreground,
+              ),
+            ),
+            if (q.options.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final o in q.options)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _optionTile(q, o, p),
+                ),
+            ],
+            if (q.allowCustomAnswer) ...[
+              const SizedBox(height: 4),
+              TextField(
+                key: ValueKey('agents-question-text-${r.requestId}-${q.id}'),
+                controller: _custom[q.id],
+                enabled: !_busy,
+                minLines: 1,
+                maxLines: 4,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: q.options.isEmpty
+                      ? 'Your answer'
+                      : 'Or type your own answer',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 12),
+          FilledButton(
+            key: ValueKey('agents-question-send-${r.requestId}'),
+            onPressed: _busy || answers == null || widget.onAnswer == null
+                ? null
+                : () => _run(() => widget.onAnswer!(r, answers)),
+            child: Text(_busy ? 'Sending…' : 'Send answer'),
+          ),
+          if (widget.onDismiss != null && !r.answerByMessage) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: ValueKey('agents-question-dismiss-${r.requestId}'),
+              onPressed: _busy
+                  ? null
+                  : () => _run(() => widget.onDismiss!(r.requestId)),
+              child: const Text('Dismiss'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _optionTile(AgentQuestion q, AgentQuestionOption o, AgentsPalette p) {
+    final picked = _selected[q.id]!.contains(o.answer);
+    return InkWell(
+      key: ValueKey(
+        'agents-question-option-${widget.request.requestId}-${q.id}-${o.answer}',
+      ),
+      borderRadius: BorderRadius.circular(10),
+      onTap: _busy
+          ? null
+          : () => setState(() {
+              final set = _selected[q.id]!;
+              if (q.multiSelect) {
+                picked ? set.remove(o.answer) : set.add(o.answer);
+              } else {
+                set
+                  ..clear()
+                  ..add(o.answer);
+                _custom[q.id]!.clear();
+              }
+            }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: picked ? p.foreground : p.border),
+          color: picked ? p.codeBg : null,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              q.multiSelect
+                  ? (picked ? Icons.check_box : Icons.check_box_outline_blank)
+                  : (picked
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked),
+              size: 18,
+              color: picked ? p.foreground : p.muted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    o.label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: p.foreground,
+                    ),
+                  ),
+                  if (o.description != null && o.description!.isNotEmpty)
+                    Text(
+                      o.description!,
+                      style: TextStyle(fontSize: 12.5, color: p.muted),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class UserBubble extends StatelessWidget {

@@ -5,6 +5,7 @@ import 'package:devicebridge/features/agents/agents_tab.dart';
 import 'package:devicebridge/features/agents/ui/diff_view.dart';
 import 'package:devicebridge/features/agents/ui/markdown.dart';
 import 'package:devicebridge/features/agents/ui/thread_screen.dart';
+import 'package:devicebridge/features/agents/ui/timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -390,6 +391,16 @@ void main() {
       );
       await tester.pump();
       expect(start().onPressed, isNotNull);
+      // Supervised is the default; pick Auto-accept edits instead.
+      final supervised = find.byKey(
+        const ValueKey('agents-new-permission-approval-required'),
+      );
+      await tester.ensureVisible(supervised);
+      expect(tester.widget<ChoiceChip>(supervised).selected, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey('agents-new-permission-auto-accept-edits')),
+      );
+      await tester.pump();
       await tester.ensureVisible(
         find.byKey(const ValueKey('agents-new-start')),
       );
@@ -404,6 +415,7 @@ void main() {
       expect(req.prompt, 'Fix the tests');
       expect(req.model, 'opus');
       expect(req.effort, 'high');
+      expect(req.permissionMode, 'auto-accept-edits');
       expect(find.byKey(const ValueKey('agents-thread-title')), findsOneWidget);
       expect(find.text('Thread new-1'), findsWidgets);
       expect(find.text('Fix the tests'), findsOneWidget);
@@ -686,6 +698,150 @@ void main() {
         expect(backend.watchers('t'), 0);
       },
     );
+  });
+
+  group('Agent questions', () {
+    AgentUserInputRequest question({Map<String, String>? answered}) =>
+        AgentUserInputRequest(
+          id: 'q1',
+          requestId: 'r1',
+          answered: answered,
+          questions: const [
+            AgentQuestion(
+              id: 'color',
+              header: 'Colour',
+              question: 'Which colour?',
+              options: [
+                AgentQuestionOption(label: 'Red', value: 'red'),
+                AgentQuestionOption(label: 'Blue', description: 'Calm'),
+              ],
+            ),
+            AgentQuestion(
+              id: 'tools',
+              question: 'Which tools?',
+              multiSelect: true,
+              allowCustomAnswer: false,
+              options: [
+                AgentQuestionOption(label: 'git'),
+                AgentQuestionOption(label: 'make'),
+              ],
+            ),
+            AgentQuestion(
+              id: 'notes',
+              question: 'Anything else?',
+              required: false,
+            ),
+          ],
+        );
+
+    Future<List<Map<String, Object>>> pump(
+      WidgetTester tester,
+      AgentUserInputRequest q,
+      List<String> dismissed,
+    ) async {
+      final sent = <Map<String, Object>>[];
+      await tester.pumpWidget(
+        _app(
+          SingleChildScrollView(
+            child: QuestionCard(
+              request: q,
+              onAnswer: (r, a) async => sent.add(a),
+              onDismiss: (id) async => dismissed.add(id),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return sent;
+    }
+
+    FilledButton sendButton(WidgetTester tester) => tester.widget<FilledButton>(
+      find.byKey(const ValueKey('agents-question-send-r1')),
+    );
+
+    testWidgets(
+      'answers follow T3 rules: values, lists, typed text, optional',
+      (tester) async {
+        final dismissed = <String>[];
+        final sent = await pump(tester, question(), dismissed);
+        expect(find.text('QUESTIONS'), findsOneWidget);
+        // Required questions unanswered: cannot send yet.
+        expect(sendButton(tester).onPressed, isNull);
+        await tester.tap(
+          find.byKey(const ValueKey('agents-question-option-r1-color-red')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('agents-question-option-r1-tools-git')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('agents-question-option-r1-tools-make')),
+        );
+        await tester.pump();
+        expect(sendButton(tester).onPressed, isNotNull);
+        await tester.tap(find.byKey(const ValueKey('agents-question-send-r1')));
+        await tester.pumpAndSettle();
+        // An optional free-text question left blank answers "" (as T3's own client does).
+        expect(sent.single, {
+          'color': 'red',
+          'tools': ['git', 'make'],
+          'notes': '',
+        });
+
+        // Typed text replaces the chosen option; the option without a value answers by label.
+        await tester.tap(
+          find.byKey(const ValueKey('agents-question-option-r1-color-Blue')),
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('agents-question-text-r1-notes')),
+          'Keep it small',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('agents-question-send-r1')));
+        await tester.pumpAndSettle();
+        expect(sent.last['color'], 'Blue');
+        expect(sent.last['notes'], 'Keep it small');
+        await tester.enterText(
+          find.byKey(const ValueKey('agents-question-text-r1-color')),
+          'Green, please',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('agents-question-send-r1')));
+        await tester.pumpAndSettle();
+        expect(sent.last['color'], 'Green, please');
+        // Multiple choice without custom answers has no text field.
+        expect(
+          find.byKey(const ValueKey('agents-question-text-r1-tools')),
+          findsNothing,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('agents-question-dismiss-r1')),
+        );
+        await tester.pumpAndSettle();
+        expect(dismissed, ['r1']);
+      },
+    );
+
+    testWidgets('an answered question collapses to a summary row', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        question(answered: const {'color': 'red', 'tools': 'git, make'}),
+        [],
+      );
+      expect(find.textContaining('Answered · Colour: red'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agents-question-send-r1')),
+        findsNothing,
+      );
+      await pump(
+        tester,
+        question(answered: const {'_status': 'dismissed'}),
+        [],
+      );
+      expect(find.text('Dismissed'), findsOneWidget);
+    });
   });
 
   group('Markdown', () {

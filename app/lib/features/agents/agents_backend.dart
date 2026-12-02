@@ -218,6 +218,64 @@ class AgentApprovalRequest extends AgentItem {
   final String? resolved;
 }
 
+/// One choice of an agent's question.
+class AgentQuestionOption {
+  const AgentQuestionOption({
+    required this.label,
+    this.description,
+    this.value,
+  });
+  final String label;
+  final String? description;
+
+  /// What is sent back when chosen; the label when the agent gave no value.
+  final String? value;
+  String get answer => value ?? label;
+}
+
+/// One question an agent asks the user (T3 `user_input_request`).
+class AgentQuestion {
+  const AgentQuestion({
+    required this.id,
+    required this.question,
+    this.header,
+    this.options = const [],
+    this.multiSelect = false,
+    this.allowCustomAnswer = true,
+    this.initialAnswer,
+    this.required = true,
+  });
+  final String id;
+  final String question;
+  final String? header;
+  final List<AgentQuestionOption> options;
+  final bool multiSelect;
+  final bool allowCustomAnswer;
+  final String? initialAnswer;
+  final bool required;
+}
+
+/// The agent is waiting for answers to one or more questions.
+class AgentUserInputRequest extends AgentItem {
+  const AgentUserInputRequest({
+    required super.id,
+    super.at,
+    required this.requestId,
+    required this.questions,
+    this.answered,
+    this.answerByMessage = false,
+  });
+  final String requestId;
+  final List<AgentQuestion> questions;
+
+  /// The answers once given (question ID → answer text), or a status such as
+  /// "dismissed"/"expired"; null while pending.
+  final Map<String, String>? answered;
+
+  /// The agent takes the answer as an ordinary follow-up message instead.
+  final bool answerByMessage;
+}
+
 class AgentPlan extends AgentItem {
   const AgentPlan({required super.id, super.at, required this.steps});
   final List<({String text, bool done})> steps;
@@ -251,7 +309,30 @@ class AgentThreadState {
 
   bool get hasPendingApproval =>
       items.any((i) => i is AgentApprovalRequest && i.resolved == null);
+
+  bool get hasPendingQuestion =>
+      items.any((i) => i is AgentUserInputRequest && i.answered == null);
 }
+
+/// T3 permission modes (runtime modes), strictest first.
+const kAgentPermissionModes = <String, ({String label, String detail})>{
+  'approval-required': (
+    label: 'Supervised',
+    detail: 'Asks before running commands and changing files.',
+  ),
+  'auto-accept-edits': (
+    label: 'Auto-accept edits',
+    detail: 'Edits go ahead; commands and other actions may still ask.',
+  ),
+  'auto': (
+    label: 'Auto',
+    detail: "The agent's own review allows routine actions and asks about risky ones.",
+  ),
+  'full-access': (
+    label: 'Full access',
+    detail: 'Runs commands and edits without asking (YOLO).',
+  ),
+};
 
 class AgentStartRequest {
   const AgentStartRequest({
@@ -261,7 +342,7 @@ class AgentStartRequest {
     this.model,
     this.effort,
     this.projectId,
-    this.askBeforeChanges,
+    this.permissionMode,
   });
   final String providerId;
   final String cwd;
@@ -270,9 +351,9 @@ class AgentStartRequest {
   final String? effort;
   final String? projectId;
 
-  /// True: the agent asks before running commands or changing files; false: full access;
-  /// null: the host's default.
-  final bool? askBeforeChanges;
+  /// Permission mode for the thread: [kAgentPermissionModes] key, or null for the host's
+  /// default.
+  final String? permissionMode;
 }
 
 /// Thrown when the host's T3 speaks a protocol version this Covey build does not support.
@@ -315,6 +396,17 @@ abstract class AgentsBackend {
     String requestId,
     String optionId,
   );
+
+  /// Answers an agent's questions: question ID → a string, or a list of strings for
+  /// multiple-choice questions. Optional questions may be left out.
+  Future<void> answerQuestions(
+    String threadId,
+    String requestId,
+    Map<String, Object> answers,
+  );
+
+  /// Declines to answer; the agent continues without the answers.
+  Future<void> dismissQuestions(String threadId, String requestId);
   Future<void> interrupt(String threadId);
 
   /// URL of the host's own T3 web app through the gateway (fallback view).

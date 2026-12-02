@@ -443,6 +443,48 @@ class DemoAgentsBackend implements AgentsBackend {
     if (allowed) _simulateTurn(threadId);
   }
 
+  Future<void> _resolveQuestion(
+    String threadId,
+    String requestId,
+    Map<String, String> answered,
+  ) async {
+    final s = _states[threadId];
+    if (s == null) return;
+    _emit(
+      _with(
+        s,
+        items: [
+          for (final i in s.items)
+            if (i is AgentUserInputRequest && i.requestId == requestId)
+              AgentUserInputRequest(
+                id: i.id,
+                requestId: i.requestId,
+                questions: i.questions,
+                answered: answered,
+              )
+            else
+              i,
+        ],
+        status: AgentThreadStatus.running,
+      ),
+    );
+    _simulateTurn(threadId);
+  }
+
+  @override
+  Future<void> answerQuestions(
+    String threadId,
+    String requestId,
+    Map<String, Object> answers,
+  ) => _resolveQuestion(threadId, requestId, {
+    for (final e in answers.entries)
+      e.key: e.value is List ? (e.value as List).join(', ') : '${e.value}',
+  });
+
+  @override
+  Future<void> dismissQuestions(String threadId, String requestId) =>
+      _resolveQuestion(threadId, requestId, {'_status': 'dismissed'});
+
   @override
   Future<void> interrupt(String threadId) async {
     final s = _states[threadId];
