@@ -7,18 +7,36 @@ it only joins byte streams. Every Covey feature (SSH terminal, remote desktop, f
 already runs over Covey's own mutually authenticated TLS between the two devices, so it works
 over the relay unchanged and the relay can read none of it.
 
-## Why WebSocket over HTTPS on 443
+## Why WebSocket through Caddy
 
 Measured trouble on 2026-12-02: Termux SSH over Tailscale from mobile data in Pakistan to the home
 laptop took minutes per keystroke. The home router uses endpoint-dependent NAT with no port mapping
 and no IPv6 (`tailscale netcheck`), so Tailscale fell back to shared DERP relays 212–306 ms away,
 and SSH's TCP inside DERP's TCP backed off for minutes on a lossy link. offdesk's WebSocket relay
-behind Caddy on the user's own Dubai server worked at once. Ordinary HTTPS/WebSocket on 443
+behind Caddy on the user's own Dubai server worked at once. Ordinary HTTP/WebSocket traffic
 passes the local firewalls and carrier middleboxes that degrade VPN-looking UDP.
 
 So the relay speaks WebSocket only, behind the existing Caddy on each host
-(`/.covey-relay/` path, loopback upstream). Caddy terminates the public TLS; the peers' own TLS
-inside the stream is end to end.
+(`/.covey-relay/` path, loopback upstream).
+
+## One layer of encryption
+
+Covey's mutually authenticated TLS between the two devices is the only encryption that matters:
+it already hides and authenticates everything the relay carries. Wrapping it again in the relay's
+own TLS (TLS-in-TLS) would only add a handshake and CPU work. So each relay has:
+
+- a **primary plain `ws://` URL on port 80**: the stream carries only the peers' end-to-end TLS;
+- a **`wss://` fallback on 443** for networks whose middleboxes break plain WebSocket. After a
+  transport failure on the primary, a client uses the fallback first for 10 minutes.
+
+What an on-path observer of the plain leg can see: the relay path, device and fleet IDs in
+hellos, and `list` results. It cannot read or alter stream contents, forge hellos (Ed25519,
+bound to the relay name, nonce replay cache) or roll back the owner-signed policy (epochs only
+increase). Disrupting traffic was always possible on path. Caddy's `http://` site for each host
+proxies only `/.covey-relay/*` and still redirects everything else to HTTPS.
+
+Other places with two layers, for later: Covey's terminal runs SSH inside the peers' mTLS
+stream, and the Tailscale/WireGuard transports carry mTLS inside WireGuard.
 
 ## Trust model and where ACLs live
 
@@ -99,8 +117,8 @@ every relay.
 
 ## Mobile-data behaviour
 
-- One TLS connection per stream to the nearest working relay, no UDP and no NAT traversal.
-- Parked connections give zero-round-trip stream setup; a terminal does not wait for handshakes
+- One WebSocket connection per stream to the first relay that answers, no UDP and no NAT traversal.
+- Parked connections give zero-round-trip stream setup; a terminal does not wait for relay handshakes
   after a reconnect.
 - Separate WebSocket connections per stream avoid head-of-line blocking between a file transfer
   and terminal keystrokes.
@@ -110,16 +128,40 @@ every relay.
 
 ## Deployment
 
-| Relay | Public URL | Host |
-| --- | --- | --- |
-| `dxb` | `wss://relay-dxb.example.com/.covey-relay/v1/ws` | Dubai, Caddy in Docker (host network) |
-| `sin` | `wss://relay-sin.example.com/.covey-relay/v1/ws` | Singapore, Caddy in Docker (host network) |
+| Relay | Primary | Fallback | Host |
+| --- | --- | --- | --- |
+| `dxb` | `ws://relay-dxb.example.com/.covey-relay/v1/ws` | `wss://relay-dxb.example.com/.covey-relay/v1/ws` | Dubai, Caddy in Docker (host network) |
+| `sin` | `ws://relay-sin.example.com/.covey-relay/v1/ws` | `wss://relay-sin.example.com/.covey-relay/v1/ws` | Singapore, Caddy in Docker (host network) |
+
+Build: `cargo build --release --locked` inside the `rust:1-bookworm` container on Dubai
+(aarch64, about 1.5 MB), copied to Singapore. Owner setup on the laptop:
+
+```
+covey-core relay setup \
+  --relay dxb=ws://relay-dxb.example.com/.covey-relay/v1/ws,wss://relay-dxb.example.com/.covey-relay/v1/ws \
+  --relay sin=ws://relay-sin.example.com/.covey-relay/v1/ws,wss://relay-sin.example.com/.covey-relay/v1/ws
+covey-core relay approve PEER trusted|limited|off
+```
+
+`setup` prints the `relay join …` command for other devices.
 
 Each runs as a user systemd service bound to `127.0.0.1:4317` with state in
 `~/.local/state/covey-relay/` (only the latest signed policy). Caddy needs
 `stream_close_delay` so reloads for unrelated sites do not drop relay streams. Dedicated
 hostnames (for example `relay-dxb.` / `relay-sin.`) can replace the shared ones later; clients
 only store URLs.
+
+## Measured (2026-12-02, laptop on home Wi-Fi in Pakistan)
+
+A temporary paired identity on the laptop dialed the laptop's own agent through the relays
+(laptop → Dubai → laptop, both legs over the same link). Baseline on that link: ping to Dubai
+49–239 ms, plain HTTPS first byte 0.39–0.61 s.
+
+- Stream joined through a parked connection: 0.24–1.2 s with `ws://`
+  (0.37–1.7 s with `wss://`); peer mTLS complete 0.45–2.0 s after the dial started.
+- Request round trips on an open stream (two legs): 90–1035 ms, median about 210 ms.
+
+These are dominated by the jittery home link. Phone-on-mobile-data numbers need the phone paired.
 
 ## Not in v1
 
