@@ -153,7 +153,60 @@ Each runs as a user systemd service bound to `127.0.0.1:4317` with state in
 hostnames (for example `relay-dxb.` / `relay-sin.`) can replace the shared ones later; clients
 only store URLs.
 
-## Measured (2026-12-02, laptop on home Wi-Fi in Pakistan)
+## Adding relays and enrolling devices
+
+- **By host or IP.** `covey-core relay add relay-dxb.example.com` (also an IP, `host:port` or a `ws://` URL).
+  The device opens the relay's WebSocket path, sends `{"t":"info"}` and learns the relay's name
+  and owner device ID; a bare host gets `ws://` on 80 with a `wss://` fallback on 443.
+- **At install time.** `covey-core init NAME --relay relay-dxb.example.com --relay relay-sin.example.com`
+  saves the relays with the identity, so the agent connects to them as soon as it starts.
+- **Owner's SSH setup.** When the owner installs Covey on a machine over SSH, the target joins
+  the owner's relays and is approved as `trusted` (the owner set it up with its credentials).
+- **Invitation.** A JSON invitation from an owner with relays carries the relay list and an
+  owner-signed join pass (valid until 15 minutes after the 5-minute invitation). A new device
+  with no direct route pairs through the relay (`covey-core pair FILE`, or
+  `--transport relay pair FILE`): the pass lets it dial only the owner, and the owner's agent
+  still requires the one-time invitation token. The device then joins the relays. The
+  invitation's class (`relay invite-class`, default `limited`) applies once the owner approves
+  the pairing. Short QR/code invitations have no room for relays.
+- **Approval.** Until the owner approves, a device's agent reports "waiting for owner
+  approval" and retries every 8–16 s. The owner's agent pushes the signed policy within 10 s
+  of an approval, pairing, revocation or a relay reconnecting with an older policy.
+
+Unknown devices get `not_approved`; a device that may not see a target still gets
+`unreachable`, whatever the reason.
+
+## Reliability (automated tests against the real relay binary)
+
+| Case | Result |
+| --- | --- |
+| Relay restart | streams end; the listener is back 0.93 s after the relay restarts; saved policy reloaded |
+| One of two relays dies | next dial succeeds in 11 ms through the other relay |
+| Idle stream, relay pinging every 200 ms | survives (no false closes) |
+| Path freezes without RST (dead mobile link) | dialer drops it in 0.6 s, relay closes the far side in 0.8 s (test timings: 200 ms pings) |
+| 50 parallel streams × 256 KiB echo | all intact |
+| 8 MiB transfer, HTTP keep-alive, fallback URL, revocation | pass |
+
+With production timings a dead path is dropped within about 15 s by the client (10 s ping,
+5 s timeout) and 45 s by the relay.
+
+## Latency
+
+- **Relay's own cost** (release build, loopback, 2000 × 32-byte echoes through the relay
+  twice): p50 0.073 ms, p99 0.31 ms, max 1.2 ms; 298 MiB/s each way.
+- **Real servers** (`covey-core relay bench --samples 150`, 2026-12-02T06:32Z, laptop on Wi-Fi
+  `T3-Floor-2`, echo laptop → relay → laptop so the link is crossed twice per round trip):
+
+  | Relay | ping to relay p50 / p95 | echo through relay p50 / p95 | new stream p50 | echo throughput |
+  | --- | --- | --- | --- | --- |
+  | `dxb` | 271 / 601 ms | 395 / 740 ms | 387 ms | 0.47 MiB/s |
+  | `sin` | 297 / 910 ms | 605 / 1010 ms | 1045 ms | 0.33 MiB/s |
+
+  No failures. On the same link at 06:37Z: ICMP to Dubai 66–617 ms (avg 177 ms), `scp`
+  4 MiB up 0.80 MiB/s and down 0.22 MiB/s. The relay adds well under a millisecond; latency and
+  throughput here are the Wi-Fi uplink's. Dubai is the better relay from Pakistan.
+
+## Earlier measurement (2026-12-02T06:03Z)
 
 A temporary paired identity on the laptop dialed the laptop's own agent through the relays
 (laptop → Dubai → laptop, both legs over the same link). Baseline on that link: ping to Dubai
@@ -167,5 +220,8 @@ These are dominated by the jittery home link. Phone-on-mobile-data numbers need 
 
 ## Not in v1
 
-Stream resume after a network change (sequence/ack replay), QUIC, presence push, and the
-Flutter settings UI. Terminal sessions already survive reconnects through tmux on the target.
+Stream resume after a network change (sequence/ack replay), QUIC, presence push, the Flutter
+settings UI (relay is CLI-only), automatic relay routes for the app's file actions (terminal and
+remote desktop already race the relay), and Windows: `covey-core` does not build for Windows
+yet (Unix-only locking, PTY and Termux code), although the relay client package is portable.
+Terminal sessions already survive reconnects through tmux on the target.
