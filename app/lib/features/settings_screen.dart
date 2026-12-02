@@ -16,7 +16,6 @@ import 'debug_log_screen.dart';
 import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
 import 'public_shares.dart';
-import 'relay_screen.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
 
@@ -553,72 +552,53 @@ class _SettingsScreenState extends State<SettingsScreen>
                   LinuxTraySettings(core: widget.core),
                 const DesktopHostSettings(),
                 const SizedBox(height: 16),
-                section('Behavior', Icons.tune_rounded, [
-                  if (android) ...[
-                    toggle(
-                      'keep_awake',
-                      'Keep screen awake',
-                      'While Covey is open',
-                    ),
-                    const Divider(height: 1),
-                    toggle(
-                      'theme_icon',
-                      'App icon follows the theme',
-                      'Updates after you leave Covey; some launchers drop the shortcut',
-                    ),
-                    const Divider(height: 1),
-                    toggle(
-                      'stay_online_background',
-                      'Stay online in the background',
-                      'Agent, SSH and Tailscale keep running',
-                    ),
-                    if (values['stay_online_background'] != false)
-                      ListTile(
-                        key: const ValueKey('battery-unrestricted'),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                        ),
-                        leading: Icon(
-                          values['battery_unrestricted'] == true
-                              ? Icons.battery_charging_full
-                              : Icons.battery_alert_outlined,
-                        ),
-                        title: const Text('Unrestricted battery use'),
-                        subtitle: Text(
-                          values['battery_unrestricted'] == true
-                              ? 'Allowed'
-                              : 'Recommended, so Android never pauses Covey',
-                        ),
-                        onTap: values['battery_unrestricted'] == true
-                            ? null
-                            : () => action(() async {
-                                await LocalCore.channel.invokeMethod<bool>(
-                                  'requestBatteryExemption',
-                                );
-                              }),
+                if (android)
+                  section('Behavior', Icons.tune_rounded, [
+                    ...[
+                      toggle(
+                        'keep_awake',
+                        'Keep screen awake',
+                        'While Covey is open',
                       ),
-                    const Divider(height: 1),
-                  ],
-                  ListTile(
-                    key: const ValueKey('settings-relay-tile'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 6,
-                    ),
-                    leading: const Icon(Icons.cloud_sync_outlined),
-                    title: const Text('Relays'),
-                    subtitle: const Text(
-                      'Optional · reach devices over mobile data',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => RelayScreen(core: widget.core),
+                      const Divider(height: 1),
+                      toggle(
+                        'theme_icon',
+                        'App icon follows the theme',
+                        'Updates after you leave Covey; some launchers drop the shortcut',
                       ),
-                    ),
-                  ),
-                ]),
+                      const Divider(height: 1),
+                      toggle(
+                        'stay_online_background',
+                        'Stay online in the background',
+                        'Agent, SSH and Tailscale keep running',
+                      ),
+                      if (values['stay_online_background'] != false)
+                        ListTile(
+                          key: const ValueKey('battery-unrestricted'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
+                          leading: Icon(
+                            values['battery_unrestricted'] == true
+                                ? Icons.battery_charging_full
+                                : Icons.battery_alert_outlined,
+                          ),
+                          title: const Text('Unrestricted battery use'),
+                          subtitle: Text(
+                            values['battery_unrestricted'] == true
+                                ? 'Allowed'
+                                : 'Recommended, so Android never pauses Covey',
+                          ),
+                          onTap: values['battery_unrestricted'] == true
+                              ? null
+                              : () => action(() async {
+                                  await LocalCore.channel.invokeMethod<bool>(
+                                    'requestBatteryExemption',
+                                  );
+                                }),
+                        ),
+                    ],
+                  ]),
                 if (android) ...[
                   section('Root', Icons.admin_panel_settings_outlined, [
                     toggle(

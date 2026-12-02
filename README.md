@@ -6,7 +6,7 @@
 
 *Your devices, moving as one flock.* Formerly DeviceBridge.
 
-**Private, zero-cloud file transfer, sync, remote desktop, terminal, encrypted vaults and sharing across your Android phones, Termux and Linux machines.**
+**Private, zero-cloud file transfer, sync, remote desktop, terminal, AI coding agents, encrypted vaults and sharing across your Android phones, Termux and Linux machines.**
 
 [![CI](https://github.com/afzlwtu-2/covey/actions/workflows/ci.yml/badge.svg)](https://github.com/afzlwtu-2/covey/actions/workflows/ci.yml)
 [![Release](https://github.com/afzlwtu-2/covey/actions/workflows/release.yml/badge.svg)](https://github.com/afzlwtu-2/covey/actions/workflows/release.yml)
@@ -16,9 +16,9 @@
 
 </div>
 
-Covey turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**.
+Covey turns your own devices into a fast, private, cryptographically verified peer network. Browse approved directories, stream gigabytes over direct Wi-Fi/LAN with **XXH64** verification, open an interactive SSH/PTY shell over mTLS or Termux, run and approve **AI coding agents** (Claude Code, Codex, Qwen Code, Gemini CLI) on your phone or laptop from one Agents tab, share files and text via Quick Share, and coordinate Git-aware folder sync — **without uploading your data to third-party clouds, forcing root, or punching open untrusted ports**. When devices are on different networks, an optional **self-hosted covey-relay** reaches them over mobile data.
 
-Covey works on every Android tier: **Root** (Magisk/KernelSU), **Shizuku** (no root, ADB-level access) or **Standard** (no root, no Shizuku). Root and Shizuku add silent installs, background Termux, input injection for remote control and screen capture without a prompt; Standard keeps the full app usable. It is a self-hosted, open-source alternative to KDE Connect, LocalSend, Syncthing and AnyDesk for Android ↔ Linux.
+Covey works on every Android tier: **Root** (Magisk/KernelSU), **Shizuku** (no root, ADB-level access) or **Standard** (no root, no Shizuku). Root and Shizuku add silent installs, background Termux, input injection for remote control and screen capture without a prompt; Standard keeps the full app usable. It is a self-hosted, open-source alternative to KDE Connect, LocalSend, Syncthing and AnyDesk for Android ↔ Linux, with a mobile control panel for coding agents.
 
 ---
 
@@ -70,9 +70,9 @@ The icon shows the same idea: three birds of different sizes rising together acr
 ## What makes Covey different
 
 - **Your devices, one private flock.** Phones, Termux and Linux machines pair with Ed25519 identities and talk over mutually authenticated **TLS 1.3**. Pairing uses single-use QR/code invitations with fingerprint confirmation; IP addresses and mDNS names never grant trust.
-- **Direct first, never cloud.** Files stream over Wi-Fi/LAN/Ethernet/USB with **XXH64** verification (`xxhsum -H1`) after every copy, resumable staging and atomic no-overwrite publication. Tailscale (app-private `tsnet`, no VPN slot) and WireGuard are fallbacks; relayed or cellular bulk data needs per-device approval.
+- **Direct first, never cloud.** Files stream over Wi-Fi/LAN/Ethernet/USB with **XXH64** verification (`xxhsum -H1`) after every copy, resumable staging and atomic no-overwrite publication. Tailscale (app-private `tsnet`, no VPN slot), WireGuard and your own **covey-relay** are fallbacks; relayed or cellular bulk data needs per-device approval.
 - **Works without Root.** Every feature has a **Standard** path; **Shizuku** and opt-in **Root** (verified live with `su -c id -u`) only add speed, silence or reach where Android allows it. The built-in Wiki documents each tier.
-- **One app for everything you do across devices:** files, folder sync, remote desktop, terminal and SSH, encrypted vaults, sharing with unpaired devices, and moving between installs.
+- **One app for everything you do across devices:** files, folder sync, remote desktop, terminal and SSH, coding agents, encrypted vaults, sharing with unpaired devices, and moving between installs.
 
 ---
 
@@ -80,9 +80,10 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 ### Devices, pairing and networks
 - LAN discovery, QR/code pairing, Nearby pairing over Tailscale tags, saved SSH devices with one-tap agent install, reinstall and uninstall.
-- Per-device transport (Automatic, Direct, Tailscale, WireGuard, USB ADB) and link choice (Wi-Fi, Ethernet, Hotspot, Wi-Fi Direct) with live route recovery and speed test.
+- Per-device transport (Automatic, Direct, Tailscale, WireGuard, covey-relay, USB ADB) and link choice (Wi-Fi, Ethernet, Hotspot, Wi-Fi Direct) with live route recovery and speed test. All transports, including the relay, live together under **Networks → Transports**.
+- **covey-relay (optional, self-hosted):** a small Rust relay you run on your own servers (WebSocket, works behind Caddy or any reverse proxy, several relays for high availability). It carries SSH, remote desktop and files for devices that cannot reach each other directly, e.g. a phone on mobile data and a laptop at home. Traffic stays end-to-end mTLS and is encrypted once (no TLS-in-TLS), devices still prefer direct LAN routes the relay helps them discover, and an owner-signed policy decides which devices may see each other. Off by default; Covey stays local-only until you add a relay.
 - **Versions and upgrades:** each device shows its app and Go binary build. A phone updates itself from a paired phone with a newer app (XXH64 + Android signature check), offers its newer app to another phone, or upgrades an older Linux agent over a saved SSH login.
-- **Stays online in the background:** the agent, SSH, Tailscale and WireGuard keep running after Covey leaves the screen or Recents (foreground service, optional unrestricted battery).
+- **Stays online in the background:** the agent, SSH, Tailscale and WireGuard keep running after Covey leaves the screen or Recents, with a single "Covey is online" notification that lists what is running (Termux tabs, proxy, transfers) and a stop button for each.
 - Tailscale-style ACLs with tags and groups for files, SSH, sharing, sync, Termux, actions, links and remote desktop.
 
 ### Files, sharing and sync
@@ -95,6 +96,12 @@ The icon shows the same idea: three birds of different sizes rising together acr
 - Cryptomator-compatible encrypted vaults (AES-SIV names, AES-GCM contents) with gallery, players and streaming playback that decrypts only what is read.
 - **Open with password:** every password opens its own vault; a new password opens an empty one that is written only when you add something, so the number of vaults stays hidden.
 
+### AI coding agents (Agents tab)
+- Start, follow and steer coding agents — **Claude Code, Codex, Qwen Code, Gemini CLI, Antigravity** — on this phone or any paired computer: threads per folder, live replies, tool calls, plans and diffs, and one-tap answers to approvals and questions. Covey never approves on your behalf; choose Supervised, Auto-accept edits, Auto or Full access per thread.
+- Agents run **on the phone too**, inside Covey's Termux. **Manage agents** turns agents on per device; switching one on installs it automatically (Termux packages and npm on Android, npm on Linux).
+- Built on the open **Agent Client Protocol (ACP)**, JSON-RPC over stdio, so no extra server is needed. Computers that run T3 Code also appear as a host.
+- **Agent alerts:** approvals, questions, finished and failed turns notify your paired devices, including over the relay.
+
 ### Remote desktop, terminal and voice
 - Remote desktop for Linux (Wayland portal or root KMS capture, VA-API) and Android (MediaProjection) with touch, trackpad or view-only control, adaptive bitrate, Opus sound, shared clipboard and the real host cursor.
 - Built-in terminal with app-private Termux, tmux workspaces that survive the app, three SSH entry points (Agent SSH over mTLS, Tailscale SSH, LAN OpenSSH), and voice typing by swiping up on Enter (on-device speech, Urdu speech → Roman Urdu).
@@ -105,7 +112,8 @@ The icon shows the same idea: three birds of different sizes rising together acr
 - Termux Home backup and restore that follows a new install's paths.
 
 ### Look and feel
-- Themes: System, Light, Dark, **AMOLED** (custom neon edges) and **Matte Paper** (default, with an editable botanical canvas). The app icon can follow the theme.
+- Themes: System, Light, Dark, **AMOLED** (custom neon edges), **Matte Paper** (default; editable botanical canvas, and a Night jungle where only some flowers glow) and **Circuit** (a dark console look with cyan and violet accents, drifting light and a haptic tick on every tap; motion pauses whenever Covey is not on screen).
+- **An app icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Behavior → App icon follows the theme.
 - A built-in Wiki explains security, transports, privilege tiers and every feature.
 
 ---
@@ -125,8 +133,10 @@ The icon shows the same idea: three birds of different sizes rising together acr
 | --- | --- | --- |
 | **Core & Agent** | Go (`cmd/covey-core`; `covey-core agent` runs the agent) | Ed25519 identity, TLS 1.3 mTLS, SQLite WAL state, scoped `os.Root` filesystem, streaming tar/XXH64 transfers, mDNS, ACLs, SSH server |
 | **Sidecars** | Go (`spikes/tsnet`, `spikes/wireguard`, Syncthing v2.1.7) | App-private Tailscale (`tsnet`) + SOCKS5, userspace/kernel WireGuard, supervised external folder sync |
-| **App UI** | Flutter / Dart (`app/`) | Shared Android & Linux presentation (`Home`, `Devices`, `Share`, `Files`, `Terminal`, `Networks`, `ACL & Groups`, `Wiki`) |
+| **App UI** | Flutter / Dart (`app/`) | Shared Android & Linux presentation (`Home`, `Devices`, `Share`, `Agents`, `Files`, `Terminal`, `Networks`, `ACL & Groups`, `Wiki`) |
 | **Platform Adapters** | Kotlin (`app/android/...`) & C (`libdb_termux_adapt.so`) | Android ConnectivityManager/NSD, SAF, Foreground services, Wi-Fi Direct/Hotspot, Shizuku/Root tiers, Termux `LD_PRELOAD` |
+| **Agent host** | Go (`internal/agents`) | Agent Client Protocol (JSON-RPC over stdio) client, per-device setup and installs, session journals, alerts |
+| **Relay** | Rust (`relay/`, tokio + WebSocket) | Optional self-hosted rendezvous: Ed25519-signed hellos, owner-signed fleet policy, parked connections, LAN address exchange |
 
 Deep-dive documentation:
 - [Architecture Overview](docs/ARCHITECTURE.md)
@@ -134,6 +144,9 @@ Deep-dive documentation:
 - [Connection Strategy & Roaming](docs/CONNECTION_STRATEGY.md)
 - [Folder Sync & Project Handoff](docs/PROJECT_SYNC.md)
 - [Remote Actions & Guest Access](docs/GUEST_ACCESS.md)
+- [covey-relay: design, deployment and measurements](docs/RELAY.md)
+- [Agent host (ACP) API](docs/AGENTS_ACP.md)
+- [Circuit theme and UI principles](docs/THEME_CIRCUIT.md)
 - [Third-Party Notices](docs/THIRD_PARTY_NOTICES.md)
 
 ---

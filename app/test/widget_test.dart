@@ -1143,8 +1143,8 @@ void main() {
     expect(traffic, findsOneWidget);
     expect(ssh, findsOneWidget);
     expect(tester.getTopLeft(traffic).dy, lessThan(tester.getTopLeft(ssh).dy));
-    expect(find.text('OpenSSH · :8022'), findsOneWidget);
-    expect(find.text('Tailscale SSH · :22'), findsOneWidget);
+    expect(find.text('OpenSSH :8022'), findsOneWidget);
+    expect(find.text('Tailscale :22'), findsOneWidget);
     expect(find.text('SSH status & connections'), findsNothing);
     expect(find.text('Agent & app connections'), findsNothing);
     expect(find.byKey(const ValueKey('home-signal-network')), findsNothing);
@@ -1526,6 +1526,10 @@ void main() {
       expect(find.text('Direct TCP'), findsOneWidget);
       expect(find.textContaining('termux · 100.64.0.2'), findsOneWidget);
       expect(find.text('Import .conf'), findsOneWidget);
+      // covey-relay is a transport, next to Tailscale and WireGuard.
+      await tester.ensureVisible(find.byKey(const ValueKey('networks-relay')));
+      expect(find.text('Covey relay'), findsOneWidget);
+      expect(find.text('Manage relays'), findsOneWidget);
 
       expect(find.text('Internet links'), findsNothing);
       expect(find.text('Choose link'), findsNothing);
@@ -1888,7 +1892,7 @@ void main() {
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     expect(find.text('owner@laptop.local:2222'), findsNothing);
-    expect(find.text('OpenSSH · :8022'), findsOneWidget);
+    expect(find.text('OpenSSH :8022'), findsOneWidget);
     expect(find.byTooltip('SSH settings'), findsOneWidget);
   });
 
@@ -2374,6 +2378,8 @@ void mainAdditionalTests() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Covey Wiki'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Covey Wiki'));
       await tester.pumpAndSettle();
 

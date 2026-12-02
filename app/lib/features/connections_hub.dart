@@ -1,3 +1,5 @@
+import 'relay_screen.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -101,6 +103,10 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   NetworkRules _rules = const NetworkRules();
   Map? _tailnet;
   Map? _wireguard;
+
+  /// covey-relay: saved settings (local) and live per-relay state (needs the network).
+  Map<String, dynamic> _relay = const {};
+  Map<String, dynamic> _relayLive = const {};
   StreamSubscription<Map<String, dynamic>>? _netSub;
 
   bool get _busy => _loading || _working;
@@ -178,6 +184,75 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       _wireguard = _runtime['wireguard_status'] as Map?;
       _loading = false;
     });
+    unawaited(_loadRelay());
+  }
+
+  Future<void> _loadRelay() async {
+    try {
+      final settings = await widget.core.run(['relay', 'settings']);
+      if (!mounted || settings is! Map) return;
+      setState(() {
+        _relay = Map<String, dynamic>.from(settings['settings'] as Map? ?? {});
+      });
+      if (_relay['enabled'] != true) return;
+      final status = await widget.core.run(['relay', 'status']);
+      if (!mounted || status is! Map) return;
+      final agent = status['agent'] as Map? ?? const {};
+      setState(() {
+        _relayLive = Map<String, dynamic>.from(agent['relays'] as Map? ?? {});
+      });
+    } catch (_) {
+      // Older cores or no relay command: the card shows Off.
+    }
+  }
+
+  Widget _relayCard() {
+    final enabled = _relay['enabled'] == true;
+    final relays = [
+      for (final r in _relay['relays'] as List? ?? const [])
+        if (r is Map && '${r['name'] ?? ''}'.isNotEmpty) '${r['name']}',
+    ];
+    final connected = relays.where((n) => _relayLive[n] == 'connected').length;
+    final status = !enabled
+        ? 'Off'
+        : relays.isEmpty
+        ? 'No relay'
+        : connected > 0
+        ? 'Connected'
+        : 'Connecting';
+    return NetworkCard(
+      key: const ValueKey('networks-relay'),
+      icon: Icons.cloud_sync_outlined,
+      title: 'Covey relay',
+      status: status,
+      level: !enabled || relays.isEmpty
+          ? TrafficLightLevel.off
+          : connected > 0
+          ? TrafficLightLevel.green
+          : TrafficLightLevel.amber,
+      detail: !enabled
+          ? 'Optional · reach devices over mobile data. Off keeps Covey local-only.'
+          : relays.isEmpty
+          ? 'Add a relay by host name or IP.'
+          : '${relays.join(', ')} · $connected of ${relays.length} connected. Direct LAN routes are still preferred.',
+      actions: [
+        FilledButton.tonal(
+          key: const ValueKey('networks-relay-manage'),
+          onPressed: _busy
+              ? null
+              : () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => RelayScreen(core: widget.core),
+                    ),
+                  );
+                  if (mounted) unawaited(_loadRelay());
+                },
+          child: const Text('Manage relays'),
+        ),
+      ],
+    );
   }
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -669,8 +744,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ? 'Running'
             : 'Standby',
         level: running ? TrafficLightLevel.green : TrafficLightLevel.off,
-        detail:
-            '${agent['active_conns'] ?? 0} active connections',
+        detail: '${agent['active_conns'] ?? 0} active connections',
         extra: _android
             ? toggle(
                 'service',
@@ -891,6 +965,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ],
           ],
         ),
+      _relayCard(),
       if (_rules.allows('adb') && _usbCable)
         NetworkCard(
           icon: Icons.developer_mode,

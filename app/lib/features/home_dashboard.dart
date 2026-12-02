@@ -538,7 +538,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                       Expanded(
                         child: _SshStatus(
                           key: const ValueKey('home-ssh-agent'),
-                          label: 'Agent SSH',
+                          label: 'Agent',
                           enabled: _map('agent')['agent_ssh_enabled'] == true,
                           listening:
                               ssh['terminal_ready'] != false &&
@@ -555,8 +555,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                       Expanded(
                         child: _SshStatus(
                           key: const ValueKey('home-ssh-openssh'),
-                          label:
-                              'OpenSSH · :${(ssh['openssh_port'] as num?)?.toInt() ?? 8022}',
+                          label: 'OpenSSH',
+                          port: (ssh['openssh_port'] as num?)?.toInt() ?? 8022,
                           enabled: ssh['openssh_enabled'] == true,
                           listening: ssh['openssh_running'] == true,
                           connections:
@@ -568,7 +568,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                       Expanded(
                         child: _SshStatus(
                           key: const ValueKey('home-ssh-tailnet'),
-                          label: 'Tailscale SSH · :22',
+                          label: 'Tailscale',
+                          port: 22,
                           enabled: tailnetSshEnabled,
                           listening:
                               tailnetRunning &&
@@ -767,6 +768,7 @@ class _SshStatus extends StatelessWidget {
   const _SshStatus({
     super.key,
     required this.label,
+    this.port,
     required this.enabled,
     required this.listening,
     required this.connections,
@@ -774,6 +776,9 @@ class _SshStatus extends StatelessWidget {
   });
 
   final String label;
+
+  /// Listening port, shown muted after the name on the same line.
+  final int? port;
   final bool enabled;
   final bool listening;
   final int connections;
@@ -795,7 +800,30 @@ class _SshStatus extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: theme.textTheme.labelMedium),
+        // One line at any width: the name, then the port, scaled down rather than wrapped.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              text: label,
+              children: [
+                if (port != null)
+                  TextSpan(
+                    text: ' :$port',
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+            key: ValueKey('ssh-label-$label'),
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.labelMedium,
+          ),
+        ),
         const SizedBox(height: 4),
         Row(
           children: [

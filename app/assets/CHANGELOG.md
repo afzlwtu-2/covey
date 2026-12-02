@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.6
+
+- An app icon for every theme: matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, redrawn as elegant adaptive icons (gradients, glows, themed-icon support). Turn on Settings → Behavior → App icon follows the theme; System follows your phone's light or dark mode.
+- covey-relay now sits with Tailscale and WireGuard in Networks → Transports, with its live status and Manage relays, instead of in Settings.
+- Home: the SSH card fits on one line per backend (Agent, OpenSSH :8022, Tailscale :22).
+
 ## 0.0.5
 
 - New Circuit theme (Appearance → Circuit): a dark console look with cyan and violet accents, a fine grid and slowly drifting light, crisp Space Grotesk and Inter type, and a light haptic tick on every button, switch and tab. Motion and Haptics can each be turned off; the animation stops whenever Covey is not on screen.
