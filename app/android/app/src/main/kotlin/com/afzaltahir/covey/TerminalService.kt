@@ -77,27 +77,7 @@ class TerminalService : Service() {
             return START_NOT_STICKY
         }
 
-        val channel = "terminal-workspace"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "Covey Termux", NotificationManager.IMPORTANCE_LOW)
-        )
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(
-            this, 0, Intent(this, TerminalService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = Notification.Builder(this, channel)
-            .setContentTitle("Covey Termux")
-            .setContentText("Termux and SSH tabs can run in the background")
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setOngoing(true)
-            .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Stop Termux", stop).build())
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(4, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(4, notification)
-        }
+        CoveyStatus.enter(this, CoveyStatus.TERMINAL, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         if (!keepingWorkspace) {
             keepingWorkspace = true
             AndroidAgent.get(this).keepAlive("terminal", true)
@@ -115,6 +95,7 @@ class TerminalService : Service() {
             keepingWorkspace = false
             AndroidAgent.get(this).keepAlive("terminal", false)
         }
+        CoveyStatus.leave(this, CoveyStatus.TERMINAL)
         super.onDestroy()
     }
 

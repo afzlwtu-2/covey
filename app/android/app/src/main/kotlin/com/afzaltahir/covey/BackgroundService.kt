@@ -78,28 +78,8 @@ class BackgroundService : Service() {
             return START_NOT_STICKY
         }
         AgentAlerts.start(this)
-        val channel = "background-online"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "Covey online", NotificationManager.IMPORTANCE_MIN)
-        )
-        val open = PendingIntent.getActivity(this, 5, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val offline = PendingIntent.getService(
-            this, 5, Intent(this, BackgroundService::class.java).setAction("offline"), PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = Notification.Builder(this, channel)
-            .setContentTitle("Covey is online")
-            .setContentText("Paired devices, SSH and Tailscale stay reachable")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setOngoing(true)
-            .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Go offline", offline).build())
-            .build()
         try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(6, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(6, notification)
-            }
+            CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         } catch (error: Exception) {
             // A background restart can be refused unless the app is exempt
             // from battery optimization; the next app launch starts it again.
@@ -119,6 +99,7 @@ class BackgroundService : Service() {
             holding = false
             AndroidAgent.get(this).keepAlive(HOLDER, false)
         }
+        CoveyStatus.leave(this, CoveyStatus.ONLINE)
         super.onDestroy()
     }
 

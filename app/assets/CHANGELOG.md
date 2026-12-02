@@ -10,6 +10,7 @@ these notes after an update and when a newer release is offered.
 - Agent alerts: when an agent needs approval, asks a question, finishes or fails, paired devices get a notification ("Agent alerts" channel on Android). Agents in a terminal can raise the same alerts.
 - Relays (optional, off by default): join your own covey-relay by host name from Settings → Relays or during SSH setup, so devices reach each other on mobile data without Tailscale. Devices still prefer direct LAN routes, and relayed traffic is encrypted once, end to end.
 - Computers that already run T3 Code appear as an extra host in the Agents tab.
+- Android: one Covey notification instead of up to four. Staying online, background Termux tabs, the SOCKS5 proxy and file transfers now share a single "Covey is online" notification that lists what is running, with a stop button for each. Remote desktop keeps its own screen-sharing notification.
 
 ## 0.0.3
 

@@ -40,39 +40,14 @@ internal object AndroidTailnet {
 /** Preserves the user-enabled localhost proxy while other apps are visible. */
 class ProxyService : Service() {
     private lateinit var node: TailnetCoordinator
-    private lateinit var notification: Notification
 
     override fun onCreate() {
         super.onCreate()
         node = AndroidTailnet.coordinator(this)
-        val channel = "local-proxy"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "Covey proxy", NotificationManager.IMPORTANCE_LOW)
-        )
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, ProxyService::class.java).setAction("stop"),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val open = PendingIntent.getActivity(
-            this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
-        notification = Notification.Builder(this, channel)
-            .setContentTitle("Covey SOCKS5")
-            .setContentText("Background proxy is enabled")
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setOngoing(true)
-            .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Stop proxy", stop).build())
-            .build()
     }
 
-    private fun showForegroundNotification() {
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(3, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(3, notification)
-        }
-    }
+    private fun showForegroundNotification() =
+        CoveyStatus.enter(this, CoveyStatus.PROXY, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action != "stop") showForegroundNotification()
@@ -91,6 +66,7 @@ class ProxyService : Service() {
 
     override fun onDestroy() {
         node.proxyServiceActive(false)
+        CoveyStatus.leave(this, CoveyStatus.PROXY)
         super.onDestroy()
     }
 
