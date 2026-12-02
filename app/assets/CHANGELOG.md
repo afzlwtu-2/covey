@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.4
+
+- Agents tab: run and steer coding agents (Qwen Code, Gemini CLI, Codex, Claude, Antigravity) from Covey, on this device or a paired one. Start threads in a folder, follow replies, tool calls, plans and diffs live, answer approvals and questions, and pick how much an agent may do on its own (Supervised, Auto-accept edits, Auto, Full access). Covey never approves for you.
+- Agents run on the phone too, inside Covey's Termux. Manage agents turns agents on per device; switching an agent on installs it for you (Termux packages and npm on Android, npm on computers with Node.js 22+). Claude Code and Antigravity have no Android build yet. Sign in to each agent once in a terminal.
+- Agent alerts: when an agent needs approval, asks a question, finishes or fails, paired devices get a notification ("Agent alerts" channel on Android). Agents in a terminal can raise the same alerts.
+- Relays (optional, off by default): join your own covey-relay by host name from Settings → Relays or during SSH setup, so devices reach each other on mobile data without Tailscale. Devices still prefer direct LAN routes, and relayed traffic is encrypted once, end to end.
+- Computers that already run T3 Code appear as an extra host in the Agents tab.
+
 ## 0.0.3
 
 - Android: one Covey core. The app no longer lists or updates separate "cli" and "agent" binaries; Settings → Go core libraries shows a single core next to the sync, Tailscale and WireGuard engines.
