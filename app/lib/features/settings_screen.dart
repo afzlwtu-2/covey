@@ -17,6 +17,7 @@ import 'debug_log_screen.dart';
 import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
 import 'public_shares.dart';
+import 'relay_screen.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
 
@@ -937,6 +938,26 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     const Divider(height: 1),
                     ListTile(
+                      key: const ValueKey('settings-relay-tile'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.cloud_sync_outlined),
+                      title: const Text('Relays'),
+                      subtitle: const Text(
+                        'Optional: reach your devices over mobile data. Off means local-only.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => RelayScreen(core: widget.core),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 6,
@@ -1037,8 +1058,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         trailing:
                             android &&
-                                (lib['role'] == 'core' ||
-                                    lib['role'] == 'sync')
+                                (lib['role'] == 'core' || lib['role'] == 'sync')
                             ? TextButton(
                                 onPressed: saving
                                     ? null

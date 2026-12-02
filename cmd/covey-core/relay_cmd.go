@@ -25,6 +25,7 @@ import (
 )
 
 const relayUsage = `relay status
+relay settings                             saved settings only, no network
 relay add HOST [--fleet OWNER_ID]          add a relay by host name, IP, host:port or ws:// URL
 relay remove NAME
 relay setup --relay NAME=ws://HOST/.covey-relay/v1/ws[,wss://HOST/...] [--relay ...]
@@ -316,6 +317,13 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 			return err
 		}
 		return output(cfg)
+	case "settings":
+		// Saved settings only, without contacting relays (for the app's forms).
+		cfg, err := s.RelaySettings(ctx)
+		if err != nil {
+			return err
+		}
+		return output(map[string]any{"device": id.ID, "owner": cfg.Fleet != "" && cfg.Fleet == id.ID, "settings": cfg})
 	case "bench":
 		return relayBench(s, id, a[2:])
 	case "invite-class":
@@ -466,9 +474,10 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		// Round trips on the open stream: what interactive traffic such as a terminal feels.
 		br := bufio.NewReader(conn)
 		var rtts []int64
+		lastStatus := 0
 		for range 5 {
 			t0 := time.Now()
-			if _, err := io.WriteString(conn, "GET /v1/device HTTP/1.1\r\nHost: "+relay.EndpointHost+"\r\n\r\n"); err != nil {
+			if _, err := io.WriteString(conn, "GET /v1/device HTTP/1.1\r\nHost: "+relay.EndpointHost+"\r\nX-DeviceBridge-Version: 1\r\n\r\n"); err != nil {
 				return err
 			}
 			resp, err := http.ReadResponse(br, nil)
@@ -478,9 +487,11 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			rtts = append(rtts, time.Since(t0).Milliseconds())
+			lastStatus = resp.StatusCode
 		}
 		return output(map[string]any{"peer": peer.ID, "relay": via,
-			"stream_ms": joined.Milliseconds(), "mtls_ms": mtls.Milliseconds(), "request_rtt_ms": rtts})
+			"stream_ms": joined.Milliseconds(), "mtls_ms": mtls.Milliseconds(), "request_rtt_ms": rtts,
+			"http_status": lastStatus})
 	default:
 		return errors.New(relayUsage)
 	}

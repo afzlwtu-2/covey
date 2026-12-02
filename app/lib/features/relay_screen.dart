@@ -1,0 +1,313 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/bridge.dart';
+
+/// Optional covey-relay servers (docs/RELAY.md). Without a relay Covey stays local-only:
+/// direct LAN, Tailscale and WireGuard routes. Any device can add a relay by its domain
+/// or IP; the owner device also decides which paired devices may use it.
+class RelayScreen extends StatefulWidget {
+  const RelayScreen({super.key, required this.core});
+  final CoreBridge core;
+
+  @override
+  State<RelayScreen> createState() => _RelayScreenState();
+}
+
+class _RelayScreenState extends State<RelayScreen> {
+  final _hostCtrl = TextEditingController();
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  bool _owner = false;
+  Map<String, dynamic> _settings = const {};
+  Map<String, dynamic> _agent = const {};
+  Map<String, dynamic> _relayErrors = const {};
+  List<Map<String, dynamic>> _peers = const [];
+
+  List<Map<String, dynamic>> get _relays => [
+    for (final r in _settings['relays'] as List? ?? const [])
+      Map<String, dynamic>.from(r as Map),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _hostCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = Map<String, dynamic>.from(
+        await widget.core.run(['relay', 'settings']) as Map,
+      );
+      final owner = res['owner'] == true;
+      final peers = owner
+          ? [
+              for (final p in await widget.core.run(['peers']) as List)
+                if ((p as Map)['status'] == 'paired')
+                  Map<String, dynamic>.from(p),
+            ]
+          : <Map<String, dynamic>>[];
+      if (!mounted) return;
+      setState(() {
+        _owner = owner;
+        _settings = Map<String, dynamic>.from(res['settings'] as Map? ?? {});
+        _peers = peers;
+        _loading = false;
+      });
+      // Live state needs the network; load it without blocking the screen.
+      unawaited(_loadStatus());
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = _message(e);
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadStatus() async {
+    try {
+      final res = Map<String, dynamic>.from(
+        await widget.core.run(['relay', 'status']) as Map,
+      );
+      if (!mounted) return;
+      setState(() {
+        _agent = Map<String, dynamic>.from(res['agent'] as Map? ?? {});
+        _relayErrors = Map<String, dynamic>.from(
+          res['relay_errors'] as Map? ?? {},
+        );
+      });
+    } catch (_) {}
+  }
+
+  String _message(Object e) {
+    final s = e.toString();
+    final m = RegExp(r'"message":"([^"]+)"').firstMatch(s);
+    return m?.group(1) ?? s;
+  }
+
+  Future<void> _run(List<String> args) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.core.run(args);
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _state(String name) {
+    final relays = Map<String, dynamic>.from(_agent['relays'] as Map? ?? {});
+    if (relays[name] case final String s) return s;
+    if (_relayErrors[name] case final String e) return e;
+    return _agent.isEmpty ? 'checking…' : 'not connected';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final relays = _relays;
+    final enabled = _settings['enabled'] == true;
+    final peerClasses = Map<String, dynamic>.from(
+      _settings['peers'] as Map? ?? {},
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Relays'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _busy ? null : () => unawaited(_load()),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Optional. Without a relay Covey stays local-only and uses '
+                  'direct, Tailscale and WireGuard routes. A relay joins '
+                  'encrypted streams between your devices when no direct route '
+                  'works, such as mobile data to a home computer. It cannot read '
+                  'them.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('relay-host-field'),
+                        controller: _hostCtrl,
+                        enabled: !_busy,
+                        decoration: const InputDecoration(
+                          labelText: 'Relay domain or IP',
+                          hintText: 'relay.example.com',
+                        ),
+                        onSubmitted: (_) => _add(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const ValueKey('relay-add-button'),
+                      onPressed: _busy ? null : _add,
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+                if (_busy) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      _error!,
+                      key: const ValueKey('relay-error'),
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                if (relays.isEmpty)
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.cloud_off_outlined),
+                    title: Text('No relay'),
+                    subtitle: Text('Covey is local-only.'),
+                  )
+                else ...[
+                  SwitchListTile(
+                    key: const ValueKey('relay-enabled-switch'),
+                    contentPadding: EdgeInsets.zero,
+                    value: enabled,
+                    title: const Text('Use relays'),
+                    onChanged: _busy
+                        ? null
+                        : (v) => _run(['relay', v ? 'enable' : 'disable']),
+                  ),
+                  for (final r in relays)
+                    ListTile(
+                      key: ValueKey('relay-${r['name']}'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        _state('${r['name']}') == 'connected'
+                            ? Icons.cloud_done_outlined
+                            : Icons.cloud_queue_outlined,
+                      ),
+                      title: Text('${r['name']}'),
+                      subtitle: Text(
+                        '${Uri.tryParse('${r['url']}')?.host ?? r['url']} · '
+                        '${enabled ? _state('${r['name']}') : 'off'}',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Remove ${r['name']}',
+                        onPressed: _busy
+                            ? null
+                            : () => _run(['relay', 'remove', '${r['name']}']),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ),
+                  if (!_owner && _settings['fleet'] is String)
+                    Text(
+                      'Owner device ${(_settings['fleet'] as String).substring(0, 12)}… '
+                      'approves which devices may use these relays.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+                if (_owner && relays.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Devices', style: theme.textTheme.titleMedium),
+                  Text(
+                    'Limited devices see and reach only this device. Trusted '
+                    'devices see and reach every device on the relays.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final p in _peers)
+                    ListTile(
+                      key: ValueKey('relay-peer-${p['id']}'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${p['name']}'),
+                      trailing: DropdownButton<String>(
+                        value: peerClasses['${p['id']}'] as String? ?? 'off',
+                        items: const [
+                          DropdownMenuItem(value: 'off', child: Text('Off')),
+                          DropdownMenuItem(
+                            value: 'limited',
+                            child: Text('Limited'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'trusted',
+                            child: Text('Trusted'),
+                          ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (v) => _run([
+                                'relay',
+                                'approve',
+                                '${p['id']}',
+                                v ?? 'off',
+                              ]),
+                      ),
+                    ),
+                  if (_peers.isEmpty) const Text('No paired devices yet.'),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('New invitations'),
+                    subtitle: const Text(
+                      'Relay access for devices that pair with an invitation',
+                    ),
+                    trailing: DropdownButton<String>(
+                      key: const ValueKey('relay-invite-class'),
+                      value: _settings['invite_class'] as String? ?? 'limited',
+                      items: const [
+                        DropdownMenuItem(value: 'off', child: Text('Off')),
+                        DropdownMenuItem(
+                          value: 'limited',
+                          child: Text('Limited'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'trusted',
+                          child: Text('Trusted'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (v) =>
+                                _run(['relay', 'invite-class', v ?? 'limited']),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+
+  void _add() {
+    final host = _hostCtrl.text.trim();
+    if (host.isEmpty) return;
+    unawaited(
+      _run(['relay', 'add', host]).then((_) {
+        if (mounted && _error == null) _hostCtrl.clear();
+      }),
+    );
+  }
+}

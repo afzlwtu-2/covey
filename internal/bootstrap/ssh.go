@@ -76,8 +76,14 @@ type Request struct {
 	LocalIface           string         `json:"local_iface,omitempty"`
 	LocalCIDR            string         `json:"local_cidr,omitempty"`
 	Tailnet              TailnetOptions `json:"-"`
-	// RelayJoin are the owner's `relay join` arguments; after pairing the target joins the
-	// owner's relays so its agent is reachable through them as soon as it runs.
+	// Relays optionally names the owner's relays the target should join (none by default:
+	// Covey stays local-only unless the user chooses a relay). RelayClass is its access
+	// ("limited" sees only the owner, "trusted" sees all approved devices). Tags are ACL tags
+	// for the paired device.
+	Relays     []string `json:"relays,omitempty"`
+	RelayClass string   `json:"relay_class,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+	// RelayJoin are the resulting `relay join` arguments, filled in by the caller.
 	RelayJoin []string `json:"-"`
 }
 
@@ -93,6 +99,7 @@ type HostProbe struct {
 type Result struct {
 	RelayJoined      bool     `json:"relay_joined,omitempty"`
 	RelayError       string   `json:"relay_error,omitempty"`
+	TagsError        string   `json:"tags_error,omitempty"`
 	Host             string   `json:"host"`
 	HostKeySHA256    string   `json:"host_key_sha256"`
 	RemoteHostname   string   `json:"remote_hostname"`

@@ -456,7 +456,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'connections',
-                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh',
+                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh relay covey-relay mobile data cloud local-only',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -795,6 +795,29 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Wi-Fi and mobile data',
                         'Uses Android’s default internet connection and reconnects when it changes. Signed-out nodes and unreachable peers stay out of the Overview transport picker. Root, Shizuku and Standard use the same tunnel with the same permissions and efficiency.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Covey relay (optional)',
+                    badges: const [
+                      ('Off by default: local-only', true),
+                      ('Works on mobile data without Tailscale', false),
+                    ],
+                    summary: 'Your own relay servers join encrypted streams between your devices when no direct, Tailscale or WireGuard route works, for example a phone on mobile data and a laptop behind a home router. Without a relay Covey never uses the cloud.',
+                    rows: const [
+                      (
+                        'Adding a relay',
+                        'Settings → Relays: enter the relay’s domain or IP. Covey learns its name and owner from the relay. A relay can also be chosen when installing Covey on a computer over SSH, together with the device tag, or saved at install time with covey-core init NAME --relay HOST.',
+                      ),
+                      (
+                        'Who can use it',
+                        'The owner device signs which devices may use the relays. Limited devices see and reach only the owner; trusted devices see and reach every device on the relays. A relay cannot read or change traffic: Covey’s own device-to-device TLS runs inside every stream, and each device still applies its ACL rules.',
+                      ),
+                      (
+                        'Speed, battery and mobile data',
+                        'Plain WebSocket over HTTP with a TLS fallback, so carriers treat it like web traffic and nothing is encrypted twice. Idle connections ping every 25 s; open sessions every 10 s so a dead mobile path is dropped within about 15 s. After two devices meet through a relay they exchange LAN addresses inside the encrypted stream and use the direct route when they share a network. Root, Shizuku and Standard use the same relay path with the same speed and battery cost.',
                       ),
                     ],
                   ),

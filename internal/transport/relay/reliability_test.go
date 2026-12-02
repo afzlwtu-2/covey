@@ -340,3 +340,31 @@ func slicesSort(d []time.Duration) {
 		}
 	}
 }
+
+// A DNS failure (common right after a mobile network returns) falls back to the last
+// addresses that worked for the relay host.
+func TestDNSFailureUsesLastGoodAddress(t *testing.T) {
+	owner := signer(t)
+	addr := freeAddr(t)
+	runRelay(t, "dxb", owner.ID, addr, t.TempDir())
+	_, port, _ := net.SplitHostPort(addr)
+	host := "relay-dns-test.invalid"
+	fail := false
+	c := &Client{Signer: owner, Fleet: owner.ID,
+		Relays: []Endpoint{{Name: "dxb", URL: "ws://" + net.JoinHostPort(host, port) + Path}},
+		Resolve: func(context.Context, string) ([]net.IPAddr, error) {
+			if fail {
+				return nil, errors.New("lookup failed")
+			}
+			return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+		}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, f := c.List(ctx); len(f) != 0 {
+		t.Fatalf("first contact: %v", f)
+	}
+	fail = true
+	if _, f := c.List(ctx); len(f) != 0 {
+		t.Fatalf("DNS failure was not bridged by the last good address: %v", f)
+	}
+}

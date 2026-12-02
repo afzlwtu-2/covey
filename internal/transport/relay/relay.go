@@ -156,6 +156,8 @@ type Client struct {
 
 	// Grant and GrantSig are an invitation's join pass, used only when dialing the fleet owner.
 	Grant, GrantSig string
+	// Resolve overrides DNS resolution (tests); nil uses the system resolver.
+	Resolve func(context.Context, string) ([]net.IPAddr, error)
 	// Keepalive overrides (zero means the default), mainly for tests.
 	PingEvery, PingTimeout, IdlePingEvery time.Duration
 
@@ -189,10 +191,49 @@ func (c *Client) httpClient() *http.Client {
 	}
 	return &http.Client{Transport: &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		DialContext:         c.dialContext,
 		TLSHandshakeTimeout: 10 * time.Second,
 		ForceAttemptHTTP2:   false, // WebSocket upgrade needs HTTP/1.1
 	}}
+}
+
+// lastGoodIPs remembers each relay host's last resolved addresses (process-wide).
+var lastGoodIPs sync.Map // host -> []net.IPAddr
+
+// dialContext resolves the relay host itself so a DNS failure on a flaky mobile network
+// falls back to the last addresses that worked. TLS and the Host header still use the name.
+func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || net.ParseIP(host) != nil {
+		return d.DialContext(ctx, network, addr)
+	}
+	resolve := c.Resolve
+	if resolve == nil {
+		resolve = net.DefaultResolver.LookupIPAddr
+	}
+	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ips, lerr := resolve(lctx, host)
+	cancel()
+	if lerr == nil && len(ips) > 0 {
+		lastGoodIPs.Store(host, ips)
+	} else if cached, ok := lastGoodIPs.Load(host); ok {
+		ips = cached.([]net.IPAddr)
+	} else {
+		if lerr == nil {
+			lerr = errors.New("no addresses")
+		}
+		return nil, lerr
+	}
+	var errs []error
+	for _, ip := range ips {
+		conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, errors.Join(errs...)
 }
 
 // open dials one relay, sends a signed hello and returns the socket and first reply.
@@ -670,8 +711,10 @@ func (l *Listener) Status() map[string]string {
 	return out
 }
 
+// backoff waits d/2..d with d = 1 s << attempt, capped at 8 s: a device that lost its network
+// is back within a few seconds of it returning (an unapproved device uses attempt 4: 8–16 s).
 func backoff(ctx context.Context, attempt int) bool {
-	d := time.Second << min(attempt, 5) // 1 s … 32 s
+	d := time.Second << min(attempt, 4)
 	jitter, _ := rand.Int(rand.Reader, big.NewInt(int64(d/2)+1))
 	select {
 	case <-ctx.Done():
@@ -697,9 +740,10 @@ func (l *Listener) control(ep Endpoint) {
 			if errors.As(err, &se) && se.Code == "not_approved" {
 				// Retrying faster cannot help until the owner approves this device.
 				l.setStatus(ep.Name, StatusNotApproved)
-				attempt = max(attempt, 4)
+				attempt = 4
 			} else {
 				l.setStatus(ep.Name, err.Error())
+				attempt = min(attempt, 3)
 			}
 			if !backoff(l.ctx, attempt) {
 				return
@@ -779,7 +823,7 @@ func (l *Listener) park(ep Endpoint) {
 			if ws != nil {
 				ws.CloseNow()
 			}
-			if !backoff(l.ctx, attempt) {
+			if !backoff(l.ctx, min(attempt, 3)) {
 				return
 			}
 			continue

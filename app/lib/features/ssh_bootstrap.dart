@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -81,6 +82,11 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   bool allowSyncRemote = false;
   String _transport = 'auto';
   bool _remoteApproved = false;
+  // Relays are opt-in: none is selected unless the user picks one.
+  List<String> _ownerRelays = const [];
+  final Set<String> _relays = {};
+  String _relayClass = 'limited';
+  String _deviceTag = '';
   NetworkRules _rules = const NetworkRules();
   Map<String, dynamic> _runtime = {};
   bool busy = false;
@@ -112,9 +118,29 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     return s;
   }
 
+  Future<void> _loadRelays() async {
+    try {
+      final res = Map<String, dynamic>.from(
+        await widget.core.run(['relay', 'settings']) as Map,
+      );
+      final settings = Map<String, dynamic>.from(
+        res['settings'] as Map? ?? const {},
+      );
+      if (res['owner'] != true || settings['enabled'] != true) return;
+      final names = [
+        for (final r in settings['relays'] as List? ?? const [])
+          if ((r as Map)['name'] case final String name) name,
+      ];
+      if (mounted) setState(() => _ownerRelays = names);
+    } catch (_) {
+      // No relays configured: the option is simply not shown.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    unawaited(_loadRelays());
     if (reinstall) autoPair = false;
     if (compact) _transport = 'direct';
     if (widget.termuxCompanion) {
@@ -491,6 +517,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         'open_firewall': openFirewall,
         'install_systemd': installSystemd,
         'auto_pair': autoPair,
+        if (autoPair && _deviceTag.isNotEmpty) 'tags': [_deviceTag],
+        if (autoPair && _relays.isNotEmpty) 'relays': _relays.toList(),
+        if (autoPair && _relays.isNotEmpty) 'relay_class': _relayClass,
         if (widget.termuxCompanion) 'termux_companion': true,
         if (widget.termuxCompanion)
           'allow_termux_files': autoPair && allowTermuxFiles,
@@ -521,6 +550,10 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 'The agent is available. Pairing or setup could not finish. $message';
           } else if (parsed['association_error'] case final String message) {
             error = 'Agent paired. Could not link the SSH account. $message';
+          } else if (parsed['relay_error'] case final String message) {
+            error = 'Agent paired. Could not join the relay. $message';
+          } else if (parsed['tags_error'] case final String message) {
+            error = 'Agent paired. Could not set the device tag. $message';
           }
         });
       }
@@ -925,6 +958,72 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                         : 'Auto-pair with full storage access',
                   ),
                 ),
+              if (!uninstall && !reinstall && autoPair) ...[
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('ssh-device-tag'),
+                  initialValue: _deviceTag,
+                  decoration: const InputDecoration(labelText: 'Device tag'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('None')),
+                    DropdownMenuItem(value: 'trusted', child: Text('trusted')),
+                    DropdownMenuItem(value: 'guest', child: Text('guest')),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _deviceTag = v ?? '';
+                    _relayClass = _deviceTag == 'trusted'
+                        ? 'trusted'
+                        : 'limited';
+                  }),
+                ),
+                if (_ownerRelays.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Covey relay (optional)',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text(
+                    'Off unless you choose one. Without a relay Covey uses only '
+                    'direct, Tailscale and WireGuard routes.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final name in _ownerRelays)
+                        FilterChip(
+                          key: ValueKey('ssh-relay-$name'),
+                          label: Text(name),
+                          selected: _relays.contains(name),
+                          onSelected: (on) => setState(
+                            () => on ? _relays.add(name) : _relays.remove(name),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (_relays.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SegmentedButton<String>(
+                      key: const ValueKey('ssh-relay-class'),
+                      segments: const [
+                        ButtonSegment(
+                          value: 'limited',
+                          label: Text('Sees only this device'),
+                        ),
+                        ButtonSegment(
+                          value: 'trusted',
+                          label: Text('Sees all relay devices'),
+                        ),
+                      ],
+                      selected: {_relayClass},
+                      onSelectionChanged: (s) =>
+                          setState(() => _relayClass = s.first),
+                    ),
+                  ],
+                ],
+              ],
               if (!uninstall && !reinstall)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,

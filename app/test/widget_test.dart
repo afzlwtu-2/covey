@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:devicebridge/main.dart';
 import 'package:devicebridge/core/bridge.dart';
 import 'package:devicebridge/core/debug_trace.dart';
+import 'package:devicebridge/features/relay_screen.dart';
 import 'package:devicebridge/features/ssh_bootstrap.dart';
 import 'package:devicebridge/features/ssh_hosts.dart';
 import 'package:devicebridge/features/pair_dialog.dart';
@@ -2061,6 +2062,8 @@ void main() {
     expect(result?.tailnetEndpoint, '100.64.0.7:8731');
   });
   registerMultiPathAndSshTests();
+  registerRelayOptionTests();
+  registerRelayScreenTests();
   mainAdditionalTests();
 }
 
@@ -4898,7 +4901,8 @@ class _InteractiveLocalFilesCore extends FakeCore {
             'id': 'termux_home',
             'name': 'Termux Home',
             'available': true,
-            'native_path': '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
+            'native_path':
+                '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
           },
           {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
         ];
@@ -5805,7 +5809,8 @@ class _PermFileCore extends FakeCore {
           'id': 'termux_home',
           'name': 'Termux Home',
           'available': true,
-          'native_path': '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
+          'native_path':
+              '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
         },
         {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
       ];
@@ -5946,4 +5951,188 @@ class _PermWizardCore extends FakeCore {
     }
     return _snapshot();
   }
+}
+
+class _RelayOwnerCore extends FakeCore {
+  _RelayOwnerCore({this.owner = true});
+  final bool owner;
+  Map<String, dynamic>? bootstrapRequest;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.length == 2 &&
+        arguments[0] == 'relay' &&
+        arguments[1] == 'settings') {
+      return {
+        'device': 'a' * 64,
+        'owner': owner,
+        'settings': {
+          'enabled': true,
+          'fleet': owner ? 'a' * 64 : 'b' * 64,
+          'relays': [
+            {'name': 'dxb', 'url': 'ws://t.example/.covey-relay/v1/ws'},
+            {'name': 'sin', 'url': 'ws://s.example/.covey-relay/v1/ws'},
+          ],
+        },
+      };
+    }
+    if (arguments.isNotEmpty && arguments[0] == 'ssh-bootstrap') {
+      bootstrapRequest = Map<String, dynamic>.from(jsonDecode(input!) as Map);
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+void registerRelayOptionTests() {
+  Future<void> setUpSheet(WidgetTester tester, _RelayOwnerCore core) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: SshBootstrapDialog(core: core)));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Host / Tailscale hostname / IP'),
+      'lab',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'SSH username'),
+      'me',
+    );
+    await tester.tap(find.text('Verify Host Key'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('SSH setup sends no relay or tag unless the user picks them', (
+    tester,
+  ) async {
+    final core = _RelayOwnerCore();
+    await setUpSheet(tester, core);
+    expect(find.text('Covey relay (optional)'), findsOneWidget);
+    await tester.tap(find.text('Run Setup'));
+    await tester.pumpAndSettle();
+    final req = core.bootstrapRequest!;
+    expect(req.containsKey('relays'), isFalse);
+    expect(req.containsKey('relay_class'), isFalse);
+    expect(req.containsKey('tags'), isFalse);
+  });
+
+  testWidgets('SSH setup sends the chosen relay, its access and device tag', (
+    tester,
+  ) async {
+    final core = _RelayOwnerCore();
+    await setUpSheet(tester, core);
+    await tester.tap(find.byKey(const ValueKey('ssh-device-tag')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('trusted').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ssh-relay-dxb')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sees all relay devices'), findsOneWidget);
+    await tester.tap(find.text('Run Setup'));
+    await tester.pumpAndSettle();
+    final req = core.bootstrapRequest!;
+    expect(req['relays'], ['dxb']);
+    expect(req['relay_class'], 'trusted');
+    expect(req['tags'], ['trusted']);
+  });
+
+  testWidgets('relay choice is hidden when this device owns no relays', (
+    tester,
+  ) async {
+    final core = _RelayOwnerCore(owner: false);
+    await setUpSheet(tester, core);
+    expect(find.text('Covey relay (optional)'), findsNothing);
+    expect(find.byKey(const ValueKey('ssh-device-tag')), findsOneWidget);
+  });
+}
+
+class _RelayScreenCore extends _RelayOwnerCore {
+  final relayCalls = <List<String>>[];
+  bool added = false;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.isNotEmpty && arguments[0] == 'relay') {
+      relayCalls.add(List.of(arguments));
+      switch (arguments[1]) {
+        case 'settings':
+          return {
+            'device': 'a' * 64,
+            'owner': true,
+            'settings': {
+              'enabled': added,
+              'fleet': 'a' * 64,
+              'relays': [
+                if (added)
+                  {'name': 'dxb', 'url': 'ws://relay-dxb.example.com/.covey-relay/v1/ws'},
+              ],
+              'peers': <String, String>{},
+            },
+          };
+        case 'status':
+          return {
+            'agent': {
+              'relays': {'dxb': 'connected'},
+            },
+            'relay_errors': <String, String>{},
+          };
+        case 'add':
+          added = true;
+          return {'added': 'dxb'};
+        default:
+          return {};
+      }
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+void registerRelayScreenTests() {
+  testWidgets('Relays screen adds a relay by domain and approves a device', (
+    tester,
+  ) async {
+    final core = _RelayScreenCore();
+    await tester.pumpWidget(MaterialApp(home: RelayScreen(core: core)));
+    await tester.pumpAndSettle();
+    expect(find.text('No relay'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('relay-host-field')),
+      'relay-dxb.example.com',
+    );
+    await tester.tap(find.byKey(const ValueKey('relay-add-button')));
+    await tester.pumpAndSettle();
+    expect(
+      core.relayCalls.any(
+        (c) => c.length == 3 && c[1] == 'add' && c[2] == 'relay-dxb.example.com',
+      ),
+      isTrue,
+    );
+    expect(find.text('dxb'), findsOneWidget);
+    expect(find.textContaining('relay-dxb.example.com · connected'), findsOneWidget);
+    final peerId =
+        (await core.run(['peers']) as List).whereType<Map>().firstWhere(
+              (p) => p['status'] == 'paired',
+            )['id']
+            as String;
+    await tester.tap(find.byKey(ValueKey('relay-peer-$peerId')));
+    await tester.pumpAndSettle();
+    final dropdown = find.descendant(
+      of: find.byKey(ValueKey('relay-peer-$peerId')),
+      matching: find.byType(DropdownButton<String>),
+    );
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trusted').last);
+    await tester.pumpAndSettle();
+    expect(
+      core.relayCalls.any(
+        (c) =>
+            c.length == 4 &&
+            c[1] == 'approve' &&
+            c[2] == peerId &&
+            c[3] == 'trusted',
+      ),
+      isTrue,
+    );
+  });
 }

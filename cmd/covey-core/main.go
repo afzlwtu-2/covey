@@ -1219,16 +1219,43 @@ func run() error {
 		if re != nil {
 			return re
 		}
-		ownerRelay, _ := s.RelaySettings(context.Background())
-		if ownerRelay.Enabled && ownerRelay.Fleet == id.ID && len(ownerRelay.Relays) > 0 {
-			req.RelayJoin = []string{"relay", "join", "--fleet", id.ID}
-			for _, r := range ownerRelay.Relays {
-				target := r.URL
-				if r.Fallback != "" {
-					target += "," + r.Fallback
-				}
-				req.RelayJoin = append(req.RelayJoin, "--relay", r.Name+"="+target)
+		if len(req.Relays) > 0 {
+			// Relays are opt-in per install: only the ones the user picked.
+			ownerRelay, _ := s.RelaySettings(context.Background())
+			if !ownerRelay.Enabled || ownerRelay.Fleet != id.ID {
+				return errors.New("set up covey-relay on this device before choosing relays for a new device")
 			}
+			switch req.RelayClass {
+			case "":
+				req.RelayClass = "limited"
+			case "limited", "trusted":
+			default:
+				return errors.New("relay_class must be limited or trusted")
+			}
+			req.RelayJoin = []string{"relay", "join", "--fleet", id.ID}
+			for _, name := range req.Relays {
+				found := false
+				for _, r := range ownerRelay.Relays {
+					if r.Name == name {
+						target := r.URL
+						if r.Fallback != "" {
+							target += "," + r.Fallback
+						}
+						req.RelayJoin = append(req.RelayJoin, "--relay", r.Name+"="+target)
+						found = true
+					}
+				}
+				if !found {
+					return fmt.Errorf("unknown relay %q", name)
+				}
+			}
+		}
+		for i, tag := range req.Tags {
+			norm, terr := storage.NormalizeACLTag(tag)
+			if terr != nil {
+				return terr
+			}
+			req.Tags[i] = norm
 		}
 		setupCtx, cancelSetup := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancelSetup()
@@ -1243,11 +1270,16 @@ func run() error {
 			if err := recordBootstrapSSHAccount(context.Background(), s, req, res, upgrade); err != nil {
 				res.AssociationError = err.Error()
 			}
+			if len(req.Tags) > 0 {
+				if _, err := s.SetPeerTags(context.Background(), res.PairedPeerID, req.Tags); err != nil {
+					res.TagsError = err.Error()
+				}
+			}
 			if res.RelayJoined {
-				// The owner set this machine up over SSH, so it gets trusted relay access.
+				// The user chose relays and their access for this device during setup.
 				if cfg, err := s.RelaySettings(context.Background()); err == nil {
-					if _, ok := cfg.Peers[res.PairedPeerID]; !ok {
-						cfg.Peers[res.PairedPeerID] = "trusted"
+					if cfg.Peers[res.PairedPeerID] != req.RelayClass {
+						cfg.Peers[res.PairedPeerID] = req.RelayClass
 						if _, err = s.SaveRelaySettings(context.Background(), cfg); err == nil {
 							pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
 							if _, perr := pushRelayPolicy(pctx, s, id); perr != nil {
