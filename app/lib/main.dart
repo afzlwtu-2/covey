@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/linux_shell.dart';
+import 'features/covey_keyboard.dart';
 import 'features/covey_mark.dart';
 import 'features/network_rules.dart';
 import 'features/registry.dart';
@@ -171,7 +172,10 @@ class _CoveyAppState extends State<CoveyApp> {
         child: TerminalWorkspaceScope(
           openRemote: (target) =>
               _homeKey.currentState?._openRemoteTerminal(target),
-          child: child ?? const SizedBox.shrink(),
+          child: CoveyKeyboardScope(
+            core: widget.core,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
       themeMode: appearance == 'system'
@@ -624,11 +628,39 @@ class _BridgeHomeState extends State<BridgeHome> {
         checkingInvitations = false;
       }
     });
+    // Only a device that owns a relay setup can hand out a relay pass.
+    var ownsRelay = false;
+    try {
+      final status = await widget.core.run(['relay', 'status']) as Map;
+      final settings = status['settings'];
+      ownsRelay =
+          status['owner'] == true &&
+          settings is Map &&
+          settings['enabled'] == true &&
+          settings['relays'] is List &&
+          (settings['relays'] as List).isNotEmpty;
+    } catch (_) {}
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (_) => SharePairInvitationDialog(
         invitation: invitation['code'] as String? ?? jsonEncode(invitation),
         fingerprint: invitation['id'] as String,
+        relayInvitation: ownsRelay
+            ? () async {
+                final full = Map<String, dynamic>.from(
+                  await widget.core.run(['invite', '--relay-class', 'limited'])
+                      as Map,
+                );
+                if (full['relay'] == null) {
+                  throw 'this device has no relay to hand out';
+                }
+                return SharedInvitation(
+                  text: jsonEncode(full),
+                  fingerprint: full['id'] as String,
+                );
+              }
+            : null,
       ),
     );
     if (mounted) await task(refreshPeers);
@@ -747,7 +779,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             if (identity?['id'] case final String localId)
               'Your fingerprint for their approval\n$localId',
             if (route != null) 'Send this pairing request over Tailscale.',
-            'The inviting device must also approve your request.',
+            'The invitation pairs the devices right away; the inviting device does not ask again.',
           ].join('\n\n'),
         ),
         actions: [

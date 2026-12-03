@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'settings_screen.dart';
+import 'settings_section.dart';
 import 'network_rules.dart';
 
 enum NetworkSetupMode {
@@ -145,6 +146,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
     required bool granted,
   }) => SwitchListTile.adaptive(
     key: ValueKey('network-$key'),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
     title: Text(title),
     subtitle: Text(detail),
     value: _ready && granted && _settings[key] == true,
@@ -189,124 +191,151 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                 ),
               ),
             if (_ready && _settings['android'] == true)
-              Card(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ListTile(
-                      title: const Text('Host a hotspot or Wi-Fi Direct group'),
-                      subtitle: Text(
-                        policy.hosting.label,
-                        key: const ValueKey('network-hosting-mode'),
-                      ),
+              SettingsSection(
+                title: 'Direct links',
+                icon: Icons.wifi_tethering,
+                caption: 'Covey tries the selected mode first',
+                children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
                     ),
-                    ListTile(
-                      title: const Text('Join a peer’s Wi-Fi network'),
-                      subtitle: Text(
-                        policy.joining.label,
-                        key: const ValueKey('network-joining-mode'),
-                      ),
+                    title: const Text('Host a hotspot or Wi-Fi Direct group'),
+                    subtitle: Text(
+                      policy.hosting.label,
+                      key: const ValueKey('network-hosting-mode'),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: Text(
-                        'Covey tries the selected mode first. Standard uses Android’s setup prompts where needed.',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (_ready)
-              Card(
-                child: ExpansionTile(
-                  title: const Text('Connection availability'),
-                  subtitle: const Text(
-                    'Choose usable providers; radio power stays in system settings.',
                   ),
-                  children: [
-                    for (final item in [
-                      ('direct', 'Direct TCP'),
-                      ('tailnet', 'Tailscale'),
-                      ('wireguard', 'WireGuard'),
-                      ('adb', 'ADB tunnels'),
-                      if (_caps['wifi'] == true || _caps['hotspot_sta'] == true)
-                        ('wifi', 'Wi-Fi'),
-                      if (_caps['hotspot_ap'] == true) ('hotspot', 'Hotspot'),
-                      if (_caps['wifi_direct'] == true)
-                        ('wifi_direct', 'Wi-Fi Direct'),
-                      if (_caps['usb_adb'] == true) ('usb', 'USB'),
-                      if (_caps['cellular'] == true)
-                        ('cellular', 'Mobile data'),
-                    ])
-                      SwitchListTile.adaptive(
-                        key: ValueKey('availability-${item.$1}'),
-                        title: Text(item.$2),
-                        value: _rules.allows(item.$1),
-                        onChanged: _busy || _activeLink
-                            ? null
-                            : (value) async {
-                                setState(() => _busy = true);
-                                try {
-                                  await NetworkRules.save(
-                                    widget.core,
-                                    item.$1,
-                                    value,
-                                  );
-                                } catch (e) {
-                                  if (mounted) setState(() => _error = '$e');
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _busy = false);
-                                    await _refresh();
-                                  }
-                                }
-                              },
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                    title: const Text('Join a peer’s Wi-Fi network'),
+                    subtitle: Text(
+                      policy.joining.label,
+                      key: const ValueKey('network-joining-mode'),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 12, 20, 14),
+                      child: Text(
+                        'Standard uses Android’s setup prompts where needed.',
                       ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (_settings['android'] == true)
-              Card(
-                child: _toggle(
-                  key: _rootDirectLink,
-                  title: 'Root direct-link setup',
-                  detail: policy.rootReady
-                      ? 'Automate hosting and joining with Root.'
-                      : 'Enable and verify Root access in Global Settings.',
-                  granted: policy.rootReady,
-                ),
-              ),
-            if (_settings['android'] == true)
-              Card(
-                child: Column(
-                  children: [
-                    _toggle(
-                      key: _shizukuDirectLink,
-                      title: 'Shizuku direct-link hosting',
-                      detail: policy.shizukuReady
-                          ? 'Automate Hotspot and Wi-Fi Direct hosting.'
-                          : 'Start Shizuku and grant access in Global Settings.',
-                      granted: policy.shizukuReady,
                     ),
-                    _toggle(
-                      key: _shizukuWifiJoin,
-                      title: 'Shizuku Wi-Fi join',
-                      detail: 'Join and forget the peer’s temporary network.',
-                      granted: policy.shizukuReady,
+                  ),
+                ],
+              ),
+            if (_ready)
+              SettingsSection(
+                title: 'Connection availability',
+                icon: Icons.hub_outlined,
+                caption: 'Choose usable providers; radio power stays in system settings',
+                children: [
+                  for (final (index, item) in [
+                    ('direct', 'Direct TCP'),
+                    ('tailnet', 'Tailscale'),
+                    ('wireguard', 'WireGuard'),
+                    ('adb', 'ADB tunnels'),
+                    if (_caps['wifi'] == true || _caps['hotspot_sta'] == true)
+                      ('wifi', 'Wi-Fi'),
+                    if (_caps['hotspot_ap'] == true) ('hotspot', 'Hotspot'),
+                    if (_caps['wifi_direct'] == true)
+                      ('wifi_direct', 'Wi-Fi Direct'),
+                    if (_caps['usb_adb'] == true) ('usb', 'USB'),
+                    if (_caps['cellular'] == true) ('cellular', 'Mobile data'),
+                  ].indexed) ...[
+                    if (index > 0) const Divider(height: 1),
+                    SwitchListTile.adaptive(
+                      key: ValueKey('availability-${item.$1}'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 2,
+                      ),
+                      title: Text(item.$2),
+                      value: _rules.allows(item.$1),
+                      onChanged: _busy || _activeLink
+                          ? null
+                          : (value) async {
+                              setState(() => _busy = true);
+                              try {
+                                await NetworkRules.save(
+                                  widget.core,
+                                  item.$1,
+                                  value,
+                                );
+                              } catch (e) {
+                                if (mounted) setState(() => _error = '$e');
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _busy = false);
+                                  await _refresh();
+                                }
+                              }
+                            },
                     ),
                   ],
+                ],
+              ),
+            if (_settings['android'] == true)
+              SettingsSection(
+                title: 'Root',
+                icon: Icons.admin_panel_settings_outlined,
+                children: [
+                  _toggle(
+                    key: _rootDirectLink,
+                    title: 'Root direct-link setup',
+                    detail: policy.rootReady
+                        ? 'Automate hosting and joining with Root.'
+                        : 'Enable and verify Root access in Global Settings.',
+                    granted: policy.rootReady,
+                  ),
+                ],
+              ),
+            if (_settings['android'] == true)
+              SettingsSection(
+                title: 'Shizuku',
+                icon: Icons.shield_outlined,
+                children: [
+                  _toggle(
+                    key: _shizukuDirectLink,
+                    title: 'Shizuku direct-link hosting',
+                    detail: policy.shizukuReady
+                        ? 'Automate Hotspot and Wi-Fi Direct hosting.'
+                        : 'Start Shizuku and grant access in Global Settings.',
+                    granted: policy.shizukuReady,
+                  ),
+                  const Divider(height: 1),
+                  _toggle(
+                    key: _shizukuWifiJoin,
+                    title: 'Shizuku Wi-Fi join',
+                    detail: 'Join and forget the peer’s temporary network.',
+                    granted: policy.shizukuReady,
+                  ),
+                ],
+              ),
+            SettingsSection(
+              title: 'Global Settings',
+              icon: Icons.settings_outlined,
+              children: [
+                ListTile(
+                  key: const ValueKey('network-global-settings'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 6,
+                  ),
+                  title: const Text('Open Global Settings'),
+                  subtitle: const Text('Root, Shizuku, behavior and keyboard'),
+                  trailing: const Icon(Icons.chevron_right),
+                  enabled: !_busy,
+                  onTap: _busy ? null : _openGlobalSettings,
                 ),
-              ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const ValueKey('network-global-settings'),
-                onPressed: _busy ? null : _openGlobalSettings,
-                icon: const Icon(Icons.settings_outlined),
-                label: const Text('Global Settings'),
-              ),
+              ],
             ),
           ],
         ),

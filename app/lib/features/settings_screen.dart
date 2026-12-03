@@ -11,6 +11,7 @@ import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
 import 'remote_desktop.dart';
+import 'settings_section.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
 import 'linux_tray_settings.dart';
@@ -389,58 +390,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     IconData icon,
     List<Widget> children, {
     String? caption,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: cs.onPrimaryContainer, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    if (caption != null)
-                      Text(
-                        caption,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: .6)),
-            ),
-            child: Column(children: children),
-          ),
-        ],
-      ),
-    );
-  }
+  }) => SettingsSection(
+    title: title,
+    icon: icon,
+    caption: caption,
+    children: children,
+  );
 
   Widget toggle(String key, String title, String subtitle) =>
       SwitchListTile.adaptive(
@@ -518,42 +473,56 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ),
                 if (android)
-                  ListTile(
-                    key: const ValueKey('settings-permissions-wizard'),
-                    leading: const Icon(Icons.verified_user_outlined),
-                    title: const Text('Permissions & setup'),
-                    subtitle: Text(() {
-                      final items =
-                          (permissions['permissions'] as List? ?? const [])
-                              .whereType<Map>()
-                              .toList();
-                      final mode = _modeLabel(execMode);
-                      if (items.isEmpty) return mode;
-                      final granted = items
-                          .where((p) => p['granted'] == true)
-                          .length;
-                      return '$granted/${items.length} granted · $mode';
-                    }()),
-                    trailing: const Icon(Icons.chevron_right),
-                    enabled: !saving,
-                    onTap: () async {
-                      final updated = await showPermissionWizard(
-                        context,
-                        widget.core,
-                        initialStatus: permissions.isEmpty ? null : permissions,
-                      );
-                      if (mounted && updated != null) {
-                        await load();
-                      }
-                    },
-                  ),
-                if (android) KeyboardVoiceSettings(core: widget.core),
+                  section('Setup', Icons.verified_user_outlined, [
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      key: const ValueKey('settings-permissions-wizard'),
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: const Text('Permissions & setup'),
+                      subtitle: Text(() {
+                        final items =
+                            (permissions['permissions'] as List? ?? const [])
+                                .whereType<Map>()
+                                .toList();
+                        final mode = _modeLabel(execMode);
+                        if (items.isEmpty) return mode;
+                        final granted = items
+                            .where((p) => p['granted'] == true)
+                            .length;
+                        return '$granted/${items.length} granted · $mode';
+                      }()),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled: !saving,
+                      onTap: () async {
+                        final updated = await showPermissionWizard(
+                          context,
+                          widget.core,
+                          initialStatus: permissions.isEmpty
+                              ? null
+                              : permissions,
+                        );
+                        if (mounted && updated != null) {
+                          await load();
+                        }
+                      },
+                    ),
+                  ]),
+                if (android)
+                  section('Keyboard', Icons.keyboard_outlined, [
+                    KeyboardVoiceSettings(core: widget.core),
+                  ]),
                 if (!android && Platform.isLinux)
-                  LinuxTraySettings(core: widget.core),
-                if (!android && Platform.isLinux)
-                  LinuxWindowSettings(core: widget.core),
-                const DesktopHostSettings(),
-                const SizedBox(height: 16),
+                  section('Desktop', Icons.desktop_windows_outlined, [
+                    LinuxTraySettings(core: widget.core),
+                    const Divider(height: 1),
+                    LinuxWindowSettings(core: widget.core),
+                  ]),
+                section('Screen sharing', Icons.screen_share_outlined, [
+                  const DesktopHostSettings(),
+                ]),
                 if (android)
                   section('Behavior', Icons.tune_rounded, [
                     ...[

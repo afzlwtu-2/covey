@@ -1,3 +1,5 @@
+import 'covey_keyboard.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -559,6 +561,7 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings> {
   Future<void> setSystemKeyboard(bool value) async {
     final next = {...terminal, 'use_system_keyboard': value};
     setState(() => terminal = next);
+    CoveyKeyboardService.instance.useSystemKeyboard = value;
     await widget.core.appSettings(
       update: {'terminal_keyboard_config': jsonEncode(next)},
     );
@@ -570,8 +573,10 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings> {
     return SwitchListTile(
       key: const ValueKey('settings-use-system-keyboard'),
       secondary: const Icon(Icons.keyboard_outlined),
-      title: const Text('Use device keyboard in Termux'),
-      subtitle: const Text('Instead of Covey\'s keyboard'),
+      title: const Text('Use device keyboard'),
+      subtitle: const Text(
+        'Off: Covey\'s own keyboard opens in every text box and in Termux',
+      ),
       value: terminal['use_system_keyboard'] == true,
       onChanged: setSystemKeyboard,
     );

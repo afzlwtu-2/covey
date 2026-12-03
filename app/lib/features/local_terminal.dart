@@ -1,3 +1,5 @@
+import 'covey_keyboard.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -948,6 +950,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   Future<void> _saveConfig(TerminalKeyboardConfig updated) async {
     final prev = _workspace.config;
     setState(() => _workspace.config = updated);
+    CoveyKeyboardService.instance.useSystemKeyboard = updated.useSystemKeyboard;
     widget.onConfigChanged?.call(updated);
     if (prev.statsIntervalMs != updated.statsIntervalMs ||
         prev.showCpuUsage != updated.showCpuUsage ||

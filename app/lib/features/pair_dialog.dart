@@ -94,15 +94,65 @@ PairInvitationDetails? _decodeCompactInvitation(String encoded) {
   );
 }
 
-class SharePairInvitationDialog extends StatelessWidget {
+/// One invitation as shown to the other device: the text behind the QR and this device's id.
+class SharedInvitation {
+  const SharedInvitation({required this.text, required this.fingerprint});
+  final String text, fingerprint;
+}
+
+class SharePairInvitationDialog extends StatefulWidget {
   const SharePairInvitationDialog({
     super.key,
     required this.invitation,
     required this.fingerprint,
+    this.relayInvitation,
   });
 
   final String invitation;
   final String fingerprint;
+
+  /// Creates an invitation that also carries a limited relay pass, when this device owns a
+  /// relay setup. Null hides the switch.
+  final Future<SharedInvitation> Function()? relayInvitation;
+
+  @override
+  State<SharePairInvitationDialog> createState() =>
+      _SharePairInvitationDialogState();
+}
+
+class _SharePairInvitationDialogState extends State<SharePairInvitationDialog> {
+  late String invitation = widget.invitation;
+  late String fingerprint = widget.fingerprint;
+  bool viaRelay = false, busy = false;
+  String? error;
+
+  Future<void> _setRelay(bool on) async {
+    if (!on) {
+      setState(() {
+        viaRelay = false;
+        invitation = widget.invitation;
+        error = null;
+      });
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final next = await widget.relayInvitation!();
+      if (!mounted) return;
+      setState(() {
+        viaRelay = true;
+        invitation = next.text;
+        fingerprint = next.fingerprint;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = 'No relay pass: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -114,7 +164,7 @@ class SharePairInvitationDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'On the other device, open Add Device → Scan or enter invitation and scan this QR or paste the code. The invitation expires in five minutes.',
+              'On the other device, open Add Device → Scan or enter invitation and scan this QR or paste the code. The invitation pairs the devices right away and expires in five minutes.',
             ),
             const SizedBox(height: 12),
             Center(
@@ -128,6 +178,22 @@ class SharePairInvitationDialog extends StatelessWidget {
                 ),
               ),
             ),
+            if (widget.relayInvitation != null) ...[
+              const SizedBox(height: 4),
+              SwitchListTile(
+                key: const ValueKey('pair-invitation-relay'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow pairing over a relay'),
+                subtitle: Text(
+                  error ??
+                      (viaRelay
+                          ? 'The new device gets limited relay access, so it can pair even when no direct connection works. The QR is denser.'
+                          : 'Give the new device limited relay access so it can pair even when no direct connection works.'),
+                ),
+                value: viaRelay,
+                onChanged: busy ? null : _setRelay,
+              ),
+            ],
             const SizedBox(height: 12),
             const Text('This device’s fingerprint'),
             SelectableText(fingerprint, textAlign: TextAlign.center),

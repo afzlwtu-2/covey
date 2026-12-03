@@ -31,6 +31,9 @@ class _RelayScreenState extends State<RelayScreen> {
   List<Map<String, dynamic>> _peers = const [];
   // Every paired device by ID, so a non-owner can name the owner it is waiting on.
   Map<String, String> _pairedNames = const {};
+  // Owner picker: a paired device chosen from the list, or a typed device ID.
+  String? _ownerPick;
+  bool _typeOwnerId = false;
 
   List<Map<String, dynamic>> get _relays => [
     for (final r in _settings['relays'] as List? ?? const [])
@@ -277,10 +280,11 @@ class _RelayScreenState extends State<RelayScreen> {
                   const SizedBox(height: 16),
                   Text('Devices', style: theme.textTheme.titleMedium),
                   Text(
-                    'Limited devices see and reach only this device. Trusted '
-                    'devices see and reach every device on the relays.',
+                    'What a device may do through the relays (a relay only '
+                    'carries traffic between paired devices):',
                     style: theme.textTheme.bodySmall,
                   ),
+                  const _RelayClassHelp(),
                   for (final p in waiting)
                     Card(
                       key: ValueKey('relay-waiting-${p['id']}'),
@@ -409,34 +413,13 @@ class _RelayScreenState extends State<RelayScreen> {
                             : () => _run(['relay', 'owner', 'remove', o]),
                       ),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('relay-owner-field'),
-                          controller: _ownerCtrl,
-                          enabled: !_busy,
-                          decoration: const InputDecoration(
-                            labelText: 'Make a device an owner',
-                            hintText: 'Device ID shown on that device',
-                          ),
-                          onSubmitted: (_) => _addOwner(),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        key: const ValueKey('relay-owner-add'),
-                        onPressed: _busy ? null : _addOwner,
-                        child: const Text('Add owner'),
-                      ),
-                    ],
-                  ),
+                  _ownerPicker(theme),
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('New invitations'),
                     subtitle: const Text(
-                      'Relay access for devices that pair with an invitation',
+                      'Relay access given to a device that pairs with an invitation: Off = none, Limited = reaches only the owners, Trusted = reaches every approved device',
                     ),
                     trailing: DropdownButton<String>(
                       key: const ValueKey('relay-invite-class'),
@@ -461,6 +444,85 @@ class _RelayScreenState extends State<RelayScreen> {
                 ],
               ],
             ),
+    );
+  }
+
+  /// Makes another device an owner: pick one of the paired devices, or type an ID for a device
+  /// that is not paired here.
+  Widget _ownerPicker(ThemeData theme) {
+    final candidates = [
+      for (final p in _peers)
+        if (!_owners.contains('${p['id']}')) p,
+    ];
+    final typing = _typeOwnerId || candidates.isEmpty;
+    final picked = candidates.any((p) => '${p['id']}' == _ownerPick)
+        ? _ownerPick
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: typing
+                  ? TextField(
+                      key: const ValueKey('relay-owner-field'),
+                      controller: _ownerCtrl,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Make a device an owner',
+                        hintText: 'Device ID shown on that device',
+                      ),
+                      onSubmitted: (_) => _addOwner(),
+                    )
+                  : DropdownButtonFormField<String>(
+                      key: const ValueKey('relay-owner-pick'),
+                      initialValue: picked,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Make a paired device an owner',
+                      ),
+                      items: [
+                        for (final p in candidates)
+                          DropdownMenuItem(
+                            value: '${p['id']}',
+                            child: Text(
+                              '${p['name']}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(() => _ownerPick = v),
+                    ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const ValueKey('relay-owner-add'),
+              onPressed: _busy || (!typing && picked == null)
+                  ? null
+                  : _addOwner,
+              child: const Text('Add owner'),
+            ),
+          ],
+        ),
+        if (candidates.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey('relay-owner-toggle-id'),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _typeOwnerId = !_typeOwnerId),
+              child: Text(
+                typing
+                    ? 'Choose from paired devices'
+                    : 'Use a device ID instead',
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -489,11 +551,16 @@ class _RelayScreenState extends State<RelayScreen> {
   }
 
   void _addOwner() {
-    final id = _ownerCtrl.text.trim().toLowerCase();
+    final typing = _typeOwnerId || _peers.isEmpty;
+    final id = typing
+        ? _ownerCtrl.text.trim().toLowerCase()
+        : (_ownerPick ?? '');
     if (id.isEmpty) return;
     unawaited(
       _run(['relay', 'owner', 'add', id]).then((_) {
-        if (mounted && _error == null) _ownerCtrl.clear();
+        if (!mounted || _error != null) return;
+        _ownerCtrl.clear();
+        setState(() => _ownerPick = null);
       }),
     );
   }
@@ -505,6 +572,50 @@ class _RelayScreenState extends State<RelayScreen> {
       _run(['relay', 'add', host]).then((_) {
         if (mounted && _error == null) _hostCtrl.clear();
       }),
+    );
+  }
+}
+
+/// What Off, Limited and Trusted mean, shown wherever a device's relay access is chosen.
+class _RelayClassHelp extends StatelessWidget {
+  const _RelayClassHelp();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget row(String name, String text) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$name  ',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            TextSpan(text: text),
+          ],
+        ),
+        style: theme.textTheme.bodySmall,
+      ),
+    );
+    return Column(
+      key: const ValueKey('relay-class-help'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row('Off', 'cannot use the relays at all.'),
+        row(
+          'Limited',
+          'can use the relays, but sees and reaches only the owners. Good for '
+              'a new device: it can pair and be reached by you when no direct '
+              'connection works.',
+        ),
+        row(
+          'Trusted',
+          'sees and reaches every approved device, so it can connect to your '
+              'other devices through the relays too. Give it only to devices '
+              'you own.',
+        ),
+      ],
     );
   }
 }

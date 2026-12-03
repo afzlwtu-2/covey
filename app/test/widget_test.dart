@@ -1385,6 +1385,69 @@ void main() {
   );
 
   testWidgets(
+    'A relay owner can hand the invited device a limited relay pass',
+    (tester) async {
+      final core = _RelayOwnerInviteCore(owner: true);
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Devices').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Device'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show my invitation'));
+      await tester.pumpAndSettle();
+      // The QR's data is private; the dialog's state holds the same text.
+      ({String data}) qr() => (
+        data:
+            (tester.state(
+                  find.byType(SharePairInvitationDialog),
+                ) as dynamic).invitation
+                as String,
+      );
+      expect(qr().data, _compactInvitation);
+      expect(find.text('Allow pairing over a relay'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('pair-invitation-relay')),
+      );
+      await tester.tap(find.byKey(const ValueKey('pair-invitation-relay')));
+      await tester.pumpAndSettle();
+      expect(qr().data, contains('"relay"'));
+      expect(
+        core.calls.any((a) => a.first == 'invite' && a.contains('limited')),
+        isTrue,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('pair-invitation-relay')),
+      );
+      await tester.tap(find.byKey(const ValueKey('pair-invitation-relay')));
+      await tester.pumpAndSettle();
+      expect(qr().data, _compactInvitation);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('A device without a relay setup offers no relay pass', (
+    tester,
+  ) async {
+    final core = _RelayOwnerInviteCore(owner: false);
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show my invitation'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text('Allow pairing over a relay'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
     'The requesting device finishes pairing automatically after approval',
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -1743,6 +1806,11 @@ void main() {
   testWidgets(
     'Network settings follows live grants and chooses automation per operation',
     (tester) async {
+      // The sectioned screen is taller than the default surface; the list builds lazily.
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final core = _DirectHubCore()..settings['root_enabled'] = true;
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
@@ -2155,6 +2223,43 @@ class _NearbyPairingCore extends FakeCore {
       return {
         'code': _compactInvitation,
         'id': List.filled(64, 'a').join(),
+        'expires': DateTime.now()
+            .add(const Duration(minutes: 5))
+            .toUtc()
+            .toIso8601String(),
+      };
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+class _RelayOwnerInviteCore extends _NearbyPairingCore {
+  _RelayOwnerInviteCore({required this.owner});
+  final bool owner;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.length >= 2 &&
+        arguments[0] == 'relay' &&
+        arguments[1] == 'status') {
+      return {
+        'owner': owner,
+        'settings': {
+          'enabled': owner,
+          'relays': owner
+              ? [
+                  {'name': 'dxb', 'url': 'https://relay.example'},
+                ]
+              : [],
+        },
+      };
+    }
+    if (arguments.first == 'invite' && arguments.contains('--relay-class')) {
+      calls.add(arguments);
+      return {
+        'id': List.filled(64, 'a').join(),
+        'token': 'tok',
+        'relay': {'fleet': 'f', 'grant': 'g'},
         'expires': DateTime.now()
             .add(const Duration(minutes: 5))
             .toUtc()
@@ -6259,6 +6364,11 @@ void registerRelayScreenTests() {
             )['id']
             as String;
     // An unapproved paired device waits in its own card with one-tap approval.
+    await tester.scrollUntilVisible(
+      find.byKey(ValueKey('relay-waiting-$peerId')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.byKey(ValueKey('relay-waiting-$peerId')), findsOneWidget);
     expect(find.textContaining('is waiting for your approval'), findsOneWidget);
     await tester.ensureVisible(
@@ -6277,9 +6387,38 @@ void registerRelayScreenTests() {
       ),
       isTrue,
     );
-    // An owner makes another device an owner by its device ID; there is no pairing step.
+    // An owner makes a paired device an owner by picking it from the list: no ID to type.
+    expect(find.byKey(const ValueKey('relay-owner-field')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('relay-owner-pick')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('relay-owner-pick')));
+    await tester.pumpAndSettle();
+    final peerName =
+        (await core.run(['peers']) as List).whereType<Map>().firstWhere(
+              (p) => p['id'] == peerId,
+            )['name']
+            as String;
+    await tester.tap(find.text(peerName).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('relay-owner-add')));
+    await tester.pumpAndSettle();
+    expect(
+      core.relayCalls.any(
+        (c) =>
+            c.length == 4 && c[1] == 'owner' && c[2] == 'add' && c[3] == peerId,
+      ),
+      isTrue,
+    );
+    // A device that is not paired here can still be named by its ID.
     final ownerId = 'b' * 64;
-    await tester.ensureVisible(find.byKey(const ValueKey('relay-owner-field')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('relay-owner-toggle-id')),
+    );
+    await tester.tap(find.byKey(const ValueKey('relay-owner-toggle-id')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('relay-owner-field')),
@@ -6297,5 +6436,7 @@ void registerRelayScreenTests() {
       ),
       isTrue,
     );
+    // Off, Limited and Trusted are explained on the screen.
+    expect(find.byKey(const ValueKey('relay-class-help')), findsOneWidget);
   });
 }
