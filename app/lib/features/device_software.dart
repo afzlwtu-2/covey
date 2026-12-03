@@ -225,7 +225,7 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
               'This app bundles agent binaries for x86_64 Linux only; update $peerName from a release package.';
         } else if (hosts.isEmpty) {
           hint =
-              'Save an SSH login for $peerName (Devices → Add device → SSH) to upgrade its agent from here.';
+              'Save an SSH login for $peerName (Devices → Add Device → SSH-only device) to upgrade its agent from here.';
         } else {
           actions.add(
             FilledButton.tonalIcon(

@@ -541,7 +541,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       toggle(
                         'stay_online_background',
                         'Stay online in the background',
-                        'Agent, SSH and Tailscale keep running',
+                        'Agent, SSH and Tailscale keep running, also after a restart',
                       ),
                       if (values['stay_online_background'] != false)
                         ListTile(

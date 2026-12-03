@@ -87,7 +87,7 @@ class _LinuxTraySettingsState extends State<LinuxTraySettings> {
   }
 }
 
-/// Settings → Window (Linux): the title bar. Tiling window managers draw their own borders, so
+/// Settings → Desktop → Window title bar (Linux): the title bar. Tiling window managers draw their own borders, so
 /// the bar can be turned off; by default it is off there and on elsewhere.
 class LinuxWindowSettings extends StatefulWidget {
   const LinuxWindowSettings({super.key, required this.core});

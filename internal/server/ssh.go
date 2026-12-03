@@ -17,6 +17,10 @@ import (
 const AgentSSHFeature = "agent-ssh-v1"
 const agentSSHSetupFeature = "agent-ssh-terminal-setup-v1"
 
+// agentSSHOffFeature tells a paired device that the owner switched Agent SSH off here, so its
+// Terminal button can say where to turn it on instead of only being greyed out.
+const agentSSHOffFeature = "agent-ssh-off-v1"
+
 type hijackedSSHConn struct {
 	net.Conn
 	r  *bufio.Reader

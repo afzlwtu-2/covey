@@ -374,6 +374,8 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		} else {
 			available = append(available, agentSSHSetupFeature)
 		}
+	} else if !s.DisableAgentSSH && !(runtime.GOOS == "linux" && os.Geteuid() == 0) {
+		available = append(available, agentSSHOffFeature)
 	}
 	software := protocol.LocalSoftware()
 	if s.UpdatePackage != "" {

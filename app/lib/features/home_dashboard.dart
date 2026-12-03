@@ -613,26 +613,30 @@ class _HomeDashboardState extends State<HomeDashboard>
                           loading: _loading,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _SshStatus(
-                          key: const ValueKey('home-ssh-tailnet'),
-                          label: 'Tailscale',
-                          port: 22,
-                          enabled: tailnetSshEnabled,
-                          listening:
-                              tailnetRunning &&
-                              tailnetSshEnabled &&
-                              ssh['terminal_ready'] != false,
-                          connections:
-                              ((tailnet['active_ssh_conns'] ??
-                                          ssh['active_ssh_conns'])
-                                      as num?)
-                                  ?.toInt() ??
-                              0,
-                          loading: _loading,
+                      // Linux reports its system SSH server above; Tailscale SSH there belongs
+                      // to the system tailscaled, which Covey does not track.
+                      if (_runtime['os'] != 'linux') ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _SshStatus(
+                            key: const ValueKey('home-ssh-tailnet'),
+                            label: 'Tailscale',
+                            port: 22,
+                            enabled: tailnetSshEnabled,
+                            listening:
+                                tailnetRunning &&
+                                tailnetSshEnabled &&
+                                ssh['terminal_ready'] != false,
+                            connections:
+                                ((tailnet['active_ssh_conns'] ??
+                                            ssh['active_ssh_conns'])
+                                        as num?)
+                                    ?.toInt() ??
+                                0,
+                            loading: _loading,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ],

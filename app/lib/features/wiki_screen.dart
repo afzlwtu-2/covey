@@ -364,7 +364,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Permissions & startup wizard',
-                        'On first launch in Standard mode, Covey opens the Permissions setup wizard (also in Settings → Permissions & setup wizard) to request runtime permissions (ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES on Android 13+, POST_NOTIFICATIONS, optional CAMERA for QR pairing) and open Android settings for All Files Access (MANAGE_EXTERNAL_STORAGE on Android 11+, or storage runtime permissions on Android 9–10).',
+                        'On first launch in Standard mode, Covey opens the Permissions setup wizard (also in Settings → Permissions & setup) to request runtime permissions (ACCESS_FINE_LOCATION, NEARBY_WIFI_DEVICES on Android 13+, POST_NOTIFICATIONS, optional CAMERA for QR pairing) and open Android settings for All Files Access (MANAGE_EXTERNAL_STORAGE on Android 11+, or storage runtime permissions on Android 9–10).',
                       ),
                       (
                         'Connection strategy',
@@ -469,7 +469,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     context,
                     title: 'Connections, transports and links',
                     badges: const [],
-                    summary: 'Global Networks manages this device. A device’s Connections screen manages how the two devices communicate.',
+                    summary: 'Networks (the Wi-Fi icon in the top bar) manages this device. A device’s Connections screen manages how the two devices communicate.',
                     rows: const [
                       (
                         'SSH backends',
@@ -549,7 +549,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Links · L1/L2',
-                        'Set up a hotspot or Wi-Fi Direct with a peer from its Connections screen. Global Networks → Links shows local interface status and lets you bind the Direct TCP listener to an existing local interface. Mobile data is shown for awareness and stays outside Direct TLS. USB networking needs an IP interface. USB ADB needs an authorized Android-to-computer data connection and its own reverse tunnel.',
+                        'Set up a hotspot or Wi-Fi Direct with a peer from its Connections screen. Networks → Links shows local interface status and lets you bind the Direct TCP listener to an existing local interface. Mobile data is shown for awareness and stays outside Direct TLS. USB networking needs an IP interface. USB ADB needs an authorized Android-to-computer data connection and its own reverse tunnel.',
                       ),
                       (
                         'Setup permissions and efficiency',
@@ -565,7 +565,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Local SOCKS5 proxy',
-                        'Enable it under Networks → Tailscale and configure the other app to use the displayed loopback address. In all three privilege tiers an Android foreground service keeps the proxy available after leaving Covey. The service requests no CPU wake lock. Doze can restrict network access. Use Stop proxy in its notification to end proxy sessions.',
+                        'Enable it under Networks → Transports → Tailscale → Manage Tailscale and configure the other app to use the displayed loopback address. In all three privilege tiers an Android foreground service keeps the proxy available after leaving Covey. The service requests no CPU wake lock. Doze can restrict network access. Use Stop proxy in its notification to end proxy sessions.',
                       ),
                       (
                         'Termux by privilege tier',
@@ -577,7 +577,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Pairing & adding devices',
-                        'Keep Covey open on both devices. A valid invitation (QR or code) is itself the inviting device’s approval: scan or paste it, confirm the fingerprint, and both devices are paired with no second tap, with the same default access as ticking full device storage in the approval dialog. An invitation is single-use and expires in five minutes. A device that owns a relay setup can switch on Allow pairing over a relay in Show my invitation to give the new device limited relay access, so it can pair when no direct connection works. On the joining device, Scan or enter invitation → Connect via offers Direct, Tailscale and covey-relay: covey-relay sends the pairing request through the inviter’s relay and needs an invitation that carries a relay pass (the short code never does), and Direct falls back to that relay by itself when no direct route works. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, Nearby Covey agent, Install over SSH and SSH-only device. Nearby Covey agent connects to a running Covey agent. Install over SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH-only device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → Tags & ACL → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
+                        'Keep Covey open on both devices. A valid invitation (QR or code) is itself the inviting device’s approval: scan or paste it, confirm the fingerprint, and both devices are paired with no second tap, with the same default access as ticking full device storage in the approval dialog. An invitation is single-use and expires in five minutes. A device that owns a relay setup can switch on Allow pairing over a relay in Show my invitation to give the new device limited relay access, so it can pair when no direct connection works. On the joining device, Scan or enter invitation → Connect via offers Direct, Tailscale and Covey relay: Covey relay sends the pairing request through the inviter’s relay and needs an invitation that carries a relay pass (the short code never does), and Direct falls back to that relay by itself when no direct route works. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, Nearby Covey agent, Install over SSH and SSH-only device. Nearby Covey agent connects to a running Covey agent. Install over SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH-only device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → Tags & ACL → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
                       ),
                       (
                         'The daemon is the boss; upgrades',
@@ -601,7 +601,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Pair through a device you already trust',
-                        'If device X is paired with your phone and the phone is paired with your laptop, open X on the phone and choose Pair with my other devices → Laptop. The phone vouches for each to the other, so no second invitation is needed. It needs the Introduce my other devices access (Device page → More) on both X and the laptop. Each side gets at most the access the phone has there, never the right to introduce further, and a revoked device is never re-paired this way. You can take an introduction back from the same phone; LAN and Tailscale addresses the phone knows are passed on as hints, and only a live connection proves them.',
+                        'If device X is paired with your phone and the phone is paired with your laptop, open X on the phone and choose Pair with my other devices → Laptop. The phone vouches for each to the other, so no second invitation is needed. It needs the Introduce my other devices access (device page → Access → More) on both X and the laptop. Each side gets at most the access the phone has there, never the right to introduce further, and a revoked device is never re-paired this way. You can take an introduction back from the same phone; LAN and Tailscale addresses the phone knows are passed on as hints, and only a live connection proves them.',
                       ),
                       (
                         'Pairing permissions and efficiency',
@@ -673,7 +673,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Phone as controller',
-                        'Choose any two paired machines or permitted phone folders. If neither folder is on the phone, it sends setup and status messages while file bytes flow between the endpoints. The Connection row opens the paired device’s Connections view. Choose a verified route in Overview or set up a radio under Connections → Links, then return. Approve and sync now maps the selected connection onto the two folders’ networks and probes reachability. A dedicated link such as Wi-Fi Direct is usually fastest. The phone never silently relays files.',
+                        'Choose any two paired machines or permitted phone folders. If neither folder is on the phone, it sends setup and status messages while file bytes flow between the endpoints. The Connection row opens the paired device’s Connections view. Choose a verified route in Overview or set up a radio in the device’s Connections tab, then return. Approve and sync now maps the selected connection onto the two folders’ networks and probes reachability. A dedicated link such as Wi-Fi Direct is usually fastest. The phone never silently relays files.',
                       ),
                       (
                         'Exclusions and symlink safety',
@@ -834,7 +834,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'Adding a relay',
-                        'Settings → Relays: enter the relay’s domain or IP. Covey learns its name and owner from the relay. A relay can also be chosen when installing Covey on a computer over SSH, together with the device tag, or saved at install time with covey-core init NAME --relay HOST.',
+                        'Networks → Transports → Covey relay → Manage relays: enter the relay’s domain or IP. Covey learns its name and owner from the relay. A relay can also be chosen when installing Covey on a computer over SSH, together with the device tag, or saved at install time with covey-core init NAME --relay HOST.',
                       ),
                       (
                         'Who can use it',
@@ -877,7 +877,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'How Covey connects',
-                        'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or covey-relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
+                        'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or Covey relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
                       ),
                       (
                         'Root, Shizuku and Standard',
@@ -889,7 +889,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Sharing and alerts',
-                        'A device shares its agents with paired devices only after you turn on Agents → Manage → Share with paired devices (the same as covey-core agents share on, which also switches this device’s agent host on; t3 share on for T3 Code); both are off by default. Alerts come only from agents you started in the Agents tab, or opened there at least once if they were already running; an agent the tab has never shown cannot alert, and Claude, Codex or terminal hooks on their own no longer do (covey-core notify --always sends one by hand). When such an agent needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Alerts use the same paired routes, including covey-relay. A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Mute one agent from its menu (Mute alerts from this agent); a muted agent shows a bell-off mark in the list and stays quiet on every device. Live logs are only sent while the Agents tab is open and the app is in front: close the tab or leave the app and the streams stop (alerts still arrive), and coming back catches up from where it stopped. A long conversation opens with its latest 60 messages; scroll up or tap Load earlier messages for older ones, 50 at a time. Identical in Root, Shizuku and Standard.',
+                        'A device shares its agents with paired devices only after you turn on Agents → Manage → Share with paired devices (the same as covey-core agents share on, which also switches this device’s agent host on; t3 share on for T3 Code); both are off by default. Alerts come only from agents you started in the Agents tab, or opened there at least once if they were already running; an agent the tab has never shown cannot alert, and Claude, Codex or terminal hooks on their own no longer do (covey-core notify --always sends one by hand). When such an agent needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Alerts use the same paired routes, including Covey relay. A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Mute one agent from its menu (Mute alerts from this agent); a muted agent shows a bell-off mark in the list and stays quiet on every device. Live logs are only sent while the Agents tab is open and the app is in front: close the tab or leave the app and the streams stop (alerts still arrive), and coming back catches up from where it stopped. A long conversation opens with its latest 60 messages; scroll up or tap Load earlier messages for older ones, 50 at a time. Identical in Root, Shizuku and Standard.',
                       ),
                     ],
                   ),
@@ -1054,7 +1054,9 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'How it works',
                         'A foreground service with a silent notification keeps the process alive; it is not stopped '
-                            'with the task and Android restarts it if it is killed. Go offline in the notification, or turn '
+                            'with the task and Android restarts it if it is killed. It also starts by itself after the phone '
+                            'restarts and after Covey is updated, so the phone is reachable without opening Covey. '
+                            'Go offline in the notification, or turn '
                             'the setting off, to stop it. Without it, Covey goes offline shortly after it leaves the screen.',
                       ),
                       (
@@ -1096,7 +1098,7 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Direct POSIX file/tar streaming with atomic staging and XXH64 target verification before publishing.',
                       ),
                       (
-                        'Settings → Termux backup',
+                        'Settings → Back up Termux Home',
                         'Back up hidden files, projects, configs and installed package names. '
                             'Links are stored as links. Covey verifies the saved archive '
                             'and reports unreadable or disappearing entries. Restore validates '

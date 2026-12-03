@@ -779,6 +779,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         agent: agent,
         directAllowed: rules.allows('direct'),
         tailnetAllowed: rules.allows('tailnet'),
+        relayAllowed: rules.allows('relay'),
       ),
     );
     if (invitation == null || !mounted) return;
@@ -818,7 +819,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             if (identity?['id'] case final String localId)
               'Your fingerprint for their approval\n$localId',
             if (route != null) 'Send this pairing request over Tailscale.',
-            if (viaRelay) 'Send this pairing request over covey-relay.',
+            if (viaRelay) 'Send this pairing request over Covey relay.',
             'The invitation pairs the devices right away; the inviting device does not ask again.',
           ].join('\n\n'),
         ),

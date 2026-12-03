@@ -4100,6 +4100,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     );
     final needsTerminalSetup = (peerCaps?['features'] as List? ?? const [])
         .contains('agent-ssh-terminal-setup-v1');
+    final terminalOff = (peerCaps?['features'] as List? ?? const []).contains(
+      'agent-ssh-off-v1',
+    );
     final hasSsh =
         supportedSsh && route != null ||
         _sshHosts.any((host) => host['agent_peer_id'] == widget.peer['id']);
@@ -4365,7 +4368,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                 ),
                 if (needsTerminalSetup && !hasSsh)
                   Text(
-                    'On $_deviceName, open Networks → SSH to set up Terminal.',
+                    'On $_deviceName, open Networks → Connections → SSH to set up Terminal.',
+                  ),
+                if (terminalOff && !hasSsh && route != null)
+                  Text(
+                    key: const ValueKey('device-terminal-off'),
+                    'Agent SSH is off on $_deviceName. Turn it on there in Networks → Connections → SSH.',
                   ),
                 if (route != null &&
                     (peerCaps?['features'] as List? ?? const []).contains(

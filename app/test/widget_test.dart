@@ -1611,7 +1611,7 @@ void main() {
       expect(find.text('Direct TCP'), findsOneWidget);
       expect(find.textContaining('termux · 100.64.0.2'), findsOneWidget);
       expect(find.text('Import .conf'), findsOneWidget);
-      // covey-relay is a transport, next to Tailscale and WireGuard.
+      // Covey relay is a transport, next to Tailscale and WireGuard.
       await tester.ensureVisible(find.byKey(const ValueKey('networks-relay')));
       expect(find.text('Covey relay'), findsOneWidget);
       expect(find.text('Manage relays'), findsOneWidget);
@@ -2174,7 +2174,21 @@ void main() {
     expect(find.byKey(const ValueKey('device-desktop-off')), findsOneWidget);
     expect(find.textContaining('Screen sharing is off on Laptop'), findsOne);
   });
-  testWidgets('Pairing offers covey-relay and needs a relay pass', (
+  testWidgets('Terminal says when Agent SSH is off on the other device', (
+    tester,
+  ) async {
+    final core = _DesktopOffCore()
+      ..features = ['remote-files-v1', 'agent-ssh-off-v1'];
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laptop'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('device-terminal-off')), findsOneWidget);
+    expect(find.textContaining('Networks → Connections → SSH'), findsOneWidget);
+  });
+  testWidgets('Pairing offers Covey relay and needs a relay pass', (
     tester,
   ) async {
     PairInvitationResult? result;
@@ -2199,7 +2213,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('invitation-transport')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('covey-relay').last);
+    await tester.tap(find.text('Covey relay').last);
     await tester.pumpAndSettle();
     // A compact code carries no relay pass.
     await tester.enterText(find.byType(TextField).last, _compactInvitation);
@@ -6522,12 +6536,14 @@ void registerRelayScreenTests() {
 }
 
 class _DesktopOffCore extends FakeCore {
+  List<String> features = ['remote-files-v1', 'remote-desktop-off-v1'];
+
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
     if (_cliCmd(arguments) == 'peer-caps') {
       return {
         'capabilities': {'os': 'android'},
-        'features': ['remote-files-v1', 'remote-desktop-off-v1'],
+        'features': features,
       };
     }
     return super.run(arguments, input: input);

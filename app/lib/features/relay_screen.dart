@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 
-/// Optional covey-relay servers (docs/RELAY.md). Without a relay Covey stays local-only:
+/// Optional Covey relay servers (docs/RELAY.md). Without a relay Covey stays local-only:
 /// direct LAN, Tailscale and WireGuard routes. Any device can add a relay by its domain
 /// or IP; the owner device also decides which paired devices may use it.
 class RelayScreen extends StatefulWidget {
@@ -532,11 +532,12 @@ class _RelayScreenState extends State<RelayScreen> {
     final short = '${fleet.substring(0, 12)}…';
     final text = name != null
         ? 'Waiting devices are approved on $name. Open Covey there, go to '
-              'Networks → Relays, and approve this device. To approve devices '
+              'Networks → Transports → Covey relay → Manage relays, and approve this device. To approve devices '
               'yourself, an owner can add this device as an owner using the '
               'device ID below.'
         : 'An owner ($short) approves devices on these relays. Pair with an '
-              'owner and approve this device from Networks → Relays there, or '
+              'owner and approve this device there from Networks → Transports → '
+              'Covey relay → Manage relays, or '
               'ask an owner to add this device as an owner with the device ID '
               'below. If every owner is gone, the relay server needs a new '
               'first owner.';

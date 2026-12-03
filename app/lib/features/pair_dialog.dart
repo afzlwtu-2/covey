@@ -23,7 +23,7 @@ class PairInvitationDetails {
   final String? name;
   final String? tailnetEndpoint;
 
-  /// The invitation carries a limited relay pass, so it can pair over covey-relay.
+  /// The invitation carries a limited relay pass, so it can pair over Covey relay.
   final bool hasRelay;
 }
 
@@ -242,10 +242,11 @@ class PairInvitationDialog extends StatefulWidget {
     this.agent = false,
     this.directAllowed = true,
     this.tailnetAllowed = true,
+    this.relayAllowed = true,
   });
   final CoreBridge core;
   final String? peerName;
-  final bool agent, directAllowed, tailnetAllowed;
+  final bool agent, directAllowed, tailnetAllowed, relayAllowed;
   @override
   State<PairInvitationDialog> createState() => _PairInvitationDialogState();
 }
@@ -254,13 +255,17 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
   final controller = TextEditingController();
   final endpoint = TextEditingController();
 
-  /// `direct`, `tailnet` or `relay`. covey-relay needs no Network rule: the invitation's
-  /// relay pass is the route, and only an invitation that carries one can use it.
+  /// `direct`, `tailnet` or `relay`. Covey relay uses the invitation's relay pass, so only
+  /// an invitation that carries one can use it.
   late String via = widget.directAllowed
       ? 'direct'
       : widget.tailnetAllowed
       ? 'tailnet'
-      : 'relay';
+      : widget.relayAllowed
+      ? 'relay'
+      : '';
+  bool get _anyRoute =>
+      widget.directAllowed || widget.tailnetAllowed || widget.relayAllowed;
   bool get useTailnet => via == 'tailnet';
   String? error;
 
@@ -331,36 +336,42 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
                     : 'Create an invitation on ${widget.peerName}, then scan its QR or paste its code.',
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('invitation-transport'),
-                initialValue: via,
-                decoration: const InputDecoration(labelText: 'Connect via'),
-                items: [
-                  if (widget.directAllowed)
-                    const DropdownMenuItem(
-                      value: 'direct',
-                      child: Text('Direct'),
-                    ),
-                  if (widget.tailnetAllowed)
-                    const DropdownMenuItem(
-                      value: 'tailnet',
-                      child: Text('Tailscale'),
-                    ),
-                  const DropdownMenuItem(
-                    value: 'relay',
-                    child: Text('covey-relay'),
-                  ),
-                ],
-                onChanged: (value) => setState(() {
-                  via = value ?? via;
-                  error = null;
-                }),
-              ),
-              if (via == 'direct')
+              if (_anyRoute)
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('invitation-transport'),
+                  initialValue: via,
+                  decoration: const InputDecoration(labelText: 'Connect via'),
+                  items: [
+                    if (widget.directAllowed)
+                      const DropdownMenuItem(
+                        value: 'direct',
+                        child: Text('Direct'),
+                      ),
+                    if (widget.tailnetAllowed)
+                      const DropdownMenuItem(
+                        value: 'tailnet',
+                        child: Text('Tailscale'),
+                      ),
+                    if (widget.relayAllowed)
+                      const DropdownMenuItem(
+                        value: 'relay',
+                        child: Text('Covey relay'),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    via = value ?? via;
+                    error = null;
+                  }),
+                )
+              else
+                const Text(
+                  'Direct, Tailscale and Covey relay are all turned off in Networks.',
+                ),
+              if (via == 'direct' && widget.relayAllowed)
                 const Padding(
                   padding: EdgeInsets.only(top: 6),
                   child: Text(
-                    'Falls back to covey-relay when the invitation carries a relay pass and no direct route works.',
+                    'Falls back to Covey relay when the invitation carries a relay pass and no direct route works.',
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
@@ -395,7 +406,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
               const SizedBox(height: 12),
               if (Platform.isAndroid) ...[
                 OutlinedButton.icon(
-                  onPressed: _scan,
+                  onPressed: _anyRoute ? _scan : null,
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text('Scan QR code'),
                 ),
@@ -421,7 +432,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => _review(controller.text),
+          onPressed: _anyRoute ? () => _review(controller.text) : null,
           child: const Text('Review'),
         ),
       ],
