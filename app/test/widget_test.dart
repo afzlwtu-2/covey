@@ -1354,7 +1354,7 @@ void main() {
       expect(find.text('Discover'), findsNothing);
       expect(find.text('Nearby Covey devices'), findsOneWidget);
       expect(find.text('Nearby phone'), findsOneWidget);
-      expect(find.text('192.168.50.5:42231 · Unpaired'), findsOneWidget);
+      expect(find.text('192.168.50.5:42231 · Unpaired · bbbbbbbb'), findsOneWidget);
       await tester.tap(find.text('Nearby phone'));
       await tester.pumpAndSettle();
       expect(

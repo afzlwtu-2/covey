@@ -3,6 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.11
+
+- Device groups return as placement groups: Normal devices (Owner), Support and Hidden, plus groups you make in Devices → Groups with the access you choose. Every new device (invitation, nearby, install over SSH, introduction, SSH-only host) is placed in a group when it is added, and a device's page can move it later. Hidden devices sit under a collapsed tile.
+- Pair through a device you already trust: if X is paired with your phone and the phone with your laptop, open X on the phone, choose Pair with my other devices, and X and the laptop pair with no new invitation. It needs the new "Introduce my other devices" access (Owner devices have it). The phone's access is the ceiling for what each gets, introductions cannot be passed on, and the phone can take one back.
+- Install over SSH decides everything up front: the group, whether the Covey desktop app and its panel icon go on a Linux target (off by default, so a VM gets only the daemon), the relay and the tag. Nothing is asked on the target.
+- The Linux agent service now restarts after any exit and migrates its own state when it starts, so the daemon, not the app or tray, is what keeps the computer reachable. Opening the app starts the service if it is installed but stopped.
+- Upgrades carry state forward from any older version: each release's changes are recorded step by step, so going from 0.0.9 straight to 0.0.14 runs every step in between, and a fresh install runs them on empty state. Database schema upgrades from the oldest versions now chain correctly.
+- The Covey keyboard stays closed while a physical keyboard is attached and returns when it is removed.
+- A used invitation code closes itself on the inviting device, and a stale "invalid invitation" notice no longer stays after a good pairing. Nearby and group prompts show a short device ID so two devices with the same name can be told apart.
+
 ## 0.0.10
 
 - Linux: Settings → Window title bar. Turn the bar off on a tiling window manager. With no choice made, the bar is hidden on sway, i3, Hyprland, niri, river, bspwm, awesome, qtile, herbstluftwm, xmonad and dwm, and shown elsewhere.

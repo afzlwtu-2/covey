@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'acl_screen.dart';
+import 'device_groups.dart';
 
 /// What a paired device may use on this device, in plain words. Each row is one service; the
 /// terminal row includes running commands. The first change turns what is allowed today into a
@@ -32,11 +35,37 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   Set<String> _allowed = {};
   List<String> _tags = const [];
   String? _error;
+  DeviceGroups? _groups;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadGroups());
     _load();
+  }
+
+  Future<void> _loadGroups() async {
+    try {
+      final g = await DeviceGroups.load(widget.core);
+      if (mounted) setState(() => _groups = g);
+    } catch (_) {
+      /* Older cores have no groups. */
+    }
+  }
+
+  Future<void> _changeGroup() async {
+    final current = _groups?.of(widget.peerId)?.id ?? 'owner';
+    final id = await askDeviceGroup(
+      context,
+      widget.core,
+      deviceId: widget.peerId,
+      deviceName: widget.deviceName,
+      initial: current,
+    );
+    if (id == null) return;
+    await _loadGroups();
+    await _load();
+    widget.onChanged?.call();
   }
 
   Future<void> _load() async {
@@ -190,6 +219,21 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+            if (_groups != null)
+              ListTile(
+                key: const ValueKey('access-group'),
+                dense: true,
+                leading: const Icon(Icons.group_work_outlined),
+                title: Text(_groups!.of(widget.peerId)?.name ?? 'No group'),
+                subtitle: const Text(
+                  'Changing the group sets this device’s access to the group’s.',
+                ),
+                trailing: TextButton(
+                  key: const ValueKey('access-group-change'),
+                  onPressed: _busy ? null : _changeGroup,
+                  child: const Text('Change'),
+                ),
+              ),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(16),

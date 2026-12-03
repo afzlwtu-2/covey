@@ -32,7 +32,7 @@ import (
 func TestHostKeyMismatchRejectedAndSystemdUnitValid(t *testing.T) {
 	t.Parallel()
 	unit := SystemdUnit("/home/user/.local/share/covey/bin/covey-core", "/home/user/.local/share/covey", "wlan0", "10.0.0.2/24", 8731, true)
-	if !strings.Contains(unit, "--system-tailnet") || !strings.Contains(unit, "Restart=on-failure") ||
+	if !strings.Contains(unit, "--system-tailnet") || !strings.Contains(unit, "Restart=always") ||
 		!strings.Contains(unit, "ExecStart=/home/user/.local/share/covey/bin/covey-core agent --state ") {
 		t.Fatalf("unexpected systemd unit:\n%s", unit)
 	}

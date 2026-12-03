@@ -104,6 +104,7 @@ Future<String?> askDeviceGroup(
       core: core,
       groups: groups,
       deviceName: deviceName,
+      deviceId: deviceId,
       initial: initial,
     ),
   );
@@ -121,11 +122,12 @@ class _GroupPickerDialog extends StatefulWidget {
     required this.core,
     required this.groups,
     required this.deviceName,
+    required this.deviceId,
     required this.initial,
   });
   final CoreBridge core;
   final DeviceGroups groups;
-  final String deviceName, initial;
+  final String deviceName, deviceId, initial;
 
   @override
   State<_GroupPickerDialog> createState() => _GroupPickerDialogState();
@@ -166,8 +168,8 @@ class _GroupPickerDialogState extends State<_GroupPickerDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'The group decides what this device may do on this one. You can change it later in Devices → Groups.',
+            Text(
+              'The group decides what this device may do on this one. You can change it later in Devices → Groups.\nDevice ID ${widget.deviceId.length >= 8 ? widget.deviceId.substring(0, 8) : widget.deviceId}',
             ),
             const SizedBox(height: 8),
             RadioGroup<String>(
@@ -349,6 +351,8 @@ class _GroupEditorState extends State<_GroupEditor> {
 }
 
 /// Devices → Groups: create, edit and remove device groups.
+String _count(int n) => n == 1 ? '1 device' : '$n devices';
+
 class DeviceGroupsScreen extends StatefulWidget {
   const DeviceGroupsScreen({super.key, required this.core});
   final CoreBridge core;
@@ -461,7 +465,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
                       ),
                       title: Text(g.name),
                       subtitle: Text(
-                        '${d.members.values.where((m) => m == g.id).length} devices · ${g.access.isEmpty ? 'no access' : g.access.map((a) => accessLabels[a] ?? a).join(', ')}',
+                        '${_count(d.members.values.where((m) => m == g.id).length)} · ${g.access.isEmpty ? 'no access' : g.access.map((a) => accessLabels[a] ?? a).join(', ')}',
                       ),
                       onTap: () async {
                         final id = await showGroupEditor(

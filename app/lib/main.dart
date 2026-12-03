@@ -331,6 +331,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           final page = await LinuxShell.ready();
           if (page != null) _openLinuxPage(page);
           await local.prepare();
+          await LinuxShell.ensureDaemon(local);
           await LinuxShell.integrate(local);
           await LinuxShell.ensureTray(local);
         }());
@@ -454,6 +455,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   List<Map<String, dynamic>> sshHosts = [];
 
   DeviceGroups? groups;
+  bool _inviteOpen = false;
   Set<String>? _knownPaired;
   final _groupQueue = <String>[];
   bool _askingGroups = false;
@@ -468,6 +470,11 @@ class _BridgeHomeState extends State<BridgeHome> {
     final known = _knownPaired;
     _knownPaired = paired;
     if (known == null) return;
+    if (paired.difference(known).isNotEmpty && _inviteOpen && mounted) {
+      // The invitation was just used: close the code, it is single-use.
+      _inviteOpen = false;
+      Navigator.of(context).maybePop();
+    }
     for (final id in paired.difference(known)) {
       if (groups?.members.containsKey(id) != true &&
           !_groupQueue.contains(id)) {
@@ -708,6 +715,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           (settings['relays'] as List).isNotEmpty;
     } catch (_) {}
     if (!mounted) return;
+    _inviteOpen = true;
     await showDialog<void>(
       context: context,
       builder: (_) => SharePairInvitationDialog(
@@ -730,6 +738,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             : null,
       ),
     );
+    _inviteOpen = false;
     if (mounted) await task(refreshPeers);
   }
 
@@ -812,6 +821,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       ),
     );
     if (invitation == null || !mounted) return;
+    setState(() => error = null);
     final code = invitation.invite.trim();
     final route = invitation.tailnetEndpoint;
     final value = decodePairInvitation(code);
@@ -1897,7 +1907,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                 title: Text(
                   entry.value['device_name'] as String? ?? 'Covey device',
                 ),
-                subtitle: Text('${entry.value['endpoint']} · Unpaired'),
+                subtitle: Text(
+                  '${entry.value['endpoint']} · Unpaired · ${entry.key.length >= 8 ? entry.key.substring(0, 8) : entry.key}',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : () => _pairNearby(entry.key, entry.value),
               ),

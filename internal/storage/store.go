@@ -174,7 +174,11 @@ func (s *Store) migrate() error {
 		if _, err = tx.Exec(`CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version=3;`); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		// Carry on to the later steps, as the older versions do.
+		return s.migrate()
 	}
 	if version == 1 {
 		tx, err := s.DB.Begin()

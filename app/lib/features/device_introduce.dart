@@ -54,6 +54,7 @@ class _DeviceIntroduceCardState extends State<DeviceIntroduceCard> {
 
   String get _id => '${widget.peer['id']}';
   String get _name => '${widget.peer['name']}';
+  String _short(String id) => id.length > 8 ? id.substring(0, 8) : id;
 
   Future<void> _introduce(Map<String, dynamic> other) async {
     final otherId = '${other['id']}';
@@ -75,7 +76,9 @@ class _DeviceIntroduceCardState extends State<DeviceIntroduceCard> {
       builder: (d) => StatefulBuilder(
         builder: (d, setLocal) => AlertDialog(
           key: const ValueKey('introduce-dialog'),
-          title: Text('Pair $_name with $otherName?'),
+          title: Text(
+            'Pair $_name (${_short(_id)}) with $otherName (${_short(otherId)})?',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,8 +123,15 @@ class _DeviceIntroduceCardState extends State<DeviceIntroduceCard> {
     var addedOnOther = false;
     try {
       // Each device is told about the other; if the second fails the first is taken back.
-      await widget.core.run(['introduce', otherId, _id, '--group', go.id]);
-      addedOnOther = true;
+      final first = await widget.core.run([
+        'introduce',
+        otherId,
+        _id,
+        '--group',
+        go.id,
+      ]) as Map;
+      // Only take back what this call added, never an existing pairing.
+      addedOnOther = first['status'] == 'introduced';
       await widget.core.run(['introduce', _id, otherId, '--group', go.id]);
       if (!mounted) return;
       setState(() {
@@ -183,6 +193,7 @@ class _DeviceIntroduceCardState extends State<DeviceIntroduceCard> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.link),
                 title: Text('${o['name']}'),
+                subtitle: Text(_short('${o['id']}')),
                 trailing: busyId == '${o['id']}'
                     ? const SizedBox(
                         width: 24,

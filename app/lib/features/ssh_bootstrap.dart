@@ -759,6 +759,52 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                     labelText: 'Sudo password (optional)',
                   ),
                 ),
+              if (!uninstall && !upgrade && _groups != null) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('ssh-device-group'),
+                  initialValue: _groups!.byId(_group) != null
+                      ? _group
+                      : _groups!.groups.first.id,
+                  decoration: const InputDecoration(
+                    labelText: 'Place this device in group',
+                  ),
+                  items: [
+                    for (final g in _groups!.groups)
+                      DropdownMenuItem(value: g.id, child: Text(g.name)),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() => _group = v ?? _group),
+                ),
+              ],
+              if (!uninstall && !upgrade) ...[
+                CheckboxListTile(
+                  key: const ValueKey('ssh-install-app'),
+                  contentPadding: EdgeInsets.zero,
+                  value: _installApp,
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() {
+                          _installApp = v ?? false;
+                          if (!_installApp) _installTray = false;
+                        }),
+                  title: const Text('Also install the Covey app (desktop)'),
+                  subtitle: const Text(
+                    'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                  ),
+                ),
+                if (_installApp)
+                  CheckboxListTile(
+                    key: const ValueKey('ssh-install-tray'),
+                    contentPadding: EdgeInsets.zero,
+                    value: _installTray,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => _installTray = v ?? false),
+                    title: const Text('Start the panel icon at login'),
+                  ),
+              ],
               const SizedBox(height: 10),
               const Text(
                 'Pairs the existing Covey app on Android. Linux setup uses sudo or a root login to enable the user service.',

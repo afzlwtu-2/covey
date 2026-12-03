@@ -777,13 +777,14 @@ func SystemdUnit(binPath, stateDir, iface, cidr string, port int, withSystemTail
 	}
 	return fmt.Sprintf(`[Unit]
 Description=Covey peer agent
+StartLimitIntervalSec=0
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 ExecStart=%s
-Restart=on-failure
+Restart=always
 RestartSec=3
 
 [Install]

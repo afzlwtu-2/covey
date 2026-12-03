@@ -151,6 +151,21 @@ class LinuxShell {
     }
   }
 
+  /// On launch: carries this computer's state forward after an upgrade, and starts the agent
+  /// service if it is installed but stopped. The service, not this window, is what serves other
+  /// devices: it also migrates on its own start, so closing the app or the tray never matters.
+  static Future<void> ensureDaemon(LocalCore core) async {
+    if (!Platform.isLinux) return;
+    try {
+      final migrated = await core.run(['migrate']);
+      DebugTrace.logCore('Daemon', 'migrate: $migrated');
+      final service = await core.run(['agent-service', 'ensure']);
+      DebugTrace.logCore('Daemon', 'agent service: $service');
+    } catch (error) {
+      DebugTrace.logCore('Daemon', 'could not check the agent service: $error');
+    }
+  }
+
   /// On launch: keep the indicator running when the user has it on.
   static Future<void> ensureTray(LocalCore core) async {
     if (!Platform.isLinux) return;

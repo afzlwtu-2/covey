@@ -136,6 +136,7 @@ func runAgent() error {
 		return err
 	}
 	defer s.Close()
+	runMigrations(context.Background(), s, *state)
 	id, err := auth.Load(s, *name)
 	if err != nil {
 		return err

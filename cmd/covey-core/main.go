@@ -498,6 +498,9 @@ func run() error {
 	if a[0] == "tray" {
 		return trayCommand(*state, a[1:])
 	}
+	if a[0] == "agent-service" {
+		return agentServiceCommand(a[1:])
+	}
 	if a[0] == "linux-integrate" {
 		return linuxIntegrateCommand(*state, a[1:])
 	}
@@ -859,6 +862,8 @@ func run() error {
 			return err
 		}
 		return output(map[string]string{"name": strings.TrimSpace(a[2])})
+	case "migrate":
+		return output(runMigrations(context.Background(), s, *state))
 	case "peers":
 		peers, e := s.Peers()
 		if e != nil {

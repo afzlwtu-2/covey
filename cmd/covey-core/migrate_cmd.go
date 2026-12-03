@@ -1,0 +1,38 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"time"
+
+	"covey/internal/migrate"
+	"covey/internal/storage"
+	"covey/protocol"
+)
+
+// runMigrations carries this device's state forward to the running version. The daemon calls
+// it on every start, so an upgrade needs no app to be opened; `covey-core migrate` and the
+// app call it too, and it is safe to run in any order, at any time.
+func runMigrations(ctx context.Context, s *storage.Store, state string) migrate.Report {
+	env := &migrate.Env{Store: s, State: state, Version: protocol.AppVersion}
+	if runtime.GOOS == "linux" {
+		env.Reload = func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
+		}
+	}
+	rep, err := migrate.Run(ctx, env)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "{\"migrate_error\":%q}\n", err.Error())
+	}
+	if len(rep.Ran) > 0 || len(rep.Failed) > 0 {
+		b, _ := json.Marshal(map[string]any{"migrated": rep})
+		fmt.Fprintln(os.Stderr, string(b))
+	}
+	return rep
+}
