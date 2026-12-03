@@ -281,10 +281,8 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, dynamic>? _sharedDraft;
   String? listenerState;
   Timer? networkRefresh;
-  Timer? invitationRefresh;
   Timer? _peerListPoll;
   Timer? incomingPairingExpiry;
-  bool checkingInvitations = false;
   Timer? pairingCompletion;
   bool checkingPairingCompletion = false;
   Map<String, dynamic>? _permissionsStatus;
@@ -444,7 +442,6 @@ class _BridgeHomeState extends State<BridgeHome> {
     unawaited(_sharedDraftEvents?.cancel());
     unawaited(_linuxPages?.cancel());
     networkRefresh?.cancel();
-    invitationRefresh?.cancel();
     _peerListPoll?.cancel();
     incomingPairingExpiry?.cancel();
     pairingCompletion?.cancel();
@@ -665,43 +662,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     });
     final invitation = response;
     if (invitation == null || !mounted) return;
-    final expires = DateTime.parse(invitation['expires'] as String);
-    final pending = {
-      for (final peer in peers)
-        if (peer['status'] == 'pending') peer['id']: peer['expires'],
-    };
-    invitationRefresh?.cancel();
-    invitationRefresh = Timer.periodic(const Duration(seconds: 2), (
-      timer,
-    ) async {
-      if (!mounted || !DateTime.now().isBefore(expires)) {
-        timer.cancel();
-        return;
-      }
-      if (tab != 1 ||
-          busy ||
-          checkingInvitations ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        return;
-      }
-      checkingInvitations = true;
-      try {
-        await refreshPeers();
-        if (peers.any(
-          (peer) =>
-              peer['status'] == 'pending' &&
-              (!pending.containsKey(peer['id']) ||
-                  pending[peer['id']] != peer['expires']),
-        )) {
-          timer.cancel();
-        }
-        if (mounted) setState(() {});
-      } catch (_) {
-        // The user can refresh the list from Devices.
-      } finally {
-        checkingInvitations = false;
-      }
-    });
+    // The Devices tab's own peer poll notices the pairing and closes this dialog.
     // Only a device that owns a relay setup can hand out a relay pass.
     var ownsRelay = false;
     try {
@@ -824,6 +785,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     setState(() => error = null);
     final code = invitation.invite.trim();
     final route = invitation.tailnetEndpoint;
+    final viaRelay = invitation.relay;
     final value = decodePairInvitation(code);
     if (value == null) {
       setState(() => error = 'Enter a valid Covey invitation code.');
@@ -856,6 +818,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             if (identity?['id'] case final String localId)
               'Your fingerprint for their approval\n$localId',
             if (route != null) 'Send this pairing request over Tailscale.',
+            if (viaRelay) 'Send this pairing request over covey-relay.',
             'The invitation pairs the devices right away; the inviting device does not ask again.',
           ].join('\n\n'),
         ),
@@ -880,6 +843,9 @@ class _BridgeHomeState extends State<BridgeHome> {
           '--endpoint',
           route,
           '--approve-remote',
+        ] else if (viaRelay) ...[
+          '--transport',
+          'relay',
         ],
         'pair',
         '-',
@@ -925,7 +891,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     _peerListPoll = null;
     if (!on) return;
     Future<void> reload() async {
-      if (!mounted || tab != 1 || busy || checkingInvitations) return;
+      if (!mounted || tab != 1 || busy) return;
       final state = WidgetsBinding.instance.lifecycleState;
       if (state != null && state != AppLifecycleState.resumed) return;
       final before = jsonEncode(peers);
@@ -1604,10 +1570,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       ),
     ),
     onOpenNetworks: _openConnections,
-    onGoToTab: (index) {
-      setState(() => tab = index);
-      if (index == 1) unawaited(_refreshLanCandidates());
-    },
+    onGoToTab: _selectTab,
     permissionsStatus: _permissionsStatus,
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );

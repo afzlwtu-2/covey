@@ -33,7 +33,6 @@ class DeviceDetail extends StatefulWidget {
     required this.peer,
     required this.registry,
     this.candidates = const [],
-    this.openConnections = false,
     this.forDownload = false,
     this.initialAction,
   });
@@ -41,7 +40,6 @@ class DeviceDetail extends StatefulWidget {
   final Map<String, dynamic> peer;
   final FeatureRegistry registry;
   final List<dynamic> candidates;
-  final bool openConnections;
   final bool forDownload;
 
   /// 'files', 'desktop' or 'terminal': opened once the device is ready
@@ -166,11 +164,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: widget.openConnections ? 1 : 0,
-    );
+    _tabController = TabController(length: 2, vsync: this);
     final peerId = widget.peer['id'] as String;
     final snap = _peerCache[widget.core]?[peerId];
     if (snap != null) {

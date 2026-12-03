@@ -24,7 +24,7 @@ class _IncomingPairDialogState extends State<IncomingPairDialog> {
             onChanged: (v) => setState(() => downloads = v ?? false),
             title: const Text('Grant full device storage access'),
             subtitle: const Text(
-              'Owner full storage · per-device ACLs & guest scopes coming later',
+              'Change it later in Access on the device’s page.',
             ),
           ),
         ],

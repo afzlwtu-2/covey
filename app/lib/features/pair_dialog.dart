@@ -15,12 +15,16 @@ class PairInvitationDetails {
     required this.expires,
     this.name,
     this.tailnetEndpoint,
+    this.hasRelay = false,
   });
 
   final String fingerprint;
   final DateTime expires;
   final String? name;
   final String? tailnetEndpoint;
+
+  /// The invitation carries a limited relay pass, so it can pair over covey-relay.
+  final bool hasRelay;
 }
 
 PairInvitationDetails? decodePairInvitation(String text) {
@@ -52,6 +56,7 @@ PairInvitationDetails? decodePairInvitation(String text) {
         final String endpoint => endpoint,
         _ => null,
       },
+      hasRelay: value['relay'] is Map,
     );
   } on FormatException {
     return null;
@@ -215,9 +220,16 @@ class _SharePairInvitationDialogState extends State<SharePairInvitationDialog> {
 }
 
 class PairInvitationResult {
-  const PairInvitationResult(this.invite, {this.tailnetEndpoint});
+  const PairInvitationResult(
+    this.invite, {
+    this.tailnetEndpoint,
+    this.relay = false,
+  });
   final String invite;
   final String? tailnetEndpoint;
+
+  /// Send the pairing request through the relay named in the invitation.
+  final bool relay;
 }
 
 /// The controller belongs to the route. Disposing it when showDialog's result
@@ -241,11 +253,26 @@ class PairInvitationDialog extends StatefulWidget {
 class _PairInvitationDialogState extends State<PairInvitationDialog> {
   final controller = TextEditingController();
   final endpoint = TextEditingController();
-  late bool useTailnet = !widget.directAllowed && widget.tailnetAllowed;
+  /// `direct`, `tailnet` or `relay`. covey-relay needs no Network rule: the invitation's
+  /// relay pass is the route, and only an invitation that carries one can use it.
+  late String via = widget.directAllowed
+      ? 'direct'
+      : widget.tailnetAllowed
+      ? 'tailnet'
+      : 'relay';
+  bool get useTailnet => via == 'tailnet';
   String? error;
 
   void _review(String invitation) {
-    final hint = decodePairInvitation(invitation)?.tailnetEndpoint;
+    final decoded = decodePairInvitation(invitation);
+    if (via == 'relay' && decoded != null && !decoded.hasRelay) {
+      setState(
+        () => error =
+            'This invitation has no relay pass. On the inviting device turn on Allow pairing over a relay, or pick Direct or Tailscale.',
+      );
+      return;
+    }
+    final hint = decoded?.tailnetEndpoint;
     final advertised = hint != null && hint.endsWith(':8731')
         ? hint.substring(0, hint.length - ':8731'.length)
         : '';
@@ -268,6 +295,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
       PairInvitationResult(
         invitation,
         tailnetEndpoint: useTailnet ? '${address!.address}:8731' : null,
+        relay: via == 'relay',
       ),
     );
   }
@@ -303,30 +331,53 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
                     : 'Create an invitation on ${widget.peerName}, then scan its QR or paste its code.',
               ),
               const SizedBox(height: 12),
-              if (widget.directAllowed || widget.tailnetAllowed)
-                DropdownButtonFormField<bool>(
-                  key: const ValueKey('invitation-transport'),
-                  initialValue: useTailnet,
-                  decoration: const InputDecoration(labelText: 'Connect via'),
-                  items: [
-                    if (widget.directAllowed)
-                      const DropdownMenuItem(
-                        value: false,
-                        child: Text('Direct'),
-                      ),
-                    if (widget.tailnetAllowed)
-                      const DropdownMenuItem(
-                        value: true,
-                        child: Text('Tailscale'),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() {
-                    useTailnet = value ?? false;
-                    error = null;
-                  }),
-                )
-              else
-                const Text('Enable Direct or Tailscale in Networks.'),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('invitation-transport'),
+                initialValue: via,
+                decoration: const InputDecoration(labelText: 'Connect via'),
+                items: [
+                  if (widget.directAllowed)
+                    const DropdownMenuItem(
+                      value: 'direct',
+                      child: Text('Direct'),
+                    ),
+                  if (widget.tailnetAllowed)
+                    const DropdownMenuItem(
+                      value: 'tailnet',
+                      child: Text('Tailscale'),
+                    ),
+                  const DropdownMenuItem(
+                    value: 'relay',
+                    child: Text('covey-relay'),
+                  ),
+                ],
+                onChanged: (value) => setState(() {
+                  via = value ?? via;
+                  error = null;
+                }),
+              ),
+              if (via == 'direct')
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Falls back to covey-relay when the invitation carries a relay pass and no direct route works.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              if (via == 'relay')
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    error ??
+                        'Needs an invitation created with Allow pairing over a relay on the inviting device.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: error == null
+                          ? null
+                          : Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
               if (useTailnet) ...[
                 TailnetDevicePicker(
                   core: widget.core,
@@ -345,9 +396,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
               const SizedBox(height: 12),
               if (Platform.isAndroid) ...[
                 OutlinedButton.icon(
-                  onPressed: widget.directAllowed || widget.tailnetAllowed
-                      ? _scan
-                      : null,
+                  onPressed: _scan,
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text('Scan QR code'),
                 ),
@@ -373,9 +422,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: widget.directAllowed || widget.tailnetAllowed
-              ? () => _review(controller.text)
-              : null,
+          onPressed: () => _review(controller.text),
           child: const Text('Review'),
         ),
       ],

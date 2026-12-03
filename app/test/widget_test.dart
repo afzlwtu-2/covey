@@ -1679,7 +1679,6 @@ void main() {
       await tester.tap(find.byTooltip('Connection method'));
       await tester.pumpAndSettle();
       final fromFiles = tester.widget<DeviceDetail>(find.byType(DeviceDetail));
-      expect(fromFiles.openConnections, isFalse);
       expect(fromFiles.peer['id'], detail.peer['id']);
       expect(fromFiles.candidates, detail.candidates);
       expect(find.text('Connections'), findsWidgets);
@@ -2153,6 +2152,57 @@ void main() {
     await tester.tap(find.text('Review'));
     await tester.pumpAndSettle();
     expect(result?.tailnetEndpoint, '100.64.0.7:8731');
+  });
+  testWidgets('Pairing offers covey-relay and needs a relay pass', (
+    tester,
+  ) async {
+    PairInvitationResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                result = await showDialog<PairInvitationResult>(
+                  context: context,
+                  builder: (_) => PairInvitationDialog(core: FakeCore()),
+                );
+              },
+              child: const Text('Open invitation'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open invitation'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('invitation-transport')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('covey-relay').last);
+    await tester.pumpAndSettle();
+    // A compact code carries no relay pass.
+    await tester.enterText(find.byType(TextField).last, _compactInvitation);
+    await tester.ensureVisible(find.text('Review'));
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(find.textContaining('has no relay pass'), findsOneWidget);
+    final withRelay = jsonEncode({
+      'version': 1,
+      'name': 'Laptop',
+      'id': 'a' * 64,
+      'token': 'b' * 43,
+      'expires': DateTime.now()
+          .toUtc()
+          .add(const Duration(minutes: 5))
+          .toIso8601String(),
+      'relay': {'fleet': 'c' * 64},
+    });
+    await tester.enterText(find.byType(TextField).last, withRelay);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(result?.relay, isTrue);
+    expect(result?.tailnetEndpoint, isNull);
   });
   registerMultiPathAndSshTests();
   registerRelayOptionTests();

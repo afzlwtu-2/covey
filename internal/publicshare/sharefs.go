@@ -1,7 +1,6 @@
 package publicshare
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -210,7 +209,3 @@ func (virtualDir) Mode() fs.FileMode  { return fs.ModeDir | 0o555 }
 func (virtualDir) ModTime() time.Time { return time.Time{} }
 func (virtualDir) IsDir() bool        { return true }
 func (virtualDir) Sys() any           { return nil }
-
-func isNotFound(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)
-}

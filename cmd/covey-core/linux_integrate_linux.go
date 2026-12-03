@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"flag"
 	"os"
@@ -63,16 +62,7 @@ func dataHome() string {
 	return filepath.Join(home, ".local", "share")
 }
 
-func configHome() string {
-	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return dir
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config")
-}
-
-// writeLauncher installs covey.desktop and its icon, and removes the
-// pre-rename covey.desktop when it starts an app in the same folder.
+// writeLauncher installs covey.desktop and its icon.
 func writeLauncher(app string) (bool, error) {
 	data := dataHome()
 	changed := false
@@ -106,31 +96,6 @@ func writeLauncher(app string) (bool, error) {
 		_ = exec.Command("update-desktop-database", filepath.Join(data, "applications")).Run()
 	}
 	return changed, nil
-}
-
-// desktopExec returns the program a desktop entry's Exec line starts.
-func desktopExec(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "Exec=") {
-			continue
-		}
-		exec := strings.TrimPrefix(line, "Exec=")
-		if strings.HasPrefix(exec, `"`) {
-			if end := strings.Index(exec[1:], `"`); end >= 0 {
-				return exec[1 : end+1]
-			}
-			return ""
-		}
-		return strings.Fields(exec + " ")[0]
-	}
-	return ""
 }
 
 func writeIfChanged(path string, data []byte, mode os.FileMode) (bool, error) {

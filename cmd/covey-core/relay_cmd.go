@@ -155,7 +155,6 @@ func planRelayPolicy(ctx context.Context, s *storage.Store, c *relay.Client, cfg
 	return plan, nil
 }
 
-// pushRelayPolicy signs and pushes the next policy. Any owner may push it.
 // relaysRefusedOwner reports that every relay answered and refused this device (it is not an
 // owner there), as opposed to relays that could not be reached.
 func relaysRefusedOwner(results map[string]string) bool {
@@ -170,6 +169,7 @@ func relaysRefusedOwner(results map[string]string) bool {
 	return true
 }
 
+// pushRelayPolicy signs and pushes the next policy. Any owner may push it.
 func pushRelayPolicy(ctx context.Context, s *storage.Store, id *auth.Identity) (map[string]string, error) {
 	return pushRelayPolicyWith(ctx, s, id, nil)
 }
