@@ -525,7 +525,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Device access, tags & ACL rules',
-                        'Open a paired device to see and change what it may use on this device: files (none, browse, or browse and download), remote desktop (off, view, control), terminal and commands (one switch: allowing the terminal allows running commands), agents, Quick Share, folder sync, Termux files, agent actions, link setup and alerts. Changing any row decides for that device alone. Tags (such as tag:trusted or tag:family) label many devices at once, and ACL rules say what a tag may use; a device with no setting of its own follows them. When rules are enabled they are default-deny and an explicit Deny wins. Device groups no longer exist: an old group became a tag on its members. Tailscale tags are separate: Covey reads tag:trusted only once, when pairing from your tailnet.',
+                        'Open a paired device to see and change what it may use on this device: files (none, browse, or browse and download), remote desktop (off, view, control), terminal and commands (one switch: allowing the terminal allows running commands), agents, Quick Share, folder sync, Termux files, agent actions, link setup and alerts. Changing any row decides for that device alone. Tags (such as tag:trusted or tag:family) label many devices at once, and ACL rules say what a tag may use; a device with no setting of its own follows them. When rules are enabled they are default-deny and an explicit Deny wins. Groups, tags and rules share one screen: Devices → Access. A device’s page also shows its relay level (Off, Limited or Trusted) when this device owns a Covey relay, and changes it there. Tailscale tags are separate: Covey reads tag:trusted only once, when pairing from your tailnet.',
                       ),
                       (
                         'Bluetooth',
@@ -577,7 +577,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Pairing & adding devices',
-                        'Keep Covey open on both devices. A valid invitation (QR or code) is itself the inviting device’s approval: scan or paste it, confirm the fingerprint, and both devices are paired with no second tap, with the same default access as ticking full device storage in the approval dialog. An invitation is single-use and expires in five minutes. A device that owns a relay setup can switch on Allow pairing over a relay in Show my invitation to give the new device limited relay access, so it can pair when no direct connection works. On the joining device, Scan or enter invitation → Connect via offers Direct, Tailscale and Covey relay: Covey relay sends the pairing request through the inviter’s relay and needs an invitation that carries a relay pass (the short code never does), and Direct falls back to that relay by itself when no direct route works. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, Nearby Covey agent, Install over SSH and SSH-only device. Nearby Covey agent connects to a running Covey agent. Install over SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH-only device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → Tags & ACL → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
+                        'Keep Covey open on both devices. A valid invitation (QR or code) is itself the inviting device’s approval: scan or paste it, confirm the fingerprint, and both devices are paired with no second tap, with the same default access as ticking full device storage in the approval dialog. An invitation is single-use and expires in five minutes. A device that owns a relay setup can switch on Allow pairing over a relay in Show my invitation to give the new device limited relay access, so it can pair when no direct connection works. On the joining device, Scan or enter invitation → Connect via offers Direct, Tailscale and Covey relay: Covey relay sends the pairing request through the inviter’s relay and needs an invitation that carries a relay pass (the short code never does), and Direct falls back to that relay by itself when no direct route works. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, Nearby Covey agent, Install over SSH and SSH-only device. Nearby Covey agent connects to a running Covey agent. Install over SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH-only device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → Access → Tags & rules → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
                       ),
                       (
                         'The daemon is the boss; upgrades',
@@ -593,7 +593,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Device groups',
-                        'Devices → Groups holds the groups a device is placed in. Normal devices (Owner) get everything, Support gets browsing, viewing, Quick Share and alerts, and Hidden keeps a device out of the main list (it sits under a collapsed Hidden devices tile and has no access). You can add your own groups and choose their access. Right after a device is added by invitation, nearby pairing, install over SSH, introduction or as an SSH-only host, Covey asks which group it belongs in. Changing a group’s access updates its members. Groups work the same in Standard, Shizuku and Root.',
+                        'Devices → Access → Groups holds the groups a device is placed in. Normal devices (Owner) get everything, Support gets browsing, viewing, Quick Share and alerts, and Hidden keeps a device out of the main list (it sits under a collapsed Hidden devices tile and has no access). You can add your own groups and choose their access. Right after a device is added by invitation, nearby pairing, install over SSH, introduction or as an SSH-only host, Covey asks which group it belongs in. Changing a group’s access updates its members. Groups work the same in Standard, Shizuku and Root.',
                       ),
                       (
                         'Install over SSH without questions',
@@ -838,7 +838,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Who can use it',
-                        'The owner device signs which devices may use the relays. Limited devices see and reach only the owner; trusted devices see and reach every device on the relays. A relay cannot read or change traffic: Covey’s own device-to-device TLS runs inside every stream, and each device still applies its ACL rules.',
+                        'The owner device signs which devices may use the relays; it sets each one in Manage relays or on the device’s Access card. Limited devices see and reach only the owner; trusted devices see and reach every device on the relays. A relay cannot read or change traffic: Covey’s own device-to-device TLS runs inside every stream, and each device still applies its ACL rules.',
                       ),
                       (
                         'Speed, battery and mobile data',
@@ -1048,7 +1048,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Staying online in the background',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
-                        'Settings → Stay online in the background (on by default) keeps the agent, Agent SSH, '
+                        'Networks → Services → Covey agent → Stay online in the background (on by default) keeps the agent, Agent SSH, '
                         'app Tailscale and WireGuard running after Covey leaves the screen or is removed from Recents.',
                     rows: const [
                       (
@@ -1217,7 +1217,7 @@ class _WikiScreenState extends State<WikiScreen> {
                             'of the picture; silence sends nothing. Linux shares what its speakers play. Android '
                             '10+ shares what apps play (not calls or apps that block capture) and needs the '
                             'microphone permission for that: Root and Shizuku grant it automatically, Standard '
-                            'asks in Settings → Share sound. Nothing is recorded from the microphone.',
+                            'asks in Networks → Services → Screen sharing → Share sound. Nothing is recorded from the microphone.',
                       ),
                       (
                         'Clipboard',
@@ -1231,11 +1231,13 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Without root: xdg-desktop-portal ScreenCast + RemoteDesktop with PipeWire and VA-API '
                             'encoding (x264 or OpenH264 otherwise). The first session shows your desktop\'s '
                             'approval dialog; later ones start without asking until you revoke it. Needs '
-                            'GStreamer with the PipeWire plugin.',
+                            'GStreamer with the PipeWire plugin. When neither root nor the portal works, '
+                            'Networks → Services → Screen sharing on the computer and the viewer\'s device page '
+                            'say why (for example, no Wayland session or a missing GStreamer plugin).',
                       ),
                       (
                         'Android host · Standard',
-                        'Settings → Share this phone\'s screen. Sharing keeps working while Covey runs in the '
+                        'Networks → Services → Screen sharing → Share this phone\'s screen. Sharing keeps working while Covey runs in the '
                             'background, also after Android restarted it. Each session asks for permission on the '
                             'phone (Android rule); when Covey is in the background Android hides that prompt, so '
                             'a "wants to see this screen" notification opens it. While sharing is off, viewers '
@@ -1246,7 +1248,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Android host · Shizuku',
                         'Sessions start without a prompt and without the notification, also while Covey is in '
-                            'the background: turning sharing on (or opening Settings while Shizuku is granted) '
+                            'the background: turning sharing on (or opening Networks → Services while Shizuku is granted) '
                             'pre-allows PROJECT_MEDIA and SYSTEM_ALERT_WINDOW. An InputManager '
                             'helper running as shell injects real-time multi-touch, mouse, wheel, keys and text, '
                             'so dragging and pinching follow your finger live instead of after it lifts.',
@@ -1255,7 +1257,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Android host · Root',
                         'Same as Shizuku, with the helper running as root. Capture speed, data use and battery '
                             'are the same in every tier because all of them use the same hardware encoder; Root '
-                            'and Shizuku only add prompt-free start and live input.',
+                            'and Shizuku only add prompt-free start and live input, listed under Used automatically '
+                            'in Settings → Root features and Shizuku features.',
                       ),
                       (
                         'Viewers',

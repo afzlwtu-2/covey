@@ -354,8 +354,15 @@ class _GroupEditorState extends State<_GroupEditor> {
 String _count(int n) => n == 1 ? '1 device' : '$n devices';
 
 class DeviceGroupsScreen extends StatefulWidget {
-  const DeviceGroupsScreen({super.key, required this.core});
+  const DeviceGroupsScreen({
+    super.key,
+    required this.core,
+    this.embedded = false,
+  });
   final CoreBridge core;
+
+  /// Shown as a tab of the Access screen, which has the app bar.
+  final bool embedded;
 
   @override
   State<DeviceGroupsScreen> createState() => _DeviceGroupsScreenState();
@@ -413,7 +420,9 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
   Widget build(BuildContext context) {
     final d = data;
     return Scaffold(
-      appBar: AppBar(title: const Text('Device groups')),
+      appBar: widget.embedded
+          ? null
+          : AppBar(title: const Text('Device groups')),
       floatingActionButton: d == null
           ? null
           : FloatingActionButton.extended(

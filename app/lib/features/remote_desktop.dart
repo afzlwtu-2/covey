@@ -1165,7 +1165,13 @@ class _LinuxDesktopLink implements _DesktopLink {
 
 /// Settings: let paired devices view or control this device's screen.
 class DesktopHostSettings extends StatefulWidget {
-  const DesktopHostSettings({super.key});
+  const DesktopHostSettings({super.key, this.contentPadding, this.core});
+
+  /// On Linux, used to check whether a capture backend works here.
+  final CoreBridge? core;
+
+  /// Padding of each row; null keeps the list-tile default.
+  final EdgeInsetsGeometry? contentPadding;
   @override
   State<DesktopHostSettings> createState() => _DesktopHostSettingsState();
 }
@@ -1174,11 +1180,38 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
     with WidgetsBindingObserver {
   Map<String, dynamic> status = {};
 
+  /// Linux: null while unknown, '' when a backend works, else why none does.
+  String? _linuxReason;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (Platform.isAndroid) unawaited(_call());
+    if (Platform.isAndroid) {
+      unawaited(_call());
+    } else {
+      unawaited(_checkBackends());
+    }
+  }
+
+  Future<void> _checkBackends() async {
+    final core = widget.core;
+    if (core == null) return;
+    try {
+      final reply = await core.run(['desktop', 'backends']);
+      if (reply is! List) return;
+      String reason = '';
+      var ok = false;
+      for (final b in reply.whereType<Map>()) {
+        if (b['id'] == 'test-pattern-v1') continue;
+        if (b['available'] == true) {
+          ok = true;
+          break;
+        }
+        reason = '${b['reason'] ?? ''}';
+      }
+      if (mounted) setState(() => _linuxReason = ok ? '' : reason);
+    } catch (_) {}
   }
 
   @override
@@ -1208,14 +1241,23 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
   @override
   Widget build(BuildContext context) {
     if (!Platform.isAndroid) {
-      return const ListTile(
-        key: ValueKey('settings-desktop-host'),
-        leading: Icon(Icons.screen_share_outlined),
-        title: Text('Remote desktop'),
+      final reason = _linuxReason;
+      return ListTile(
+        key: const ValueKey('settings-desktop-host'),
+        contentPadding: widget.contentPadding,
+        title: Text(
+          reason == null
+              ? 'Remote desktop'
+              : reason.isEmpty
+              ? 'Remote desktop · Ready'
+              : 'Remote desktop · Unavailable',
+        ),
         subtitle: Text(
-          'Paired devices you allow (Devices → device → Remote desktop access) '
-          'can view or control this screen. The first session asks for '
-          'approval on this computer; later sessions start without asking.',
+          reason != null && reason.isNotEmpty
+              ? 'Other devices cannot see this screen: $reason.'
+              : 'Paired devices you allow (Devices → device → Remote desktop access) '
+                    'can view or control this screen. The first session asks for '
+                    'approval on this computer; later sessions start without asking.',
         ),
       );
     }
@@ -1227,7 +1269,7 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
       children: [
         SwitchListTile(
           key: const ValueKey('settings-desktop-host'),
-          secondary: const Icon(Icons.screen_share_outlined),
+          contentPadding: widget.contentPadding,
           title: const Text('Share this phone\'s screen'),
           subtitle: Text(
             !on
@@ -1242,6 +1284,7 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
         if (on && !privileged)
           ListTile(
             key: const ValueKey('settings-desktop-accessibility'),
+            contentPadding: widget.contentPadding,
             leading: Icon(
               a11y ? Icons.check_circle_outline : Icons.touch_app_outlined,
             ),
@@ -1263,6 +1306,7 @@ class _DesktopHostSettingsState extends State<DesktopHostSettings>
         if (on && status['sound_supported'] == true)
           ListTile(
             key: const ValueKey('settings-desktop-sound'),
+            contentPadding: widget.contentPadding,
             leading: Icon(
               status['sound'] == true
                   ? Icons.volume_up_outlined

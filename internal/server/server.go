@@ -363,7 +363,8 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	if s.SharedFiles != nil {
 		available = append(available, "quick-share-file-v1", transfer.SharedFolderFeature)
 	}
-	if desktopAvailable() {
+	desktopOK, desktopReason := desktopAvailable()
+	if desktopOK {
 		available = append(available, remotedesk.Feature)
 	} else if runtime.GOOS == "android" {
 		available = append(available, remotedesk.OffFeature)
@@ -383,7 +384,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		available = append(available, protocol.AppUpdateFeature)
 	}
 	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name,
-		Features: available, Capabilities: caps, Software: &software})
+		Features: available, Capabilities: caps, Software: &software, DesktopUnavailable: desktopReason})
 }
 
 func (s *Server) speedtest(w http.ResponseWriter, r *http.Request) {

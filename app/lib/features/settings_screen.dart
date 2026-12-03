@@ -10,7 +10,7 @@ import '../core/linux_shell.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
-import 'remote_desktop.dart';
+import 'circuit_theme.dart';
 import 'settings_section.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
@@ -22,8 +22,19 @@ import 'wiki_screen.dart';
 
 /// App-wide access, execution-mode submenus, verbose logging, and Go library management.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.core});
+  const SettingsScreen({
+    super.key,
+    required this.core,
+    this.appearance,
+    this.onAppearance,
+  });
   final CoreBridge core;
+
+  /// The current theme ('system', 'light', 'dark', 'amoled', 'matte' or Circuit).
+  final String? appearance;
+
+  /// Applies a theme; Matte, AMOLED and Circuit open their editors on the given context.
+  final Future<void> Function(BuildContext context, String value)? onAppearance;
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -44,6 +55,49 @@ class _SettingsScreenState extends State<SettingsScreen>
   String? _backupNotice;
   bool _backupFailed = false;
   bool get _backupBusy => _backupRequest || _backupProgress != null;
+  late String? _appearance = widget.appearance;
+
+  static const _themes = [
+    ('system', 'System theme'),
+    ('light', 'Light'),
+    ('dark', 'Dark'),
+    ('amoled', 'AMOLED'),
+    ('matte', 'Matte'),
+    (circuitAppearance, 'Circuit'),
+  ];
+
+  Future<void> _pickTheme() async {
+    final apply = widget.onAppearance;
+    if (apply == null) return;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Theme'),
+        children: [
+          for (final (id, label) in _themes)
+            ListTile(
+              key: ValueKey('settings-theme-$id'),
+              leading: Icon(
+                id == _appearance
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+              ),
+              title: Text(label),
+              subtitle: switch (id) {
+                'amoled' ||
+                'matte' ||
+                circuitAppearance => const Text('Opens its editor'),
+                _ => null,
+              },
+              onTap: () => Navigator.pop(context, id),
+            ),
+        ],
+      ),
+    );
+    if (value == null || !mounted) return;
+    setState(() => _appearance = value);
+    await apply(context, value);
+  }
 
   @override
   void initState() {
@@ -366,6 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     required String banner,
     required bool parentActive,
     required List<(String key, String title, String subtitle)> items,
+    List<(String title, String subtitle)> automatic = const [],
   }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -377,6 +432,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           parentActive: parentActive,
           initialValues: Map<String, dynamic>.from(values),
           items: items,
+          automatic: automatic,
         ),
       ),
     );
@@ -510,6 +566,35 @@ class _SettingsScreenState extends State<SettingsScreen>
                       },
                     ),
                   ]),
+                if (widget.onAppearance != null)
+                  section('Appearance', Icons.palette_outlined, [
+                    ListTile(
+                      key: const ValueKey('settings-theme'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.brightness_6_outlined),
+                      title: const Text('Theme'),
+                      subtitle: Text(
+                        _themes
+                                .where((t) => t.$1 == _appearance)
+                                .firstOrNull
+                                ?.$2 ??
+                            'System theme',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _pickTheme,
+                    ),
+                    if (android) ...[
+                      const Divider(height: 1),
+                      toggle(
+                        'theme_icon',
+                        'App icon follows the theme',
+                        'Updates after you leave Covey; some launchers drop the shortcut',
+                      ),
+                    ],
+                  ]),
                 if (android)
                   section('Keyboard', Icons.keyboard_outlined, [
                     KeyboardVoiceSettings(core: widget.core),
@@ -520,55 +605,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const Divider(height: 1),
                     LinuxWindowSettings(core: widget.core),
                   ]),
-                section('Screen sharing', Icons.screen_share_outlined, [
-                  const DesktopHostSettings(),
-                ]),
                 if (android)
                   section('Behavior', Icons.tune_rounded, [
-                    ...[
-                      toggle(
-                        'keep_awake',
-                        'Keep screen awake',
-                        'While Covey is open',
-                      ),
-                      const Divider(height: 1),
-                      toggle(
-                        'theme_icon',
-                        'App icon follows the theme',
-                        'Updates after you leave Covey; some launchers drop the shortcut',
-                      ),
-                      const Divider(height: 1),
-                      toggle(
-                        'stay_online_background',
-                        'Stay online in the background',
-                        'Agent, SSH and Tailscale keep running, also after a restart',
-                      ),
-                      if (values['stay_online_background'] != false)
-                        ListTile(
-                          key: const ValueKey('battery-unrestricted'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                          ),
-                          leading: Icon(
-                            values['battery_unrestricted'] == true
-                                ? Icons.battery_charging_full
-                                : Icons.battery_alert_outlined,
-                          ),
-                          title: const Text('Unrestricted battery use'),
-                          subtitle: Text(
-                            values['battery_unrestricted'] == true
-                                ? 'Allowed'
-                                : 'Recommended, so Android never pauses Covey',
-                          ),
-                          onTap: values['battery_unrestricted'] == true
-                              ? null
-                              : () => action(() async {
-                                  await LocalCore.channel.invokeMethod<bool>(
-                                    'requestBatteryExemption',
-                                  );
-                                }),
-                        ),
-                    ],
+                    toggle(
+                      'keep_awake',
+                      'Keep screen awake',
+                      'While Covey is open',
+                    ),
                   ]),
                 if (android) ...[
                   section('Root', Icons.admin_panel_settings_outlined, [
@@ -621,6 +664,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'root_feature_keep_terminal',
                                   'Keep Termux running',
                                   'Sessions keep running after Covey closes, without a notification',
+                                ),
+                              ],
+                              automatic: const [
+                                (
+                                  'Screen sharing without a prompt',
+                                  'Sessions start without Android asking each time',
+                                ),
+                                (
+                                  'Remote control without Accessibility',
+                                  'Viewers tap, swipe and type through root input',
                                 ),
                               ],
                             ),
@@ -680,6 +733,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'shizuku_feature_wifi_join',
                                   'Shizuku automated Wi-Fi join',
                                   'Join and forget peer networks automatically',
+                                ),
+                              ],
+                              automatic: const [
+                                (
+                                  'Screen sharing without a prompt',
+                                  'Sessions start without Android asking each time',
+                                ),
+                                (
+                                  'Remote control without Accessibility',
+                                  'Viewers tap, swipe and type through Shizuku input',
                                 ),
                               ],
                             ),
@@ -1109,6 +1172,7 @@ class _PrivilegeFeaturesPage extends StatefulWidget {
     required this.parentActive,
     required this.initialValues,
     required this.items,
+    this.automatic = const [],
   });
 
   final CoreBridge core;
@@ -1118,6 +1182,9 @@ class _PrivilegeFeaturesPage extends StatefulWidget {
   final bool parentActive;
   final Map<String, dynamic> initialValues;
   final List<(String key, String title, String subtitle)> items;
+
+  /// Features that use this access on their own, with no switch here.
+  final List<(String title, String subtitle)> automatic;
 
   @override
   State<_PrivilegeFeaturesPage> createState() => _PrivilegeFeaturesPageState();
@@ -1205,6 +1272,35 @@ class _PrivilegeFeaturesPageState extends State<_PrivilegeFeaturesPage> {
               ],
             ),
           ),
+          if (widget.automatic.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+              child: Text(
+                'Used automatically',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var i = 0; i < widget.automatic.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    ListTile(
+                      key: ValueKey('privilege-automatic-$i'),
+                      leading: Icon(
+                        widget.parentActive
+                            ? Icons.check_circle_outline
+                            : Icons.radio_button_unchecked,
+                      ),
+                      title: Text(widget.automatic[i].$1),
+                      subtitle: Text(widget.automatic[i].$2),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -39,8 +39,11 @@ String normalizeTagInput(String raw) {
 
 /// ACL rules and device tags. A tag labels devices; a rule says what a tag may use.
 class AclScreen extends StatefulWidget {
-  const AclScreen({super.key, required this.core});
+  const AclScreen({super.key, required this.core, this.embedded = false});
   final CoreBridge core;
+
+  /// Shown as a tab of the Access screen, which has the app bar.
+  final bool embedded;
 
   @override
   State<AclScreen> createState() => _AclScreenState();
@@ -420,16 +423,18 @@ class _AclScreenState extends State<AclScreen> {
         .whereType<Map>()
         .toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tags & ACL rules'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh ACL',
-            onPressed: _busy ? null : _load,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: const Text('Tags & ACL rules'),
+              actions: [
+                IconButton(
+                  tooltip: 'Refresh ACL',
+                  onPressed: _busy ? null : _load,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

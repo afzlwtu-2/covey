@@ -11,6 +11,7 @@ import '../core/bridge.dart';
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
+import 'remote_desktop.dart';
 import 'tailnet_panel.dart';
 import 'traffic_light.dart';
 
@@ -746,16 +747,57 @@ class _ConnectionsHubState extends State<ConnectionsHub>
         level: running ? TrafficLightLevel.green : TrafficLightLevel.off,
         detail: '${agent['active_conns'] ?? 0} active connections',
         extra: _android
-            ? toggle(
-                'service',
-                'Agent service',
-                'Accept connections from paired devices',
-                _settings['agent_enabled'] != false,
-                (value) async {
-                  await widget.core.appSettings(
-                    update: {'agent_enabled': value},
-                  );
-                },
+            ? Column(
+                children: [
+                  toggle(
+                    'service',
+                    'Agent service',
+                    'Accept connections from paired devices',
+                    _settings['agent_enabled'] != false,
+                    (value) async {
+                      await widget.core.appSettings(
+                        update: {'agent_enabled': value},
+                      );
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('agent-stay-online'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Stay online in the background'),
+                    subtitle: const Text(
+                      'Agent, SSH and Tailscale keep running, also after a restart',
+                    ),
+                    value: _settings['stay_online_background'] != false,
+                    onChanged: _busy
+                        ? null
+                        : (value) => _perform(() async {
+                            await widget.core.appSettings(
+                              update: {'stay_online_background': value},
+                            );
+                          }),
+                  ),
+                  if (_settings['stay_online_background'] != false &&
+                      _settings['battery_unrestricted'] != true)
+                    ListTile(
+                      key: const ValueKey('battery-unrestricted'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.battery_alert_outlined),
+                      title: const Text('Unrestricted battery use'),
+                      subtitle: const Text(
+                        'Recommended, so Android never pauses Covey',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _perform(() async {
+                                await LocalCore.channel.invokeMethod<bool>(
+                                  'requestBatteryExemption',
+                                );
+                              }),
+                        child: const Text('Allow'),
+                      ),
+                    ),
+                ],
               )
             : null,
         actions: [
@@ -840,6 +882,16 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                 ),
               ),
           ],
+        ),
+      ),
+      NetworkCard(
+        key: const ValueKey('network-screen-sharing'),
+        icon: Icons.screen_share_outlined,
+        title: 'Screen sharing',
+        detail: 'Remote desktop to this device',
+        extra: DesktopHostSettings(
+          contentPadding: EdgeInsets.zero,
+          core: widget.core,
         ),
       ),
     ];

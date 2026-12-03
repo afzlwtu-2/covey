@@ -2005,19 +2005,21 @@ func run() error {
 			Capabilities    *protocol.DeviceCapabilities `json:"capabilities,omitempty"`
 			Software        *protocol.Software           `json:"software,omitempty"`
 			Features        []string                     `json:"features,omitempty"`
+			DesktopReason   string                       `json:"desktop_unavailable,omitempty"`
 			LastHandshakeAt int64                        `json:"last_handshake_at"`
-		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, handshake.Unix()})
+		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, handshake.Unix()})
 	case "peer-caps":
 		dev := c.verifiedDevice
 		return output(map[string]any{
-			"id":           dev.ID,
-			"name":         dev.Name,
-			"features":     dev.Features,
-			"capabilities": dev.Capabilities,
-			"software":     dev.Software,
-			"rtt":          candidate.RTT,
-			"endpoint":     candidate.Endpoint,
-			"transport":    candidate.Transport,
+			"id":                  dev.ID,
+			"name":                dev.Name,
+			"features":            dev.Features,
+			"desktop_unavailable": dev.DesktopUnavailable,
+			"capabilities":        dev.Capabilities,
+			"software":            dev.Software,
+			"rtt":                 candidate.RTT,
+			"endpoint":            candidate.Endpoint,
+			"transport":           candidate.Transport,
 		})
 	case "introduce":
 		return introduceCommand(ctx, s, cl, a)

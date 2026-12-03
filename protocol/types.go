@@ -102,6 +102,9 @@ type Device struct {
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 	Software     *Software           `json:"software,omitempty"`
+	// DesktopUnavailable says why this device cannot share its screen (for example, no
+	// Wayland session), so a viewer explains the missing Remote desktop.
+	DesktopUnavailable string `json:"desktop_unavailable,omitempty"`
 }
 type Invitation struct {
 	Version         int       `json:"version"`

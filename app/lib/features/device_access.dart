@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import 'acl_screen.dart';
+import 'access_screen.dart';
 import 'device_groups.dart';
 
 /// What a paired device may use on this device, in plain words. Each row is one service; the
@@ -37,11 +37,55 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   String? _error;
   DeviceGroups? _groups;
 
+  /// This device's relay class ('trusted', 'limited', 'off' or 'owner'), shown only when this
+  /// device owns a relay and so decides who may use it.
+  String? _relayClass;
+
   @override
   void initState() {
     super.initState();
     unawaited(_loadGroups());
+    unawaited(_loadRelay());
     _load();
+  }
+
+  Future<void> _loadRelay() async {
+    try {
+      final reply = await widget.core.run(['relay', 'settings']);
+      if (reply is! Map || reply['owner'] != true) return;
+      final settings = reply['settings'] as Map? ?? const {};
+      final relays = settings['relays'] as List? ?? const [];
+      if (settings['enabled'] != true || relays.isEmpty) return;
+      final owners = {
+        for (final o in reply['owners'] as List? ?? const []) '$o',
+      };
+      final peers = settings['peers'] as Map? ?? const {};
+      if (!mounted) return;
+      setState(() {
+        _relayClass = owners.contains(widget.peerId)
+            ? 'owner'
+            : '${peers[widget.peerId] ?? 'off'}';
+      });
+    } catch (_) {
+      /* No relay set up, or an older core. */
+    }
+  }
+
+  Future<void> _setRelayClass(String value) async {
+    if (_busy || value == _relayClass) return;
+    setState(() => _busy = true);
+    try {
+      await widget.core.run(['relay', 'approve', widget.peerId, value]);
+      if (mounted) setState(() => _relayClass = value);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+      await _loadRelay();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _loadGroups() async {
@@ -295,6 +339,41 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 subtitle: 'Keep folders in step with this device.',
                 resources: const {'sync'},
               ),
+              if (_relayClass case final relayClass?)
+                ListTile(
+                  key: const ValueKey('access-relay'),
+                  leading: const Icon(Icons.cloud_sync_outlined),
+                  title: const Text('Covey relay'),
+                  subtitle: Text(switch (relayClass) {
+                    'owner' => 'A relay owner, like this device.',
+                    'trusted' =>
+                      'Reaches every approved device through the relays.',
+                    'limited' => 'Reaches only the owners through the relays.',
+                    _ => 'Cannot use the relays.',
+                  }),
+                  trailing: relayClass == 'owner'
+                      ? null
+                      : DropdownButton<String>(
+                          key: const ValueKey('access-relay-level'),
+                          value: relayClass,
+                          onChanged: _busy
+                              ? null
+                              : (v) {
+                                  if (v != null) _setRelayClass(v);
+                                },
+                          items: const [
+                            DropdownMenuItem(value: 'off', child: Text('Off')),
+                            DropdownMenuItem(
+                              value: 'limited',
+                              child: Text('Limited'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'trusted',
+                              child: Text('Trusted'),
+                            ),
+                          ],
+                        ),
+                ),
               ExpansionTile(
                 key: const ValueKey('access-more'),
                 title: const Text('More'),
@@ -356,13 +435,16 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                         await Navigator.push<void>(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => AclScreen(core: widget.core),
+                            builder: (_) =>
+                                AccessScreen(core: widget.core, initialTab: 1),
                           ),
                         );
-                        if (mounted) await _load();
+                        if (!mounted) return;
+                        await _loadGroups();
+                        await _load();
                       },
                       icon: const Icon(Icons.security_outlined),
-                      label: const Text('Tags & ACL rules'),
+                      label: const Text('Groups, tags & rules'),
                     ),
                   ],
                 ),

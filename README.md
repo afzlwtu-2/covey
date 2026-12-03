@@ -113,7 +113,7 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 ### Look and feel
 - Themes: System, Light, Dark, **AMOLED** (custom neon edges), **Matte Paper** (default; editable botanical canvas, and a Night jungle where only some flowers glow) and **Circuit** (a dark console look with cyan and violet accents, drifting light and a haptic tick on every tap; motion pauses whenever Covey is not on screen).
-- **An app icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Behavior → App icon follows the theme.
+- **An app icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Appearance → App icon follows the theme.
 - A built-in Wiki explains security, transports, privilege tiers and every feature.
 
 ---

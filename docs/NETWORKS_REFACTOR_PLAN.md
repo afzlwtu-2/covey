@@ -12,9 +12,13 @@ Keep three user-facing layers, with a shared capability and route evaluator:
 
 | Layer | Choices | Responsibility |
 | --- | --- | --- |
-| Connections | Agent, SSH | Authenticated application service on a device |
+| Services | Agent, SSH, screen sharing | Authenticated application service on a device |
 | Transports | Direct TCP, Tailscale, WireGuard, ADB tunnel | Reach a service endpoint |
 | Links | Wi-Fi, Ethernet, hotspot, Wi-Fi Direct, USB, mobile data, future Bluetooth | Local physical connectivity and peer setup roles |
+
+The global Networks segment is called Services (it was Connections) so it
+is not confused with a device's Connections tab, which lists routes to that
+device.
 
 Files, terminal and sharing are device actions, not additional connection
 types. Direct TCP does not require an agent: ordinary OpenSSH also uses direct
@@ -42,7 +46,7 @@ Tailscale, WireGuard or an appropriate ADB tunnel. Agent SSH over Tailscale is
 different from the independent tsnet SSH listener. Do not render duplicate SSH
 connections simply because several backends exist.
 
-Global Networks → Connections → SSH contains the three incoming switches and
+Global Networks → Services → SSH contains the three incoming switches and
 each backend's actual Off / Starting / Listening / Error state, endpoint scope
 and session count. Keep switches independent of Agent file service, tailnet
 login and the local terminal. Disabling Tailscale SSH must not log out tsnet;
@@ -113,7 +117,7 @@ state; a missing probe response is not proof of uninstall.
 
 | Screen | Owns | Does not start here |
 | --- | --- | --- |
-| Global Networks → Connections | Local Agent service; SSH backend switches/status | Peer-specific SSH login or link negotiation |
+| Global Networks → Services | Local Agent service and background mode; SSH backend switches/status; screen sharing | Peer-specific SSH login or link negotiation |
 | Global Networks → Transports | Local tailnet login/status; WireGuard configuration; transport availability policy | Selecting or pretending to configure the remote device |
 | Global Networks → Links | Current local interfaces, radio state, supported link availability policies, Android settings shortcuts | Hotspot/Wi-Fi Direct hosting or joining for an unspecified peer |
 | Network settings | Allow use of each supported provider; automation preferences | Implicit radio changes, installs or account logins |

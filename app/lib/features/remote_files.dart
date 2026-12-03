@@ -372,6 +372,7 @@ class _DeviceDetailState extends State<DeviceDetail>
               caps,
               features: result['features'],
               software: result['software'],
+              desktopUnavailable: result['desktop_unavailable'],
             ),
           );
           await load(background: true);
@@ -672,6 +673,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     Map caps, {
     Object? features,
     Object? software,
+    Object? desktopUnavailable,
   }) {
     final merged = Map<String, dynamic>.from(caps);
     if (software is Map) {
@@ -683,6 +685,12 @@ class _DeviceDetailState extends State<DeviceDetail>
     _peerCapsCached = false;
     if (features is List) {
       merged['features'] = List<dynamic>.from(features);
+      // Sent with the features: why the device cannot share its screen now.
+      if (desktopUnavailable is String && desktopUnavailable.isNotEmpty) {
+        merged['desktop_unavailable'] = desktopUnavailable;
+      } else {
+        merged.remove('desktop_unavailable');
+      }
     } else if (!merged.containsKey('features') &&
         peerCaps?['features'] is List) {
       merged['features'] = List<dynamic>.from(peerCaps!['features'] as List);
@@ -725,6 +733,7 @@ class _DeviceDetailState extends State<DeviceDetail>
             capsMap,
             features: capsRes['features'],
             software: capsRes['software'],
+            desktopUnavailable: capsRes['desktop_unavailable'],
           );
         });
         _savePeerCache();
@@ -1121,12 +1130,14 @@ class _DeviceDetailState extends State<DeviceDetail>
         verifiedCaps,
         features: r['features'],
         software: r['software'],
+        desktopUnavailable: r['desktop_unavailable'],
       );
     } else if (r['features'] is List) {
       peerCaps = _mergePeerCaps(
         peerCaps ?? const <String, dynamic>{},
         features: r['features'],
         software: r['software'],
+        desktopUnavailable: r['desktop_unavailable'],
       );
     }
     final reportedIface = interfaceName ?? r['interface'] as String?;
@@ -4368,12 +4379,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                 ),
                 if (needsTerminalSetup && !hasSsh)
                   Text(
-                    'On $_deviceName, open Networks → Connections → SSH to set up Terminal.',
+                    'On $_deviceName, open Networks → Services → SSH to set up Terminal.',
                   ),
                 if (terminalOff && !hasSsh && route != null)
                   Text(
                     key: const ValueKey('device-terminal-off'),
-                    'Agent SSH is off on $_deviceName. Turn it on there in Networks → Connections → SSH.',
+                    'Agent SSH is off on $_deviceName. Turn it on there in Networks → Services → SSH.',
                   ),
                 if (route != null &&
                     (peerCaps?['features'] as List? ?? const []).contains(
@@ -4381,7 +4392,19 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     ))
                   Text(
                     key: const ValueKey('device-desktop-off'),
-                    'Screen sharing is off on $_deviceName. Turn on Settings → Screen sharing → Share this phone’s screen there.',
+                    'Screen sharing is off on $_deviceName. Turn on Networks → Services → Screen sharing there.',
+                  ),
+                if (route != null &&
+                    !(peerCaps?['features'] as List? ?? const []).contains(
+                      remoteDesktopOffFeature,
+                    ) &&
+                    !(peerCaps?['features'] as List? ?? const []).contains(
+                      remoteDesktopFeature,
+                    ) &&
+                    peerCaps?['desktop_unavailable'] is String)
+                  Text(
+                    key: const ValueKey('device-desktop-unavailable'),
+                    'Remote desktop is unavailable on $_deviceName: ${peerCaps!['desktop_unavailable']}.',
                   ),
               ],
             ),

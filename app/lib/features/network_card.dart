@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'traffic_light.dart';
 
 enum NetworkLayer {
-  services('Connections', '', 'Agent and SSH services'),
+  services('Services', '', 'Agent, SSH and screen sharing'),
   transports('Transports', '', 'Direct TCP and tunnels'),
   links('Links', '', 'Radios, cables and network interfaces');
 

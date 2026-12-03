@@ -26,6 +26,7 @@ import 'package:covey/features/registry.dart';
 import 'package:covey/features/remote_files.dart';
 import 'package:covey/features/folder_exclusions.dart';
 import 'package:covey/features/home_dashboard.dart';
+import 'package:covey/features/device_access.dart';
 import 'package:covey/features/settings_screen.dart';
 import 'package:covey/features/sync_screen.dart';
 import 'package:covey/features/tailnet_panel.dart';
@@ -918,12 +919,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Appearance'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Matte'));
-      await tester.pumpAndSettle();
+      await _chooseTheme(tester, 'matte');
       expect(find.text('Matte editor'), findsOneWidget);
       await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
       await tester.pumpAndSettle();
       Future<void> checkPaper() async {
         await tester.runAsync(() async {
@@ -1600,7 +1600,21 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(AppBar, 'Networks'), findsOneWidget);
-      expect(find.text('Agent and SSH services'), findsOneWidget);
+      expect(find.text('Agent, SSH and screen sharing'), findsOneWidget);
+      expect(find.text('Services'), findsOneWidget);
+      expect(find.byKey(const ValueKey('agent-stay-online')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agent-stay-online')));
+      await tester.pumpAndSettle();
+      expect(core.settings['stay_online_background'], isFalse);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('network-screen-sharing')),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-desktop-host')),
+        findsOneWidget,
+      );
       expect(find.text('Tailscale SSH'), findsOneWidget);
       expect(find.text('Covey agent'), findsOneWidget);
       final sshTransport = find.byKey(const ValueKey('networks-transports'));
@@ -1989,14 +2003,13 @@ void main() {
     final core = FakeCore();
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Appearance'));
-    await tester.pumpAndSettle();
+    await _openThemePicker(tester);
     expect(find.text('AMOLED'), findsOneWidget);
     expect(find.text('Matte'), findsOneWidget);
     expect(find.text('AMOLED black · Neon green'), findsNothing);
     expect(find.text('Edit Matte theme…'), findsNothing);
 
-    await tester.tap(find.text('AMOLED'));
+    await tester.tap(find.byKey(const ValueKey('settings-theme-amoled')));
     await tester.pumpAndSettle();
     expect(find.text('AMOLED editor'), findsOneWidget);
     await tester.tap(find.text('Cyber cyan'));
@@ -2009,10 +2022,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byTooltip('Appearance'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Matte'));
-    await tester.pumpAndSettle();
+    await _chooseTheme(tester, 'matte');
     expect(find.text('Matte editor'), findsOneWidget);
     expect(find.text('Use defaults'), findsOneWidget);
     await tester.tap(find.byTooltip('Add bird'));
@@ -2028,6 +2038,8 @@ void main() {
       (core.settings['matte_items'] as String?)?.contains('"foreground":true'),
       isTrue,
     );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-dashboard')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -2174,6 +2186,79 @@ void main() {
     expect(find.byKey(const ValueKey('device-desktop-off')), findsOneWidget);
     expect(find.textContaining('Screen sharing is off on Laptop'), findsOne);
   });
+  testWidgets('Remote desktop says why a computer cannot share its screen', (
+    tester,
+  ) async {
+    final core = _DesktopOffCore()
+      ..features = ['remote-files-v1']
+      ..desktopReason = 'no Wayland session is running for this user';
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laptop'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('device-desktop-unavailable')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('no Wayland session is running for this user'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('device-desktop-off')), findsNothing);
+  });
+  testWidgets('Access card shows and changes the relay level on the owner', (
+    tester,
+  ) async {
+    final core = _RelayAccessCore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DeviceAccessCard(
+              core: core,
+              peerId: 'peer-full-id',
+              deviceName: 'Phone',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('access-relay')), findsOneWidget);
+    expect(find.text('Reaches only the owners through the relays.'), findsOne);
+    await tester.tap(find.byKey(const ValueKey('access-relay-level')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trusted').last);
+    await tester.pumpAndSettle();
+    expect(
+      core.calls,
+      contains(equals(['relay', 'approve', 'peer-full-id', 'trusted'])),
+    );
+    expect(
+      find.text('Reaches every approved device through the relays.'),
+      findsOne,
+    );
+
+    final notOwner = _RelayAccessCore()..owner = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DeviceAccessCard(
+              key: const ValueKey('second'),
+              core: notOwner,
+              peerId: 'peer-full-id',
+              deviceName: 'Phone',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('access-relay')), findsNothing);
+  });
   testWidgets('Terminal says when Agent SSH is off on the other device', (
     tester,
   ) async {
@@ -2186,7 +2271,7 @@ void main() {
     await tester.tap(find.text('Laptop'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('device-terminal-off')), findsOneWidget);
-    expect(find.textContaining('Networks → Connections → SSH'), findsOneWidget);
+    expect(find.textContaining('Networks → Services → SSH'), findsOneWidget);
   });
   testWidgets('Pairing offers Covey relay and needs a relay pass', (
     tester,
@@ -2503,6 +2588,9 @@ void mainAdditionalTests() {
       await tester.tap(find.text('Root features'));
       await tester.pumpAndSettle();
       expect(find.text('Root direct-link control'), findsOneWidget);
+      expect(find.text('Used automatically'), findsOneWidget);
+      expect(find.text('Screen sharing without a prompt'), findsOneWidget);
+      expect(find.text('Remote control without Accessibility'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
@@ -2512,6 +2600,7 @@ void mainAdditionalTests() {
       await tester.tap(find.text('Shizuku features'));
       await tester.pumpAndSettle();
       expect(find.text('Shizuku automated Wi-Fi join'), findsOneWidget);
+      expect(find.text('Screen sharing without a prompt'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
@@ -2718,16 +2807,12 @@ void mainAdditionalTests() {
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Appearance'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('AMOLED'));
-      await tester.pumpAndSettle();
+      await _chooseTheme(tester, 'amoled');
       await tester.tap(find.text('Activate'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Appearance'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Matte'));
+      await _openThemePicker(tester);
+      await tester.tap(find.byKey(const ValueKey('settings-theme-matte')));
       // Pump mid-transition frames between Dark AMOLED and Light Matte themes.
       await tester.pump(const Duration(milliseconds: 40));
       await tester.pump(const Duration(milliseconds: 80));
@@ -2951,24 +3036,27 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
 
       // First AMOLED selection -> edit preset -> Activate
-      await tester.tap(find.byTooltip('Appearance'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('AMOLED'));
-      await tester.pumpAndSettle();
+      await _chooseTheme(tester, 'amoled');
       expect(find.text('AMOLED editor'), findsOneWidget);
       await tester.tap(find.text('Monochrome white'));
       await tester.tap(find.text('Activate'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Covey'), findsOneWidget);
-      expect(find.byTooltip('Appearance'), findsOneWidget);
+      // Back in Settings, which names the chosen theme.
+      expect(find.byKey(const ValueKey('settings-theme')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-theme')),
+          matching: find.text('AMOLED'),
+        ),
+        findsOneWidget,
+      );
 
       // Second AMOLED selection -> back without editing
-      await tester.tap(find.byTooltip('Appearance'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('AMOLED'));
-      await tester.pumpAndSettle();
+      await _chooseTheme(tester, 'amoled');
       expect(find.text('AMOLED editor'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -4852,7 +4940,6 @@ void _syncModeTests() {
 
       // Full-screen Termux window hides bottom NavigationBar and hides theme/wifi/app-settings icons
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byTooltip('Appearance'), findsNothing);
       expect(find.byTooltip('Connections'), findsNothing);
       expect(find.byTooltip('Settings'), findsNothing);
       expect(find.text(localTerminalName), findsOneWidget);
@@ -5965,10 +6052,15 @@ void registerNetworkRefactorTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('devices-acl-button')));
+      await tester.tap(find.byKey(const ValueKey('devices-access-button')));
       await tester.pumpAndSettle();
-
-      expect(find.text('Tags & ACL rules'), findsWidgets);
+      expect(find.text('Access'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('access-acl-tab')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('acl-preset-trusted')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('acl-preset-trusted')));
       await tester.pumpAndSettle();
 
@@ -5990,6 +6082,10 @@ void registerNetworkRefactorTests() {
         -200,
         scrollable: listScroll,
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('acl-add-tag-laptop')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('acl-add-tag-laptop')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('tag:trusted'));
@@ -6537,6 +6633,7 @@ void registerRelayScreenTests() {
 
 class _DesktopOffCore extends FakeCore {
   List<String> features = ['remote-files-v1', 'remote-desktop-off-v1'];
+  String? desktopReason;
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
@@ -6544,7 +6641,58 @@ class _DesktopOffCore extends FakeCore {
       return {
         'capabilities': {'os': 'android'},
         'features': features,
+        'desktop_unavailable': ?desktopReason,
       };
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+/// Opens Settings → Theme, unless Settings is already open.
+Future<void> _openThemePicker(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('settings-theme')).evaluate().isEmpty) {
+    await tester.tap(find.byKey(const ValueKey('top-settings-button')));
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.byKey(const ValueKey('settings-theme')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _chooseTheme(WidgetTester tester, String id) async {
+  await _openThemePicker(tester);
+  await tester.tap(find.byKey(ValueKey('settings-theme-$id')));
+  await tester.pumpAndSettle();
+}
+
+class _RelayAccessCore extends FakeCore {
+  bool owner = true;
+  String peerClass = 'limited';
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.length >= 2 && arguments[0] == 'relay') {
+      calls.add(arguments);
+      if (arguments[1] == 'settings') {
+        return {
+          'device': 'me',
+          'owner': owner,
+          'owners': ['me'],
+          'settings': {
+            'enabled': true,
+            'relays': [
+              {'host': 'relay.example'},
+            ],
+            'peers': {'peer-full-id': peerClass},
+          },
+        };
+      }
+      if (arguments[1] == 'approve') {
+        peerClass = arguments[3];
+        return {'peer': arguments[2], 'class': arguments[3]};
+      }
+    }
+    if (arguments.isNotEmpty && arguments[0] == 'access') {
+      return {'decisions': [], 'explicit': false, 'tags': []};
     }
     return super.run(arguments, input: input);
   }

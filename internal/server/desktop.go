@@ -20,14 +20,17 @@ var (
 	desktopBusy  atomic.Bool
 	desktopAvail struct {
 		sync.Mutex
-		at time.Time
-		ok bool
+		at     time.Time
+		ok     bool
+		reason string
 	}
 )
 
 // desktopAvailable caches whether any capture backend works; /v1/device is
 // polled, and probing the portal and GStreamer each time would be wasteful.
-func desktopAvailable() bool {
+// When none works, reason is why the most general one (the last tried, such as
+// the Wayland portal after root capture) cannot run, for the viewer to show.
+func desktopAvailable() (ok bool, reason string) {
 	desktopAvail.Lock()
 	defer desktopAvail.Unlock()
 	ttl := 30 * time.Second
@@ -37,17 +40,21 @@ func desktopAvailable() bool {
 		ttl = 3 * time.Second
 	}
 	if time.Since(desktopAvail.at) < ttl {
-		return desktopAvail.ok
+		return desktopAvail.ok, desktopAvail.reason
 	}
-	desktopAvail.ok = false
+	desktopAvail.ok, desktopAvail.reason = false, ""
 	for _, b := range remotedesk.Backends() {
-		if b.Available && b.ID != "test-pattern-v1" {
-			desktopAvail.ok = true
+		if b.ID == "test-pattern-v1" {
+			continue
+		}
+		if b.Available {
+			desktopAvail.ok, desktopAvail.reason = true, ""
 			break
 		}
+		desktopAvail.reason = b.Reason
 	}
 	desktopAvail.at = time.Now()
-	return desktopAvail.ok
+	return desktopAvail.ok, desktopAvail.reason
 }
 
 func desktopRank(level string) int {

@@ -28,7 +28,7 @@ import 'features/matte_editor.dart';
 import 'features/settings_screen.dart';
 import 'features/app_updates.dart';
 import 'features/changelog.dart';
-import 'features/acl_screen.dart';
+import 'features/access_screen.dart';
 import 'features/phone_files.dart';
 import 'features/permission_wizard.dart';
 import 'features/quick_share.dart';
@@ -934,6 +934,91 @@ class _BridgeHomeState extends State<BridgeHome> {
     ],
   );
 
+  /// Applies a theme from Settings; Matte, AMOLED and Circuit open their editors on [context].
+  Future<void> _chooseAppearance(BuildContext context, String value) async {
+    if (_openingThemeEditor) {
+      return;
+    }
+    widget.onAppearance(value);
+    unawaited(LauncherIcon.apply(value, matteNight: widget.matteNight));
+    unawaited(() async {
+      try {
+        await widget.core.run(['theme', value]);
+      } catch (_) {}
+    }());
+    if (value == 'matte') {
+      _openingThemeEditor = true;
+      try {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MatteThemeEditor(
+              initialItems: widget.matteItems,
+              initialNight: widget.matteNight,
+              onSave: (items, night) async {
+                widget.onMatteItems(items, night);
+                unawaited(() async {
+                  try {
+                    await widget.core.appSettings(
+                      update: {
+                        'matte_items': encodeMatteItems(items),
+                        'matte_night': night,
+                      },
+                    );
+                  } catch (_) {}
+                }());
+              },
+            ),
+          ),
+        );
+      } finally {
+        _openingThemeEditor = false;
+      }
+      return;
+    }
+    if (value == circuitAppearance) {
+      await showCircuitOptions(
+        context,
+        config: widget.circuitConfig,
+        onChanged: (cfg) {
+          widget.onCircuitConfig?.call(cfg);
+          unawaited(() async {
+            try {
+              await widget.core.appSettings(
+                update: {'circuit_config': cfg.encode()},
+              );
+            } catch (_) {}
+          }());
+        },
+      );
+      return;
+    }
+    if (value == 'amoled') {
+      _openingThemeEditor = true;
+      try {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AmoledThemeEditor(
+              initialConfig: widget.amoledConfig,
+              onSave: (cfg) async {
+                widget.onAmoledConfig(cfg);
+                unawaited(() async {
+                  try {
+                    await widget.core.appSettings(
+                      update: {'amoled_config': encodeAmoledConfig(cfg)},
+                    );
+                  } catch (_) {}
+                }());
+              },
+            ),
+          ),
+        );
+      } finally {
+        _openingThemeEditor = false;
+      }
+      return;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_terminalOpen,
@@ -1073,7 +1158,11 @@ class _BridgeHomeState extends State<BridgeHome> {
                     await Navigator.push(
                       context,
                       MaterialPageRoute<void>(
-                        builder: (_) => SettingsScreen(core: widget.core),
+                        builder: (_) => SettingsScreen(
+                          core: widget.core,
+                          appearance: widget.appearance,
+                          onAppearance: _chooseAppearance,
+                        ),
                       ),
                     );
                     if (mounted &&
@@ -1082,110 +1171,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                       unawaited(_refreshPermissions(autoGrant: false));
                     }
                   },
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Appearance',
-                  icon: const Icon(Icons.brightness_6_outlined),
-                  onSelected: (value) async {
-                    if (_openingThemeEditor) {
-                      return;
-                    }
-                    widget.onAppearance(value);
-                    unawaited(
-                      LauncherIcon.apply(value, matteNight: widget.matteNight),
-                    );
-                    unawaited(() async {
-                      try {
-                        await widget.core.run(['theme', value]);
-                      } catch (_) {}
-                    }());
-                    if (value == 'matte') {
-                      _openingThemeEditor = true;
-                      try {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => MatteThemeEditor(
-                              initialItems: widget.matteItems,
-                              initialNight: widget.matteNight,
-                              onSave: (items, night) async {
-                                widget.onMatteItems(items, night);
-                                unawaited(() async {
-                                  try {
-                                    await widget.core.appSettings(
-                                      update: {
-                                        'matte_items': encodeMatteItems(items),
-                                        'matte_night': night,
-                                      },
-                                    );
-                                  } catch (_) {}
-                                }());
-                              },
-                            ),
-                          ),
-                        );
-                      } finally {
-                        _openingThemeEditor = false;
-                      }
-                      return;
-                    }
-                    if (value == circuitAppearance) {
-                      await showCircuitOptions(
-                        context,
-                        config: widget.circuitConfig,
-                        onChanged: (cfg) {
-                          widget.onCircuitConfig?.call(cfg);
-                          unawaited(() async {
-                            try {
-                              await widget.core.appSettings(
-                                update: {'circuit_config': cfg.encode()},
-                              );
-                            } catch (_) {}
-                          }());
-                        },
-                      );
-                      return;
-                    }
-                    if (value == 'amoled') {
-                      _openingThemeEditor = true;
-                      try {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => AmoledThemeEditor(
-                              initialConfig: widget.amoledConfig,
-                              onSave: (cfg) async {
-                                widget.onAmoledConfig(cfg);
-                                unawaited(() async {
-                                  try {
-                                    await widget.core.appSettings(
-                                      update: {
-                                        'amoled_config': encodeAmoledConfig(
-                                          cfg,
-                                        ),
-                                      },
-                                    );
-                                  } catch (_) {}
-                                }());
-                              },
-                            ),
-                          ),
-                        );
-                      } finally {
-                        _openingThemeEditor = false;
-                      }
-                      return;
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'system', child: Text('System theme')),
-                    PopupMenuItem(value: 'light', child: Text('Light')),
-                    PopupMenuItem(value: 'dark', child: Text('Dark')),
-                    PopupMenuItem(value: 'amoled', child: Text('AMOLED')),
-                    PopupMenuItem(value: 'matte', child: Text('Matte')),
-                    PopupMenuItem(
-                      value: circuitAppearance,
-                      child: Text('Circuit'),
-                    ),
-                  ],
                 ),
                 IconButton(
                   key: const ValueKey('top-networks-button'),
@@ -1278,8 +1263,11 @@ class _BridgeHomeState extends State<BridgeHome> {
                                       await Navigator.push(
                                         context,
                                         MaterialPageRoute<void>(
-                                          builder: (_) =>
-                                              SettingsScreen(core: widget.core),
+                                          builder: (_) => SettingsScreen(
+                                            core: widget.core,
+                                            appearance: widget.appearance,
+                                            onAppearance: _chooseAppearance,
+                                          ),
                                         ),
                                       );
                                       await _terminalKey.currentState
@@ -1495,7 +1483,11 @@ class _BridgeHomeState extends State<BridgeHome> {
         await Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => SettingsScreen(core: widget.core),
+            builder: (_) => SettingsScreen(
+              core: widget.core,
+              appearance: widget.appearance,
+              onAppearance: _chooseAppearance,
+            ),
           ),
         );
       case 'device' || 'files' || 'desktop' || 'terminal':
@@ -1782,36 +1774,20 @@ class _BridgeHomeState extends State<BridgeHome> {
               label: const Text('Add Device'),
             ),
             OutlinedButton.icon(
-              key: const ValueKey('devices-acl-button'),
+              key: const ValueKey('devices-access-button'),
               onPressed: busy
                   ? null
                   : () async {
                       await Navigator.push<void>(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => AclScreen(core: widget.core),
+                          builder: (_) => AccessScreen(core: widget.core),
                         ),
                       );
                       if (mounted) await task(refreshPeers);
                     },
               icon: const Icon(Icons.security_outlined),
-              label: const Text('Tags & ACL'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('devices-groups-button'),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DeviceGroupsScreen(core: widget.core),
-                        ),
-                      );
-                      if (mounted) await task(refreshPeers);
-                    },
-              icon: const Icon(Icons.group_work_outlined),
-              label: const Text('Groups'),
+              label: const Text('Access'),
             ),
           ],
         ),
