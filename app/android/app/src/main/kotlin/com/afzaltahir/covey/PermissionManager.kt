@@ -79,8 +79,18 @@ internal class PermissionManager(
         val notifOk = hasNotificationPermission()
         val cameraOk = hasCameraPermission()
         val installOk = hasInstallPackagesPermission()
+        val batteryOk = BackgroundService.ignoringBatteryOptimizations(activity)
+        val vendor = vendorBackgroundIntents()
 
         val items = mutableListOf(
+            mapOf(
+                "id" to "battery",
+                "title" to "Unrestricted battery use",
+                "description" to "Lets Covey keep running in the background so other devices can always reach this phone. Without it Android may freeze the app when the screen is off.",
+                "granted" to batteryOk,
+                "required" to true,
+                "kind" to "special",
+            ),
             mapOf(
                 "id" to "storage",
                 "title" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -138,6 +148,19 @@ internal class PermissionManager(
                 "kind" to "special",
             ),
         )
+        if (vendor.isNotEmpty()) {
+            // Android cannot report this switch, so it counts as done once the page was opened.
+            items.add(
+                mapOf(
+                    "id" to "vendor_background",
+                    "title" to "${vendorName()} background and auto-start",
+                    "description" to "${vendorName()} has its own app freezer on top of Android's. Open it and allow Covey to auto-start and run in the background, and lock Covey in the recent apps list.",
+                    "granted" to prefs.getBoolean("vendor_background_opened", false),
+                    "required" to false,
+                    "kind" to "special",
+                ),
+            )
+        }
         val allEssential = items.all { (it["required"] != true) || (it["granted"] == true) }
         val allGranted = items.all { it["granted"] == true }
         val missingRuntime = missingRuntimePermissions()
@@ -280,6 +303,15 @@ internal class PermissionManager(
             "microphone" -> {
                 requestRuntimeList(listOf(Manifest.permission.RECORD_AUDIO), reply, ::openAppDetailsSettings)
             }
+            "battery" -> {
+                BackgroundService.requestBatteryExemption(activity)
+                reply.success(status())
+            }
+            "vendor_background" -> {
+                launchFirst(vendorBackgroundIntents() + Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+                prefs.edit().putBoolean("vendor_background_opened", true).apply()
+                reply.success(status())
+            }
             "install_packages" -> {
                 if (!hasInstallPackagesPermission()) openInstallPackagesSettings()
                 reply.success(status())
@@ -346,6 +378,47 @@ internal class PermissionManager(
         }
         intents.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
         launchFirst(intents)
+    }
+
+    private fun vendorName(): String = when (Build.MANUFACTURER.lowercase()) {
+        "vivo", "iqoo" -> "Vivo"
+        "xiaomi", "redmi", "poco" -> "Xiaomi"
+        "oppo", "realme", "oneplus" -> "Oppo"
+        "huawei", "honor" -> "Huawei"
+        "samsung" -> "Samsung"
+        else -> Build.MANUFACTURER
+    }
+
+    /** The manufacturer's own auto-start / background page, newest layout first. Empty on stock Android. */
+    private fun vendorBackgroundIntents(): List<Intent> {
+        fun comp(pkg: String, cls: String) = Intent().setClassName(pkg, cls)
+        val all = when (Build.MANUFACTURER.lowercase()) {
+            "vivo", "iqoo" -> listOf(
+                comp("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+                comp("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
+                comp("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+                comp("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"),
+            )
+            "xiaomi", "redmi", "poco" -> listOf(
+                comp("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+                comp("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+                    .putExtra("package_name", activity.packageName).putExtra("package_label", "Covey"),
+            )
+            "oppo", "realme", "oneplus" -> listOf(
+                comp("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+                comp("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"),
+                comp("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"),
+            )
+            "huawei", "honor" -> listOf(
+                comp("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                comp("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+            )
+            "samsung" -> listOf(
+                comp("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
+            )
+            else -> emptyList()
+        }
+        return all.filter { it.resolveActivity(activity.packageManager) != null }
     }
 
     private fun openInstallPackagesSettings() {

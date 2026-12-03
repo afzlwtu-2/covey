@@ -584,6 +584,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'On a Linux computer the Covey agent service (covey-agent) is what other devices connect to: it restarts after any exit, starts at login and survives logout, and migrates its own state when it starts, so closing the app or the tray icon changes nothing. Opening the app only starts the service if it is installed but stopped. After any upgrade, even from 0.0.9 straight to a much newer version, every pending migration step runs once, in order, from the daemon or the app, whichever starts first; a fresh install runs them on empty state.',
                       ),
                       (
+                        'Keeping Covey running in the background (Android)',
+                        'The permissions setup starts with Unrestricted battery use; without it Android can freeze Covey while the screen is off, even with its notification showing. On Vivo/iQOO, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Huawei/Honor and Samsung there is a second maker switch (auto-start / background activity) that Android cannot read, so Covey opens that page and counts it done once you have seen it. Also lock Covey in the recent apps list on those phones. Standard, Shizuku and Root need the same switches; Root or Shizuku do not make the maker freezer go away.',
+                      ),
+                      (
                         'Firewall on Linux',
                         'Phones change address, so Covey opens its agent port (TCP 8731) for every address and interface instead of one subnet. It recognises ufw, firewalld, iptables and nftables. The daemon does it at start when no password is needed; otherwise Home shows Open port and asks once. Install over SSH does it on the target. Without it a phone on a new network cannot connect directly and falls back to the relay, which is slower. Rules in iptables or nftables last until reboot unless your distribution saves them. `covey-core firewall status|open|close` does the same from a terminal.',
                       ),

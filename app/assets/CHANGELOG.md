@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.13
+
+- Android: the permissions setup now starts with Unrestricted battery use, so Android does not freeze Covey in the background. On Vivo/iQOO, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Huawei/Honor and Samsung it also opens the maker's own auto-start/background page, which Android cannot report on its own.
+
 ## 0.0.12
 
 - Linux: Covey opens its port (TCP 8731) in the firewall for every address and interface, not only the subnet the computer was on at install time, because a phone changes address all the time. It handles ufw, firewalld, iptables and nftables, runs when the daemon starts if no password is needed, and otherwise Home shows one "Open port" button that asks for your password once. Install over SSH does the same on the target (on by default). `covey-core firewall status|open|close` does it from a terminal.

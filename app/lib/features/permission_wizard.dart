@@ -152,6 +152,8 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
   }
 
   IconData _iconFor(String id) => switch (id) {
+    'battery' => Icons.battery_charging_full_outlined,
+    'vendor_background' => Icons.rocket_launch_outlined,
     'storage' => Icons.folder_open_outlined,
     'wifi_nearby' => Icons.wifi_tethering_outlined,
     'notifications' => Icons.notifications_outlined,
