@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.14
+
+- Pairing can use Covey relay as its route (Scan or enter invitation → Connect via). Removing a device also withdraws its relay access, and a device the relay already serves needs no second approval for files or speed tests.
+- Android: the phone comes back online by itself after a restart, an update, or when Android restarts Covey in the background. Screen sharing also keeps working then; Root and Shizuku phones never show a consent notification.
+- A device page says why Remote desktop or Terminal is unavailable on the other device (screen sharing off, Agent SSH off, or the computer's own reason such as no Wayland session) instead of a greyed-out button.
+- Networks: the first segment is now Services and holds the Covey agent with "Stay online in the background", SSH, and Screen sharing (moved from Settings). The theme picker moved from the top bar to Settings → Appearance. Devices → Access brings Groups and Tags & rules together, and a device's Access card shows its relay level on the relay owner. Root and Shizuku features list what they do on their own.
+- Vaults: moving or deleting a folder can no longer damage another folder, even in a damaged vault; changing a passphrase now makes the old one stop working; nothing is ever written over an existing file; a vault cannot be imported into itself or exported into its own folder.
+- Folder sync: a destination holding a single file is protected like any non-empty folder, and changing a folder's exclusions no longer blocks its next sync.
+
 ## 0.0.13
 
 - Android: the permissions setup now starts with Unrestricted battery use, so Android does not freeze Covey in the background. On Vivo/iQOO, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Huawei/Honor and Samsung it also opens the maker's own auto-start/background page, which Android cannot report on its own.
