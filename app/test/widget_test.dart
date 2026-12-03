@@ -2157,6 +2157,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(result?.tailnetEndpoint, '100.64.0.7:8731');
   });
+  testWidgets('Remote desktop says why it is off on the other phone', (
+    tester,
+  ) async {
+    final core = _DesktopOffCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laptop'));
+    await tester.pumpAndSettle();
+    final button = tester.widget<ButtonStyleButton>(
+      find.byKey(const ValueKey('device-open-desktop')),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.byKey(const ValueKey('device-desktop-off')), findsOneWidget);
+    expect(find.textContaining('Screen sharing is off on Laptop'), findsOne);
+  });
   testWidgets('Pairing offers covey-relay and needs a relay pass', (
     tester,
   ) async {
@@ -6502,4 +6519,17 @@ void registerRelayScreenTests() {
     // Off, Limited and Trusted are explained on the screen.
     expect(find.byKey(const ValueKey('relay-class-help')), findsOneWidget);
   });
+}
+
+class _DesktopOffCore extends FakeCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (_cliCmd(arguments) == 'peer-caps') {
+      return {
+        'capabilities': {'os': 'android'},
+        'features': ['remote-files-v1', 'remote-desktop-off-v1'],
+      };
+    }
+    return super.run(arguments, input: input);
+  }
 }

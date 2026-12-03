@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -364,6 +365,8 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if desktopAvailable() {
 		available = append(available, remotedesk.Feature)
+	} else if runtime.GOOS == "android" {
+		available = append(available, remotedesk.OffFeature)
 	}
 	if s.agentSSHEnabled(r.Context()) {
 		if s.agentSSHShellReady() {

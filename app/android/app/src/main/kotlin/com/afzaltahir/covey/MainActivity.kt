@@ -919,9 +919,7 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = speechTyping.observe(events)
             override fun onCancel(arguments: Any?) = speechTyping.observe(null)
         })
-        if (getSharedPreferences("covey-settings", MODE_PRIVATE).getBoolean("desktop_host_enabled", false)) {
-            DesktopHost.start(applicationContext)
-        }
+        DesktopHost.startIfEnabled(applicationContext)
         desktopViewer = DesktopViewer(applicationContext, engine.renderer) { event ->
             runOnUiThread { desktopEvents?.success(event) }
         }

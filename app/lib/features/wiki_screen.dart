@@ -1233,8 +1233,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Android host · Standard',
-                        'Settings → Share this phone\'s screen. Each session asks for permission on the '
-                            'phone (Android rule). Control needs the "Covey remote control" accessibility '
+                        'Settings → Share this phone\'s screen. Sharing keeps working while Covey runs in the '
+                            'background, also after Android restarted it. Each session asks for permission on the '
+                            'phone (Android rule); when Covey is in the background Android hides that prompt, so '
+                            'a "wants to see this screen" notification opens it. While sharing is off, viewers '
+                            'see why Remote desktop is unavailable instead of a greyed-out button. Control needs the "Covey remote control" accessibility '
                             'service: taps and swipes are replayed as gestures when the finger lifts, plus Back, '
                             'Home, Recents and text into the focused field. Without it the phone is view-only.',
                       ),

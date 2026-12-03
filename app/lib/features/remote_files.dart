@@ -4367,6 +4367,14 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   Text(
                     'On $_deviceName, open Networks → SSH to set up Terminal.',
                   ),
+                if (route != null &&
+                    (peerCaps?['features'] as List? ?? const []).contains(
+                      remoteDesktopOffFeature,
+                    ))
+                  Text(
+                    key: const ValueKey('device-desktop-off'),
+                    'Screen sharing is off on $_deviceName. Turn on Settings → Screen sharing → Share this phone’s screen there.',
+                  ),
               ],
             ),
           ),

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,13 @@ var (
 func desktopAvailable() bool {
 	desktopAvail.Lock()
 	defer desktopAvail.Unlock()
-	if time.Since(desktopAvail.at) < 30*time.Second {
+	ttl := 30 * time.Second
+	if runtime.GOOS == "android" && !desktopAvail.ok {
+		// The phone's check is one local socket dial; a viewer should see sharing that was
+		// just turned on without waiting half a minute.
+		ttl = 3 * time.Second
+	}
+	if time.Since(desktopAvail.at) < ttl {
 		return desktopAvail.ok
 	}
 	desktopAvail.ok = false

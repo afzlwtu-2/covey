@@ -20,6 +20,10 @@ const (
 	Version = "covey-rd/1"
 	// Feature is advertised in the agent's feature registry.
 	Feature = "remote-desktop-v1"
+	// OffFeature tells viewers that this phone can share its screen once its owner turns on
+	// Settings → Screen sharing (or opens Covey after a restart), so the viewer can say why
+	// Remote desktop is unavailable instead of only greying it out.
+	OffFeature = "remote-desktop-off-v1"
 	// Upgrade is the HTTP Upgrade token for POST /v1/desktop.
 	Upgrade = "covey-desktop"
 

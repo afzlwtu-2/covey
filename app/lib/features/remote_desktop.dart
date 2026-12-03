@@ -15,6 +15,9 @@ import '../core/bridge.dart';
 /// Feature advertised by hosts that can share their screen.
 const remoteDesktopFeature = 'remote-desktop-v1';
 
+/// A phone that can share its screen once its owner turns sharing on.
+const remoteDesktopOffFeature = 'remote-desktop-off-v1';
+
 /// Viewer settings chosen before connecting.
 class DesktopViewSettings {
   const DesktopViewSettings({
