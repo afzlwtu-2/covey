@@ -26,6 +26,11 @@ func TestMain(m *testing.M) {
 		agenttest.Main()
 		os.Exit(0)
 	}
+	// Tests must never reach the developer's real desktop: with receiving switched on,
+	// deliverNotification and the tray post to the session bus, and every run filled the
+	// notification centre with fixture alerts. Point the bus at nothing for the whole binary.
+	os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/covey-test-bus")
+	os.Setenv("DISPLAY", "")
 	os.Exit(m.Run())
 }
 

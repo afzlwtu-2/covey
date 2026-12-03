@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	"covey/internal/filesproviders"
 	"covey/internal/server"
 	"covey/internal/storage"
@@ -137,5 +139,12 @@ func TestNotificationReachesPairedDevice(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(laptopDir, "notify", "last-sent.json"))
 	if !strings.Contains(string(raw), "refused (HTTP 503)") {
 		t.Fatalf("sender did not record the refusal: %s", raw)
+	}
+}
+
+// The test binary must not be able to post to the real desktop (see TestMain).
+func TestTestsCannotReachTheSessionBus(t *testing.T) {
+	if _, err := dbus.ConnectSessionBus(); err == nil {
+		t.Fatal("tests can reach the real session bus and would fill the desktop notification centre")
 	}
 }
