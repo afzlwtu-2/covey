@@ -1354,7 +1354,10 @@ void main() {
       expect(find.text('Discover'), findsNothing);
       expect(find.text('Nearby Covey devices'), findsOneWidget);
       expect(find.text('Nearby phone'), findsOneWidget);
-      expect(find.text('192.168.50.5:42231 · Unpaired · bbbbbbbb'), findsOneWidget);
+      expect(
+        find.text('192.168.50.5:42231 · Unpaired · bbbbbbbb'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Nearby phone'));
       await tester.pumpAndSettle();
       expect(
@@ -2040,6 +2043,9 @@ void main() {
       await tester.tap(find.text('Devices').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Laptop'));
+      await tester.pumpAndSettle();
+      // The Remote desktop button is always shown now, so the page is a row taller.
+      await tester.ensureVisible(find.text('Approved'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Approved'));
       await tester.pumpAndSettle();

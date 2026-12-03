@@ -270,7 +270,7 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
               _switchRow(
                 key: 'ssh',
                 icon: Icons.terminal,
-                title: 'Terminal and commands',
+                title: 'SSH',
                 subtitle: 'Open a terminal and run commands. Allowing it allows both.',
                 resources: const {'ssh'},
               ),

@@ -9,7 +9,7 @@ import '../core/bridge.dart';
 const accessLabels = <String, String>{
   'files:browse': 'Browse files',
   'files:read': 'Download files',
-  'ssh': 'Terminal and commands',
+  'ssh': 'SSH',
   'desktop:view': 'View the screen',
   'desktop:control': 'Control the screen',
   'agents': 'Agents',
@@ -489,4 +489,34 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
             ),
     );
   }
+}
+
+/// Turns what covey-core printed into one sentence: the JSON `message` when there is one
+/// (read as JSON, so quotes inside it survive), and a plain hint for a timeout, which on a
+/// computer almost always means a firewall is blocking Covey's port on this network.
+String friendlyCoreError(String raw) {
+  var text = raw;
+  final start = raw.indexOf('{"code"');
+  if (start >= 0) {
+    final end = raw.lastIndexOf('}');
+    if (end > start) {
+      try {
+        final map = jsonDecode(raw.substring(start, end + 1));
+        if (map is Map && map['message'] is String) {
+          text = map['message'] as String;
+        }
+      } catch (_) {}
+    }
+  }
+  if (text.contains('ssh_approval_required')) {
+    return 'That device has not allowed SSH for this device yet. On it, open Devices → this device → SSH and turn it on.';
+  }
+  final lower = text.toLowerCase();
+  if (lower.contains('i/o timeout') ||
+      lower.contains('deadline exceeded') ||
+      lower.contains('timed out') ||
+      lower.contains('timeout')) {
+    return 'Could not reach that device (timed out). If it is a computer, its firewall may block Covey (TCP 8731) on this network.';
+  }
+  return text;
 }

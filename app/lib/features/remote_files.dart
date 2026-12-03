@@ -21,6 +21,7 @@ import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
 import 'device_access.dart';
+import 'device_groups.dart' show friendlyCoreError;
 import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
@@ -523,11 +524,7 @@ class _DeviceDetailState extends State<DeviceDetail>
         s.contains('device not discovered on the selected LAN')) {
       return 'Not currently discovered on the selected LAN.';
     }
-    final match = RegExp(r'"message":"([^"]+)"').firstMatch(s);
-    if (match != null) {
-      return match.group(1)!;
-    }
-    return s;
+    return friendlyCoreError(s);
   }
 
   bool _isDirectSubPath({String? iface, String? kind}) {
@@ -4338,26 +4335,29 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                 ),
                 FilledButton.tonalIcon(
                   key: const ValueKey('device-open-files'),
-                  onPressed: busy ? null : _openDeviceFiles,
+                  onPressed: busy || route == null ? null : _openDeviceFiles,
                   icon: const Icon(Icons.folder_open),
                   label: const Text('Files'),
                 ),
-                if ((peerCaps?['features'] as List? ?? const []).contains(
-                  remoteDesktopFeature,
-                ))
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('device-open-desktop'),
-                    onPressed: busy
-                        ? null
-                        : () => openRemoteDesktop(
-                            context,
-                            widget.core,
-                            peerId: widget.peer['id'] as String,
-                            name: _deviceName,
-                          ),
-                    icon: const Icon(Icons.desktop_windows_outlined),
-                    label: const Text('Remote desktop'),
-                  ),
+                // Always shown so the row does not change shape when the device answers;
+                // usable only once connected and the device offers remote desktop.
+                FilledButton.tonalIcon(
+                  key: const ValueKey('device-open-desktop'),
+                  onPressed:
+                      busy ||
+                          route == null ||
+                          !(peerCaps?['features'] as List? ?? const [])
+                              .contains(remoteDesktopFeature)
+                      ? null
+                      : () => openRemoteDesktop(
+                          context,
+                          widget.core,
+                          peerId: widget.peer['id'] as String,
+                          name: _deviceName,
+                        ),
+                  icon: const Icon(Icons.desktop_windows_outlined),
+                  label: const Text('Remote desktop'),
+                ),
                 if (needsTerminalSetup && !hasSsh)
                   Text(
                     'On $_deviceName, open Networks → SSH to set up Terminal.',
