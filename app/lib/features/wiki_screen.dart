@@ -584,6 +584,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'On a Linux computer the Covey agent service (covey-agent) is what other devices connect to: it restarts after any exit, starts at login and survives logout, and migrates its own state when it starts, so closing the app or the tray icon changes nothing. Opening the app only starts the service if it is installed but stopped. After any upgrade, even from 0.0.9 straight to a much newer version, every pending migration step runs once, in order, from the daemon or the app, whichever starts first; a fresh install runs them on empty state.',
                       ),
                       (
+                        'Firewall on Linux',
+                        'Phones change address, so Covey opens its agent port (TCP 8731) for every address and interface instead of one subnet. It recognises ufw, firewalld, iptables and nftables. The daemon does it at start when no password is needed; otherwise Home shows Open port and asks once. Install over SSH does it on the target. Without it a phone on a new network cannot connect directly and falls back to the relay, which is slower. Rules in iptables or nftables last until reboot unless your distribution saves them. `covey-core firewall status|open|close` does the same from a terminal.',
+                      ),
+                      (
                         'Device groups',
                         'Devices → Groups holds the groups a device is placed in. Normal devices (Owner) get everything, Support gets browsing, viewing, Quick Share and alerts, and Hidden keeps a device out of the main list (it sits under a collapsed Hidden devices tile and has no access). You can add your own groups and choose their access. Right after a device is added by invitation, nearby pairing, install over SSH, introduction or as an SSH-only host, Covey asks which group it belongs in. Changing a group’s access updates its members. Groups work the same in Standard, Shizuku and Root.',
                       ),

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"time"
 
+	"covey/internal/firewall"
 	"covey/internal/migrate"
 	"covey/internal/storage"
 	"covey/protocol"
@@ -24,6 +26,17 @@ func runMigrations(ctx context.Context, s *storage.Store, state string) migrate.
 			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			return exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
+		}
+		env.OpenFirewall = func(ctx context.Context) (bool, error) {
+			// Never prompts: the daemon runs with nobody at the screen.
+			res := firewall.Run(ctx, "open", firewall.DefaultPort, false)
+			if res.NeedsRoot {
+				return false, nil
+			}
+			if res.Error != "" {
+				return false, errors.New(res.Error)
+			}
+			return true, nil
 		}
 	}
 	rep, err := migrate.Run(ctx, env)

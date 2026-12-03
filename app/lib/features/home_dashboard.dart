@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -106,6 +107,44 @@ class _HomeDashboardState extends State<HomeDashboard>
       unawaited(_refresh());
     });
     PublicShareState.data.addListener(_sharesChanged);
+    unawaited(_readFirewall());
+  }
+
+  /// Linux only: whether ufw or firewalld may be refusing phones, and whether Covey has
+  /// already opened its port. Anywhere else, or on any error, there is nothing to show.
+  Map<String, dynamic>? _firewall;
+  bool _openingFirewall = false;
+
+  Future<void> _readFirewall() async {
+    if (!Platform.isLinux) return;
+    try {
+      final r = await widget.core.run(['firewall', 'status']);
+      if (!mounted || r is! Map) return;
+      setState(() => _firewall = Map<String, dynamic>.from(r));
+    } catch (_) {}
+  }
+
+  Future<void> _openFirewall() async {
+    if (_openingFirewall) return;
+    setState(() => _openingFirewall = true);
+    String? failure;
+    try {
+      final r = await widget.core.run(['firewall', 'open', '--prompt']);
+      if (r is Map && '${r['error'] ?? ''}'.isNotEmpty) {
+        failure =
+            'Could not open the firewall: ${r['error']}. Run in a terminal: ${r['command']}';
+      }
+    } catch (e) {
+      failure = 'Could not open the firewall: $e';
+    }
+    if (!mounted) return;
+    setState(() => _openingFirewall = false);
+    if (failure != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(failure), duration: const Duration(seconds: 12)),
+      );
+    }
+    await _readFirewall();
   }
 
   void _sharesChanged() {
@@ -336,6 +375,16 @@ class _HomeDashboardState extends State<HomeDashboard>
           detail: 'Select a network to connect directly to nearby devices.',
           actionLabel: 'Networks',
           onAction: () => unawaited(widget.onOpenNetworks()),
+        ),
+      if (_firewall?['needed'] == true)
+        _HomeAlert(
+          level: TrafficLightLevel.amber,
+          title: 'The firewall may block your phones',
+          detail:
+              'Your phone changes address, so Covey opens TCP ${_firewall?['port'] ?? 8731} '
+              'for every address (each connection is still authenticated). Asks for your password once.',
+          actionLabel: _openingFirewall ? 'Opening…' : 'Open port',
+          onAction: _openFirewall,
         ),
       if (tailnet['state'] == 'NeedsLogin')
         _HomeAlert(

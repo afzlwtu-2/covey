@@ -39,7 +39,10 @@ type Env struct {
 	UnitDir string
 	// Reload runs `systemctl --user daemon-reload`; nil skips it (tests, non-Linux).
 	Reload func(context.Context) error
-	Now    func() time.Time
+	// OpenFirewall opens the agent port in the Linux firewall without prompting; nil skips it
+	// (tests, non-Linux). It reports whether the port is now open.
+	OpenFirewall func(context.Context) (bool, error)
+	Now          func() time.Time
 }
 
 // Step is one migration.
@@ -82,6 +85,12 @@ func Steps() []Step {
 			Since: "0.0.11",
 			Info:  "the Linux agent service restarts after any exit, so the daemon keeps serving with no app open",
 			Run:   upgradeAgentUnit,
+		},
+		{
+			ID:    "linux-firewall-open-agent-port",
+			Since: "0.0.12",
+			Info:  "the agent port is opened for every address, not only the subnet seen at install time",
+			Run:   openAgentPort,
 		},
 	}
 }
@@ -214,6 +223,22 @@ func upgradeAgentUnit(ctx context.Context, env *Env) error {
 		if err = env.Reload(ctx); err != nil {
 			return fmt.Errorf("unit updated; daemon-reload failed: %w", err)
 		}
+	}
+	return nil
+}
+
+// openAgentPort opens the agent port when that can be done without asking anyone (root, or
+// passwordless sudo). Otherwise it leaves the app to offer the one-tap prompt; it is not a failure.
+func openAgentPort(ctx context.Context, env *Env) error {
+	if env.OpenFirewall == nil {
+		return nil
+	}
+	opened, err := env.OpenFirewall(ctx)
+	if err != nil {
+		return err
+	}
+	if opened && env.Store != nil {
+		return env.Store.SetPreference("firewall-opened-v1", "true")
 	}
 	return nil
 }

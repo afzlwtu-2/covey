@@ -4167,7 +4167,14 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                               : (offlineNote ??
                                     'Device not currently reachable')),
                   ),
-                  trailing: route == null && !isRevoked
+                  trailing:
+                      route == null && !isRevoked && (probingPaths || busy)
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : route == null && !isRevoked
                       ? TextButton(
                           onPressed: _reconnectingSelectedTailnet
                               ? null
@@ -4274,11 +4281,15 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                         ? routeTitle(route!['transport'] as String?)
                         : (isRevoked
                               ? 'Device revoked'
+                              : (probingPaths || busy)
+                              ? 'Connecting…'
                               : 'No active connection'),
                   ),
                   subtitle: Text(
                     isRevoked
                         ? 'Device is revoked — remove or re-pair to use connections.'
+                        : (route == null && (probingPaths || busy))
+                        ? 'Trying Wi-Fi first, then the relay and other routes.'
                         : (linkBits.isNotEmpty
                               ? linkBits.join(' · ')
                               : 'Open Connections to set up a manual link'),

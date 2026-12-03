@@ -864,6 +864,8 @@ func run() error {
 		return output(map[string]string{"name": strings.TrimSpace(a[2])})
 	case "migrate":
 		return output(runMigrations(context.Background(), s, *state))
+	case "firewall":
+		return firewallCommand(s, a[1:])
 	case "peers":
 		peers, e := s.Peers()
 		if e != nil {

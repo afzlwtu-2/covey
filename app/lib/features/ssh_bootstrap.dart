@@ -75,7 +75,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   final keyPassphraseCtrl = TextEditingController();
 
   bool installSystemd = true;
-  bool openFirewall = false;
+  bool openFirewall = true;
   bool autoPair = true;
   bool updateBinaries = true;
   bool allowSyncControl = false;
@@ -991,7 +991,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   value: openFirewall,
                   onChanged: (v) => setState(() => openFirewall = v ?? true),
                   title: const Text(
-                    'Allow TCP 8731 from the detected LAN in UFW',
+                    'Open TCP 8731 in the firewall (UFW, firewalld, iptables) for all addresses',
                   ),
                 ),
               ],

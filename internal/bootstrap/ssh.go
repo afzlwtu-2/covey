@@ -6,6 +6,7 @@ import (
 	"context"
 	"covey/internal/auth"
 	"covey/internal/client"
+	"covey/internal/firewall"
 	"covey/internal/storage"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -1200,24 +1201,15 @@ fi
 	}
 
 	if req.OpenFirewall && !isTermux {
-		subnet, subnetErr := netip.ParsePrefix(res.LanCIDR)
-		switch {
-		case subnetErr == nil && !subnet.Addr().IsLoopback() && subnet.Bits() > 0:
-			fwScript := fmt.Sprintf(`set -e
-export LC_ALL=C
-if ! command -v ufw >/dev/null; then echo 'no_ufw'; exit; fi
-if ! ufw status | grep -q 'Status: active'; then echo 'ufw_inactive'; exit; fi
-ufw allow in on %s from %s to any port %d proto tcp comment 'Covey agent'
-`, shellQuote(res.LanIface), shellQuote(subnet.Masked().String()), req.BridgePort)
-			fwOut, fwErr, fwE := runRemoteRoot(cl, remoteUser, req.SudoPassword, fwScript)
-			if fwE != nil {
-				res.FirewallStatus = "sudo ufw failed: " + fwErr
-			} else {
-				res.FirewallStatus = fwOut
-				res.Steps = append(res.Steps, "Checked interface-scoped LAN firewall access")
-			}
-		default:
-			res.FirewallStatus = "skipped: no LAN subnet detected"
+		// Every address and interface: a phone's address changes, and every connection is
+		// mutually authenticated. Handles ufw, firewalld, iptables and nftables.
+		fwScript := "bash -c " + shellQuote(firewall.Script()) + fmt.Sprintf(" bash open %d", req.BridgePort)
+		fwOut, fwErr, fwE := runRemoteRoot(cl, remoteUser, req.SudoPassword, fwScript)
+		if fwE != nil {
+			res.FirewallStatus = "firewall change failed: " + strings.TrimSpace(fwErr)
+		} else {
+			res.FirewallStatus = strings.TrimSpace(fwOut)
+			res.Steps = append(res.Steps, "Opened TCP "+strconv.Itoa(req.BridgePort)+" in the firewall for all addresses")
 		}
 	} else {
 		res.FirewallStatus = "skipped"

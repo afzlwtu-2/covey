@@ -66,7 +66,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if c.Cost.Metered || c.Cost.Internet || c.Cost.Relayed {
 		return nil, errors.New("route policy denies bulk connection")
 	}
-	d := net.Dialer{Timeout: 8 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl}
+	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl}
 	return d.DialContext(ctx, "tcp4", c.Endpoint)
 }
 func (p *Provider) Listen(ctx context.Context, endpoint string) (net.Listener, error) {

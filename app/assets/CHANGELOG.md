@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.12
+
+- Linux: Covey opens its port (TCP 8731) in the firewall for every address and interface, not only the subnet the computer was on at install time, because a phone changes address all the time. It handles ufw, firewalld, iptables and nftables, runs when the daemon starts if no password is needed, and otherwise Home shows one "Open port" button that asks for your password once. Install over SSH does the same on the target (on by default). `covey-core firewall status|open|close` does it from a terminal.
+- A device that cannot be reached directly now shows "Connecting…" while Covey tries the relay and other routes, instead of a failure message. Direct Wi-Fi attempts give up after 3 seconds instead of 8, so the relay takes over sooner when a firewall drops the connection.
+- "Terminal and commands" is now just "SSH" in a device's access list. Files and Remote desktop stay greyed out until the device answers. A refused or timed-out SSH attempt says why.
+
 ## 0.0.11
 
 - Device groups return as placement groups: Normal devices (Owner), Support and Hidden, plus groups you make in Devices → Groups with the access you choose. Every new device (invitation, nearby, install over SSH, introduction, SSH-only host) is placed in a group when it is added, and a device's page can move it later. Hidden devices sit under a collapsed tile.

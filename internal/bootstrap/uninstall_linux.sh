@@ -123,6 +123,21 @@ for line in "${managed_rules[@]}"; do
         ufw --force delete allow in on "${BASH_REMATCH[1]}" from "${BASH_REMATCH[2]}" to any port "$port" proto tcp
     fi
 done
+# Rules the firewall helper adds for firewalld and iptables (best effort; ufw is handled above).
+if command -v firewall-cmd >/dev/null && [[ "$(firewall-cmd --state 2>/dev/null)" == running ]]; then
+    for zone in $(firewall-cmd --permanent --get-zones); do
+        if firewall-cmd --permanent --zone="$zone" --query-port="$port/tcp" >/dev/null 2>&1; then
+            firewall-cmd --permanent --zone="$zone" --remove-port="$port/tcp" >/dev/null 2>&1 || true
+        fi
+    done
+    firewall-cmd --reload >/dev/null 2>&1 || true
+fi
+for ipt in iptables ip6tables; do
+    command -v "$ipt" >/dev/null || continue
+    while "$ipt" -C INPUT -p tcp --dport "$port" -m comment --comment 'Covey agent' -j ACCEPT 2>/dev/null; do
+        "$ipt" -D INPUT -p tcp --dport "$port" -m comment --comment 'Covey agent' -j ACCEPT 2>/dev/null || break
+    done
+done
 if command -v nmcli >/dev/null &&
    nmcli --get-values connection.id connection show id Covey-Direct 2>/dev/null | grep -Fxq Covey-Direct; then
     nmcli --wait 8 connection delete id Covey-Direct
