@@ -21,6 +21,9 @@ const peerAccessPrefix = "peer-access-v1:"
 var AccessResources = []string{
 	"files:browse", "files:read", "ssh", "desktop:view", "desktop:control", "agents",
 	"share:text", "share:file", "sync", "termux", "actions", "link", "notify",
+	// "introduce" lets the device pair other devices it is paired with to this one. It is only
+	// ever honoured when granted explicitly (MayIntroduce) and is never handed on.
+	"introduce",
 }
 
 // PeerAccess is one device's explicit grant.

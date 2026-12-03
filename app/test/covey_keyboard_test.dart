@@ -71,4 +71,15 @@ void main() {
     kb.enter(); // no client: nothing to perform, nothing thrown
     expect(kb.editing.text, 'x');
   });
+
+  test(
+    'a physical keyboard switches the on-screen keyboard off, and back on',
+    () {
+      // The control is installed on Android only; the flag itself must follow the device.
+      kb.hardwareKeyboard = true;
+      expect(kb.hardwareKeyboard, isTrue);
+      kb.hardwareKeyboard = false;
+      expect(kb.hardwareKeyboard, isFalse);
+    },
+  );
 }

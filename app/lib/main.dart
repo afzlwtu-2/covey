@@ -11,6 +11,7 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/linux_shell.dart';
 import 'features/covey_keyboard.dart';
+import 'features/device_groups.dart';
 import 'features/covey_mark.dart';
 import 'features/network_rules.dart';
 import 'features/registry.dart';
@@ -452,6 +453,66 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   List<Map<String, dynamic>> sshHosts = [];
 
+  DeviceGroups? groups;
+  Set<String>? _knownPaired;
+  final _groupQueue = <String>[];
+  bool _askingGroups = false;
+
+  /// A device that is newly paired (from either side, by invitation, nearby, SSH or an
+  /// introduction) is placed in a group by asking once; devices already grouped are skipped.
+  void _noteNewlyPaired() {
+    final paired = {
+      for (final p in peers)
+        if (p['status'] == 'paired') '${p['id']}',
+    };
+    final known = _knownPaired;
+    _knownPaired = paired;
+    if (known == null) return;
+    for (final id in paired.difference(known)) {
+      if (groups?.members.containsKey(id) != true &&
+          !_groupQueue.contains(id)) {
+        _groupQueue.add(id);
+      }
+    }
+    if (_groupQueue.isNotEmpty) unawaited(_drainGroupQueue());
+  }
+
+  Future<void> _drainGroupQueue() async {
+    if (_askingGroups) return;
+    _askingGroups = true;
+    try {
+      while (_groupQueue.isNotEmpty && mounted) {
+        // Wait for a running setup to finish: it may place the device itself.
+        for (var i = 0; i < 240 && busy && mounted; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        if (!mounted) return;
+        final id = _groupQueue.removeAt(0);
+        try {
+          groups = await DeviceGroups.load(widget.core);
+        } catch (_) {}
+        if (groups?.members.containsKey(id) == true) continue;
+        final peer = peers.whereType<Map>().firstWhere(
+          (p) => '${p['id']}' == id && p['status'] == 'paired',
+          orElse: () => const {},
+        );
+        if (peer.isEmpty || !mounted) continue;
+        await askDeviceGroup(
+          context,
+          widget.core,
+          deviceId: id,
+          deviceName: '${peer['name']}',
+        );
+        try {
+          groups = await DeviceGroups.load(widget.core);
+        } catch (_) {}
+        if (mounted) setState(() {});
+      }
+    } finally {
+      _askingGroups = false;
+    }
+  }
+
   Future<void> refreshPeers() async {
     try {
       final raw = await widget.core.run(['ssh-hosts']);
@@ -465,7 +526,13 @@ class _BridgeHomeState extends State<BridgeHome> {
       /* Older cores keep existing paired devices usable. */
     }
     peers = await widget.core.run(['peers']) as List;
+    try {
+      groups = await DeviceGroups.load(widget.core);
+    } catch (_) {
+      /* Older cores have no groups; every device then stays in the main list. */
+    }
     if (!mounted) return;
+    _noteNewlyPaired();
     _pruneIncomingPairingRequests();
     final outbound = {
       for (final peer in peers)
@@ -1555,6 +1622,19 @@ class _BridgeHomeState extends State<BridgeHome> {
         }
       }
     });
+    // A newly saved SSH-only device is placed in a group too.
+    for (final h in sshHosts) {
+      final id = '${h['id'] ?? ''}';
+      if (id.isEmpty || beforeIds.contains(id) || !mounted) continue;
+      if (groups?.members.containsKey(id) == true) continue;
+      await askDeviceGroup(
+        context,
+        widget.core,
+        deviceId: id,
+        deviceName: '${h['name']}',
+      );
+    }
+    if (mounted) await refreshPeers();
   }
 
   Future<void> _openSshBootstrap([Map<String, dynamic>? savedHost]) async {
@@ -1685,14 +1765,26 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   Widget devices() {
-    final activePeers = peers.where((p) => p['status'] != 'revoked').toList();
+    final allActive = peers.where((p) => p['status'] != 'revoked').toList();
+    final hiddenPeers = allActive
+        .where((p) => groups?.isHidden('${p['id']}') == true)
+        .toList();
+    final activePeers = allActive
+        .where((p) => groups?.isHidden('${p['id']}') != true)
+        .toList();
     final revokedPeers = peers.where((p) => p['status'] == 'revoked').toList();
     final pairedIds = {
-      for (final peer in activePeers)
+      for (final peer in allActive)
         if (peer['status'] == 'paired') peer['id'],
     };
-    final standaloneSshHosts = sshHosts
+    final allSshHosts = sshHosts
         .where((h) => !pairedIds.contains(h['agent_peer_id']))
+        .toList();
+    final hiddenSshHosts = allSshHosts
+        .where((h) => groups?.isHidden('${h['id']}') == true)
+        .toList();
+    final standaloneSshHosts = allSshHosts
+        .where((h) => groups?.isHidden('${h['id']}') != true)
         .toList();
     final knownIds = {identity?['id'], for (final peer in peers) peer['id']};
     final nearby = <String, Map<String, dynamic>>{};
@@ -1731,6 +1823,22 @@ class _BridgeHomeState extends State<BridgeHome> {
               icon: const Icon(Icons.security_outlined),
               label: const Text('Tags & ACL'),
             ),
+            OutlinedButton.icon(
+              key: const ValueKey('devices-groups-button'),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DeviceGroupsScreen(core: widget.core),
+                        ),
+                      );
+                      if (mounted) await task(refreshPeers);
+                    },
+              icon: const Icon(Icons.group_work_outlined),
+              label: const Text('Groups'),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -1763,7 +1871,15 @@ class _BridgeHomeState extends State<BridgeHome> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ...activePeers.map(_peerCard),
-          if (activePeers.isEmpty && nearby.isEmpty)
+          if (hiddenPeers.isNotEmpty)
+            ExpansionTile(
+              key: const ValueKey('devices-hidden'),
+              tilePadding: EdgeInsets.zero,
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: Text('Hidden devices (${hiddenPeers.length})'),
+              children: hiddenPeers.map(_peerCard).toList(),
+            ),
+          if (activePeers.isEmpty && hiddenPeers.isEmpty && nearby.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Text('No devices yet. Tap Add Device to pair one.'),
@@ -1801,43 +1917,57 @@ class _BridgeHomeState extends State<BridgeHome> {
           if (standaloneSshHosts.isNotEmpty) ...[
             Text('SSH devices', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            for (final host in standaloneSshHosts)
-              Card(
-                key: ValueKey('ssh-device-card-${host['id'] ?? host['host']}'),
-                child: ListTile(
-                  leading: const Icon(Icons.terminal),
-                  title: Text('${host['name']}'),
-                  subtitle: Text(
-                    '${host['user']}@${host['host']}:${host['port']}'
-                    '${(host['transport'] ?? '').toString().isNotEmpty ? ' · ${host['transport']}' : ''}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton.icon(
-                        key: ValueKey(
-                          'ssh-device-upgrade-${host['id'] ?? host['host']}',
-                        ),
-                        onPressed: busy ? null : () => _openSshBootstrap(host),
-                        icon: const Icon(Icons.upgrade, size: 18),
-                        label: const Text('Upgrade'),
-                      ),
-                      const Icon(Icons.chevron_right),
-                    ],
-                  ),
-                  onTap: () => _openSshHost(host),
-                ),
-              ),
-          ] else
+            for (final host in standaloneSshHosts) _sshHostCard(host),
+          ] else if (hiddenSshHosts.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Text(
                 'No SSH devices yet. Add one with Add Device → SSH-only device.',
               ),
             ),
+          if (hiddenSshHosts.isNotEmpty)
+            ExpansionTile(
+              key: const ValueKey('ssh-hidden'),
+              tilePadding: EdgeInsets.zero,
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: Text('Hidden devices (${hiddenSshHosts.length})'),
+              children: hiddenSshHosts.map(_sshHostCard).toList(),
+            ),
         ],
       ],
     );
+  }
+
+  Widget _sshHostCard(Map<String, dynamic> host) => Card(
+    key: ValueKey('ssh-device-card-${host['id'] ?? host['host']}'),
+    child: ListTile(
+      leading: const Icon(Icons.terminal),
+      title: Text('${host['name']}'),
+      subtitle: Text(
+        '${host['user']}@${host['host']}:${host['port']}'
+        '${(host['transport'] ?? '').toString().isNotEmpty ? ' · ${host['transport']}' : ''}',
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton.icon(
+            key: ValueKey('ssh-device-upgrade-${host['id'] ?? host['host']}'),
+            onPressed: busy ? null : () => _openSshBootstrap(host),
+            icon: const Icon(Icons.upgrade, size: 18),
+            label: const Text('Upgrade'),
+          ),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
+      onTap: () => _openSshHost(host),
+    ),
+  );
+
+  String _peerName(String id) {
+    for (final p in peers) {
+      if (p['id'] == id) return '${p['name']}';
+    }
+    return 'a paired device';
   }
 
   Widget _peerCard(dynamic p) => Card(
@@ -1859,6 +1989,23 @@ class _BridgeHomeState extends State<BridgeHome> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 (p['tags'] as List? ?? const []).join(' · '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          if (groups?.of('${p['id']}') case final g?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                g.name,
+                key: ValueKey('peer-group-${p['id']}'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          if ((p['introduced_by'] as String?)?.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Introduced by ${_peerName(p['introduced_by'] as String)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

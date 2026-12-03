@@ -43,6 +43,7 @@ var AllACLResources = []string{
 	"desktop:control",
 	"agents",
 	"notify",
+	"introduce",
 }
 
 type ACLRule struct {
@@ -524,6 +525,9 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 				why = "Allowed for this device"
 			}
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
+		case res == "introduce":
+			// Introducing is never implied by rules or tags: only an explicit grant allows it.
+			decisions = append(decisions, ACLDecision{Resource: res, Allowed: false, Reason: "Only allowed when you grant it to this device"})
 		case !policy.Enabled && !trusted && res == "ssh":
 			// With rules off the agent still wants this device approved for a terminal
 			// (ssh_approval_required), so the list shows what the agent will enforce.

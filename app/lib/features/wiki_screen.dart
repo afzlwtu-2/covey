@@ -580,6 +580,18 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Keep Covey open on both devices. A valid invitation (QR or code) is itself the inviting device’s approval: scan or paste it, confirm the fingerprint, and both devices are paired with no second tap, with the same default access as ticking full device storage in the approval dialog. An invitation is single-use and expires in five minutes. A device that owns a relay setup can switch on Allow pairing over a relay in Show my invitation to give the new device limited relay access, so it can pair when no direct connection works. Devices separates Direct (Covey agent peers, nearby Wi-Fi devices, and revoked devices) from SSH (saved SSH-only hosts). Add Device offers Scan or enter invitation, Show my invitation, and an Add Device menu with Agent, Agent via SSH, and SSH Only Device. Agent connects to a running Covey agent. Agent via SSH pairs the running Android app after you verify its SSH host key. On Linux it uses sudo or a root login to enable the unprivileged user service and pair automatically. SSH Only Device saves the verified SSH account. Choose Direct or Tailscale before entering an endpoint. Android invitation codes include the app node address when Tailscale is connected. Tailscale lists online devices and can use a username alone when the host enables Tailscale SSH. Direct SSH requires a username and password or private key. Any saved SSH host can be upgraded to a paired Agent device. Open a saved SSH device to reinstall a managed Linux agent while keeping its pairings, or uninstall its agent and pairing data. Both work with the verified SSH account. From Nearby Covey devices, Pair via Tailscale appears when the receiver’s Covey key matches over Tailscale. The Tailscale hostname can differ from the device name. The receiver chooses allowed tags in Devices → ACL & Groups → Tailscale pairing tags. A verified tag:trusted is allowed by default and can use all enabled services, subject to explicit deny rules and operation-specific safety controls. Other allowed tags can pair and use the normal service rules. The same paired key works over Direct. On Android, outbound connections to known Tailscale addresses can use the active Android VPN when Covey is included. Incoming tag verification uses the Covey app node on Android. These pairing and routing features use the same path in Standard, Shizuku, and Root, with no additional speed or battery advantage from elevated privileges.',
                       ),
                       (
+                        'Device groups',
+                        'Devices → Groups holds the groups a device is placed in. Normal devices (Owner) get everything, Support gets browsing, viewing, Quick Share and alerts, and Hidden keeps a device out of the main list (it sits under a collapsed Hidden devices tile and has no access). You can add your own groups and choose their access. Right after a device is added by invitation, nearby pairing, install over SSH, introduction or as an SSH-only host, Covey asks which group it belongs in. Changing a group’s access updates its members. Groups work the same in Standard, Shizuku and Root.',
+                      ),
+                      (
+                        'Install over SSH without questions',
+                        'The installing device decides everything up front: the group, whether the Covey desktop app (and its panel icon) goes on the target or only the background agent (right for VMs with no display), the relays and their class, the tag, and what the installer may do on the target. Nothing is asked on the target and no second approval is needed.',
+                      ),
+                      (
+                        'Pair through a device you already trust',
+                        'If device X is paired with your phone and the phone is paired with your laptop, open X on the phone and choose Pair with my other devices → Laptop. The phone vouches for each to the other, so no second invitation is needed. It needs the Introduce my other devices access (Device page → More) on both X and the laptop. Each side gets at most the access the phone has there, never the right to introduce further, and a revoked device is never re-paired this way. You can take an introduction back from the same phone; LAN and Tailscale addresses the phone knows are passed on as hints, and only a live connection proves them.',
+                      ),
+                      (
                         'Pairing permissions and efficiency',
                         'Standard, Shizuku and Root use the same foreground Wi-Fi discovery and TLS pairing, with the same speed and battery use. Android asks for camera access when you open the scanner, and the camera stops when you leave it. Paste the code if camera access is unavailable. Android can use the current unmetered Wi-Fi automatically. Select a network in Networks when a metered link or multiple local networks require a choice.',
                       ),
@@ -1272,8 +1284,9 @@ class _WikiScreenState extends State<WikiScreen> {
                         'With Settings → Use device keyboard off, Covey’s own keyboard opens in every text box '
                             '(Settings, dialogs, pairing, Termux), so the app works even when no system keyboard is '
                             'enabled. Turn it on to type with your phone keyboard everywhere; in Termux a mic button '
-                            'then opens the same voice box, because Enter ↑ needs the built-in keyboard. A hardware '
-                            'keyboard types only with Use device keyboard on. The keyboard is the same in Standard, '
+                            'then opens the same voice box, because Enter ↑ needs the built-in keyboard. When a physical '
+                            'keyboard is attached Covey’s keyboard stays closed and you type on the hardware keyboard; '
+                            'it returns when the keyboard is removed. The keyboard is the same in Standard, '
                             'Shizuku and Root.',
                       ),
                     ],

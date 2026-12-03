@@ -317,3 +317,12 @@ func (c *Client) OpenStream(ctx context.Context, root, path string, offset int64
 	}
 	return res.Body, nil
 }
+
+// Introduce asks the connected device to pair with another of this device's paired devices
+// (or, with Action "remove", to take such an introduction back). The connected device must
+// have given this device the "introduce" access.
+func (c *Client) Introduce(ctx context.Context, req protocol.IntroduceRequest) (protocol.IntroduceResponse, error) {
+	var out protocol.IntroduceResponse
+	err := c.PostJSON(ctx, protocol.IntroducePath, req, &out)
+	return out, err
+}

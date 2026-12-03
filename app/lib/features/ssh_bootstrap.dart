@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'device_groups.dart';
 import 'network_rules.dart';
 import 'ssh_key_picker.dart';
 import 'ssh_credentials_fields.dart';
@@ -87,6 +88,11 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   final Set<String> _relays = {};
   String _relayClass = 'limited';
   String _deviceTag = '';
+  // Non-interactive setup choices: the target runs the daemon alone unless the app is asked for.
+  bool _installApp = false;
+  bool _installTray = false;
+  String _group = 'owner';
+  DeviceGroups? _groups;
   NetworkRules _rules = const NetworkRules();
   Map<String, dynamic> _runtime = {};
   bool busy = false;
@@ -118,6 +124,13 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     return s;
   }
 
+  Future<void> _loadGroups() async {
+    try {
+      final g = await DeviceGroups.load(widget.core);
+      if (mounted) setState(() => _groups = g);
+    } catch (_) {}
+  }
+
   Future<void> _loadRelays() async {
     try {
       final res = Map<String, dynamic>.from(
@@ -141,6 +154,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   void initState() {
     super.initState();
     unawaited(_loadRelays());
+    unawaited(_loadGroups());
     if (reinstall) autoPair = false;
     if (compact) _transport = 'direct';
     if (widget.termuxCompanion) {
@@ -518,6 +532,11 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         'install_systemd': installSystemd,
         'auto_pair': autoPair,
         if (autoPair && _deviceTag.isNotEmpty) 'tags': [_deviceTag],
+        if (autoPair && !uninstall && !reinstall && !upgrade) 'group': _group,
+        if (_installApp && !widget.termuxCompanion && !uninstall) ...{
+          'install_app': true,
+          if (_installTray) 'install_tray': true,
+        },
         if (autoPair && _relays.isNotEmpty) 'relays': _relays.toList(),
         if (autoPair && _relays.isNotEmpty) 'relay_class': _relayClass,
         if (widget.termuxCompanion) 'termux_companion': true,
@@ -976,6 +995,47 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                         : 'limited';
                   }),
                 ),
+                if (!upgrade && _groups != null) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('ssh-device-group'),
+                    initialValue: _groups!.byId(_group) != null
+                        ? _group
+                        : _groups!.groups.first.id,
+                    decoration: const InputDecoration(
+                      labelText: 'Place this device in group',
+                    ),
+                    items: [
+                      for (final g in _groups!.groups)
+                        DropdownMenuItem(value: g.id, child: Text(g.name)),
+                    ],
+                    onChanged: (v) => setState(() => _group = v ?? _group),
+                  ),
+                ],
+                if (!widget.termuxCompanion) ...[
+                  CheckboxListTile(
+                    key: const ValueKey('ssh-install-app'),
+                    contentPadding: EdgeInsets.zero,
+                    value: _installApp,
+                    onChanged: (v) => setState(() {
+                      _installApp = v ?? false;
+                      if (!_installApp) _installTray = false;
+                    }),
+                    title: const Text('Also install the Covey app (desktop)'),
+                    subtitle: const Text(
+                      'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                    ),
+                  ),
+                  if (_installApp)
+                    CheckboxListTile(
+                      key: const ValueKey('ssh-install-tray'),
+                      contentPadding: EdgeInsets.zero,
+                      value: _installTray,
+                      onChanged: (v) =>
+                          setState(() => _installTray = v ?? false),
+                      title: const Text('Start the panel icon at login'),
+                    ),
+                ],
                 if (_ownerRelays.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(

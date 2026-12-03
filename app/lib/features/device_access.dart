@@ -277,6 +277,13 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                     resources: const {'link'},
                   ),
                   _switchRow(
+                    key: 'introduce',
+                    icon: Icons.group_add_outlined,
+                    title: 'Introduce my other devices',
+                    subtitle: 'Let it pair my other devices with this one. They get no more than it has here.',
+                    resources: const {'introduce'},
+                  ),
+                  _switchRow(
                     key: 'notify',
                     icon: Icons.notifications_outlined,
                     title: 'Alerts',

@@ -29,8 +29,17 @@ class CoveyKeyboardService with TextInputControl {
   TextEditingValue editing = TextEditingValue.empty;
   bool _installed = false;
   bool _useSystem = false;
+  bool _hardware = false;
 
   bool get useSystemKeyboard => _useSystem;
+
+  /// True while a physical keyboard is attached; the on-screen keyboard is then not used.
+  bool get hardwareKeyboard => _hardware;
+  set hardwareKeyboard(bool v) {
+    if (_hardware == v) return;
+    _hardware = v;
+    _sync();
+  }
 
   /// Sets the "Use device keyboard" preference and installs or removes the control to match.
   set useSystemKeyboard(bool v) {
@@ -38,7 +47,8 @@ class CoveyKeyboardService with TextInputControl {
     _sync();
   }
 
-  bool get _wanted => !kIsWeb && Platform.isAndroid && !_useSystem;
+  bool get _wanted =>
+      !kIsWeb && Platform.isAndroid && !_useSystem && !_hardware;
 
   void _sync() {
     if (_wanted == _installed) return;
@@ -223,6 +233,7 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
     super.initState();
     if (!kIsWeb && Platform.isAndroid) {
       service.useSystemKeyboard = false;
+      unawaited(_watchHardware());
       unawaited(_load());
       service.visible.addListener(_reveal);
     }
@@ -232,6 +243,22 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
   void dispose() {
     service.visible.removeListener(_reveal);
     super.dispose();
+  }
+
+  static const _channel = MethodChannel('dev.covey/keyboard');
+
+  /// Follows the physical keyboard: attach or remove one and the on-screen keyboard steps
+  /// aside or returns, without changing the "Use device keyboard" preference.
+  Future<void> _watchHardware() async {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'hardwareKeyboard') {
+        service.hardwareKeyboard = call.arguments == true;
+      }
+    });
+    try {
+      service.hardwareKeyboard =
+          await _channel.invokeMethod<bool>('hardwareKeyboard') ?? false;
+    } catch (_) {}
   }
 
   Future<void> _load() async {

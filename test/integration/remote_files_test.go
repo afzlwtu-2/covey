@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -476,5 +477,106 @@ func TestInvitationPairsBothSidesWithoutSecondApproval(t *testing.T) {
 	t.Cleanup(other.Close)
 	if _, err = other.RequestPair(ctx, inv, phone.Name); err == nil {
 		t.Fatal("a used invitation paired again")
+	}
+}
+
+// A phone paired with a laptop and a tablet can introduce them to each other: neither needs an
+// invitation, and the tablet gets no more on the laptop than the phone has there.
+func TestIntroductionPairsTwoDevicesThroughAThirdWithoutAnInvitation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ls, laptop := open(t, "laptop")
+	ps, phone := open(t, "phone")
+	xs, tablet := open(t, "tablet")
+	reg := func() *filesproviders.Registry {
+		r := &filesproviders.Registry{}
+		if err := r.Register(&fakeFiles{data: []byte("x")}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	pair := func(s *storage.Store, id, name string) {
+		if _, err := s.DB.Exec("INSERT INTO peers(id,name,status,expires) VALUES(?,?,'paired',0)", id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Direct pairings: phone–laptop and phone–tablet, in both directions.
+	pair(ls, phone.ID, "phone")
+	pair(ps, laptop.ID, "laptop")
+	pair(xs, phone.ID, "phone")
+	pair(ps, tablet.ID, "tablet")
+	for _, s := range []*storage.Store{ls, xs} {
+		if _, err := s.SetPeerAccess(ctx, phone.ID, []string{"files:read", "share:text", "introduce"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ls.Export("memory", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ls.DB.Exec("INSERT INTO grants(peer,root,browse,read,expires,quota) VALUES(?,?,1,1,?,?)", phone.ID, "memory", time.Now().Add(time.Hour).Unix(), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	serve := func(s *storage.Store, id *auth.Identity) string {
+		h := httptest.NewUnstartedServer(server.New(s, id, reg()).Handler())
+		h.TLS = id.ServerTLS()
+		h.StartTLS()
+		t.Cleanup(h.Close)
+		return strings.TrimPrefix(h.URL, "https://")
+	}
+	laptopAddr, tabletAddr := serve(ls, laptop), serve(xs, tablet)
+	dial := func(from *auth.Identity, fs *storage.Store, to *auth.Identity, addr string) *client.Client {
+		c := client.New(from, fs, &fakeTransport{address: addr}, transport.Candidate{DeviceID: to.ID, Endpoint: addr})
+		t.Cleanup(c.Close)
+		return c
+	}
+	// The tablet is not yet known to the laptop.
+	if _, err := ls.Peer(tablet.ID); err == nil {
+		t.Fatal("tablet unexpectedly known")
+	}
+	pl := dial(phone, ps, laptop, laptopAddr)
+	px := dial(phone, ps, tablet, tabletAddr)
+	want := []string{"files:read", "ssh", "introduce", "share:text"}
+	res, err := pl.Introduce(ctx, protocol.IntroduceRequest{Action: "add", Peer: protocol.IntroducedPeer{ID: tablet.ID, Name: "tablet"}, Access: want})
+	if err != nil || res.Status != "introduced" {
+		t.Fatalf("introduce on laptop: %+v %v", res, err)
+	}
+	if slices.Contains(res.Access, "ssh") || slices.Contains(res.Access, "introduce") {
+		t.Fatalf("the tablet got more than the phone holds on the laptop: %v", res.Access)
+	}
+	if res, err = px.Introduce(ctx, protocol.IntroduceRequest{Action: "add", Peer: protocol.IntroducedPeer{ID: laptop.ID, Name: "laptop"}, Access: want}); err != nil || res.Status != "introduced" {
+		t.Fatalf("introduce on tablet: %+v %v", res, err)
+	}
+	// Now the tablet reaches the laptop directly with no invitation.
+	tl := dial(tablet, xs, laptop, laptopAddr)
+	var roots []protocol.Root
+	if err = tl.JSON(ctx, "/v1/files/roots", nil, &roots); err != nil || len(roots) != 1 {
+		t.Fatalf("tablet cannot use the laptop: roots=%v err=%v", roots, err)
+	}
+	// And the laptop reaches the tablet.
+	lt := dial(laptop, ls, tablet, tabletAddr)
+	var device protocol.Device
+	if err = lt.JSON(ctx, "/v1/device", nil, &device); err != nil || device.ID != tablet.ID {
+		t.Fatalf("laptop cannot reach the tablet: %+v %v", device, err)
+	}
+	// The tablet cannot introduce anyone: it was not given that right.
+	if _, err = tl.Introduce(ctx, protocol.IntroduceRequest{Action: "add", Peer: protocol.IntroducedPeer{ID: strings.Repeat("a", 64), Name: "stranger"}}); err == nil {
+		t.Fatal("an introduced device introduced a stranger")
+	}
+	// A device without the grant cannot introduce either: the phone's grant is on the laptop only.
+	if _, err = ls.SetPeerAccess(ctx, phone.ID, []string{"files:read"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pl.Introduce(ctx, protocol.IntroduceRequest{Action: "add", Peer: protocol.IntroducedPeer{ID: strings.Repeat("b", 64), Name: "other"}}); err == nil {
+		t.Fatal("introduction accepted after the grant was withdrawn")
+	}
+	// Taking an introduction back works only for the device that made it (the grant is gone now).
+	if _, err = xs.SetPeerAccess(ctx, phone.ID, []string{"introduce"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = px.Introduce(ctx, protocol.IntroduceRequest{Action: "remove", Peer: protocol.IntroducedPeer{ID: laptop.ID}}); err != nil || res.Status != "removed" {
+		t.Fatalf("remove: %+v %v", res, err)
+	}
+	if _, err = xs.Peer(laptop.ID); err == nil {
+		t.Fatal("introduction not taken back")
 	}
 }

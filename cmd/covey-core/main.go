@@ -869,6 +869,7 @@ func run() error {
 			AdvertisedName string   `json:"advertised_name,omitempty"`
 			SSHTarget      string   `json:"ssh_target,omitempty"`
 			Tags           []string `json:"tags,omitempty"`
+			IntroducedBy   string   `json:"introduced_by,omitempty"`
 		}
 		summaries := make([]peerSummary, 0, len(peers))
 		for _, peer := range peers {
@@ -885,6 +886,7 @@ func run() error {
 			if tags, tagErr := s.PeerTags(context.Background(), peer.ID); tagErr == nil && len(tags) > 0 {
 				summary.Tags = tags
 			}
+			summary.IntroducedBy = s.IntroducedBy(context.Background(), peer.ID)
 			if peer.Status == "paired" {
 				if profile, err := s.PeerSSH(peer.ID, nil); err == nil && profile.Host != "" {
 					port := profile.Port
@@ -1131,6 +1133,8 @@ func run() error {
 		return peerTagsCommand(s, a)
 	case "access":
 		return accessCommand(s, a)
+	case "group":
+		return groupCommand(s, a)
 	case "desktop-access":
 		return desktopAccessCommand(s, a)
 	case "desktop":
@@ -1279,6 +1283,11 @@ func run() error {
 			if len(req.Tags) > 0 {
 				if _, err := s.SetPeerTags(context.Background(), res.PairedPeerID, req.Tags); err != nil {
 					res.TagsError = err.Error()
+				}
+			}
+			if req.Group != "" {
+				if err := s.SetPeerGroup(context.Background(), res.PairedPeerID, req.Group); err != nil {
+					res.GroupError = err.Error()
 				}
 			}
 			if res.RelayJoined {
@@ -1998,6 +2007,8 @@ func run() error {
 			"endpoint":     candidate.Endpoint,
 			"transport":    candidate.Transport,
 		})
+	case "introduce":
+		return introduceCommand(ctx, s, cl, a)
 	case "file-push", "file-remove":
 		if c.selectedTransport != "lan" || !candidate.Direct {
 			return errors.New("Termux file management needs the approved local Wi-Fi connection")

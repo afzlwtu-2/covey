@@ -22,7 +22,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.hardware.input.InputManager
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -727,7 +729,29 @@ class MainActivity : FlutterActivity() {
         applyAwakeSetting()
     }
 
+    // A physical (non-virtual, alphabetic) keyboard is attached: Covey's on-screen keyboard
+    // stays out of the way then. Reported to Dart on attach and detach.
+    private var keyboardChannel: MethodChannel? = null
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = reportHardwareKeyboard()
+        override fun onInputDeviceRemoved(deviceId: Int) = reportHardwareKeyboard()
+        override fun onInputDeviceChanged(deviceId: Int) = reportHardwareKeyboard()
+    }
+
+    private fun hasHardwareKeyboard(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val d = InputDevice.getDevice(id)
+        d != null && !d.isVirtual && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+            (d.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+    }
+
+    private fun reportHardwareKeyboard() {
+        val present = hasHardwareKeyboard()
+        runOnUiThread { keyboardChannel?.invokeMethod("hardwareKeyboard", present) }
+    }
+
     override fun onDestroy() {
+        try { (getSystemService(INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener) } catch (_: Exception) {}
+        keyboardChannel = null
         desktopViewer?.stopAll()
         closeStatsRootSession()
         localTerminal.close()
@@ -812,6 +836,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        keyboardChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/keyboard").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "hardwareKeyboard") result.success(hasHardwareKeyboard()) else result.notImplemented()
+            }
+        }
+        try { (getSystemService(INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null) } catch (_: Exception) {}
         deviceSettings = DeviceSettings(
             applicationContext,
             onPrivilegedAccess = { if (::permissionManager.isInitialized) permissionManager.autoGrantPrivilegedPermissions() },

@@ -474,7 +474,7 @@ func removePeerACLMetadataTx(tx *sql.Tx, id string) error {
 	if _, err := tx.Exec("DELETE FROM preferences WHERE key=?", verifiedTailnetTrustPrefix+id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM preferences WHERE key IN (?,?)", peerTagsPrefix+id, peerAccessPrefix+id); err != nil {
+	if _, err := tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?)", peerTagsPrefix+id, peerAccessPrefix+id, peerGroupPrefix+id, peerIntroducedPrefix+id); err != nil {
 		return err
 	}
 	var raw string

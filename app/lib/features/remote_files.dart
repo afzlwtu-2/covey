@@ -21,6 +21,7 @@ import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
 import 'device_access.dart';
+import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
 
@@ -4413,6 +4414,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             core: widget.core,
             peerId: widget.peer['id'] as String,
             deviceName: _deviceName,
+          ),
+        if (!isRevoked && widget.peer['status'] == 'paired')
+          DeviceIntroduceCard(
+            key: ValueKey('introduce-${widget.peer['id']}'),
+            core: widget.core,
+            peer: widget.peer,
           ),
         if (!isRevoked && widget.peer['status'] == 'paired')
           DeviceSoftwareCard(

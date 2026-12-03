@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(T3PathPrefix, s.t3Proxy)
 	mux.HandleFunc(AgentsPathPrefix, s.agentsRoute)
 	mux.HandleFunc("POST "+NotifyPath, s.notify)
+	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})

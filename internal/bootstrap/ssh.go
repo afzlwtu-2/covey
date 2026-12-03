@@ -83,6 +83,15 @@ type Request struct {
 	Relays     []string `json:"relays,omitempty"`
 	RelayClass string   `json:"relay_class,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
+	// The installing device decides everything about the target, which is never asked anything.
+	// InstallApp also puts the Covey desktop app on a Linux x86_64 target (the default is the
+	// daemon alone, right for VMs without a display); InstallTray also starts its panel icon at
+	// login. TargetAccess is what this device may do on the target (the owner's access); Group is
+	// the device group this device puts the target in.
+	InstallApp   bool     `json:"install_app,omitempty"`
+	InstallTray  bool     `json:"install_tray,omitempty"`
+	TargetAccess []string `json:"target_access,omitempty"`
+	Group        string   `json:"group,omitempty"`
 	// RelayJoin are the resulting `relay join` arguments, filled in by the caller.
 	RelayJoin []string `json:"-"`
 }
@@ -97,6 +106,11 @@ type HostProbe struct {
 }
 
 type Result struct {
+	AppInstalled     bool     `json:"app_installed,omitempty"`
+	TrayEnabled      bool     `json:"tray_enabled,omitempty"`
+	AppError         string   `json:"app_error,omitempty"`
+	AccessError      string   `json:"access_error,omitempty"`
+	GroupError       string   `json:"group_error,omitempty"`
 	RelayJoined      bool     `json:"relay_joined,omitempty"`
 	RelayError       string   `json:"relay_error,omitempty"`
 	TagsError        string   `json:"tags_error,omitempty"`
@@ -1180,6 +1194,10 @@ fi
 		res.SystemdStatus = "skipped"
 	}
 
+	if req.InstallApp && !isTermux {
+		installApp(cl, req, targetPlatKey, remoteState, remoteCLI, findLocalArt, wrapUser, runUser, &res)
+	}
+
 	if req.OpenFirewall && !isTermux {
 		subnet, subnetErr := netip.ParsePrefix(res.LanCIDR)
 		switch {
@@ -1424,6 +1442,14 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 				}
 			}
 		}
+		if len(req.TargetAccess) > 0 {
+			command := remoteCommand + "access " + shellQuote(id.ID) + " set " + shellQuote(strings.Join(req.TargetAccess, ","))
+			if _, details, e := runUser(command, ""); e != nil {
+				res.AccessError = strings.TrimSpace(firstNonEmpty(details, e.Error()))
+			} else {
+				res.Steps = append(res.Steps, "Set this device's access on the target")
+			}
+		}
 		wgEp := ""
 		if res.WireGuardIP != "" {
 			wgEp = net.JoinHostPort(res.WireGuardIP, strconv.Itoa(req.BridgePort))
@@ -1505,4 +1531,51 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// installApp puts the desktop app (and optionally its panel icon at login) on a Linux x86_64
+// target. A failure is reported in the result; the daemon is already installed and paired.
+func installApp(cl *ssh.Client, req Request, platform, remoteState, remoteCLI string, findLocalArt func(string) string,
+	wrapUser func(string) string, runUser func(string, string) (string, string, error), res *Result) {
+	if platform != "linux-x86_64" {
+		res.AppError = "the desktop app is only bundled for Linux x86_64"
+		return
+	}
+	tarball := findLocalArt("covey-linux-x64.tar.gz")
+	if tarball == "" {
+		res.AppError = "the desktop app bundle (covey-linux-x64.tar.gz) is not available on this device"
+		return
+	}
+	appDir := remoteState + "/app"
+	staged := remoteState + "/app-install/covey-linux-x64.tar.gz"
+	if err := streamUploadSSH(cl, tarball, staged, wrapUser); err != nil {
+		res.AppError = err.Error()
+		return
+	}
+	extract := fmt.Sprintf(`set -e
+d=%[1]s
+rm -rf "$d.new" "$d.old"
+mkdir -p "$d.new"
+tar xzf %[2]s -C "$d.new" --strip-components=1
+rm -rf %[3]s
+[ -x "$d.new/covey" ]
+if [ -d "$d" ]; then mv "$d" "$d.old"; fi
+mv "$d.new" "$d"
+rm -rf "$d.old"`, shellQuote(appDir), shellQuote(staged), shellQuote(path.Dir(staged)))
+	if _, details, err := runUser("bash -c "+shellQuote(extract), ""); err != nil {
+		res.AppError = "unpack the desktop app: " + strings.TrimSpace(firstNonEmpty(details, err.Error()))
+		return
+	}
+	res.AppInstalled = true
+	res.Steps = append(res.Steps, "Installed the Covey desktop app")
+	if !req.InstallTray {
+		return
+	}
+	tray := fmt.Sprintf("%s --state %s tray autostart on --app %s", shellQuote(remoteCLI), shellQuote(remoteState), shellQuote(appDir+"/covey"))
+	if _, details, err := runUser(tray, ""); err != nil {
+		res.AppError = "panel icon at login: " + strings.TrimSpace(firstNonEmpty(details, err.Error()))
+		return
+	}
+	res.TrayEnabled = true
+	res.Steps = append(res.Steps, "Panel icon starts at login")
 }
