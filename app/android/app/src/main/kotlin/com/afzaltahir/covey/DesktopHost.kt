@@ -209,26 +209,31 @@ object DesktopHost {
             val ask = Intent(context, DesktopCaptureActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             runCatching { context.startActivity(ask) }
-            // Android does not let an app in the background open the prompt without Root or
-            // Shizuku (the prompt then never appears), so a notification offers it as well.
+            // Root and Shizuku pre-allow capture (PROJECT_MEDIA) and background starts
+            // (SYSTEM_ALERT_WINDOW), so Android answers at once. In Standard mode with Covey in
+            // the background Android never shows the prompt; after a short wait a
+            // notification offers it instead.
+            var answered = latch.await(2, TimeUnit.SECONDS)
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
-            runCatching {
-                nm.createNotificationChannel(android.app.NotificationChannel(
-                    CONSENT_CHANNEL, "Screen sharing requests", android.app.NotificationManager.IMPORTANCE_HIGH))
-                val tap = android.app.PendingIntent.getActivity(context, 0, ask,
-                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-                nm.notify(CONSENT_NOTIFICATION, android.app.Notification.Builder(context, CONSENT_CHANNEL)
-                    .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle("A paired device wants to see this screen")
-                    .setContentText("Tap to allow screen sharing")
-                    .setCategory(android.app.Notification.CATEGORY_CALL)
-                    .setContentIntent(tap)
-                    .setAutoCancel(true)
-                    .setTimeoutAfter(90_000)
-                    .build())
+            if (!answered) {
+                runCatching {
+                    nm.createNotificationChannel(android.app.NotificationChannel(
+                        CONSENT_CHANNEL, "Screen sharing requests", android.app.NotificationManager.IMPORTANCE_HIGH))
+                    val tap = android.app.PendingIntent.getActivity(context, 0, ask,
+                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+                    nm.notify(CONSENT_NOTIFICATION, android.app.Notification.Builder(context, CONSENT_CHANNEL)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentTitle("A paired device wants to see this screen")
+                        .setContentText("Tap to allow screen sharing")
+                        .setCategory(android.app.Notification.CATEGORY_CALL)
+                        .setContentIntent(tap)
+                        .setAutoCancel(true)
+                        .setTimeoutAfter(90_000)
+                        .build())
+                }
+                answered = latch.await(88, TimeUnit.SECONDS)
+                runCatching { nm.cancel(CONSENT_NOTIFICATION) }
             }
-            val answered = latch.await(90, TimeUnit.SECONDS)
-            runCatching { nm.cancel(CONSENT_NOTIFICATION) }
             if (!answered) {
                 bye("Nobody allowed screen sharing on the phone.")
                 return null

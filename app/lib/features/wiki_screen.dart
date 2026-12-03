@@ -1243,7 +1243,9 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Android host · Shizuku',
-                        'Sessions start without a prompt (PROJECT_MEDIA is pre-allowed), and an InputManager '
+                        'Sessions start without a prompt and without the notification, also while Covey is in '
+                            'the background: turning sharing on (or opening Settings while Shizuku is granted) '
+                            'pre-allows PROJECT_MEDIA and SYSTEM_ALERT_WINDOW. An InputManager '
                             'helper running as shell injects real-time multi-touch, mouse, wheel, keys and text, '
                             'so dragging and pinching follow your finger live instead of after it lifts.',
                       ),
