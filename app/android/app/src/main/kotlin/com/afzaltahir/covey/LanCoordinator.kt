@@ -97,6 +97,13 @@ class LanCoordinator(
         return list
     }
 
+    /** The background service starts the agent itself when Android restarted Covey without
+     *  its window (after a reboot, an update or a crash); before, the agent waited for the
+     *  app screen and the phone stayed unreachable. The approved network policy applies. */
+    fun activateIfNeeded() {
+        if (!initialized) activate(null)
+    }
+
     fun activate(saved: Map<String, Any?>?) {
         initialized = true
         // Migrate a previously approved exact address without approving another network.

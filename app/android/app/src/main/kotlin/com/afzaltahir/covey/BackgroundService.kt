@@ -92,6 +92,7 @@ class BackgroundService : Service() {
             holding = true
             AndroidAgent.get(this).keepAlive(HOLDER, true)
         }
+        AndroidAgent.get(this).lan.activateIfNeeded()
         return START_STICKY
     }
 
