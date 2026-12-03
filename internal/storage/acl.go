@@ -524,6 +524,18 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 				why = "Allowed for this device"
 			}
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
+		case !policy.Enabled && !trusted && res == "ssh":
+			// With rules off the agent still wants this device approved for a terminal
+			// (ssh_approval_required), so the list shows what the agent will enforce.
+			ssh, serr := s.AgentSSHAccess(ctx, p.ID, "")
+			if serr != nil {
+				return PeerACLEvaluation{}, serr
+			}
+			why := "Terminal is off until you allow it for this device"
+			if ssh.Allowed {
+				why = "Allowed for this device"
+			}
+			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ssh.Allowed, Reason: why})
 		case !policy.Enabled && !trusted && (res == "desktop:view" || res == "desktop:control"):
 			// With rules off, remote desktop is never open by default: only the owner's own level counts.
 			level, derr := s.DesktopAccess(ctx, p.ID)

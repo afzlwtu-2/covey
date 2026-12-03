@@ -100,6 +100,10 @@ func TestStartingAccessKeepsWhatWasAllowed(t *testing.T) {
 	if err := s.SetDesktopAccess(ctx, a, DesktopView); err != nil {
 		t.Fatal(err)
 	}
+	// The terminal counts as allowed today only once the owner approved this device.
+	if _, err := s.AgentSSHAccess(ctx, a, "allow"); err != nil {
+		t.Fatal(err)
+	}
 	acc, err := s.StartPeerAccess(ctx, a)
 	if err != nil || !acc.Explicit {
 		t.Fatalf("start: %+v %v", acc, err)
@@ -129,5 +133,62 @@ func TestAccessRejectsUnknownScopesAndUnpairedDevices(t *testing.T) {
 	}
 	if _, err := s.SetPeerAccess(ctx, strings.Repeat("c", 64), []string{"ssh"}); err == nil {
 		t.Fatal("unknown device accepted")
+	}
+}
+
+// A device that has not been approved for a terminal is refused by the agent
+// (ssh_approval_required), so the access list must not show it as allowed.
+func TestTerminalShownOffUntilApproved(t *testing.T) {
+	s, a, _ := accessStore(t)
+	ctx := context.Background()
+	shown := func() bool {
+		ev, err := s.EvaluatePeerACL(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range ev.Decisions {
+			if d.Resource == "ssh" {
+				return d.Allowed
+			}
+		}
+		t.Fatal("no ssh decision")
+		return false
+	}
+	enforced := func() bool {
+		acc, err := s.AgentSSHAccess(ctx, a, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return acc.Allowed
+	}
+	if shown() || enforced() {
+		t.Fatalf("fresh pairing: shown=%v enforced=%v, both must be off", shown(), enforced())
+	}
+	// Following the card (off then on) writes an explicit grant that the agent honors.
+	if _, err := s.StartPeerAccess(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if pa, _ := s.PeerAccess(ctx, a); slices.Contains(pa.Resources, "ssh") {
+		t.Fatal("starting a grant must not turn the terminal on by itself")
+	}
+	cur, _ := s.PeerAccess(ctx, a)
+	if _, err := s.SetPeerAccess(ctx, a, append(cur.Resources, "ssh")); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() || !enforced() {
+		t.Fatalf("after the grant: shown=%v enforced=%v, both must be on", shown(), enforced())
+	}
+	// The legacy approval still counts when no explicit grant exists.
+	if err := s.ResetPeerAccess(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if shown() || enforced() {
+		t.Fatal("reset must drop the terminal again")
+	}
+	if _, err := s.AgentSSHAccess(ctx, a, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() || !enforced() {
+		t.Fatalf("legacy approval: shown=%v enforced=%v", shown(), enforced())
 	}
 }
