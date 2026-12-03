@@ -78,6 +78,12 @@ func (s *Server) agentSSH(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "ssh_approval_required")
 		return
 	}
+	// Load the host key before switching protocols: once the 101 is sent a failure can only
+	// close the stream, and the client sees an SSH connection that closes with no reason.
+	if _, err := sshserver.LoadOrCreateHostKeys(s.StateDir); err != nil {
+		failMessage(w, http.StatusInternalServerError, "ssh_host_key_unavailable", "this device could not load its SSH host key: "+err.Error())
+		return
+	}
 	rc := http.NewResponseController(w)
 	conn, rw, err := rc.Hijack()
 	if err != nil {

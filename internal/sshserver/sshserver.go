@@ -146,16 +146,44 @@ func persistedHostKey(path string, previous ...string) (ssh.Signer, error) {
 	if err := errors.Join(writeErr, temporary.Close()); err != nil {
 		return nil, err
 	}
-	if err := os.Link(temporary.Name(), path); err != nil {
+	if err := linkFile(temporary.Name(), path); err != nil {
 		if !errors.Is(err, os.ErrExist) {
-			return nil, err
+			// Some Android builds refuse hard links inside app storage. Create the key
+			// exclusively instead, so a refused link no longer leaves the device without
+			// an SSH host key.
+			err = createExclusive(path, raw)
 		}
-		raw, err = os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			if !errors.Is(err, os.ErrExist) {
+				return nil, fmt.Errorf("write SSH host key: %w", err)
+			}
+			raw, err = os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	return ssh.ParsePrivateKey(raw)
+}
+
+// linkFile is a variable so tests can simulate a filesystem that refuses hard links.
+var linkFile = os.Link
+
+// createExclusive writes a new private file and fails with os.ErrExist when it is already there.
+func createExclusive(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err = f.Close(); err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 // AllowEnvKey returns true if key matches acceptEnv patterns or is a standard safe locale/terminal variable.
