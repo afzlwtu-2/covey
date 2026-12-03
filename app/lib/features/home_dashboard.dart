@@ -654,7 +654,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                 FilledButton.icon(
                   onPressed: widget.onOpenTerminal,
                   icon: const Icon(Icons.terminal_outlined, size: 18),
-                  label: const Text('Termux'),
+                  // Linux opens a local shell; only Android runs Termux.
+                  label: Text(localTerminalName),
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('home-open-file-manager'),
@@ -713,6 +714,9 @@ class _HomeDashboardState extends State<HomeDashboard>
 }
 
 /// Running HTTP/FTP servers and what they share, with links and Stop.
+/// What the local terminal is called on this platform.
+String get localTerminalName => Platform.isAndroid ? 'Termux' : 'Terminal';
+
 class _PublicSharesCard extends StatelessWidget {
   const _PublicSharesCard({required this.core});
   final CoreBridge core;

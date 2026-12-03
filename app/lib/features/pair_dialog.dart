@@ -253,6 +253,7 @@ class PairInvitationDialog extends StatefulWidget {
 class _PairInvitationDialogState extends State<PairInvitationDialog> {
   final controller = TextEditingController();
   final endpoint = TextEditingController();
+
   /// `direct`, `tailnet` or `relay`. covey-relay needs no Network rule: the invitation's
   /// relay pass is the route, and only an invitation that carries one can use it.
   late String via = widget.directAllowed
@@ -267,8 +268,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
     final decoded = decodePairInvitation(invitation);
     if (via == 'relay' && decoded != null && !decoded.hasRelay) {
       setState(
-        () => error =
-            'This invitation has no relay pass. On the inviting device turn on Allow pairing over a relay, or pick Direct or Tailscale.',
+        () => error = 'This invitation has no relay pass. On the inviting device turn on Allow pairing over a relay, or pick Direct or Tailscale.',
       );
       return;
     }
@@ -368,8 +368,7 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    error ??
-                        'Needs an invitation created with Allow pairing over a relay on the inviting device.',
+                    error ?? 'Needs an invitation created with Allow pairing over a relay on the inviting device.',
                     style: TextStyle(
                       fontSize: 12,
                       color: error == null

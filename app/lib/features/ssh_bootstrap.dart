@@ -665,7 +665,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   Widget _compactSetup(BuildContext context) {
     final root = userCtrl.text.trim() == 'root';
     return AlertDialog(
-      title: const Text('Agent via SSH'),
+      title: const Text('Install over SSH'),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(

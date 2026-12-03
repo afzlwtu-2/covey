@@ -963,7 +963,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                       const SizedBox(width: 10),
                       Flexible(
                         child: Text(
-                          _terminalPeerName ?? 'Termux',
+                          _terminalPeerName ?? localTerminalName,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

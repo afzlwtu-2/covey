@@ -25,6 +25,7 @@ import 'package:covey/features/ssh_key_picker.dart';
 import 'package:covey/features/registry.dart';
 import 'package:covey/features/remote_files.dart';
 import 'package:covey/features/folder_exclusions.dart';
+import 'package:covey/features/home_dashboard.dart';
 import 'package:covey/features/settings_screen.dart';
 import 'package:covey/features/sync_screen.dart';
 import 'package:covey/features/tailnet_panel.dart';
@@ -1053,7 +1054,7 @@ void main() {
       expect(find.text('SSH-only device'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('add-device-ssh-agent')));
       await tester.pumpAndSettle();
-      expect(find.text('Agent via SSH'), findsOneWidget);
+      expect(find.text('Install over SSH'), findsOneWidget);
       expect(find.text('SSH password'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ssh-transport-dropdown')));
       await tester.pumpAndSettle();
@@ -1140,7 +1141,10 @@ void main() {
     for (final label in ['Home', 'Files', 'Devices', 'Share']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(find.widgetWithText(FilledButton, 'Termux'), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, localTerminalName),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('home-open-file-manager')),
       findsOneWidget,
@@ -4807,9 +4811,12 @@ void _syncModeTests() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationDestination), findsNWidgets(4));
-      expect(find.widgetWithText(FilledButton, 'Termux'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, localTerminalName),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.widgetWithText(FilledButton, 'Termux'));
+      await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
       await tester.pumpAndSettle();
 
       // Full-screen Termux window hides bottom NavigationBar and hides theme/wifi/app-settings icons
@@ -4817,7 +4824,7 @@ void _syncModeTests() {
       expect(find.byTooltip('Appearance'), findsNothing);
       expect(find.byTooltip('Connections'), findsNothing);
       expect(find.byTooltip('Settings'), findsNothing);
-      expect(find.text('Termux'), findsOneWidget);
+      expect(find.text(localTerminalName), findsOneWidget);
       expect(find.textContaining('Ghostty'), findsNothing);
       expect(find.text('Ctrl'), findsOneWidget);
       expect(find.text('Alt'), findsOneWidget);
@@ -4825,7 +4832,7 @@ void _syncModeTests() {
       expect(find.text('Esc'), findsOneWidget);
 
       // Opening Termux & Keyboard Settings via Termux title reveals system monitor toggles & tmux controls
-      await tester.tap(find.text('Termux'));
+      await tester.tap(find.text(localTerminalName));
       await tester.pumpAndSettle();
       expect(find.text('Termux & Keyboard Settings'), findsOneWidget);
       expect(find.text('tmux Tabs & Workspace'), findsOneWidget);
@@ -4869,10 +4876,10 @@ void _syncModeTests() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Termux'));
+      await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text('Termux'), findsOneWidget);
+      expect(find.text(localTerminalName), findsOneWidget);
       expect(find.text('Ctrl'), findsOneWidget);
 
       // Verify theme adaptation under Matte paper theme
@@ -5883,7 +5890,7 @@ void registerNetworkRefactorTests() {
         find.byKey(ValueKey('ssh-device-upgrade-${core.hosts.single['id']}')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Agent via SSH'), findsOneWidget);
+      expect(find.text('Install over SSH'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
