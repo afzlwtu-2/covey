@@ -258,6 +258,9 @@ func TestChangePassphraseAndTransfer(t *testing.T) {
 	if _, err := Unlock(dir, pass); err == nil {
 		t.Fatal("old passphrase still works")
 	}
+	if matches, _ := filepath.Glob(filepath.Join(dir, MasterkeyName+"*.bkup")); len(matches) != 0 {
+		t.Fatalf("a masterkey backup keeps the old passphrase working: %v", matches)
+	}
 	keys, err := Unlock(dir, "a new long passphrase")
 	if err != nil {
 		t.Fatal(err)
@@ -312,5 +315,79 @@ func TestFileReaderRandomAccess(t *testing.T) {
 	all, err := io.ReadAll(r)
 	if err != nil || !bytes.Equal(all, data) {
 		t.Fatalf("read all: %v", err)
+	}
+}
+
+func TestMovedFolderKeepsOneNodeAndLongNames(t *testing.T) {
+	_, v := newVault(t)
+	v.Mkdir("/A")
+	v.Mkdir("/B")
+	v.WriteFile("/A/f.txt", strings.NewReader("one"))
+	id := mustResolve(t, v, "/A").dirID
+	long := strings.Repeat("L", 230)
+	for _, step := range []struct{ from, to, name string }{
+		{"/A", "/B", ""},        // short -> short
+		{"/B/A", "/", long},     // short -> long
+		{"/" + long, "/B", "Z"}, // long -> short
+	} {
+		if err := v.Move(step.from, step.to, step.name); err != nil {
+			t.Fatalf("move %s: %v", step.from, err)
+		}
+	}
+	n := mustResolve(t, v, "/B/Z")
+	if n.dirID != id {
+		t.Fatalf("folder ID changed: %s != %s", n.dirID, id)
+	}
+	if got := strings.Join(names(t, v, "/"), ","); got != "d:B" {
+		t.Fatalf("a second node was left behind: %s", got)
+	}
+	var out bytes.Buffer
+	if _, _, err := v.ReadFile("/B/Z/f.txt", &out); err != nil || out.String() != "one" {
+		t.Fatalf("content after moves: %v %q", err, out.String())
+	}
+	v.Mkdir("/C")
+	if err := v.Move("/B/Z", "/", "C"); !errors.Is(err, ErrExists) {
+		t.Fatalf("folder move over an existing one: %v", err)
+	}
+	if _, err := v.resolve("/B/Z"); err != nil {
+		t.Fatalf("refused move lost the folder: %v", err)
+	}
+}
+
+func TestFolderPointingAtTheRootIsRejected(t *testing.T) {
+	dir, v := newVault(t)
+	v.Mkdir("/keep")
+	v.WriteFile("/keep/f.txt", strings.NewReader("data"))
+	v.Mkdir("/evil")
+	n := mustResolve(t, v, "/evil")
+	// A damaged or hostile vault: the folder claims the root's (empty) ID.
+	if err := os.WriteFile(filepath.Join(dir, n.nodePath(), "dir.c9r"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Remove("/evil"); err == nil {
+		t.Fatal("removed a folder that claims the root ID")
+	}
+	var out bytes.Buffer
+	if _, _, err := v.ReadFile("/keep/f.txt", &out); err != nil || out.String() != "data" {
+		t.Fatalf("vault contents lost: %v", err)
+	}
+}
+
+func TestRemoveStopsAtAFolderThatPointsAtItsAncestor(t *testing.T) {
+	dir, v := newVault(t)
+	v.Mkdir("/top")
+	v.Mkdir("/top/loop")
+	v.Mkdir("/other")
+	v.WriteFile("/other/f.txt", strings.NewReader("x"))
+	top := mustResolve(t, v, "/top")
+	loop := mustResolve(t, v, "/top/loop")
+	if err := os.WriteFile(filepath.Join(dir, loop.nodePath(), "dir.c9r"), []byte(top.dirID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Remove("/top"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(names(t, v, "/"), ","); got != "d:other" {
+		t.Fatalf("after remove: %s", got)
 	}
 }

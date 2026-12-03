@@ -315,8 +315,53 @@ func (p Profile) SetExcludes(group string, excludes []string) (Registration, err
 	if entry.Activity == "running" {
 		return entry, errors.New("stop the running session before changing exclusions")
 	}
+	if entry.Mode == ModeFull && !slices.Equal(entry.Excludes, normalized) {
+		// The last session left the managed .stignore for the old exclusions
+		// in the user's folder; the manifest would reject it from now on.
+		if err := refreshManagedIgnore(entry.Source, entry.Excludes, normalized); err != nil {
+			return entry, err
+		}
+	}
 	entry.Excludes = normalized
 	return entry, p.saveRegistration(entry, entry.Activity)
+}
+
+// refreshManagedIgnore rewrites (or removes, for no exclusions) a .stignore
+// that Covey wrote for the old exclusions. A .stignore the user wrote is left
+// alone and keeps failing the manifest closed.
+func refreshManagedIgnore(folder string, old, next []string) error {
+	if len(old) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(".stignore")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	raw, err := root.ReadFile(".stignore")
+	if err != nil || string(raw) != managedIgnoreContent(old) {
+		return err
+	}
+	if len(next) == 0 {
+		return root.Remove(".stignore")
+	}
+	return writeManagedIgnore(root, next)
+}
+
+// writeManagedIgnore writes .stignore inside root without following a link
+// out of the folder.
+func writeManagedIgnore(root *os.Root, excludes []string) error {
+	return root.WriteFile(".stignore", []byte(managedIgnoreContent(excludes)), 0o600)
 }
 
 func (p Profile) Registration(group string) (Registration, error) {

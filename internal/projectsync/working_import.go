@@ -23,7 +23,7 @@ import (
 type WorkingState map[string]protocol.ManifestEntry
 
 func workingControl(name string) bool {
-	return name == ".git" || name == ".stfolder" || name == ".stignore" || name == ".stversions" || strings.HasPrefix(name, ".covey-sync-") || strings.HasPrefix(name, ".covey-sync-")
+	return name == ".git" || name == ".stfolder" || name == ".stignore" || name == ".stversions" || strings.HasPrefix(name, ".covey-sync-")
 }
 
 // SnapshotWorking records content without copying a second baseline tree.

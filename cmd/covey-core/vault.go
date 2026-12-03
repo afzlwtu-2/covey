@@ -219,12 +219,20 @@ func vaultCommand(state string, args []string) error {
 		}
 		return output(map[string]any{"entries": entries})
 	case "mkdir":
+		if req.Name == "" || req.Name == "." || req.Name == ".." || strings.ContainsAny(req.Name, "/\\\x00") {
+			return errors.New("choose a folder name without slashes")
+		}
 		return outputOr(v.Mkdir(strings.TrimRight(req.Path, "/")+"/"+req.Name), true)
 	case "import":
 		var sum vault.Summary
 		for _, source := range req.Sources {
 			if !filepath.IsAbs(source) {
 				return errors.New("import needs absolute local paths")
+			}
+			// Importing the vault folder (or a folder holding it) would keep
+			// reading the encrypted files it is writing.
+			if overlaps(filepath.Clean(source), record.Path) {
+				return errors.New("a vault cannot be imported into itself")
 			}
 			if err := v.Import(ctx, filepath.Clean(source), req.Path, &sum); err != nil {
 				return err
@@ -234,6 +242,11 @@ func vaultCommand(state string, args []string) error {
 	case "export":
 		if !filepath.IsAbs(req.Target) {
 			return errors.New("choose a local folder to export into")
+		}
+		// Decrypted files inside the vault folder would sync as plain text
+		// wherever the vault is synced.
+		if within(filepath.Clean(req.Target), record.Path) {
+			return errors.New("export to a folder outside the vault")
 		}
 		var sum vault.Summary
 		for _, p := range req.Paths {
@@ -410,3 +423,18 @@ func writeFileAtomic(path string, raw []byte) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+// within reports whether path is dir or inside it, after resolving links.
+func within(path, dir string) bool {
+	resolve := func(p string) string {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+		return filepath.Clean(p)
+	}
+	rel, err := filepath.Rel(resolve(dir), resolve(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// overlaps reports whether either path contains the other.
+func overlaps(a, b string) bool { return within(a, b) || within(b, a) }

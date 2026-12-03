@@ -131,11 +131,7 @@ func (v *Vault) export(ctx context.Context, root *os.Root, entry Entry, rel stri
 		err = verifyLocal(root, tmp, want, n)
 	}
 	if err == nil {
-		if _, serr := root.Lstat(rel); serr == nil {
-			err = fmt.Errorf("%s: %w", rel, ErrExists)
-		} else {
-			err = root.Rename(tmp, rel)
-		}
+		err = renameNoReplace(root, tmp, rel)
 	}
 	if err != nil {
 		root.Remove(tmp)

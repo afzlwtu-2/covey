@@ -122,7 +122,13 @@ func (p Profile) Run(ctx context.Context, plan syncproviders.Plan, approval sync
 		// are neither sent nor pulled. The managed .stignore is trusted by the
 		// digest only because it matches these exact exclusions.
 		if len(entry.Excludes) > 0 {
-			if err := os.WriteFile(filepath.Join(entry.Path, ".stignore"), []byte(managedIgnoreContent(entry.Excludes)), 0600); err != nil {
+			folder, err := os.OpenRoot(entry.Path)
+			if err != nil {
+				return err
+			}
+			err = writeManagedIgnore(folder, entry.Excludes)
+			folder.Close()
+			if err != nil {
 				return err
 			}
 		}

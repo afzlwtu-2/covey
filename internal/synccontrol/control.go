@@ -467,7 +467,7 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 			if e != nil {
 				return nil, e
 			}
-			if current.Items > 1 && current.XXH64 != req.Manifest && current.XXH64 != binding.LastManifest {
+			if current.Items > 0 && current.XXH64 != req.Manifest && current.XXH64 != binding.LastManifest {
 				return nil, errors.New("the destination contains unverified local data or changed since its last sync; choose an empty folder or review those changes first")
 			}
 		}

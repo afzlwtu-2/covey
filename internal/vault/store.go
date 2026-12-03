@@ -227,17 +227,17 @@ func (s Store) ChangePassphrase(id, current, next string) (string, error) {
 	target := filepath.Join(s.Dir, name)
 	// No backup of the old masterkey: the old password must stop working.
 	if target == dir {
-		return id, changePassphrase(dir, current, next, minStorePassword, false)
+		return id, changePassphrase(dir, current, next, minStorePassword)
 	}
 	if _, err := os.Lstat(target); err == nil {
 		return "", ErrPasswordUsed
 	}
-	if err := changePassphrase(dir, current, next, minStorePassword, false); err != nil {
+	if err := changePassphrase(dir, current, next, minStorePassword); err != nil {
 		return "", err
 	}
 	if err := os.Rename(dir, target); err != nil {
 		// Keep the vault reachable under its old password.
-		_ = changePassphrase(dir, next, current, minStorePassword, false)
+		_ = changePassphrase(dir, next, current, minStorePassword)
 		return "", err
 	}
 	return PasswordIDPrefix + name, nil

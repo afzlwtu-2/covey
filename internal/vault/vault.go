@@ -137,10 +137,13 @@ func Unlock(dir, passphrase string) (*Keys, error) {
 
 // ChangePassphrase rewraps the same master keys; vault contents are untouched.
 func ChangePassphrase(dir, current, next string) error {
-	return changePassphrase(dir, current, next, minPassphrase, true)
+	return changePassphrase(dir, current, next, minPassphrase)
 }
 
-func changePassphrase(dir, current, next string, minimum int, backup bool) error {
+// changePassphrase replaces the masterkey file in one rename. It keeps no
+// copy wrapped with the old passphrase: such a copy (synced with the vault)
+// would keep opening the vault with the passphrase being retired.
+func changePassphrase(dir, current, next string, minimum int) error {
 	keys, err := Unlock(dir, current)
 	if err != nil {
 		return err
@@ -155,11 +158,6 @@ func changePassphrase(dir, current, next string, minimum int, backup bool) error
 		return err
 	}
 	defer root.Close()
-	backupName := MasterkeyName + ".bkup"
-	_ = root.Remove(backupName)
-	if old, err := root.ReadFile(MasterkeyName); err == nil && backup {
-		_ = writeNew(root, backupName, old)
-	}
 	tmp := ".covey-masterkey-" + randomName()
 	if err := writeNew(root, tmp, masterkey); err != nil {
 		return err
@@ -168,7 +166,27 @@ func changePassphrase(dir, current, next string, minimum int, backup bool) error
 		root.Remove(tmp)
 		return err
 	}
+	removeMasterkeyBackups(root)
 	return nil
+}
+
+// removeMasterkeyBackups deletes masterkey backups (Covey's earlier
+// masterkey.cryptomator.bkup and Cryptomator's masterkey.cryptomator.*.bkup),
+// which hold the keys wrapped with an earlier passphrase.
+func removeMasterkeyBackups(root *os.Root) {
+	f, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	names, _ := f.Readdirnames(-1)
+	f.Close()
+	for _, name := range names {
+		if strings.HasPrefix(name, MasterkeyName+".") && strings.HasSuffix(name, ".bkup") {
+			if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() {
+				_ = root.Remove(name)
+			}
+		}
+	}
 }
 
 // Open uses previously unlocked keys. It verifies the config signature again.
@@ -252,7 +270,9 @@ func (v *Vault) readDirID(nodeDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(raw) > 64 || !utf8.Valid(raw) {
+	// An empty ID is the vault root's: a folder claiming it would make the
+	// root its own child, and removing that folder would empty the vault.
+	if len(raw) == 0 || len(raw) > 64 || !utf8.Valid(raw) {
 		return "", errAuth
 	}
 	return string(raw), nil
@@ -468,7 +488,12 @@ func (v *Vault) Mkdir(p string) error {
 	if err := v.createContentDir(dirID); err != nil {
 		return err
 	}
-	return v.publishDirNode(parentID, nodeName, enc, long, dirID)
+	if err := v.publishDirNode(parentID, nodeName, enc, long, dirID); err != nil {
+		// Nothing points at the new content directory yet.
+		v.root.RemoveAll(v.keys.dirPath(dirID))
+		return err
+	}
+	return nil
 }
 
 // publishDirNode builds the node under a temporary name and renames it into place.
@@ -503,12 +528,7 @@ func (v *Vault) place(tmp, final string) error {
 
 // renameNoReplace leaves from untouched when final exists or the rename fails.
 func (v *Vault) renameNoReplace(from, final string) error {
-	if _, err := v.root.Lstat(final); err == nil {
-		return ErrExists
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return v.root.Rename(from, final)
+	return renameNoReplace(v.root, from, final)
 }
 
 // WriteFile encrypts src into a new file, verifies it by decrypting with an
@@ -603,18 +623,22 @@ func (v *Vault) Remove(p string) error {
 	if n.nodeName == "" {
 		return errors.New("the vault root cannot be removed")
 	}
-	return v.removeNode(n)
+	return v.removeNode(n, map[string]bool{n.parentID: true})
 }
 
-func (v *Vault) removeNode(n node) error {
-	if n.kind == "directory" {
+// removeNode deletes a node and, for a folder, its contents. seen holds the
+// folder IDs on the way down, so a damaged vault whose folder points back at
+// an ancestor cannot make the removal empty that ancestor.
+func (v *Vault) removeNode(n node, seen map[string]bool) error {
+	if n.kind == "directory" && !seen[n.dirID] {
+		seen[n.dirID] = true
 		contentDir := v.keys.dirPath(n.dirID)
 		if f, err := v.root.Open(contentDir); err == nil {
 			names, _ := f.Readdirnames(-1)
 			f.Close()
 			for _, name := range names {
 				if child, err := v.classify(contentDir, n.dirID, name); err == nil {
-					if err := v.removeNode(child); err != nil {
+					if err := v.removeNode(child, seen); err != nil {
 						return err
 					}
 				}
@@ -662,10 +686,7 @@ func (v *Vault) Move(from, toDir, newName string) error {
 	}
 	targetDir := v.keys.dirPath(targetID)
 	if n.kind == "directory" {
-		if err := v.publishDirNode(targetID, nodeName, enc, long, n.dirID); err != nil {
-			return err
-		}
-		return v.root.RemoveAll(n.nodePath())
+		return v.moveDirNode(n, targetDir+"/"+nodeName, enc, long)
 	}
 	if !long {
 		if err := v.renameNoReplace(n.payload(), targetDir+"/"+nodeName); err != nil {
@@ -694,6 +715,41 @@ func (v *Vault) Move(from, toDir, newName string) error {
 	}
 	if n.long {
 		return v.root.RemoveAll(n.nodePath())
+	}
+	return nil
+}
+
+// moveDirNode renames a folder node. The node keeps its folder ID, so at no
+// point do two nodes share one content directory (removing either would
+// remove both). Only a long name needs a temporary node to rewrite name.c9s.
+func (v *Vault) moveDirNode(n node, final, enc string, long bool) error {
+	if !n.long && !long {
+		return v.renameNoReplace(n.nodePath(), final)
+	}
+	tmp := path.Dir(final) + "/.covey-" + randomName()
+	if err := v.root.Rename(n.nodePath(), tmp); err != nil {
+		return err
+	}
+	restore := func(err error) error {
+		_ = v.root.Remove(tmp + "/name.c9s")
+		if n.long {
+			_ = writeNew(v.root, tmp+"/name.c9s", []byte(v.keys.encryptName(n.name, n.parentID)))
+		}
+		if rerr := v.root.Rename(tmp, n.nodePath()); rerr != nil {
+			return errors.Join(err, fmt.Errorf("the folder is kept at %s: %w", tmp, rerr))
+		}
+		return err
+	}
+	if err := v.root.Remove(tmp + "/name.c9s"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return restore(err)
+	}
+	if long {
+		if err := writeNew(v.root, tmp+"/name.c9s", []byte(enc)); err != nil {
+			return restore(err)
+		}
+	}
+	if err := v.renameNoReplace(tmp, final); err != nil {
+		return restore(err)
 	}
 	return nil
 }

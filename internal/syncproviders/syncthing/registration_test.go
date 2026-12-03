@@ -303,3 +303,56 @@ func TestDigestNonGitStillRejectsGit(t *testing.T) {
 		t.Fatal("full registrations have no managed projection to replace")
 	}
 }
+
+func TestChangingExclusionsRefreshesTheManagedIgnore(t *testing.T) {
+	profile := preparedProfile(t)
+	ctx := context.Background()
+	source := t.TempDir()
+	for _, dir := range []string{"a", "b"} {
+		if err := os.MkdirAll(filepath.Join(source, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := profile.Register(ctx, "refresh", testPeerID, SendOnly, ModeFull, "", source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := profile.SetExcludes("refresh", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	// What the last session leaves in the folder.
+	ignore := filepath.Join(source, ".stignore")
+	if err := os.WriteFile(ignore, []byte(managedIgnoreContent([]string{"a"})), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := profile.SetExcludes("refresh", []string{"b"}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(ignore); string(raw) != managedIgnoreContent([]string{"b"}) {
+		t.Fatalf("managed ignore not rewritten: %q", raw)
+	}
+	if _, err := profile.Digest(ctx, "refresh"); err != nil {
+		t.Fatalf("digest after changing exclusions: %v", err)
+	}
+	if _, err := profile.SetExcludes("refresh", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(ignore); !os.IsNotExist(err) {
+		t.Fatalf("managed ignore kept with no exclusions: %v", err)
+	}
+	if _, err := profile.Digest(ctx, "refresh"); err != nil {
+		t.Fatalf("digest after clearing exclusions: %v", err)
+	}
+	// A .stignore the user wrote is never touched.
+	if _, err := profile.SetExcludes("refresh", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ignore, []byte("*.tmp\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := profile.SetExcludes("refresh", []string{"b"}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(ignore); string(raw) != "*.tmp\n" {
+		t.Fatalf("user .stignore changed: %q", raw)
+	}
+}

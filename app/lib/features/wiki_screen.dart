@@ -1468,13 +1468,15 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Encryption',
                         'Names use AES-SIV and contents use AES-256-GCM in 32 KiB chunks. The passphrase '
                             'protects the master keys with scrypt. Vaults use the Cryptomator format, '
-                            'so Cryptomator-compatible apps can open them. There is no passphrase recovery.',
+                            'so Cryptomator-compatible apps can open them. There is no passphrase recovery. '
+                            'Changing the passphrase removes masterkey backups, so the old passphrase stops working.',
                       ),
                       (
                         'Using a vault',
                         'Unlock to browse, add files or folders (Add to vault… in Files), preview text, '
                             'export (decrypt) to a folder, rename and delete. Each encrypted file is read back and '
                             'checked with XXH64, exports are verified on the target, and nothing is overwritten. '
+                            'Exports must go outside the vault folder, so no plain copy is synced with it. '
                             'Unlocked keys stay in app memory only and lock after 10 idle minutes.',
                       ),
                       (

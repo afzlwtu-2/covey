@@ -68,7 +68,11 @@ class VaultSession {
   static void materialized(String previousId, String id, String key) {
     _pending.remove(previousId);
     _keys.remove(previousId);
-    if (previousId != id) _aliases[previousId] = id;
+    if (previousId != id) {
+      _aliases[previousId] = id;
+      // Media opened under the old ID must not stay readable through it.
+      MediaUrls.onVaultLock?.call(previousId);
+    }
     _keys[id] = key;
     touch();
   }
@@ -773,7 +777,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
       ),
     );
     if (ok == true && mounted) {
-      snack('Passphrase changed. The previous masterkey is kept as a .bkup');
+      snack('Passphrase changed. The old passphrase no longer opens it.');
     }
   }
 
