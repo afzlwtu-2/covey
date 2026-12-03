@@ -1797,6 +1797,11 @@ func run() error {
 			return err
 		}
 	} else if *transportID == "relay" && a[0] != "pair" {
+		// A device the relay already serves (any class but off, or an owner) needs no
+		// second approval for file data: the owner's relay choice is the approval.
+		if !overlayAllowed && len(a) >= 2 {
+			overlayAllowed = relayServesPeer(s, a[1])
+		}
 		if !overlayAllowed {
 			return errors.New("allow internet and relay transfers for this device before sending file data over covey-relay")
 		}

@@ -198,8 +198,12 @@ func (c *Client) SpeedTest(ctx context.Context, seconds int) (SpeedTestResult, e
 	defer res.Body.Close()
 	buf := make([]byte, 128<<10)
 	start := time.Now()
+	// Stop reading at the requested time: over a relay the server finishes early and data
+	// already queued would otherwise stretch the test and lower the figure.
+	stop := time.AfterFunc(time.Duration(seconds)*time.Second, func() { res.Body.Close() })
 	n, err := io.CopyBuffer(io.Discard, res.Body, buf)
-	if err != nil {
+	timedOut := !stop.Stop()
+	if err != nil && !(timedOut && n > 0) {
 		return SpeedTestResult{}, err
 	}
 	elapsed := time.Since(start).Seconds()
