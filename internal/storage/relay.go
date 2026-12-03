@@ -248,6 +248,40 @@ func (s *Store) RelaySettings(ctx context.Context) (RelaySettings, error) {
 	return out, nil
 }
 
+// withdrawRelayPeerTx takes a removed device's relay access away. Once the device is gone
+// the next policy push can no longer tell that it is unpaired, so the approval is marked
+// "off" for that push instead of lingering on the relays.
+func withdrawRelayPeerTx(tx *sql.Tx, id string) error {
+	var raw string
+	err := tx.QueryRow("SELECT value FROM preferences WHERE key=?", relayPreference).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var cfg RelaySettings
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return err
+	}
+	_, approved := cfg.Peers[id]
+	_, pending := cfg.Dirty[id]
+	if !approved && !pending {
+		return nil
+	}
+	delete(cfg.Peers, id)
+	if cfg.Dirty == nil {
+		cfg.Dirty = map[string]string{}
+	}
+	cfg.Dirty[id] = "off"
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("UPDATE preferences SET value=? WHERE key=?", string(b), relayPreference)
+	return err
+}
+
 func (s *Store) SaveRelaySettings(ctx context.Context, in RelaySettings) (RelaySettings, error) {
 	out, err := validateRelaySettings(in)
 	if err != nil {

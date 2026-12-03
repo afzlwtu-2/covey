@@ -589,6 +589,9 @@ func (s *Store) RemovePeer(id string) error {
 	if n != 1 {
 		return ErrDenied
 	}
+	if err = withdrawRelayPeerTx(tx, id); err != nil {
+		return err
+	}
 	if _, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, "removed", ""); err != nil {
 		return err
 	}

@@ -542,7 +542,13 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 		}
 		peer, ok := matchAgentSSHPeer(s, a[2])
 		if !ok {
-			return errors.New("paired peer not found")
+			// A device removed earlier can still hold a class on the relays; "off" with its
+			// full ID withdraws it.
+			ref := strings.ToLower(a[2])
+			if _, listed := cfg.Peers[ref]; a[3] != "off" || !listed {
+				return errors.New("paired peer not found")
+			}
+			peer = storage.Peer{ID: ref, Name: short(ref)}
 		}
 		if cfg.IsOwner(peer.ID) {
 			return errors.New("that device is a relay owner; use relay owner remove first")

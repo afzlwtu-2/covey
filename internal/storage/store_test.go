@@ -409,3 +409,48 @@ func TestThemeAcceptsCircuit(t *testing.T) {
 		t.Fatal("unknown theme accepted")
 	}
 }
+
+// A removed device must lose its relay class: once it is gone a policy push cannot tell it
+// is unpaired, so removal marks the approval off for the next push.
+func TestRemovePeerWithdrawsRelayAccess(t *testing.T) {
+	t.Parallel()
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id, kept := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	for i, peer := range []string{id, kept} {
+		token := fmt.Sprintf("secret-%d", i)
+		if err = s.NewInvite(token, time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.RequestPair(token, peer, "phone"); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Approve(peer, nil, time.Minute, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := t.Context()
+	if _, err = s.SaveRelaySettings(ctx, RelaySettings{
+		Enabled: true, Fleet: strings.Repeat("a", 64),
+		Relays: []RelayEndpoint{{Name: "dxb", URL: "ws://relay.example/.covey-relay/v1/ws"}},
+		Peers:  map[string]string{id: "limited", kept: "trusted"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RemovePeer(id); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Peers[id]; ok || cfg.Dirty[id] != "off" {
+		t.Fatalf("removed device keeps relay access: peers=%v dirty=%v", cfg.Peers, cfg.Dirty)
+	}
+	if cfg.Peers[kept] != "trusted" {
+		t.Fatalf("other device lost relay access: %v", cfg.Peers)
+	}
+}
