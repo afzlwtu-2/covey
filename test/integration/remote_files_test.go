@@ -138,6 +138,9 @@ func TestMutualPairBrowsePullAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.MarkInviteManual(inv.Token); err != nil { // these tests approve the roots by hand
+		t.Fatal(err)
+	}
 	status, err := c.RequestPair(ctx, inv, phone.Name)
 	if err != nil || status.Status != "pending" {
 		t.Fatal(status, err)
@@ -204,6 +207,9 @@ func TestPinnedTLSAndPersistentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.MarkInviteManual(inv.Token); err != nil { // these tests approve the roots by hand
+		t.Fatal(err)
+	}
 	inv.ID = strings.Repeat("f", 64)
 	if _, err = c.RequestPair(context.Background(), inv, "phone"); err == nil {
 		t.Fatal("wrong server pin accepted")
@@ -246,6 +252,9 @@ func TestStreamingTarPullOverMTLS(t *testing.T) {
 	t.Cleanup(c.Close)
 	inv, err := host.Invite(s)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkInviteManual(inv.Token); err != nil { // these tests approve the roots by hand
 		t.Fatal(err)
 	}
 	if _, err := c.RequestPair(ctx, inv, phone.Name); err != nil {
@@ -321,6 +330,9 @@ func TestTransferDisruptionResumesOverAlternateRoute(t *testing.T) {
 	t.Cleanup(c1.Close)
 	inv, err := host.Invite(s)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkInviteManual(inv.Token); err != nil { // these tests approve the roots by hand
 		t.Fatal(err)
 	}
 	if _, err := c1.RequestPair(ctx, inv, phone.Name); err != nil {
@@ -413,5 +425,56 @@ func TestTransferDisruptionResumesOverAlternateRoute(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(dest, "hello.txt"))
 	if err != nil || !bytes.Equal(got, big) {
 		t.Fatalf("resumed file mismatch: %v", err)
+	}
+}
+
+// A valid invitation is the owner's approval: scanning it pairs both sides at once, with no
+// second approval on the inviting device, and the new device can use the exported roots.
+func TestInvitationPairsBothSidesWithoutSecondApproval(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, host := open(t, "laptop")
+	cs, phone := open(t, "phone")
+	if err := s.Export("memory", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	reg := &filesproviders.Registry{}
+	if err := reg.Register(&fakeFiles{data: []byte("hello\n")}); err != nil {
+		t.Fatal(err)
+	}
+	h := httptest.NewUnstartedServer(server.New(s, host, reg).Handler())
+	h.TLS = host.ServerTLS()
+	h.StartTLS()
+	t.Cleanup(h.Close)
+	address := strings.TrimPrefix(h.URL, "https://")
+	c := client.New(phone, cs, &fakeTransport{address: address}, transport.Candidate{DeviceID: host.ID, Endpoint: address})
+	t.Cleanup(c.Close)
+
+	inv, err := host.Invite(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := c.RequestPair(ctx, inv, phone.Name)
+	if err != nil || status.Status != "paired" {
+		t.Fatalf("pair status %+v err=%v, want paired at once", status, err)
+	}
+	if p, err := s.Peer(phone.ID); err != nil || p.Status != "paired" {
+		t.Fatalf("inviting device records %+v %v", p, err)
+	}
+	if p, err := cs.Peer(host.ID); err != nil || p.Status != "paired" {
+		t.Fatalf("scanning device records %+v %v", p, err)
+	}
+	if err = c.FinishPair(ctx); err != nil {
+		t.Fatalf("finishing needs no approval: %v", err)
+	}
+	var roots []protocol.Root
+	if err = c.JSON(ctx, "/v1/files/roots", nil, &roots); err != nil || len(roots) != 1 {
+		t.Fatalf("roots %v err=%v", roots, err)
+	}
+	// The token is single-use.
+	other := client.New(phone, cs, &fakeTransport{address: address}, transport.Candidate{DeviceID: host.ID, Endpoint: address})
+	t.Cleanup(other.Close)
+	if _, err = other.RequestPair(ctx, inv, phone.Name); err == nil {
+		t.Fatal("a used invitation paired again")
 	}
 }

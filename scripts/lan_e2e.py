@@ -69,7 +69,7 @@ def main():
         if not select.select([agent.stdout], [], [], 10)[0]: raise RuntimeError('agent did not become ready')
         evidence['agent'] = json.loads(agent.stdout.readline())
         mobile = phone('init', 'Covey phone fixture')
-        invitation = local('invite')
+        invitation = local('invite', '--manual')
         discovered = phone('discover')
         evidence['discovery'] = discovered
         if not any(v['device_id'] == laptop['id'] for v in discovered):

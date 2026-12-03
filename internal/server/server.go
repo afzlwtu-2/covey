@@ -308,12 +308,19 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "owners_do_not_pair")
 		return
 	}
-	if err := s.Store.RequestPair(req.Token, id, req.Name); err != nil {
+	// The invitation token was shown by this device's owner, so presenting it approves the pairing
+	// (unless the invitation was marked for manual approval).
+	paired, err := s.Store.RequestPairByInvitation(req.Token, id, req.Name)
+	if err != nil {
 		fail(w, 403, "pairing_denied")
 		return
 	}
 	// A relay-enabled invitation carries a relay class that applies once paired.
 	_ = s.Store.ClaimRelayInvite(r.Context(), req.Token, id)
+	if paired {
+		send(w, 200, protocol.PairStatus{ID: id, Status: "paired", Name: s.Identity.Name})
+		return
+	}
 	send(w, 202, protocol.PairStatus{ID: id, Status: "pending", Name: s.Identity.Name})
 }
 func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {

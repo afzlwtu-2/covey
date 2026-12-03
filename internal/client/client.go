@@ -238,7 +238,12 @@ func (c *Client) RequestPair(ctx context.Context, inv protocol.Invitation, name 
 	if peerName == "" {
 		peerName = "Covey device"
 	}
-	if err = c.Store.TrustOutbound(inv.ID, peerName, "outbound"); err != nil {
+	// The reply is read over the connection pinned to the inviter's key, so "paired" is theirs.
+	trust := "outbound"
+	if status.Status == "paired" {
+		trust = "paired"
+	}
+	if err = c.Store.TrustOutbound(inv.ID, peerName, trust); err != nil {
 		return status, err
 	}
 	return status, nil

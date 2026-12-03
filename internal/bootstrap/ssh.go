@@ -1233,7 +1233,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 	}
 	var inv protocol.Invitation
 	if !existing {
-		invRaw, details, err := runUser(remoteCommand+"invite", "")
+		invRaw, details, err := runUser(remoteCommand+"invite --manual", "")
 		if err != nil {
 			return res, fmt.Errorf("remote invite failed: %w (%s)", err, details)
 		}

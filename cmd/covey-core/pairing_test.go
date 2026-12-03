@@ -77,6 +77,10 @@ func TestPairingRouteSendsAndFinishesWithoutMulticast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This test covers the owner approving by hand.
+	if err := inviterStore.MarkInviteManual(inv.Token); err != nil {
+		t.Fatal(err)
+	}
 	inv.LANEndpoint = listener.Addr().String()
 	c := command{ctx: ctx, provider: p, selectedTransport: "lan", identity: requester, state: requesterStore}
 	request := func(ctx context.Context, cl *client.Client, _ transport.Candidate) error {

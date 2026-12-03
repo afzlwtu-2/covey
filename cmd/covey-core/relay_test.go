@@ -211,6 +211,10 @@ func TestPairAndEnrollThroughRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This test covers relay enrolment around a manual approval.
+	if err := os_.MarkInviteManual(inv.Token); err != nil {
+		t.Fatal(err)
+	}
 	if err := addInvitationRelay(ctx, os_, owner, &inv, ""); err != nil || inv.Relay == nil {
 		t.Fatalf("invitation without relay: %v", err)
 	}

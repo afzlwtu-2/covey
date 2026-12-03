@@ -811,21 +811,29 @@ func run() error {
 		}
 		return output(map[string]string{"status": "export_registered", "root": a[1]})
 	case "invite":
-		compact, relayClass := false, ""
+		compact, manual, relayClass := false, false, ""
 		for i := 1; i < len(a); i++ {
 			switch {
 			case a[i] == "--code":
 				compact = true
+			case a[i] == "--manual":
+				manual = true
 			case a[i] == "--relay-class" && i+1 < len(a):
 				relayClass = a[i+1]
 				i++
 			default:
-				return errors.New("invite [--code] [--relay-class limited|trusted|off]")
+				return errors.New("invite [--code] [--manual] [--relay-class limited|trusted|off]")
 			}
 		}
 		inv, e := id.Invite(s)
 		if e != nil {
 			return e
+		}
+		if manual {
+			// The owner approves this request by hand (install over SSH picks the roots itself).
+			if e = s.MarkInviteManual(inv.Token); e != nil {
+				return e
+			}
 		}
 		inv.LANEndpoint = invitationLANEndpoint(*state, *iface, *cidr)
 		if runtime.GOOS == "android" {

@@ -270,22 +270,52 @@ func (s *Store) NewInvite(token string, expires time.Time) error {
 	_, err := s.DB.Exec("INSERT INTO invitations(hash,expires) VALUES(?,?)", Hash(token), expires.Unix())
 	return err
 }
-func (s *Store) RequestPair(token, id, name string) (err error) {
+
+// Defaults for a device paired by an invitation: the same as ticking "Grant full device storage
+// access" in the approval dialog (every exported root, one year, 1 TiB).
+const (
+	invitationGrantTTL   = 8760 * time.Hour
+	invitationGrantQuota = int64(1) << 40
+	inviteManualPrefix   = "invite-manual-v1:"
+)
+
+// MarkInviteManual makes the invitation leave its pairing request pending until the owner
+// approves it. Invitations are otherwise approved by presenting the token.
+func (s *Store) MarkInviteManual(token string) error {
+	_, err := s.DB.Exec("INSERT INTO preferences(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", inviteManualPrefix+Hash(token), "1")
+	return err
+}
+
+// RequestPair records a pairing request that the owner must approve.
+func (s *Store) RequestPair(token, id, name string) error {
+	_, err := s.requestPair(token, id, name, false)
+	return err
+}
+
+// RequestPairByInvitation records a pairing request made with an invitation token. The token
+// is single-use, expires after five minutes and was shown by the owner, so presenting it is the
+// approval: the device is paired at once unless the invitation was marked manual. It reports
+// whether the device is now paired.
+func (s *Store) RequestPairByInvitation(token, id, name string) (bool, error) {
+	return s.requestPair(token, id, name, true)
+}
+
+func (s *Store) requestPair(token, id, name string, byInvitation bool) (paired bool, err error) {
 	if len(name) == 0 || len(name) > 128 || len(id) != 64 {
-		return errors.New("invalid pairing identity")
+		return false, errors.New("invalid pairing identity")
 	}
 	tx, err := s.DB.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	res, err := tx.Exec("UPDATE invitations SET used=1 WHERE hash=? AND used=0 AND expires>?", Hash(token), time.Now().Unix())
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, _ := res.RowsAffected()
 	if n != 1 {
-		return ErrDenied
+		return false, ErrDenied
 	}
 	// A fresh invitation can renew a pending request from the same key.
 	// Paired and revoked relationships retain their existing state.
@@ -293,20 +323,51 @@ func (s *Store) RequestPair(token, id, name string) (err error) {
 		ON CONFLICT(id) DO UPDATE SET name=excluded.name, expires=excluded.expires
 		WHERE peers.status='pending'`, id, name, time.Now().Add(5*time.Minute).Unix())
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, err = res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if n != 1 {
-		return errors.New("peer already exists; revoke/remove locally before pairing again")
+		return false, errors.New("peer already exists; revoke/remove locally before pairing again")
 	}
 	_, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, "pair_requested", "")
 	if err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	var manual int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM preferences WHERE key=?", inviteManualPrefix+Hash(token)).Scan(&manual); err != nil {
+		return false, err
+	}
+	if manual > 0 {
+		if _, err = tx.Exec("DELETE FROM preferences WHERE key=?", inviteManualPrefix+Hash(token)); err != nil {
+			return false, err
+		}
+	}
+	if byInvitation && manual == 0 {
+		rows, qerr := tx.Query("SELECT id FROM exports")
+		if qerr != nil {
+			return false, qerr
+		}
+		roots := []string{}
+		for rows.Next() {
+			var root string
+			if err = rows.Scan(&root); err != nil {
+				rows.Close()
+				return false, err
+			}
+			roots = append(roots, root)
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return false, err
+		}
+		if err = approveTx(tx, id, roots, invitationGrantTTL, invitationGrantQuota, "invitation"); err != nil {
+			return false, err
+		}
+		paired = true
+	}
+	return paired, tx.Commit()
 }
 func (s *Store) Peer(id string) (Peer, error) {
 	var p Peer
@@ -372,6 +433,15 @@ func (s *Store) Approve(id string, roots []string, ttl time.Duration, quota int6
 		return err
 	}
 	defer tx.Rollback()
+	if err = approveTx(tx, id, roots, ttl, quota, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// approveTx pairs a pending peer and grants it the given exported roots. by names what
+// approved it in the audit log ("" for the owner's own approval).
+func approveTx(tx *sql.Tx, id string, roots []string, ttl time.Duration, quota int64, by string) error {
 	res, err := tx.Exec("UPDATE peers SET status='paired',expires=0 WHERE id=? AND status='pending' AND expires>?", id, time.Now().Unix())
 	if err != nil {
 		return err
@@ -393,11 +463,12 @@ func (s *Store) Approve(id string, roots []string, ttl time.Duration, quota int6
 			return err
 		}
 	}
-	_, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, "pair_approved", fmt.Sprint(roots))
-	if err != nil {
-		return err
+	action := "pair_approved"
+	if by != "" {
+		action = "pair_approved_by_" + by
 	}
-	return tx.Commit()
+	_, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, action, fmt.Sprint(roots))
+	return err
 }
 func removePeerACLMetadataTx(tx *sql.Tx, id string) error {
 	if _, err := tx.Exec("DELETE FROM preferences WHERE key=?", verifiedTailnetTrustPrefix+id); err != nil {

@@ -95,7 +95,7 @@ def main():
         agent = subprocess.Popen([str(ROOT/'artifacts/linux/covey-core'), 'agent', '--state', str(state), '--interface', 'wlan0', '--lan-cidr', '10.100.102.69/24', '--port', '8731'], stdout=subprocess.PIPE, stderr=stderr, text=True)
         if not select.select([agent.stdout], [], [], 8)[0]: raise RuntimeError('agent not ready')
         evidence['agent'] = json.loads(agent.stdout.readline())
-        invitation = local('invite')
+        invitation = local('invite', '--manual')
         tree = dump()
         evidence['home_labels'] = labels(tree)
         print('Standalone home rendered; selecting approved LAN', flush=True)
