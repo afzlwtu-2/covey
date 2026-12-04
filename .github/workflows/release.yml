@@ -23,7 +23,7 @@ jobs:
       name: ${{ steps.version.outputs.name }}
       code: ${{ steps.version.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check that the release tag matches the APK version
         id: version
         env:
@@ -82,9 +82,9 @@ jobs:
     env:
       COVEY_BUILD_TARGET: linux
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: spikes/tsnet/go.mod
           cache: true
@@ -108,7 +108,7 @@ jobs:
 
       - name: Cache Flutter SDK (arm64)
         if: matrix.arch == 'arm64'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/flutter
           key: flutter-3.50.0-linux-arm64
@@ -133,7 +133,7 @@ jobs:
           bash scripts/prepare_bundled_bins.sh
 
       - name: Download Termux SSH bootstrap assets for Linux
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bootstrap-android-arm64
           path: app/assets/bin
@@ -172,7 +172,7 @@ jobs:
 
 
       - name: Upload Linux release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-linux-${{ matrix.arch }}
           path: dist/*.tar.gz
@@ -190,9 +190,9 @@ jobs:
       COVEY_BUILD_TARGET: linux
       COVEY_SKIP_ANDROID_ASSETS: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: spikes/tsnet/go.mod
           cache: true
@@ -218,7 +218,7 @@ jobs:
           test -s overlay-linux/app/assets/bin/linux-x86_64-covey-sync.gzbin
 
       - name: Upload Linux x86_64 SSH bootstrap assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: overlay-linux-x86_64
           path: overlay-linux
@@ -237,9 +237,9 @@ jobs:
       COVEY_BUILD_TARGET: android
       COVEY_ANDROID_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: spikes/tsnet/go.mod
           cache: true
@@ -285,7 +285,7 @@ jobs:
 
       - name: Upload ARM64 Termux SSH bootstrap assets
         if: matrix.arch == 'arm64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bootstrap-android-arm64
           path: |
@@ -295,7 +295,7 @@ jobs:
           compression-level: 0
 
       - name: Upload APK native overlay
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: overlay-android-${{ matrix.arch }}
           path: overlay
@@ -324,9 +324,9 @@ jobs:
             outputs: universal
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -360,7 +360,7 @@ jobs:
           cache: true
 
       - name: Download native JNI libraries and bundled assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: overlay-*
           merge-multiple: true
@@ -368,7 +368,7 @@ jobs:
 
       - name: Download ARM64 SSH assets for other Android devices
         if: matrix.variant != 'arm64'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bootstrap-android-arm64
           path: app/assets/bin
@@ -426,7 +426,7 @@ jobs:
           python3 scripts/verify_release_apks.py dist "$VERSION_NAME" "$VERSION_CODE" "$ANDROID_SDK_ROOT/build-tools/36.0.0" --only $OUTPUTS
 
       - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-android-apk-${{ matrix.variant }}
           path: dist/*.apk
@@ -443,13 +443,13 @@ jobs:
       group: publish-${{ needs.version.outputs.tag || github.run_id }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install xxhash
         run: sudo apt-get update && sudo apt-get install -y xxhash
 
       - name: Download all release archives and APKs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           merge-multiple: true
@@ -491,7 +491,7 @@ jobs:
 
       - name: Upload bundled release assets artifact
         if: needs.version.outputs.tag == ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-bundle-all
           path: |
