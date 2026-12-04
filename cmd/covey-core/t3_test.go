@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -205,4 +206,28 @@ func TestT3OverCoveyGateway(t *testing.T) {
 		t.Fatalf("local without setup: %d %s", code, c)
 	}
 	_ = fmt.Sprint
+}
+
+// A gateway file left by an agent that is gone names a dead port and token; the Agents tab must
+// hear that the agent is not running instead of probing every host through it.
+func TestGatewayInfoFromAStoppedAgentIsRefused(t *testing.T) {
+	state := t.TempDir()
+	write := func(pid int) {
+		b, _ := json.Marshal(t3GatewayInfo{URL: "http://127.0.0.1:1/", Token: "t", PID: pid})
+		if err := writePrivate(filepath.Join(t3Dir(state), "gateway.json"), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(os.Getpid())
+	if gi, err := readGatewayInfo(state); err != nil || gi.Token != "t" {
+		t.Fatalf("live agent: %+v %v", gi, err)
+	}
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Skip("no true binary:", err)
+	}
+	write(cmd.Process.Pid)
+	if _, err := readGatewayInfo(state); err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("stopped agent: %v", err)
+	}
 }

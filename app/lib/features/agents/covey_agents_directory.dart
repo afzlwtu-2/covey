@@ -14,20 +14,32 @@ import 'agents_backend.dart';
 import 't3/t3_backend.dart';
 
 class CoveyAgentsDirectory
-    implements AgentsDirectory, AgentsTerminalPreparer, AgentsSharing {
+    implements
+        AgentsDirectory,
+        AgentsDirectoryEpoch,
+        AgentsTerminalPreparer,
+        AgentsSharing {
   CoveyAgentsDirectory(this.core);
 
   final CoreBridge core;
   Uri? _gateway;
   String? _token;
+  int _epoch = 0;
 
-  Future<void> _ensureGateway() async {
-    if (_gateway != null) return;
+  @override
+  int get epoch => _epoch;
+
+  /// The agent picks a new gateway port and token each time it starts (a restart, an update or
+  /// Android restarting it), so the address is read again on every host listing.
+  Future<void> _refreshGateway() async {
     final res = Map<String, dynamic>.from(
       await core.run(['t3', 'gateway']) as Map,
     );
-    _gateway = Uri.parse(res['url'] as String);
-    _token = res['token'] as String;
+    final url = Uri.parse(res['url'] as String);
+    final token = res['token'] as String;
+    if (_gateway != null && (url != _gateway || token != _token)) _epoch++;
+    _gateway = url;
+    _token = token;
   }
 
   Uri _base(String deviceId) => _gateway!.replace(path: '/d/$deviceId/');
@@ -47,7 +59,7 @@ class CoveyAgentsDirectory
 
   @override
   Future<List<AgentHost>> hosts() async {
-    await _ensureGateway();
+    await _refreshGateway();
     List<AgentHost> hosts;
     try {
       hosts = _parse(await core.run(['agents', 'hosts']), null);

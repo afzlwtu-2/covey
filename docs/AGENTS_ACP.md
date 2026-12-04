@@ -53,7 +53,8 @@ and sign-ins match the terminal; with `claude` present the Claude adapter instal
 - Permission modes: if the agent advertises session modes (`session/set_mode`), Covey maps the
   four UI modes to the closest advertised modes; otherwise only the agent's own permission prompts
   apply. Covey never auto-approves.
-- Limits: at most 8 live sessions per device; prompts up to 256 KiB; journals capped at 32 MiB
+- Limits: at most 8 live sessions per device (an idle session keeps its process; the thread menu's
+  End session frees it, and Permission mode changes it); prompts up to 256 KiB; journals capped at 32 MiB
   per session (oldest tool output trimmed first).
 
 ## API `covey-agents/1`

@@ -211,9 +211,6 @@ class FakeAgentsBackend implements AgentsBackend {
   void setActive(bool active) => activeCalls.add(active);
 
   @override
-  Uri webAppUrl() => Uri.parse('http://127.0.0.1:1/d/local/');
-
-  @override
   Future<void> close() async {
     closed = true;
   }
@@ -328,4 +325,29 @@ class FakePreparingDirectory extends FakeAgentsDirectory
 
   @override
   Future<void> prepareLocalTerminal() async => prepared++;
+}
+
+/// A backend that can end a session and change its permission mode.
+class FakeSessionBackend extends FakeAgentsBackend
+    implements AgentSessionControl {
+  FakeSessionBackend({super.states});
+
+  @override
+  Future<void> setMode(String threadId, String mode) async {
+    calls.add(['mode', threadId, mode]);
+  }
+
+  @override
+  Future<void> endSession(String threadId) async {
+    calls.add(['end', threadId]);
+  }
+}
+
+/// A directory whose gateway can change underneath the tab (the agent restarted).
+class FakeEpochDirectory extends FakeAgentsDirectory
+    implements AgentsDirectoryEpoch {
+  FakeEpochDirectory({super.backends});
+
+  @override
+  int epoch = 0;
 }

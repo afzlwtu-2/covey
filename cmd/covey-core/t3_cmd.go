@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"covey/internal/auth"
@@ -129,7 +130,14 @@ func readGatewayInfo(stateDir string) (t3GatewayInfo, error) {
 	if err != nil {
 		return gi, errors.New("the Covey agent is not running")
 	}
-	return gi, json.Unmarshal(raw, &gi)
+	if err := json.Unmarshal(raw, &gi); err != nil {
+		return gi, err
+	}
+	// The file outlives the agent that wrote it; its address and token are dead with it.
+	if gi.PID > 0 && errors.Is(syscall.Kill(gi.PID, 0), syscall.ESRCH) {
+		return gi, errors.New("the Covey agent is not running")
+	}
+	return gi, nil
 }
 
 func t3Command(s *storage.Store, id *auth.Identity, stateDir string, a []string) error {

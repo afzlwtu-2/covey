@@ -90,6 +90,16 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
           onError: (Object e) {
             if (mounted) setState(() => _streamError = e);
           },
+          // The tab closed this connection (for example the Covey agent restarted).
+          onDone: () {
+            if (mounted) {
+              setState(
+                () => _streamError = StateError(
+                  'the connection to the agent host closed. Go back and open the thread again',
+                ),
+              );
+            }
+          },
         );
   }
 
@@ -174,6 +184,77 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       );
     } catch (e) {
       _toast('Could not change alerts: $e');
+    }
+  }
+
+  AgentSessionControl? get _control {
+    final b = widget.backend;
+    return b is AgentSessionControl ? b as AgentSessionControl : null;
+  }
+
+  /// Ends the agent process; the thread and its history stay.
+  Future<void> _endSession() async {
+    final control = _control;
+    if (control == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('End this session?'),
+        content: const Text(
+          'The agent stops and frees its place on the host. The thread stays, and a new '
+          'message picks it up again where the agent supports that.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('agents-end-session-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('End session'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await control.endSession(widget.threadId);
+      _toast('Session ended');
+    } catch (e) {
+      _toast('Could not end the session: ${agentsErrorText(e)}');
+    }
+  }
+
+  Future<void> _changeMode() async {
+    final control = _control;
+    if (control == null) return;
+    final current = _state?.summary.mode;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in kAgentPermissionModes.entries)
+              ListTile(
+                key: ValueKey('agents-mode-${m.key}'),
+                title: Text(m.value.label),
+                subtitle: Text(m.value.detail),
+                trailing: m.key == current ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(ctx, m.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == current || !mounted) return;
+    try {
+      await control.setMode(widget.threadId, picked);
+      _toast('Permission mode: ${kAgentPermissionModes[picked]!.label}');
+    } catch (e) {
+      _toast('Could not change the mode: ${agentsErrorText(e)}');
     }
   }
 
@@ -371,10 +452,10 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
               switch (v) {
                 case 'mute':
                   unawaited(_toggleMute());
-                case 'web':
-                  final url = widget.backend.webAppUrl().toString();
-                  Clipboard.setData(ClipboardData(text: url));
-                  _toast('Web app link copied');
+                case 'mode':
+                  unawaited(_changeMode());
+                case 'end':
+                  unawaited(_endSession());
                 case 'id':
                   Clipboard.setData(ClipboardData(text: widget.threadId));
                   _toast('Thread ID copied');
@@ -395,10 +476,23 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
                       : 'Mute alerts from this agent',
                 ),
               ),
-              const PopupMenuItem(
-                value: 'web',
-                child: Text('Copy web app link'),
-              ),
+              if (_control != null)
+                PopupMenuItem(
+                  key: const ValueKey('agents-thread-mode'),
+                  value: 'mode',
+                  child: Text(
+                    [
+                      'Permission mode',
+                      ?kAgentPermissionModes[s?.summary.mode]?.label,
+                    ].join(' · '),
+                  ),
+                ),
+              if (_control != null && s?.summary.ended != true)
+                const PopupMenuItem(
+                  key: ValueKey('agents-thread-end'),
+                  value: 'end',
+                  child: Text('End session'),
+                ),
               const PopupMenuItem(value: 'id', child: Text('Copy thread ID')),
               if (s?.cwd != null)
                 const PopupMenuItem(

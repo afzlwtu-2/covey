@@ -6,7 +6,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_backend.dart';
@@ -40,9 +39,15 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   AgentHost? _host;
   final _backends = <String, AgentsBackend>{};
   final _pending = <String, Future<AgentsBackend>>{};
+
+  /// Bumped whenever cached backends are dropped, so a connect still in flight does not put a
+  /// stale backend back.
+  int _backendsGen = 0;
+
+  /// The directory epoch the cached backends were opened under.
+  int? _seenEpoch;
   bool _connecting = false;
   Object? _connectError;
-  String? _webUrl;
 
   List<AgentProvider> _providers = const [];
   StreamSubscription<List<AgentThreadSummary>>? _threadsSub;
@@ -94,6 +99,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   }
 
   void _closeBackends() {
+    _backendsGen++;
     for (final b in _backends.values) {
       unawaited(b.close().catchError((_) {}));
     }
@@ -101,10 +107,21 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     _pending.clear();
   }
 
+  /// After a host listing: the agent restarted with a new gateway, so drop every backend opened
+  /// through the old one (their requests would be refused).
+  void _checkEpoch() {
+    final dir = _dir;
+    if (dir is! AgentsDirectoryEpoch) return;
+    final epoch = (dir as AgentsDirectoryEpoch).epoch;
+    if (_seenEpoch != null && _seenEpoch != epoch) _closeBackends();
+    _seenEpoch = epoch;
+  }
+
   void _switchDirectory(AgentsDirectory dir) {
     unawaited(_threadsSub?.cancel());
     _threadsSub = null;
     _closeBackends();
+    _seenEpoch = null;
     setState(() {
       _dir = dir;
       _hosts = null;
@@ -124,6 +141,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     try {
       final hosts = await _dir.hosts();
       if (!mounted) return;
+      _checkEpoch();
       final keep = hosts.where((h) => h.key == _host?.key).firstOrNull;
       final pick =
           keep ??
@@ -152,22 +170,33 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   Future<AgentsBackend> _backendFor(AgentHost host) {
     final cached = _backends[host.key];
     if (cached != null) return Future.value(cached);
-    return _pending.putIfAbsent(host.key, () async {
-      final b = _dir.open(host);
+    final inFlight = _pending[host.key];
+    if (inFlight != null) return inFlight;
+    final gen = _backendsGen;
+    final future = () async {
+      AgentsBackend? b;
       try {
+        // Inside the try: a directory that cannot open the host must not leave a failed
+        // attempt cached for good.
+        b = _dir.open(host);
         await b.connect();
+        if (gen != _backendsGen || !mounted) {
+          throw StateError('the agent host changed; try again');
+        }
         _backends[host.key] = b;
         return b;
       } catch (e) {
-        try {
-          _webUrl = b.webAppUrl().toString();
-        } catch (_) {}
-        unawaited(b.close().catchError((_) {}));
+        if (b != null) unawaited(b.close().catchError((_) {}));
         rethrow;
-      } finally {
-        _pending.remove(host.key);
       }
-    });
+    }();
+    _pending[host.key] = future;
+    unawaited(
+      future.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+        if (identical(_pending[host.key], future)) _pending.remove(host.key);
+      }),
+    );
+    return future;
   }
 
   Future<void> _selectHost(AgentHost host, {bool refresh = false}) async {
@@ -180,7 +209,6 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       _threads = null;
       _threadsError = null;
       _connectError = null;
-      _webUrl = null;
       _connecting = host.available;
     });
     if (!host.available) return;
@@ -222,7 +250,9 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     }
     try {
       final hosts = await _dir.hosts();
-      if (mounted) setState(() => _hosts = hosts);
+      if (!mounted) return;
+      _checkEpoch();
+      setState(() => _hosts = hosts);
     } catch (_) {}
     final current = _hosts?.where((h) => h.key == host.key).firstOrNull ?? host;
     await _selectHost(current, refresh: true);
@@ -516,20 +546,12 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
                     'web app on that host.'
               : agentsErrorText(_connectError!),
           actions: [
+            // Lists the hosts again too, which picks up a restarted agent's new gateway.
             OutlinedButton(
               key: const ValueKey('agents-retry'),
-              onPressed: () => _selectHost(host),
+              onPressed: _refresh,
               child: const Text('Retry'),
             ),
-            if (_webUrl != null)
-              TextButton(
-                key: const ValueKey('agents-copy-web-url'),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: _webUrl!));
-                  _toast('Web app link copied');
-                },
-                child: const Text('Copy web app link'),
-              ),
           ],
         ),
       ];

@@ -521,9 +521,6 @@ class DemoAgentsBackend implements AgentsBackend {
   void setActive(bool active) {}
 
   @override
-  Uri webAppUrl() => Uri.parse('http://127.0.0.1/demo/');
-
-  @override
   Future<void> close() async {
     for (final t in _timers) {
       t.cancel();

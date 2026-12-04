@@ -721,9 +721,6 @@ class T3Backend implements AgentsBackend {
   }
 
   @override
-  Uri webAppUrl() => baseUri;
-
-  @override
   Future<void> close() async {
     _closed = true;
     _retryTimer?.cancel();

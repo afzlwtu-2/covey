@@ -22,7 +22,7 @@ export 'acp_events.dart' show AcpApiException;
 /// API version this client speaks (the `v1` in `agents/v1/`).
 const acpApiVersion = 'covey-agents/1';
 
-class AcpBackend implements AgentsBackend, AgentSetupApi {
+class AcpBackend implements AgentsBackend, AgentSetupApi, AgentSessionControl {
   AcpBackend({
     required Uri baseUri,
     this.headers = const {},
@@ -441,15 +441,14 @@ class AcpBackend implements AgentsBackend, AgentSetupApi {
       _send('POST', 'sessions/${_id(threadId)}/cancel');
 
   /// Changes a running session's permission mode ([kAgentPermissionModes] key).
+  @override
   Future<void> setMode(String threadId, String mode) =>
       _send('POST', 'sessions/${_id(threadId)}/mode', body: {'mode': mode});
 
   /// Ends the session's agent process; its history is kept.
+  @override
   Future<void> endSession(String threadId) =>
       _send('DELETE', 'sessions/${_id(threadId)}');
-
-  @override
-  Uri webAppUrl() => baseUri;
 
   @override
   Future<void> close() async {

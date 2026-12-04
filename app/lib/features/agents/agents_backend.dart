@@ -140,6 +140,8 @@ class AgentThreadSummary {
     this.updatedAt,
     this.preview,
     this.muted = false,
+    this.mode,
+    this.ended = false,
   });
 
   final String id;
@@ -156,6 +158,12 @@ class AgentThreadSummary {
   /// Alerts from this agent are silenced.
   final bool muted;
 
+  /// Permission mode ([kAgentPermissionModes] key) when the host reports one.
+  final String? mode;
+
+  /// The agent process was ended; the history stays and the next message may resume it.
+  final bool ended;
+
   AgentThreadSummary withMuted(bool value) => value == muted
       ? this
       : AgentThreadSummary(
@@ -168,6 +176,8 @@ class AgentThreadSummary {
           updatedAt: updatedAt,
           preview: preview,
           muted: value,
+          mode: mode,
+          ended: ended,
         );
 }
 
@@ -466,16 +476,31 @@ abstract class AgentsBackend {
   /// and pick up again from where they were when it comes back, so nothing is sent meanwhile.
   void setActive(bool active);
 
-  /// URL of the host's own T3 web app through the gateway (fallback view).
-  Uri webAppUrl();
-
   Future<void> close();
+}
+
+/// Backends that can change a running thread's permission mode and end its agent process.
+/// A host runs a limited number of agent processes at once, and an idle thread keeps its
+/// process, so ending one is how a new thread gets room.
+abstract class AgentSessionControl {
+  /// [mode] is a [kAgentPermissionModes] key.
+  Future<void> setMode(String threadId, String mode);
+
+  /// Ends the agent process; the history stays.
+  Future<void> endSession(String threadId);
 }
 
 /// Finds hosts and opens backends; implemented on top of Covey's gateway.
 abstract class AgentsDirectory {
   Future<List<AgentHost>> hosts();
   AgentsBackend open(AgentHost host);
+}
+
+/// Directories whose connection can change underneath the tab: the Covey agent restarted with a
+/// new gateway address and token, so backends opened before no longer work. [epoch] changes
+/// after [AgentsDirectory.hosts] notices.
+abstract class AgentsDirectoryEpoch {
+  int get epoch;
 }
 
 // ---------------------------------------------------------------------------------------------

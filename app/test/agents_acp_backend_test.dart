@@ -149,7 +149,6 @@ void main() {
         expect(h.server.requests.length, before);
         await h.backend.providers(refresh: true);
         expect(h.server.requests.length, before + 1);
-        expect(h.backend.webAppUrl(), h.server.baseUri);
       },
     );
 

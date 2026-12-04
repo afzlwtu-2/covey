@@ -46,7 +46,7 @@ func errf(status int, code, format string, a ...any) *apiError {
 }
 
 var (
-	errTooMany = errf(429, "too_many_sessions", "at most %d agent sessions can run at once on this device", maxLiveSessions)
+	errTooMany = errf(429, "too_many_sessions", "at most %d agent sessions can run at once on this device; end an idle one from its thread menu (End session)", maxLiveSessions)
 )
 
 const (

@@ -116,7 +116,6 @@ void main() {
     expect(h.server.upgrades, 1);
     expect(h.backend.descriptor?['orchestrationProtocolVersion'], 2);
     expect(h.backend.connected, isTrue);
-    expect(h.backend.webAppUrl(), h.server.baseUri);
   });
 
   test(

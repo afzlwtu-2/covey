@@ -125,6 +125,8 @@ AgentThreadSummary acpSummary(Map<String, Object?> s) {
     updatedAt: acpTime(s['updatedAt']),
     preview: preview,
     muted: s['muted'] == true,
+    mode: acpString(s['mode']),
+    ended: s['status'] == 'ended',
   );
 }
 

@@ -103,6 +103,37 @@ class _EmptyCore implements CoreBridge {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Opening the host fails once, as when the directory cannot reach the gateway yet.
+class _OpenFailsOnceDirectory extends FakeAgentsDirectory {
+  _OpenFailsOnceDirectory({super.backends});
+  bool _failed = false;
+
+  @override
+  AgentsBackend open(AgentHost host) {
+    if (!_failed) {
+      _failed = true;
+      throw StateError('gateway not ready');
+    }
+    return super.open(host);
+  }
+}
+
+/// Answers `t3 gateway` with a token the test can change, and no hosts.
+class _GatewayCore implements CoreBridge {
+  String token = 'first';
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.length == 2 && arguments[1] == 'gateway') {
+      return {'url': 'http://127.0.0.1:4000/', 'token': token};
+    }
+    return {'hosts': <Object>[]};
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   group('Agents home', () {
     testWidgets(
@@ -123,6 +154,65 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
       },
     );
+
+    testWidgets('a restarted agent replaces the backends opened before', (
+      tester,
+    ) async {
+      _phone(tester);
+      final first = FakeAgentsBackend(
+        providerList: const [_claude],
+        threadList: [_summary('a', AgentThreadStatus.idle)],
+      );
+      final dir = FakeEpochDirectory(backends: {'local': first});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thread a'), findsOneWidget);
+
+      // The agent restarted: a new gateway, so the old backend is useless.
+      dir.epoch++;
+      dir.backends['local'] = FakeAgentsBackend(
+        providerList: const [_claude],
+        threadList: [_summary('z', AgentThreadStatus.idle)],
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-refresh')));
+      await tester.pumpAndSettle();
+      expect(first.closed, isTrue);
+      expect(find.text('Thread z'), findsOneWidget);
+    });
+
+    testWidgets('a host that fails to open can be retried', (tester) async {
+      _phone(tester);
+      final dir = _OpenFailsOnceDirectory(
+        backends: {
+          'local': FakeAgentsBackend(providerList: const [_claude]),
+        },
+      );
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agents-connect-error')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-connect-error')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-no-threads')), findsOneWidget);
+    });
+
+    testWidgets('the Covey directory notices a new gateway', (tester) async {
+      final core = _GatewayCore();
+      final dir = CoveyAgentsDirectory(core);
+      await dir.hosts();
+      await dir.hosts();
+      expect(dir.epoch, 0);
+      core.token = 'restarted';
+      await dir.hosts();
+      expect(dir.epoch, 1);
+    });
 
     testWidgets('hosts() failure shows an explanatory error, not a spinner', (
       tester,
@@ -679,6 +769,44 @@ void main() {
   });
 
   group('Thread screen', () {
+    testWidgets('ends a session and changes its permission mode', (
+      tester,
+    ) async {
+      final backend = FakeSessionBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.idle, [
+        const AgentUserMessage(id: 'u', text: 'Hello'),
+      ]);
+      await _pumpThread(tester, backend, 't');
+      await tester.tap(find.byKey(const ValueKey('agents-thread-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-thread-mode')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-mode-full-access')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['mode', 't', 'full-access'])));
+
+      await tester.tap(find.byKey(const ValueKey('agents-thread-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-thread-end')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('agents-end-session-confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains(equals(['end', 't'])));
+    });
+
+    testWidgets('hosts without session control offer neither', (tester) async {
+      final backend = FakeAgentsBackend();
+      backend.states['t'] = _state('t', AgentThreadStatus.idle, const []);
+      await _pumpThread(tester, backend, 't');
+      await tester.tap(find.byKey(const ValueKey('agents-thread-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agents-thread-mode')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-thread-end')), findsNothing);
+      expect(find.text('Copy web app link'), findsNothing);
+    });
+
     testWidgets('mutes and unmutes alerts from the thread menu', (
       tester,
     ) async {
