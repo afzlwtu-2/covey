@@ -1326,7 +1326,20 @@ class _WikiScreenState extends State<WikiScreen> {
                             'enabled. Turn it on to type with your phone keyboard everywhere; in Termux a mic button '
                             'then opens the same voice box, because Enter ↑ needs the built-in keyboard. When a physical '
                             'keyboard is attached Covey’s keyboard stays closed and you type on the hardware keyboard; '
-                            'it returns when the keyboard is removed. The keyboard is the same in Standard, '
+                            'it returns when the keyboard is removed. Back (the button or the edge swipe) closes an '
+                            'open keyboard first, Covey’s or the terminal’s; the next Back leaves the screen. The '
+                            'keyboard is the same in Standard, Shizuku and Root.',
+                      ),
+                      (
+                        'Keyboard decoration',
+                        'Settings → Keyboard → Keyboard decoration (also in the terminal’s settings) adds light '
+                            'effects: an RGB glow running around the keyboard, an RGB backlight wave across the keys '
+                            '(text-box keyboard), breathing in the theme colour, rainbow or white, and a shine that '
+                            'sweeps from the top left to the bottom right. Speed, brightness and glow thickness are '
+                            'adjustable, and each keyboard (text boxes, terminal) can be switched separately. It is '
+                            'off until you turn it on. The effects only paint light: keys, typing and haptics do not '
+                            'change. They animate only while a keyboard is open and Covey is in front, and stand '
+                            'still when Android’s Remove animations is on. Same speed and battery use in Standard, '
                             'Shizuku and Root.',
                       ),
                     ],

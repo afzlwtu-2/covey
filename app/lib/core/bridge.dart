@@ -390,6 +390,7 @@ class LocalCore implements CoreBridge {
       'matte_night': false,
       'amoled_config': '',
       'circuit_config': '',
+      'keyboard_decoration': '',
     };
     if (await file.exists()) {
       values.addAll(
@@ -406,7 +407,10 @@ class LocalCore implements CoreBridge {
           'matte_night' => entry.value is bool,
           'matte_items' =>
             entry.value is String && (entry.value as String).length <= 32768,
-          'amoled_config' || 'circuit_config' || 'terminal_keyboard_config' =>
+          'amoled_config' ||
+          'circuit_config' ||
+          'keyboard_decoration' ||
+          'terminal_keyboard_config' =>
             entry.value is String && (entry.value as String).length <= 8192,
           _ => false,
         };

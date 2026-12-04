@@ -1,4 +1,5 @@
 import 'covey_keyboard.dart';
+import 'keyboard_decoration.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -755,6 +756,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   double? _pinchBaseDistance;
   double? _pinchBaseFontSize;
   bool _keyboardVisible = true;
+  VoidCallback? _removeBackCloser;
+
+  /// Back hides the terminal keyboard first when this terminal is the screen in front; the next
+  /// Back leaves the terminal.
+  bool _closeKeyboardOnBack() {
+    if (!mounted || !_inFront || _config.useSystemKeyboard) return false;
+    if (_clipboardPanelOpen) {
+      setState(() => _clipboardPanelOpen = false);
+      return true;
+    }
+    if (!_keyboardVisible) return false;
+    setState(() => _keyboardVisible = false);
+    return true;
+  }
+
   bool _clipboardPanelOpen = false;
   bool _composePending = false;
   DateTime? _lastShiftTap;
@@ -783,6 +799,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _removeBackCloser = KeyboardBackHandler.instance.add(_closeKeyboardOnBack);
     _workspace =
         _workspaces[widget.core] ??
         (_workspaces[widget.core] = _TerminalWorkspaceCache());
@@ -848,6 +865,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _removeBackCloser?.call();
     for (final s in _workspace.sessions) {
       s.onBell = null;
       s.stallTimer?.cancel();
@@ -2601,6 +2619,23 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     onChanged: (v) =>
                         updateCfg(_config.copyWith(useSystemKeyboard: v)),
                   ),
+                  ListTile(
+                    key: const ValueKey('terminal-keyboard-decoration'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.auto_awesome_outlined),
+                    title: const Text('Keyboard decoration'),
+                    subtitle: const Text(
+                      'RGB edge glow, breathing and shine on the keyboard',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            KeyboardDecorationScreen(core: widget.core),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     'Font size presets',
@@ -3052,20 +3087,23 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             if (_clipboardPanelOpen)
               _buildClipboardPanel(palette)
             else if (_keyboardVisible && !_config.useSystemKeyboard)
-              _UnexpectedKeyboardWidget(
-                palette: palette,
-                config: _config,
-                shift: _shift,
-                capsLock: _capsLock,
-                ctrl: _ctrl,
-                alt: _alt,
-                fn: _fn,
-                meta: _meta,
-                layer: _layer,
-                onKey: _handleUnexpectedKey,
-                onFeedback: _triggerKeyFeedback,
-                stackRootKey: _stackRootKey,
-                popupController: _popupController,
+              KeyboardDecorFrame(
+                terminalKeyboard: true,
+                child: _UnexpectedKeyboardWidget(
+                  palette: palette,
+                  config: _config,
+                  shift: _shift,
+                  capsLock: _capsLock,
+                  ctrl: _ctrl,
+                  alt: _alt,
+                  fn: _fn,
+                  meta: _meta,
+                  layer: _layer,
+                  onKey: _handleUnexpectedKey,
+                  onFeedback: _triggerKeyFeedback,
+                  stackRootKey: _stackRootKey,
+                  popupController: _popupController,
+                ),
               ),
           ],
         ),

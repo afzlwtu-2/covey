@@ -87,8 +87,16 @@ class _CoveyAppState extends State<CoveyApp> {
   @override
   void initState() {
     super.initState();
+    // Before MaterialApp adds its Navigator's observer, so Back closes a keyboard first.
+    KeyboardBackHandler.instance.install();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     unawaited(_loadAppearance());
+  }
+
+  @override
+  void dispose() {
+    KeyboardBackHandler.instance.uninstall();
+    super.dispose();
   }
 
   Future<void> _loadAppearance() async {

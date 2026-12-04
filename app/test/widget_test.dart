@@ -869,6 +869,8 @@ void main() {
       expect(find.text('Recover on unmetered Wi-Fi'), findsNothing);
       expect(find.text('Laptop'), findsNothing);
       await tester.scrollUntilVisible(find.text('Keep screen awake'), 250);
+      await tester.ensureVisible(find.text('Keep screen awake'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Keep screen awake'));
       await tester.pumpAndSettle();
       expect(core.settings['keep_awake'], isFalse);

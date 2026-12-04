@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'keyboard_decoration.dart';
 
 /// Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard).
 ///
@@ -211,6 +212,56 @@ class CoveyKeyboardService with TextInputControl {
       config?.textCapitalization ?? TextCapitalization.none;
 }
 
+/// Back (the button or the edge swipe) closes an open keyboard before it leaves a screen or
+/// the app, like the system keyboard does.
+///
+/// Flutter offers Back to binding observers in the order they were added, and the app's
+/// Navigator adds one when it starts, so [install] must run before the MaterialApp is built
+/// (CoveyApp does it in initState) for the keyboard to be asked first.
+class KeyboardBackHandler with WidgetsBindingObserver {
+  KeyboardBackHandler._();
+  static final instance = KeyboardBackHandler._();
+
+  final _closers = <bool Function()>[];
+  bool _installed = false;
+
+  void install() {
+    if (_installed) return;
+    _installed = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void uninstall() {
+    if (!_installed) return;
+    _installed = false;
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  /// Registers another keyboard (the terminal's) that Back closes first. [close] returns true
+  /// when it closed one. Call the returned function to unregister.
+  VoidCallback add(bool Function() close) {
+    _closers.add(close);
+    return () => _closers.remove(close);
+  }
+
+  /// True when Back closed a keyboard.
+  bool closeKeyboard() {
+    final service = CoveyKeyboardService.instance;
+    if (service.visible.value) {
+      service.hide();
+      FocusManager.instance.primaryFocus?.unfocus();
+      return true;
+    }
+    for (final close in _closers.reversed.toList()) {
+      if (close()) return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> didPopRoute() async => closeKeyboard();
+}
+
 /// Wraps the app so the keyboard sits under its content and the content shrinks to make room.
 class CoveyKeyboardScope extends StatefulWidget {
   const CoveyKeyboardScope({
@@ -231,6 +282,7 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
   @override
   void initState() {
     super.initState();
+    unawaited(KeyboardDecorService.instance.load(widget.core));
     if (!kIsWeb && Platform.isAndroid) {
       service.useSystemKeyboard = false;
       unawaited(_watchHardware());
@@ -427,21 +479,27 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
     _repeat = null;
   }
 
+  /// Reading-order position of the next key, for the RGB key backlight.
+  int _keyIndex = 0;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bottom = MediaQuery.paddingOf(context).bottom;
+    _keyIndex = 0;
     return TextFieldTapRegion(
       child: ExcludeFocus(
-        child: Material(
-          key: const ValueKey('covey-keyboard'),
-          color: cs.surfaceContainerHigh,
-          elevation: 6,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(4, 4, 4, 4 + bottom),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [_toolbar(cs), ..._rows(cs)],
+        child: KeyboardDecorFrame(
+          child: Material(
+            key: const ValueKey('covey-keyboard'),
+            color: cs.surfaceContainerHigh,
+            elevation: 6,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(4, 4, 4, 4 + bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [_toolbar(cs), ..._rows(cs)],
+              ),
             ),
           ),
         ),
@@ -661,18 +719,22 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
     final ink = active ? cs.onPrimaryContainer : cs.onSurface;
     return Padding(
       padding: const EdgeInsets.all(2.5),
-      child: Material(
-        color: fill,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+      child: KeyBacklight(
+        index: _keyIndex++,
+        radius: 10,
+        child: Material(
+          color: fill,
           borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Center(
-            child: IconTheme(
-              data: IconThemeData(color: ink),
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: ink),
-                child: child,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Center(
+              child: IconTheme(
+                data: IconThemeData(color: ink),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: ink),
+                  child: child,
+                ),
               ),
             ),
           ),
