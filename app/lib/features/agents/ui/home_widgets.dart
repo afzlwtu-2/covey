@@ -671,3 +671,94 @@ class _CommandLine extends StatelessWidget {
     );
   }
 }
+
+/// A session an agent keeps outside Covey; tapping it continues it here.
+class ExternalSessionRow extends StatelessWidget {
+  const ExternalSessionRow({
+    super.key,
+    required this.session,
+    required this.now,
+    required this.onTap,
+    this.providerLabel,
+  });
+
+  final AgentExternalSession session;
+  final DateTime now;
+  final VoidCallback onTap;
+  final String? providerLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final s = session;
+    final title = (s.title ?? '').trim();
+    final folder = s.cwd.split('/').where((e) => e.isNotEmpty).lastOrNull;
+    final meta = [
+      providerLabel ?? providerFallbackLabel(s.providerId),
+      folder ?? s.cwd,
+    ].join(' · ');
+    return InkWell(
+      key: ValueKey('agents-external-${s.providerId}-${s.sessionId}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: kAgentsPagePadding,
+          vertical: 10,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                ProviderMark(
+                  providerId: s.providerId,
+                  size: 16,
+                  running: s.active,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title.isEmpty ? 'Untitled session' : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: p.foreground,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (s.active)
+                  AgentsPill(
+                    label: 'Open elsewhere',
+                    color: p.working,
+                    icon: Icons.terminal,
+                  )
+                else if (s.updatedAt != null)
+                  Text(
+                    agentsRelativeTime(s.updatedAt!, now),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.tertiary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Padding(
+              padding: const EdgeInsets.only(left: 24),
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: p.muted),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

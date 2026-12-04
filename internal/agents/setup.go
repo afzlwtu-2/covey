@@ -26,6 +26,9 @@ import (
 type Settings struct {
 	Enabled   *bool           `json:"enabled,omitempty"`
 	Providers map[string]bool `json:"providers,omitempty"`
+	// Launch is the command that runs a provider's command-line tool (claude, codex) instead
+	// of the plain executable, such as the user's proxy or login wrapper.
+	Launch map[string]string `json:"launch,omitempty"`
 }
 
 // InstallJob is the latest install attempt of one provider.
@@ -47,6 +50,13 @@ type ProviderSetup struct {
 	Installable bool        `json:"installable"`
 	Note        string      `json:"note,omitempty"`
 	Job         *InstallJob `json:"job,omitempty"`
+	// LaunchTool names the command-line tool a launch command replaces ("" when the provider
+	// has none). LaunchCommand is the one set; LaunchSuggestion is how this user's login shell
+	// runs the tool when the shell wraps it (only for this device's own app).
+	LaunchTool       string `json:"launchTool,omitempty"`
+	LaunchCommand    string `json:"launchCommand,omitempty"`
+	LaunchSuggestion string `json:"launchSuggestion,omitempty"`
+	LaunchEditable   bool   `json:"launchEditable,omitempty"`
 }
 
 // Setup is GET/PUT setup.
@@ -66,6 +76,8 @@ type SetupUpdate struct {
 	// has a command-line tool for (Claude and Codex on a computer, Qwen on a phone). Agents the
 	// user switched on or off themselves are left as they chose.
 	Auto bool `json:"auto,omitempty"`
+	// Launch sets (or, with "", clears) a provider's launch command. This device's app only.
+	Launch map[string]string `json:"launch,omitempty"`
 }
 
 // InstallStep is one command of an install plan.
@@ -176,6 +188,16 @@ func (m *Manager) launchEnv() []string {
 	if envValue(env, "CLAUDE_CODE_EXECUTABLE") == "" {
 		if p := lookPathIn("claude", base); p != "" {
 			env = setEnv(env, "CLAUDE_CODE_EXECUTABLE", p)
+		}
+	}
+	// A launch command wins: it is how the user runs the tool (a proxy, gateway or wrapper).
+	for id, command := range m.loadSettings().Launch {
+		tool, ok := launchTools[id]
+		if !ok || command == "" || !validLaunchCommand(command) {
+			continue
+		}
+		if p, err := m.launchWrapper(id, command); err == nil {
+			env = setEnv(env, tool.Env, p)
 		}
 	}
 	return env
@@ -289,6 +311,15 @@ func (m *Manager) Setup(ctx context.Context) Setup {
 		installed := lookPathIn(p.Command, env) != ""
 		ps := ProviderSetup{ID: p.ID, Label: p.Label, Installed: installed, Enabled: providerEnabled(s, p.ID, installed)}
 		ps.Installable, ps.Note = m.installNote(ctx, p, env, installed)
+		if tool, ok := launchTools[p.ID]; ok {
+			ps.LaunchTool, ps.LaunchCommand = tool.Command, s.Launch[p.ID]
+			if isLocal(ctx) {
+				ps.LaunchEditable = true
+				if ps.LaunchCommand == "" {
+					ps.LaunchSuggestion = m.shellLaunchCommand(ctx, tool.Command)
+				}
+			}
+		}
 		m.setupMu.Lock()
 		if j, ok := m.jobs[p.ID]; ok {
 			c := *j
@@ -307,6 +338,17 @@ func (m *Manager) UpdateSetup(ctx context.Context, u SetupUpdate) (Setup, error)
 			return Setup{}, errf(400, "unknown_provider", "unknown agent %q", id)
 		}
 	}
+	if len(u.Launch) > 0 && !isLocal(ctx) {
+		return Setup{}, errf(403, "launch_local_only", "a launch command can only be set on the device itself")
+	}
+	for id, command := range u.Launch {
+		if _, ok := launchTools[id]; !ok {
+			return Setup{}, errf(400, "unknown_provider", "%q has no launch command", id)
+		}
+		if !validLaunchCommand(strings.TrimSpace(command)) {
+			return Setup{}, errf(400, "invalid_launch", "a launch command is one line of at most %d characters", maxLaunchCommand)
+		}
+	}
 	env := m.launchEnv()
 	var toInstall []Provider
 	m.setupMu.Lock()
@@ -323,6 +365,16 @@ func (m *Manager) UpdateSetup(ctx context.Context, u SetupUpdate) (Setup, error)
 			if _, set := u.Providers[id]; !set {
 				u.Providers[id] = true
 			}
+		}
+	}
+	for id, command := range u.Launch {
+		if command = strings.TrimSpace(command); command == "" {
+			delete(s.Launch, id)
+		} else {
+			if s.Launch == nil {
+				s.Launch = map[string]string{}
+			}
+			s.Launch[id] = command
 		}
 	}
 	for id, on := range u.Providers {

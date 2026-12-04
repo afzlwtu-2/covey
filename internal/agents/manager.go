@@ -61,12 +61,16 @@ type Manager struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	closing atomic.Bool
-	slots   chan struct{}
+	// workers counts session workers, so Close returns only after the last one stops writing.
+	workers   sync.WaitGroup
+	workersMu sync.Mutex
+	slots     chan struct{}
 
 	mu       sync.Mutex
 	sessions map[string]*Session
 	observed map[string]providerObservation
 	versions versionCache
+	external externalCache
 
 	listMu    sync.Mutex
 	listSubs  map[*subscriber]struct{}
@@ -183,6 +187,8 @@ func (m *Manager) Close() {
 	if m.closing.Swap(true) {
 		return
 	}
+	m.workersMu.Lock() // no worker is added after this
+	m.workersMu.Unlock()
 	m.mu.Lock()
 	list := make([]*Session, 0, len(m.sessions))
 	for _, s := range m.sessions {
@@ -211,6 +217,7 @@ func (m *Manager) Close() {
 	}
 	wg.Wait()
 	m.cancel()
+	m.workers.Wait()
 	for _, s := range list {
 		s.mu.Lock()
 		for sub := range s.subs {
@@ -256,6 +263,10 @@ type CreateRequest struct {
 	Prompt     string `json:"prompt"`
 	Model      string `json:"model"`
 	Mode       string `json:"mode"`
+	// Resume continues a session the agent keeps outside Covey (see ExternalSessions): its
+	// ACP session id. Title names the thread.
+	Resume string `json:"resume,omitempty"`
+	Title  string `json:"title,omitempty"`
 }
 
 // Create starts a session; the agent process starts in the background and the first prompt
@@ -296,6 +307,14 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 	if !providerEnabled(settings, prov.ID, installed) {
 		return "", errf(409, "provider_off", "%s is switched off on this device", prov.Label)
 	}
+	if len(req.Resume) > 256 || len(req.Title) > 512 {
+		return "", errf(400, "invalid_resume", "session id or title too long")
+	}
+	if req.Resume != "" {
+		if existing := m.threadFor(prov.ID, req.Resume); existing != "" {
+			return existing, nil // already continued here
+		}
+	}
 	if !m.acquire() {
 		return "", errTooMany
 	}
@@ -307,7 +326,8 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 	}
 	now := nowStamp()
 	s := m.newSession(dir, prov, sessionMeta{ID: id, ProviderID: prov.ID, Cwd: cwd, Mode: req.Mode, Model: req.Model,
-		Status: "running", CreatedAt: now, UpdatedAt: now})
+		Status: "running", CreatedAt: now, UpdatedAt: now,
+		AcpSessionID: req.Resume, LoadSession: req.Resume != "", Replay: req.Resume != "", Title: strings.TrimSpace(req.Title)})
 	s.slot = true
 	s.desiredMode, s.desiredModel = req.Mode, req.Model
 	s.mu.Lock()
@@ -322,15 +342,24 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 			return id, err
 		}
 	} else {
+		m.workersMu.Lock()
+		defer m.workersMu.Unlock()
+		if m.closing.Load() {
+			return id, errf(503, "closing", "the agent host is shutting down")
+		}
+		m.workers.Add(1)
 		go func() {
+			defer m.workers.Done()
 			if err := s.ensureStarted(); err != nil {
 				s.mu.Lock()
 				if s.proc == nil && s.slot {
 					s.slot = false
 					m.release()
 				}
-				s.noticeLocked(err.Error(), true)
-				s.setStatusLocked("error")
+				if !m.closing.Load() {
+					s.noticeLocked(err.Error(), true)
+					s.setStatusLocked("error")
+				}
 				s.mu.Unlock()
 				return
 			}

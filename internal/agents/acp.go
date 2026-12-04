@@ -18,7 +18,10 @@ type acpAuthMethod struct {
 type acpInitializeResult struct {
 	ProtocolVersion   int `json:"protocolVersion"`
 	AgentCapabilities struct {
-		LoadSession bool `json:"loadSession"`
+		LoadSession         bool `json:"loadSession"`
+		SessionCapabilities struct {
+			List *struct{} `json:"list"`
+		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
 	AuthMethods []acpAuthMethod `json:"authMethods"`
 	AgentInfo   *struct {

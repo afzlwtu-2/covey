@@ -420,6 +420,126 @@ void main() {
       expect(find.byKey(const ValueKey('agents-thread-a')), findsOneWidget);
     });
 
+    testWidgets('sessions started outside Covey can be continued here', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeExternalBackend(
+        providerList: const [_claude],
+        threadList: [_summary('a', AgentThreadStatus.idle)],
+        external: [
+          AgentExternalSession(
+            providerId: _claude.id,
+            sessionId: 'live',
+            cwd: '/home/u/covey',
+            title: 'Fix the relay',
+            updatedAt: _now,
+            active: true,
+          ),
+          AgentExternalSession(
+            providerId: _claude.id,
+            sessionId: 'old',
+            cwd: '/home/u/notes',
+            title: 'Write notes',
+            updatedAt: _now.subtract(const Duration(days: 2)),
+          ),
+        ],
+      );
+      final dir = FakeAgentsDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      double y(Key key) => tester.getTopLeft(find.byKey(key)).dy;
+      // Open ones first, then Covey's threads, then the earlier ones (collapsed).
+      expect(
+        y(const ValueKey('agents-group-external-active')),
+        lessThan(y(const ValueKey('agents-thread-a'))),
+      );
+      expect(
+        y(const ValueKey('agents-thread-a')),
+        lessThan(y(const ValueKey('agents-group-external'))),
+      );
+      expect(
+        find.byKey(ValueKey('agents-external-${_claude.id}-old')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-group-external')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('agents-external-${_claude.id}-old')),
+        findsOneWidget,
+      );
+
+      // A session still open elsewhere asks first.
+      await tester.tap(
+        find.byKey(ValueKey('agents-external-${_claude.id}-live')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Still open on that device'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(backend.continued, isEmpty);
+      await tester.tap(
+        find.byKey(ValueKey('agents-external-${_claude.id}-live')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-external-continue')));
+      await tester.pumpAndSettle();
+      expect(backend.continued, ['live']);
+      expect(backend.watchers('cont-live'), 1, reason: 'the thread opens');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('agents-external-${_claude.id}-live')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('Manage offers the shell\'s launch command for an agent', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeSetupBackend(
+        state: const AgentSetup(
+          enabled: true,
+          os: 'linux',
+          terminalReady: true,
+          providers: [
+            AgentProviderSetup(
+              id: 'claude',
+              label: 'Claude',
+              enabled: true,
+              installed: true,
+              installable: true,
+              launchTool: 'claude',
+              launchSuggestion: '/home/u/.local/bin/ch launch --',
+              launchEditable: true,
+            ),
+          ],
+        ),
+      );
+      final dir = FakePreparingDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agents-manage')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agents-launch-suggestion-claude')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-launch-use-claude')));
+      await tester.pumpAndSettle();
+      expect(backend.setupCalls.last, [
+        'update',
+        null,
+        null,
+        {'claude': '/home/u/.local/bin/ch launch --'},
+      ]);
+    });
+
     testWidgets('a muted agent shows a bell-off mark in the list', (
       tester,
     ) async {
@@ -535,7 +655,19 @@ void main() {
       ).maybePop();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agents-none-on')), findsNothing);
-      expect(find.text('Qwen Code'), findsOneWidget);
+      // The home screen lists threads, not agents: the agents are in the status sheet and
+      // chosen when a thread starts.
+      expect(find.text('Qwen Code'), findsNothing);
+      expect(find.byKey(const ValueKey('agents-new-thread')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agents-status')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('agents-status-sheet')),
+          matching: find.text('Qwen Code'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a device with both backends lists them as two hosts', (
@@ -618,6 +750,12 @@ void main() {
         _app(AgentsTab(directory: dir, clock: () => _now)),
       );
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agents-provider-claudeAgent')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('agents-status')));
+      await tester.pumpAndSettle();
       final claude = find.byKey(const ValueKey('agents-provider-claudeAgent'));
       expect(claude, findsOneWidget);
       expect(
@@ -648,7 +786,21 @@ void main() {
       expect(find.text('Needs setup'), findsOneWidget);
       expect(find.text('Sign in required'), findsOneWidget);
       expect(find.text('Not installed'), findsOneWidget);
-      expect(find.text('1 ready'), findsOneWidget);
+      // Only what needs attention stays on the home screen: one line per agent that cannot
+      // start a thread.
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('agents-status-sheet'))),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agents-not-ready-antigravity')),
+        findsOneWidget,
+      );
+      expect(find.text('Antigravity: Sign in required'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agents-not-ready-claudeAgent')),
+        findsNothing,
+      );
     });
 
     testWidgets('thread list groups working, approval and recent threads', (

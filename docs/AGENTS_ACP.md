@@ -39,6 +39,17 @@ user's own `codex` (`CODEX_PATH`) and `claude` (`CLAUDE_CODE_EXECUTABLE`) when i
 and sign-ins match the terminal; with `claude` present the Claude adapter installs with
 `--omit=optional` (no second ~200 MB Claude binary). Switching off never uninstalls.
 
+**Launch command** (`settings.json` `launch: {id: command}`, claude and codex): when the terminal
+runs the agent through a wrapper (a gateway, proxy or login helper that sets its own environment
+per run), the same one-line command can replace the plain executable. Covey writes
+`STATE/agents/launch/<id>` (0700, `#!/bin/sh` + `exec <command> "$@"`) and sets
+`CLAUDE_CODE_EXECUTABLE` / `CODEX_PATH` to it. `GET setup` suggests one (`launchSuggestion`) from
+`$SHELL` or the account's login shell: a fish function (`functions claude`) or a bash/zsh alias or
+function (`type claude`) whose line passes its arguments on (`$argv`, `"$@"`); lines with `;|&<>`
+are not suggested. Only the local app may set or read a suggestion (`403 launch_local_only` from a
+paired device), because the command runs as this user for every session. No newlines, at most
+1024 bytes; `""` removes it.
+
 ## Host behaviour
 
 - One OS process per session, child of the long-running `covey-core agent` daemon (not of the
@@ -71,12 +82,13 @@ All bodies are JSON. Errors: `{"code": "...", "message": "..."}` with a 4xx/5xx 
 | Method & path | Body → result |
 | --- | --- |
 | `GET agents/v1/setup` | → `{"enabled","os","terminalReady","providers":[{"id","label","enabled","installed","installable","note"?,"job"?:{"state":"queued|running|done|failed","step","log","error"}}]}` |
-| `PUT agents/v1/setup` | `{"enabled"?,"providers"?:{id:bool}}` → setup (starts installs) |
+| `PUT agents/v1/setup` | `{"enabled"?,"providers"?:{id:bool},"launch"?:{id:command}}` → setup (starts installs; `launch` local app only) |
 | `POST agents/v1/setup/providers/{id}/install` | → setup (install, retry or update; `409 not_installable`) |
 | `GET agents/v1/providers` | → `{"providers":[{"id","label","installed","enabled","ready","version","protocolVersion","modes":[{"id","label"}],"models":[{"id","label"}],"message"}]}` |
+| `GET agents/v1/providers/{id}/external?cursor=` | → `{"supported","sessions":[{"providerId","sessionId","cwd","title"?,"updatedAt"?,"active"?}],"nextCursor"?}`: the agent's own sessions (ACP `session/list`, newest first) that no Covey thread continues; `active` = changed in the last 3 minutes. `supported:false` when the agent cannot list or load |
 | `GET agents/v1/dirs?path=` | → `{"path","directories":[...]}` (child directories; default `$HOME`) |
 | `GET agents/v1/sessions` | → `{"sessions":[Summary...]}` newest first |
-| `POST agents/v1/sessions` | `{"providerId","cwd","prompt","model"?,"mode"?}` → `{"id"}` (`mode` is one of `approval-required`, `auto-accept-edits`, `auto`, `full-access`) |
+| `POST agents/v1/sessions` | `{"providerId","cwd","prompt","model"?,"mode"?,"resume"?,"title"?}` → `{"id"}` (`mode` is one of `approval-required`, `auto-accept-edits`, `auto`, `full-access`; `resume` continues an external session with `session/load`, keeping the replayed history, and returns the existing thread if one already continues it; `prompt` may then be empty) |
 | `POST agents/v1/sessions/{id}/prompt` | `{"text"}` → `{}` (queued if a turn is running) |
 | `POST agents/v1/sessions/{id}/permission` | `{"requestId","optionId"}` → `{}` |
 | `POST agents/v1/sessions/{id}/cancel` | → `{}` (ACP `session/cancel`) |

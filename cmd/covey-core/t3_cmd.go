@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"covey/internal/agents"
 	"covey/internal/auth"
 	"covey/internal/server"
 	"covey/internal/storage"
@@ -410,7 +411,8 @@ func runT3Gateway(ctx context.Context, stateDir string, s *storage.Store, dial t
 				gatewayFail(w, 404, "agents_unavailable", "no agent host in this process")
 				return
 			}
-			http.StripPrefix("/d/local/agents/v1", agentsAPI).ServeHTTP(w, r)
+			// The loopback gateway is this device's own app: it may change launch commands.
+			http.StripPrefix("/d/local/agents/v1", agentsAPI).ServeHTTP(w, r.WithContext(agents.WithLocal(r.Context())))
 			return
 		}
 		var proxy *httputil.ReverseProxy

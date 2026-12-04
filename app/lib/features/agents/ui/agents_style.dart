@@ -176,12 +176,17 @@ class AgentsSectionHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: p.tertiary,
+          Flexible(
+            flex: 4,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: p.tertiary,
+              ),
             ),
           ),
           const SizedBox(width: 10),

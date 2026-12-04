@@ -876,6 +876,14 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Agents are off on each device until you turn them on under Manage. Switching an agent on installs it automatically: on Android into Covey’s Termux (Node.js and Codex from Termux packages, agents from npm into Covey’s own folder), on computers from npm into Covey’s own folder (Node.js 22 or newer must be installed). Covey reuses an installed codex or claude so versions and sign-ins match your terminal. Claude Code and Antigravity have no Android build. Switching an agent off hides it without uninstalling it. Sign in to each agent once in a terminal.',
                       ),
                       (
+                        'Launch command',
+                        'If your terminal starts claude or codex through a wrapper (a proxy, gateway or login helper that sets its own sign-in for each run), Manage shows "Your shell runs claude through …" with Use, and Change sets any one-line command. Covey then starts the agent through that command, so it signs in exactly as your terminal does. Only this device’s own app can set it; paired devices cannot. Computers only; identical in Root, Shizuku and Standard.',
+                      ),
+                      (
+                        'Sessions started elsewhere',
+                        'Claude and Codex sessions started in a terminal or another app appear under "Open elsewhere" (changed in the last few minutes) and the collapsed "Earlier sessions". Tapping one continues it in a Covey thread with its history. Covey cannot join a terminal that is still running it: continuing an open one runs it in two places, so Covey asks first. Identical in Root, Shizuku and Standard.',
+                      ),
+                      (
                         'How Covey connects',
                         'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or Covey relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
                       ),

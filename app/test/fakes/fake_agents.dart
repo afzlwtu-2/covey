@@ -273,8 +273,9 @@ class FakeSetupBackend extends FakeAgentsBackend implements AgentSetupApi {
   Future<AgentSetup> updateSetup({
     bool? enabled,
     Map<String, bool>? providers,
+    Map<String, String>? launch,
   }) async {
-    setupCalls.add(['update', enabled, providers]);
+    setupCalls.add(['update', enabled, providers, ?launch]);
     state = _copy(
       enabled: enabled,
       providers: [
@@ -353,4 +354,43 @@ class FakeEpochDirectory extends FakeAgentsDirectory
 
   @override
   int epoch = 0;
+}
+
+class FakeExternalBackend extends FakeAgentsBackend
+    implements AgentExternalSessions {
+  FakeExternalBackend({
+    super.providerList,
+    super.threadList,
+    super.states,
+    this.external = const [],
+  });
+
+  List<AgentExternalSession> external;
+  final continued = <String>[];
+
+  @override
+  Future<List<AgentExternalSession>?> externalSessions(
+    String providerId,
+  ) async => [
+    for (final e in external)
+      if (e.providerId == providerId) e,
+  ];
+
+  @override
+  Future<String> continueExternal(AgentExternalSession session) async {
+    continued.add(session.sessionId);
+    final id = 'cont-${session.sessionId}';
+    states[id] = AgentThreadState(
+      summary: AgentThreadSummary(
+        id: id,
+        title: session.title ?? '',
+        providerId: session.providerId,
+        status: AgentThreadStatus.idle,
+        updatedAt: DateTime(2026),
+      ),
+      items: const [],
+      cwd: session.cwd,
+    );
+    return id;
+  }
 }

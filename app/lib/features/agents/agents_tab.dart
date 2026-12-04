@@ -54,8 +54,11 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   List<AgentThreadSummary>? _threads;
   Object? _threadsError;
 
-  bool _providersExpanded = true;
   bool _archivedExpanded = false;
+
+  /// The host agents' own sessions outside Covey (null: not loaded or not supported).
+  List<AgentExternalSession>? _external;
+  bool _earlierExpanded = false;
   int _gen = 0;
   Timer? _clockTimer;
 
@@ -213,6 +216,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       _threadsError = null;
       _connectError = null;
       _connecting = host.available;
+      _external = null;
     });
     if (!host.available) return;
     try {
@@ -224,6 +228,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         _connecting = false;
       });
       _listenThreads(backend, gen);
+      unawaited(_loadExternal(backend, providers, gen));
     } catch (e) {
       if (!mounted || gen != _gen) return;
       setState(() {
@@ -231,6 +236,128 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         _connectError = e;
       });
     }
+  }
+
+  /// Asks each ready agent for the sessions it keeps outside Covey (terminal runs). Asked once
+  /// per visit and on refresh; nothing streams.
+  Future<void> _loadExternal(
+    AgentsBackend backend,
+    List<AgentProvider> providers,
+    int gen,
+  ) async {
+    if (backend is! AgentExternalSessions) return;
+    final api = backend as AgentExternalSessions;
+    final lists = await Future.wait([
+      for (final pr in providers)
+        if (pr.enabled && pr.ready)
+          api
+              .externalSessions(pr.id)
+              .then<List<AgentExternalSession>?>((l) => l)
+              .catchError((Object _) => null),
+    ]);
+    if (!mounted || gen != _gen) return;
+    final all = [for (final l in lists) ...?l]
+      ..sort(
+        (a, b) =>
+            (b.updatedAt ?? DateTime(0)).compareTo(a.updatedAt ?? DateTime(0)),
+      );
+    setState(() => _external = all);
+  }
+
+  Future<void> _continueExternal(
+    AgentHost host,
+    AgentExternalSession session,
+  ) async {
+    final AgentsBackend backend;
+    try {
+      backend = await _backendFor(host);
+    } catch (e) {
+      _toast('Could not continue: ${agentsErrorText(e)}');
+      return;
+    }
+    if (backend is! AgentExternalSessions || !mounted) return;
+    if (session.active) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Still open on that device'),
+          content: Text(
+            'This session changed in the last few minutes, so it is probably still '
+            'open in a terminal on ${host.name}. Covey cannot join that window; it '
+            'continues the conversation in a thread of its own. Messages sent in both '
+            'places go to the same conversation, so close the other one first if you can.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('agents-external-continue'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Continue here'),
+            ),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    final String id;
+    try {
+      id = await (backend as AgentExternalSessions).continueExternal(session);
+    } catch (e) {
+      _toast('Could not continue: ${agentsErrorText(e)}');
+      return;
+    }
+    if (!mounted) return;
+    setState(
+      () => _external = [
+        for (final e in _external ?? const <AgentExternalSession>[])
+          if (e.sessionId != session.sessionId ||
+              e.providerId != session.providerId)
+            e,
+      ],
+    );
+    await _openThread(host, id);
+  }
+
+  void _showStatus() {
+    final host = _host;
+    if (host == null) return;
+    final shown = _setupApi != null
+        ? _providers.where((pr) => pr.enabled).toList()
+        : _providers;
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (context) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+            ),
+            child: ListView(
+              key: const ValueKey('agents-status-sheet'),
+              shrinkWrap: true,
+              children: [
+                Text(
+                  'Agents on ${host.name}',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ProviderStatusPanel(providers: shown, now: _now),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _listenThreads(AgentsBackend backend, int gen) {
@@ -313,7 +440,9 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       if (identical(_backends[host.key], backend)) {
         _listenThreads(backend, gen);
       } else if (current != null) {
-        await _selectHost(current); // the agent restarted while the thread was open
+        await _selectHost(
+          current,
+        ); // the agent restarted while the thread was open
       }
     }
   }
@@ -408,6 +537,20 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
                       AgentsPill(label: 'Demo', color: p.warning),
                     ],
                     const Spacer(),
+                    if (_connected && _providers.isNotEmpty)
+                      IconButton(
+                        key: const ValueKey('agents-status'),
+                        tooltip: 'Agent status and usage',
+                        onPressed: _showStatus,
+                        icon: const Icon(Icons.speed_outlined),
+                      ),
+                    if (_connected && _setupApi != null)
+                      IconButton(
+                        key: const ValueKey('agents-manage'),
+                        tooltip: 'Manage agents',
+                        onPressed: _manage,
+                        icon: const Icon(Icons.tune),
+                      ),
                     IconButton(
                       key: const ValueKey('agents-refresh'),
                       tooltip: 'Refresh',
@@ -418,13 +561,14 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
                 ),
               ),
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, c) => c.maxWidth >= 760 && _connected
-                      ? _wide(p)
-                      : _scrollable(const ValueKey('agents-home-list'), [
-                          ..._statusChildren(p),
-                          ..._threadChildren(p),
-                        ]),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: _scrollable(const ValueKey('agents-home-list'), [
+                      ..._statusChildren(p),
+                      ..._threadChildren(p),
+                    ]),
+                  ),
                 ),
               ),
             ],
@@ -455,26 +599,6 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       padding: const EdgeInsets.only(bottom: 96),
       children: children,
     ),
-  );
-
-  Widget _wide(AgentsPalette p) => Row(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SizedBox(
-        width: 360,
-        child: _scrollable(
-          const ValueKey('agents-status-list'),
-          _statusChildren(p),
-        ),
-      ),
-      VerticalDivider(width: 1, color: p.border),
-      Expanded(
-        child: _scrollable(
-          const ValueKey('agents-home-list'),
-          _threadChildren(p),
-        ),
-      ),
-    ],
   );
 
   List<Widget> _statusChildren(AgentsPalette p) {
@@ -579,68 +703,87 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         ),
       ];
     }
-    final manageable = _setupApi != null;
-    final shown = manageable
-        ? _providers.where((pr) => pr.enabled).toList()
-        : _providers;
-    final ready = shown.where((pr) => pr.ready).length;
-    return [
-      AgentsSectionHeader(
-        key: const ValueKey('agents-providers-header'),
-        label: 'Agents',
-        expanded: _providersExpanded,
-        onToggle: () =>
-            setState(() => _providersExpanded = !_providersExpanded),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '$ready ready',
-              style: TextStyle(fontSize: 12, color: p.tertiary),
-            ),
-            if (manageable && shown.isNotEmpty)
-              TextButton(
-                key: const ValueKey('agents-manage'),
-                onPressed: _manage,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: const Text('Manage'),
-              ),
-          ],
-        ),
-      ),
-      if (_providersExpanded)
+    // Which agents there are is chosen when a thread starts; this screen only says what
+    // needs attention.
+    if (_noneSwitchedOn) {
+      return [
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: kAgentsPagePadding - 4,
+          padding: const EdgeInsets.fromLTRB(
+            kAgentsPagePadding - 4,
+            8,
+            kAgentsPagePadding - 4,
+            0,
           ),
-          child: manageable && shown.isEmpty
-              ? AgentsCard(
-                  key: const ValueKey('agents-none-on'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'No agents are on yet. Turn them on and pick which '
-                        'ones to install.',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: p.muted,
-                          height: 1.4,
-                        ),
+          child: AgentsCard(
+            key: const ValueKey('agents-none-on'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No agents are on yet. Turn them on and pick which '
+                  'ones to install.',
+                  style: TextStyle(fontSize: 14, color: p.muted, height: 1.4),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  key: const ValueKey('agents-manage-empty'),
+                  onPressed: _manage,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Manage agents'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+    final manageable = _setupApi != null;
+    final notReady = _providers.where(
+      (pr) => pr.enabled && pr.installed && !pr.ready,
+    );
+    return [
+      for (final pr in notReady)
+        Padding(
+          key: ValueKey('agents-not-ready-${pr.id}'),
+          padding: const EdgeInsets.fromLTRB(
+            kAgentsPagePadding - 4,
+            6,
+            kAgentsPagePadding - 4,
+            0,
+          ),
+          child: Material(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: manageable ? _manage : _showStatus,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.key_off_outlined, size: 18, color: p.warning),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${pr.label}: ${pr.message ?? 'not signed in'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.foreground),
                       ),
-                      const SizedBox(height: 10),
-                      FilledButton.icon(
-                        key: const ValueKey('agents-manage-empty'),
-                        onPressed: _manage,
-                        icon: const Icon(Icons.tune),
-                        label: const Text('Manage agents'),
+                    ),
+                    Text(
+                      manageable ? 'Fix' : 'Details',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: p.warning,
                       ),
-                    ],
-                  ),
-                )
-              : ProviderStatusPanel(providers: shown, now: _now),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
     ];
   }
@@ -676,6 +819,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       // The "No agents are on" card already explains what to do.
       if (_noneSwitchedOn) return const [];
       return [
+        ..._externalChildren(host),
         AgentsMessage(
           key: const ValueKey('agents-no-threads'),
           icon: Icons.chat_bubble_outline,
@@ -716,7 +860,50 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         );
       }
     }
-    return out;
+    // Sessions still open elsewhere come first; earlier ones after the threads.
+    final external = _externalChildren(host);
+    final split = external.indexWhere(
+      (w) => w.key == const ValueKey('agents-group-external'),
+    );
+    if (split < 0) return [...external, ...out];
+    return [...external.sublist(0, split), ...out, ...external.sublist(split)];
+  }
+
+  /// The agents' own sessions on this host: the ones open elsewhere right now, then the
+  /// earlier ones (collapsed). Tapping one continues it in a thread here.
+  List<Widget> _externalChildren(AgentHost host) {
+    final external = _external;
+    if (external == null || external.isEmpty) return const [];
+    final labels = {for (final pr in _providers) pr.id: pr.label};
+    final active = external.where((e) => e.active).toList();
+    final earlier = external.where((e) => !e.active).take(40).toList();
+    Widget row(AgentExternalSession e) => ExternalSessionRow(
+      session: e,
+      now: _now,
+      providerLabel: labels[e.providerId],
+      onTap: () => _continueExternal(host, e),
+    );
+    return [
+      if (active.isNotEmpty) ...[
+        AgentsSectionHeader(
+          key: const ValueKey('agents-group-external-active'),
+          label: 'Open elsewhere on ${host.name}',
+        ),
+        for (final e in active) row(e),
+      ],
+      if (earlier.isNotEmpty) ...[
+        AgentsSectionHeader(
+          key: const ValueKey('agents-group-external'),
+          label: _earlierExpanded
+              ? 'Earlier sessions on ${host.name}'
+              : 'Earlier sessions on ${host.name} (${earlier.length})',
+          expanded: _earlierExpanded,
+          onToggle: () => setState(() => _earlierExpanded = !_earlierExpanded),
+        ),
+        if (_earlierExpanded)
+          for (final e in earlier) row(e),
+      ],
+    ];
   }
 
   Widget _demoButton() => TextButton(

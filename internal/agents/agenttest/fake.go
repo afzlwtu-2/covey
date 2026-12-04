@@ -110,7 +110,7 @@ func Main() {
 		switch m.Method {
 		case "initialize":
 			a.reply(m.ID, map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": true},
+				"agentCapabilities": map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{"list": map[string]any{}}},
 				"authMethods":       []map[string]string{{"id": "fake-login", "name": "Fake login"}}})
 		case "session/new":
 			if os.Getenv(AuthEnvVar) == "1" {
@@ -118,6 +118,13 @@ func Main() {
 				continue
 			}
 			a.reply(m.ID, a.sessionResult("acp-"+time.Now().Format("150405.000000")))
+		case "session/list":
+			// Sessions the agent keeps outside the client: one old, one still in use.
+			a.reply(m.ID, map[string]any{"sessions": []map[string]any{
+				{"sessionId": "ext-now", "cwd": os.Getenv("HOME"), "title": "Still open in a terminal", "updatedAt": time.Now().UTC().Format(time.RFC3339)},
+				{"sessionId": "ext-old", "cwd": os.Getenv("HOME"), "title": "Old work", "updatedAt": "2020-01-02T03:04:05Z"},
+				{"sessionId": "no-cwd", "title": "skipped"},
+			}})
 		case "session/load":
 			var p struct {
 				SessionID string `json:"sessionId"`

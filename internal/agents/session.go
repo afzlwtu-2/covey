@@ -26,11 +26,14 @@ type sessionMeta struct {
 	AgentMode    string `json:"agentMode,omitempty"`
 	AcpSessionID string `json:"acpSessionId,omitempty"`
 	LoadSession  bool   `json:"loadSession,omitempty"`
-	Status       string `json:"status"`
-	Preview      string `json:"preview"`
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
-	Muted        bool   `json:"muted,omitempty"`
+	// Replay: the session was started outside Covey, so its first load writes the history
+	// the agent replays into the journal.
+	Replay    bool   `json:"replay,omitempty"`
+	Status    string `json:"status"`
+	Preview   string `json:"preview"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+	Muted     bool   `json:"muted,omitempty"`
 }
 
 // API errors carry an HTTP status and a stable code.
@@ -430,8 +433,13 @@ func (s *Session) enqueue(text string) error {
 	}
 	s.summaryChangedLocked()
 	if !s.worker {
-		s.worker = true
-		go s.work()
+		s.m.workersMu.Lock()
+		if !s.m.closing.Load() {
+			s.worker = true
+			s.m.workers.Add(1)
+			go func() { defer s.m.workers.Done(); s.work() }()
+		}
+		s.m.workersMu.Unlock()
 	}
 	return nil
 }
@@ -455,7 +463,7 @@ func (s *Session) work() {
 				s.slot = false
 				s.m.release()
 			}
-			if s.meta.Status != "ended" {
+			if s.meta.Status != "ended" && !s.m.closing.Load() {
 				msg := err.Error()
 				var ae *apiError
 				if errors.As(err, &ae) {
@@ -473,15 +481,22 @@ func (s *Session) work() {
 }
 
 func (s *Session) spawn() (*agentProc, error) {
-	env := s.m.launchEnv()
-	bin := lookPathIn(s.prov.Command, env)
+	return s.m.startProc(s.prov, s.meta.Cwd, s.onRequest, s.onNotify, s.onExit)
+}
+
+// startProc starts a provider's ACP adapter in dir. onExit runs once the process and its
+// connection are gone.
+func (m *Manager) startProc(prov Provider, dir string, onRequest func(*agentProc, json.RawMessage, string, json.RawMessage),
+	onNotify func(*agentProc, string, json.RawMessage), onExit func(*agentProc, error)) (*agentProc, error) {
+	env := m.launchEnv()
+	bin := lookPathIn(prov.Command, env)
 	if bin == "" {
-		return nil, errf(409, "provider_not_installed", "%s", installHint(s.prov))
+		return nil, errf(409, "provider_not_installed", "%s", installHint(prov))
 	}
-	target, argv := execTarget(bin, s.prov.Args, env)
+	target, argv := execTarget(bin, prov.Args, env)
 	cmd := exec.Command(target, argv...)
 	cmd.Env = setEnv(env, "COVEY_AGENT_HOST", "acp")
-	cmd.Dir = s.meta.Cwd
+	cmd.Dir = dir
 	setProcAttr(cmd)
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -500,13 +515,13 @@ func (s *Session) spawn() (*agentProc, error) {
 		for _, f := range []*os.File{inR, inW, outR, outW} {
 			f.Close()
 		}
-		return nil, fmt.Errorf("start %s: %w", s.prov.Command, err)
+		return nil, fmt.Errorf("start %s: %w", prov.Command, err)
 	}
 	inR.Close()
 	outW.Close()
 	p.conn = newRPCConn(outR, inW,
-		func(id json.RawMessage, method string, params json.RawMessage) { s.onRequest(p, id, method, params) },
-		func(method string, params json.RawMessage) { s.onNotify(p, method, params) })
+		func(id json.RawMessage, method string, params json.RawMessage) { onRequest(p, id, method, params) },
+		func(method string, params json.RawMessage) { onNotify(p, method, params) })
 	go func() {
 		werr := cmd.Wait()
 		select {
@@ -518,7 +533,7 @@ func (s *Session) spawn() (*agentProc, error) {
 		inW.Close()
 		outR.Close()
 		close(p.done)
-		s.onExit(p, werr)
+		onExit(p, werr)
 	}()
 	return p, nil
 }
@@ -584,14 +599,7 @@ func (s *Session) ensureStarted() error {
 
 	ctx, cancel := context.WithTimeout(s.m.ctx, 90*time.Second)
 	defer cancel()
-	initParams := map[string]any{
-		"protocolVersion": acpProtocolVersion,
-		// No fs or terminal capability: agents use their own tools, sandbox and permission
-		// prompts inside the session directory; Covey never serves files outside it.
-		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-		"clientInfo":         map[string]string{"name": "covey", "title": "Covey", "version": s.m.opts.ClientVersion},
-	}
-	if err := p.conn.Call(ctx, "initialize", initParams, &p.init); err != nil {
+	if err := p.conn.Call(ctx, "initialize", s.m.initParams(), &p.init); err != nil {
 		return fail(fmt.Errorf("the agent did not start ACP (initialize: %v)%s", err, p.stderr.hint()))
 	}
 	s.m.observeInit(s.prov.ID, p.init)
@@ -633,6 +641,7 @@ func (s *Session) ensureStarted() error {
 	s.mu.Lock()
 	s.meta.AcpSessionID = res.SessionID
 	s.meta.LoadSession = canLoad
+	s.meta.Replay = false
 	s.applySessionStateLocked(res.Modes, res.ConfigOptions, res.Models)
 	modes, models := s.modes, s.models
 	desiredMode, desiredModel := s.desiredMode, s.desiredModel
@@ -1063,7 +1072,7 @@ func (s *Session) onNotify(p *agentProc, method string, params json.RawMessage) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.proc != p || s.loading {
+	if s.proc != p || (s.loading && !s.meta.Replay) {
 		return // a session/load replays history the journal already has
 	}
 	switch u.SessionUpdate {

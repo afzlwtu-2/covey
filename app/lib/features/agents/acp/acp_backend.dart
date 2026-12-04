@@ -22,7 +22,12 @@ export 'acp_events.dart' show AcpApiException;
 /// API version this client speaks (the `v1` in `agents/v1/`).
 const acpApiVersion = 'covey-agents/1';
 
-class AcpBackend implements AgentsBackend, AgentSetupApi, AgentSessionControl {
+class AcpBackend
+    implements
+        AgentsBackend,
+        AgentSetupApi,
+        AgentSessionControl,
+        AgentExternalSessions {
   AcpBackend({
     required Uri baseUri,
     this.headers = const {},
@@ -144,15 +149,57 @@ class AcpBackend implements AgentsBackend, AgentSetupApi, AgentSessionControl {
   Future<AgentSetup> updateSetup({
     bool? enabled,
     Map<String, bool>? providers,
+    Map<String, String>? launch,
   }) async {
     _providers = null;
     return acpSetup(
       await _send(
         'PUT',
         'setup',
-        body: {'enabled': ?enabled, 'providers': ?providers},
+        body: {'enabled': ?enabled, 'providers': ?providers, 'launch': ?launch},
       ),
     );
+  }
+
+  @override
+  Future<List<AgentExternalSession>?> externalSessions(
+    String providerId,
+  ) async {
+    final res = await _send(
+      'GET',
+      'providers/${Uri.encodeComponent(providerId)}/external',
+      // The host starts the agent briefly to ask it.
+      timeout: const Duration(seconds: 60),
+    );
+    if (res['supported'] != true) return null;
+    return acpExternalSessions(res['sessions']);
+  }
+
+  @override
+  Future<String> continueExternal(AgentExternalSession session) async {
+    final mode = defaultMode;
+    final res = await _send(
+      'POST',
+      'sessions',
+      body: {
+        'providerId': session.providerId,
+        'cwd': session.cwd,
+        'resume': session.sessionId,
+        'title': ?session.title,
+        if (mode != null && kAgentPermissionModes.containsKey(mode))
+          'mode': mode,
+      },
+      timeout: const Duration(seconds: 120),
+    );
+    final id = acpString(res['id']);
+    if (id == null || id.isEmpty) {
+      throw const AcpApiException(
+        200,
+        'bad_reply',
+        'the agent host did not return the thread',
+      );
+    }
+    return id;
   }
 
   @override

@@ -84,6 +84,10 @@ AgentSetup acpSetup(Map<String, Object?> s) => AgentSetup(
           installed: p['installed'] == true,
           installable: p['installable'] == true,
           note: acpString(p['note']),
+          launchTool: acpString(p['launchTool']),
+          launchCommand: acpString(p['launchCommand']),
+          launchSuggestion: acpString(p['launchSuggestion']),
+          launchEditable: p['launchEditable'] == true,
           job: p['job'] is Map
               ? (() {
                   final j = acpMap(p['job']);
@@ -331,3 +335,19 @@ class AcpSessionState {
     );
   }
 }
+
+List<AgentExternalSession> acpExternalSessions(Object? list) => [
+  for (final e in acpList(list).map(acpMap))
+    if (acpString(e['providerId']) != null &&
+        acpString(e['sessionId']) != null &&
+        acpString(e['cwd']) != null)
+      AgentExternalSession(
+        providerId: acpString(e['providerId'])!,
+        sessionId: acpString(e['sessionId'])!,
+        cwd: acpString(e['cwd'])!,
+        title: acpString(e['title']),
+        updatedAt: DateTime.tryParse(acpString(e['updatedAt']) ?? '')
+            ?.toLocal(),
+        active: e['active'] == true,
+      ),
+];

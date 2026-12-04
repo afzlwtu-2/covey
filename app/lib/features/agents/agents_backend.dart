@@ -490,6 +490,37 @@ abstract class AgentSessionControl {
   Future<void> endSession(String threadId);
 }
 
+/// A session an agent keeps outside Covey (started in a terminal or another app). Covey cannot
+/// join the process that runs it, but it can continue the conversation in a thread of its own.
+class AgentExternalSession {
+  const AgentExternalSession({
+    required this.providerId,
+    required this.sessionId,
+    required this.cwd,
+    this.title,
+    this.updatedAt,
+    this.active = false,
+  });
+  final String providerId;
+  final String sessionId;
+  final String cwd;
+  final String? title;
+  final DateTime? updatedAt;
+
+  /// Changed in the last few minutes: probably still open where it was started.
+  final bool active;
+}
+
+/// Backends that can list the agents' own sessions and continue one.
+abstract class AgentExternalSessions {
+  /// One provider's sessions outside Covey, newest first. Null when the agent cannot list them.
+  Future<List<AgentExternalSession>?> externalSessions(String providerId);
+
+  /// Continues [session] in a thread here and returns the thread ID (the same thread when it
+  /// was continued before).
+  Future<String> continueExternal(AgentExternalSession session);
+}
+
 /// Finds hosts and opens backends; implemented on top of Covey's gateway.
 abstract class AgentsDirectory {
   Future<List<AgentHost>> hosts();
@@ -530,12 +561,29 @@ class AgentProviderSetup {
     required this.installable,
     this.note,
     this.job,
+    this.launchTool,
+    this.launchCommand,
+    this.launchSuggestion,
+    this.launchEditable = false,
   });
 
   final String id;
   final String label;
   final bool enabled;
   final bool installed;
+
+  /// The command-line tool (`claude`, `codex`) a launch command replaces; null when the agent
+  /// has none.
+  final String? launchTool;
+
+  /// The command that runs [launchTool] on the host (a proxy, gateway or login wrapper).
+  final String? launchCommand;
+
+  /// How the host user's login shell runs [launchTool], when the shell wraps it.
+  final String? launchSuggestion;
+
+  /// Only the host's own app may change the launch command.
+  final bool launchEditable;
 
   /// Covey can install it on this host when switched on.
   final bool installable;
@@ -570,7 +618,13 @@ class AgentSetup {
 /// automatic installs when a provider is switched on.
 abstract class AgentSetupApi {
   Future<AgentSetup> setup();
-  Future<AgentSetup> updateSetup({bool? enabled, Map<String, bool>? providers});
+
+  /// [launch]: provider ID → launch command ("" clears it).
+  Future<AgentSetup> updateSetup({
+    bool? enabled,
+    Map<String, bool>? providers,
+    Map<String, String>? launch,
+  });
   Future<AgentSetup> install(String providerId);
 }
 

@@ -61,6 +61,14 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /providers", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"providers": m.Providers(r.Context())})
 	})
+	mux.HandleFunc("GET /providers/{id}/external", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.ExternalSessions(r.Context(), r.PathValue("id"), r.URL.Query().Get("cursor"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, list)
+	})
 	mux.HandleFunc("GET /dirs", m.dirs)
 	mux.HandleFunc("GET /setup", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, m.Setup(r.Context()))

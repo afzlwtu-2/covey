@@ -178,6 +178,132 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
   Future<void> _toggleAgents(bool on) =>
       _run(() => widget.api.updateSetup(enabled: on));
 
+  Future<void> _setLaunch(AgentProviderSetup pr, String command) =>
+      _run(() => widget.api.updateSetup(launch: {pr.id: command.trim()}));
+
+  Future<void> _editLaunch(AgentProviderSetup pr) async {
+    final controller = TextEditingController(
+      text: pr.launchCommand ?? pr.launchSuggestion ?? '',
+    );
+    final tool = pr.launchTool ?? pr.id;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Run $tool through'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'For a proxy, gateway or login wrapper: ${pr.label} runs this '
+              'command with its own arguments, as your terminal runs `$tool`. '
+              'Leave it empty to run `$tool` directly.',
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: ValueKey('agents-launch-field-${pr.id}'),
+              controller: controller,
+              autofocus: true,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              decoration: InputDecoration(
+                hintText: '$tool (default)',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: ValueKey('agents-launch-save-${pr.id}'),
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result != null && mounted) await _setLaunch(pr, result);
+  }
+
+  Widget _launchRow(AgentsPalette p, AgentProviderSetup pr) {
+    final tool = pr.launchTool ?? pr.id;
+    final command = pr.launchCommand;
+    final suggestion = pr.launchSuggestion;
+    final mono = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 12,
+      color: p.foreground,
+    );
+    return Padding(
+      key: ValueKey('agents-launch-${pr.id}'),
+      padding: const EdgeInsets.only(left: 30, top: 6, right: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    style: TextStyle(fontSize: 13, color: p.muted),
+                    children: [
+                      TextSpan(text: 'Runs $tool as '),
+                      TextSpan(text: command ?? tool, style: mono),
+                    ],
+                  ),
+                ),
+              ),
+              if (pr.launchEditable)
+                TextButton(
+                  key: ValueKey('agents-launch-edit-${pr.id}'),
+                  onPressed: _busy ? null : () => _editLaunch(pr),
+                  child: const Text('Change'),
+                ),
+            ],
+          ),
+          if (command == null && suggestion != null && pr.launchEditable)
+            Container(
+              key: ValueKey('agents-launch-suggestion-${pr.id}'),
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+              decoration: BoxDecoration(
+                color: p.subtle,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        style: TextStyle(fontSize: 12, color: p.muted),
+                        children: [
+                          TextSpan(text: 'Your shell runs $tool through '),
+                          TextSpan(text: suggestion, style: mono),
+                          const TextSpan(
+                            text: '. Use it if Covey says it is not signed in.',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: ValueKey('agents-launch-use-${pr.id}'),
+                    onPressed: _busy ? null : () => _setLaunch(pr, suggestion),
+                    child: const Text('Use'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _retry(AgentProviderSetup pr) => _run(() async {
     await _ensureTerminal();
     return widget.api.install(pr.id);
@@ -383,6 +509,7 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
                 ),
             ],
           ),
+          if (pr.launchTool != null && pr.installed) _launchRow(p, pr),
           if ((job?.failed ?? false) && !pr.installed)
             Padding(
               padding: const EdgeInsets.only(left: 30, top: 4),
