@@ -18,6 +18,7 @@ class AmoledStyleConfig {
     required this.peakColor,
     required this.lineWidth,
     required this.centerGlow,
+    this.lineHeight = defaultLineHeight,
     required this.selectedTabColor,
     required this.buttonColor,
     required this.popupBorderColor,
@@ -28,7 +29,14 @@ class AmoledStyleConfig {
   final int peakColor;
   final double lineWidth;
   final double centerGlow;
+
+  /// How much of the screen height the side lines cover, centred (0.1–1.0).
+  final double lineHeight;
   final int selectedTabColor;
+
+  static const defaultLineHeight = 0.8;
+  static const minLineHeight = 0.1;
+  static const maxLineHeight = 1.0;
   final int buttonColor;
   final int popupBorderColor;
   final int selectedTextColor;
@@ -51,6 +59,7 @@ class AmoledStyleConfig {
     int? peakColor,
     double? lineWidth,
     double? centerGlow,
+    double? lineHeight,
     int? selectedTabColor,
     int? buttonColor,
     int? popupBorderColor,
@@ -60,6 +69,7 @@ class AmoledStyleConfig {
     peakColor: peakColor ?? this.peakColor,
     lineWidth: lineWidth ?? this.lineWidth,
     centerGlow: centerGlow ?? this.centerGlow,
+    lineHeight: lineHeight ?? this.lineHeight,
     selectedTabColor: selectedTabColor ?? this.selectedTabColor,
     buttonColor: buttonColor ?? this.buttonColor,
     popupBorderColor: popupBorderColor ?? this.popupBorderColor,
@@ -71,6 +81,7 @@ class AmoledStyleConfig {
     'peak_color': peakColor,
     'line_width': lineWidth,
     'center_glow': centerGlow,
+    'line_height': lineHeight,
     'selected_tab_color': selectedTabColor,
     'button_color': buttonColor,
     'popup_border_color': popupBorderColor,
@@ -86,6 +97,8 @@ class AmoledStyleConfig {
           .clamp(1.0, 6.0),
       centerGlow: ((map['center_glow'] as num?)?.toDouble() ?? base.centerGlow)
           .clamp(0.0, 1.0),
+      lineHeight: ((map['line_height'] as num?)?.toDouble() ?? base.lineHeight)
+          .clamp(minLineHeight, maxLineHeight),
       selectedTabColor:
           (map['selected_tab_color'] as num?)?.toInt() ?? base.selectedTabColor,
       buttonColor: (map['button_color'] as num?)?.toInt() ?? base.buttonColor,
@@ -369,9 +382,17 @@ class _EdgeGlow extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final top = size.height * 0.10;
-    final bottom = size.height * 0.90;
     final inset = (config.lineWidth * 0.5).clamp(0.8, 3.5);
+    // Centred; the round caps stay on screen at full height.
+    final h = config.lineHeight.clamp(
+      AmoledStyleConfig.minLineHeight,
+      AmoledStyleConfig.maxLineHeight,
+    );
+    final top = math.max(size.height * (1 - h) / 2, config.lineWidth / 2);
+    final bottom = math.max(
+      top,
+      math.min(size.height * (1 + h) / 2, size.height - config.lineWidth / 2),
+    );
     final left = Offset(inset, top);
     final leftEnd = Offset(inset, bottom);
     final right = Offset(size.width - inset, top);
@@ -451,7 +472,8 @@ class _EdgeGlow extends CustomPainter {
       oldDelegate.config.edgeColor != config.edgeColor ||
       oldDelegate.config.peakColor != config.peakColor ||
       oldDelegate.config.lineWidth != config.lineWidth ||
-      oldDelegate.config.centerGlow != config.centerGlow;
+      oldDelegate.config.centerGlow != config.centerGlow ||
+      oldDelegate.config.lineHeight != config.lineHeight;
 }
 
 Widget amoledNavIcon(

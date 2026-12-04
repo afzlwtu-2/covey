@@ -298,6 +298,23 @@ class _AmoledThemeEditorState extends State<AmoledThemeEditor> {
                       ),
               ),
               Text(
+                'Side neon line height: ${(config.lineHeight * 100).round()}% of the screen',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Slider(
+                key: const ValueKey('amoled-line-height'),
+                value: config.lineHeight,
+                min: AmoledStyleConfig.minLineHeight,
+                max: AmoledStyleConfig.maxLineHeight,
+                divisions: 18,
+                label: '${(config.lineHeight * 100).round()}%',
+                onChanged: saving
+                    ? null
+                    : (v) => setState(
+                        () => config = config.copyWith(lineHeight: v),
+                      ),
+              ),
+              Text(
                 'Luminous center glow: ${(config.centerGlow * 100).round()}%',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),

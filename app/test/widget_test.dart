@@ -3008,6 +3008,43 @@ void mainAdditionalTests() {
     },
   );
 
+  testWidgets('AMOLED side line height is adjustable and saved', (
+    tester,
+  ) async {
+    AmoledStyleConfig? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AmoledThemeEditor(
+          initialConfig: AmoledStyleConfig.defaults(),
+          onSave: (c) async => saved = c,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Side neon line height: 80% of the screen'),
+      findsOneWidget,
+    );
+    final slider = find.byKey(const ValueKey('amoled-line-height'));
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    // Drag to the far left: the shortest lines.
+    await tester.drag(slider, const Offset(-2000, 0));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Side neon line height: 10% of the screen'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Activate'));
+    await tester.pumpAndSettle();
+    expect(saved?.lineHeight, closeTo(0.1, 0.001));
+    final back = decodeAmoledConfig(encodeAmoledConfig(saved!));
+    expect(back.lineHeight, closeTo(0.1, 0.001));
+    // Old saved configs without the field keep the previous 80% height.
+    expect(decodeAmoledConfig('{"edge_color":1}').lineHeight, 0.8);
+    expect(decodeAmoledConfig('{"line_height":5}').lineHeight, 1.0);
+  });
+
   testWidgets(
     'Selecting AMOLED twice (edit + cancel/back) keeps Home visible and interactive cleanly',
     (tester) async {
@@ -3287,7 +3324,10 @@ void mainAdditionalTests() {
       expect(core.joinedSsid, 'COVEY-AP-saved');
       await tester.tap(find.widgetWithText(Tab, 'Overview'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Connected via Laptop Hotspot'), findsOneWidget);
+      expect(
+        find.textContaining('Connected via Laptop Hotspot'),
+        findsOneWidget,
+      );
       expect(find.text('Saved hotspot of Laptop'), findsNothing);
     },
   );
