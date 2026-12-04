@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.16
+
+- Keyboard decoration: Settings → Keyboard → Keyboard decoration adds an RGB glow around the keyboard, an RGB backlight wave across the keys, breathing in the theme colour (or rainbow or white) and a shine that sweeps from the top left to the bottom right, with speed, brightness and thickness. It can be set separately for the text-box keyboard and the terminal keyboard, and is off until you turn it on.
+- Back, by button or swipe, now closes an open keyboard first instead of leaving the screen or Covey. In the terminal it hides the terminal keyboard; the next Back leaves.
+- The status bar and Covey's notifications show the Covey mark instead of a Bluetooth or generic icon.
+- AMOLED theme: a new slider sets how much of the screen height the side lines cover.
+- Agents: Covey can start Claude and Codex through the same command your terminal uses (Manage → agent → Launch command, suggested from your shell), so a proxy or sign-in wrapper works and Claude no longer says "not logged in". Sessions started in a terminal or another app appear under "Open elsewhere" and "Earlier sessions" and can be continued in Covey with their history. The agents list no longer fills the screen: status is behind a button, and only agents that need attention show a row.
+- Device page: each action appears once. Connection details and Stop link share one card, the speed test sits on the handshake row, and the per-folder cards are one Bulk download list.
+
 ## 0.0.15
 
 - Terminal, Remote desktop and Agents no longer stream to a screen you cannot see. Terminal output waits while another tab is open or Covey is in the background and appears when you return (shells and SSH keep running, and bells still ring). A remote desktop viewer in the background pauses the other computer, which stops sending picture, sound and pointer and resumes with a fresh picture. The Agents list stops while a thread is open. Notifications and alerts still arrive.
