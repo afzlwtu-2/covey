@@ -4174,11 +4174,16 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   title: const Text('Current connection'),
                   subtitle: Text(
                     route != null
-                        ? 'Connected via ${_selectedMethodLabel(effectiveTransport)}'
+                        ? [
+                            'Connected via ${_selectedMethodLabel(effectiveTransport)}',
+                            if (linkBits.isNotEmpty) linkBits.join(' · '),
+                          ].join('\n')
                         : (_reconnectingSelectedTailnet
                               ? 'Reconnecting to Tailscale…'
                               : isRevoked
                               ? (offlineNote ?? 'Device revoked')
+                              : (probingPaths || busy)
+                              ? 'Connecting… trying Wi-Fi first, then the relay and other routes.'
                               : (offlineNote ??
                                     'Device not currently reachable')),
                   ),
@@ -4237,6 +4242,25 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                                   ? null
                                   : () => _pickVerifiedRoute(linkOnly: true),
                             ),
+                            if (isDirectActive)
+                              OutlinedButton(
+                                onPressed: busy ? null : _stopDirectLink,
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                child: testingPathId == 'stop:direct'
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text('Stop link'),
+                              ),
                           ],
                         )
                       else ...[
@@ -4245,7 +4269,31 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                         ),
                         Text('Link: $linkName'),
                       ],
-                      Text('Last handshake: ${_lastHandshake(context)}'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Last handshake: ${_lastHandshake(context)}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          if (!isRevoked)
+                            TextButton.icon(
+                              key: const ValueKey('overview-speed-test'),
+                              onPressed: busy || route == null
+                                  ? null
+                                  : _runSpeedTest,
+                              icon: const Icon(Icons.speed, size: 18),
+                              label: Text(
+                                testingPathId == 'speed:active'
+                                    ? 'Testing…'
+                                    : recordedSpeed > 0
+                                    ? '${recordedSpeed.toStringAsFixed(1)} MiB/s'
+                                    : 'Speed test',
+                              ),
+                            ),
+                        ],
+                      ),
                       if (widget.forDownload && route != null)
                         FilledButton(
                           onPressed: busy
@@ -4262,81 +4310,11 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                           onPressed: busy ? null : _keepResumedDirectLink,
                           child: const Text('Keep open link'),
                         ),
-                      if (recordedSpeed > 0)
-                        Text(
-                          'Speed: ${recordedSpeed.toStringAsFixed(2)} MiB/s',
-                        ),
-                      if (!isRevoked)
-                        TextButton.icon(
-                          key: const ValueKey('overview-speed-test'),
-                          onPressed: busy || route == null
-                              ? null
-                              : _runSpeedTest,
-                          icon: const Icon(Icons.speed),
-                          label: Text(
-                            testingPathId == 'speed:active'
-                                ? 'Testing…'
-                                : 'Speed test',
-                          ),
-                        ),
                       if (testMessage?.startsWith('Speed test') == true ||
                           testMessage?.startsWith('Connection failed') == true)
                         Text(testMessage!),
                     ],
                   ),
-                ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    route != null ? Icons.hub_outlined : Icons.link_off,
-                    size: 18,
-                  ),
-                  title: Text(
-                    route != null
-                        ? routeTitle(route!['transport'] as String?)
-                        : (isRevoked
-                              ? 'Device revoked'
-                              : (probingPaths || busy)
-                              ? 'Connecting…'
-                              : 'No active connection'),
-                  ),
-                  subtitle: Text(
-                    isRevoked
-                        ? 'Device is revoked — remove or re-pair to use connections.'
-                        : (route == null && (probingPaths || busy))
-                        ? 'Trying Wi-Fi first, then the relay and other routes.'
-                        : (linkBits.isNotEmpty
-                              ? linkBits.join(' · ')
-                              : 'Open Connections to set up a manual link'),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isDirectActive) ...[
-                        OutlinedButton(
-                          onPressed: busy ? null : _stopDirectLink,
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          child: testingPathId == 'stop:direct'
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Stop link'),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      const Text('Connections'),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.chevron_right, size: 18),
-                    ],
-                  ),
-                  onTap: () => _tabController.animateTo(1),
                 ),
               ],
             ),
@@ -4416,41 +4394,47 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               ],
             ),
           ),
-        if (roots.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text('Folders', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          for (final feature in widget.registry.available(['remote-files-v1']))
-            for (final root in roots)
-              Card(
-                child: ListTile(
-                  leading: Icon(feature.icon),
-                  title: Text('${root['name']}'),
-                  subtitle: Text(feature.label),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: busy
-                      ? null
-                      : () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => FileBrowser(
-                                core: widget.core,
-                                peer: widget.peer,
-                                registry: widget.registry,
-                                candidates: widget.candidates,
-                                root: root['id'] as String,
-                                path: '.',
-                              ),
-                            ),
-                          );
-                          if (mounted) {
-                            await load();
-                          }
-                        },
-                ),
+        // Files above is the file manager; this one row keeps the bulk pull (automatic or TAR,
+        // resumable) without a card per folder.
+        if (roots.isNotEmpty &&
+            widget.registry.available(['remote-files-v1']).isNotEmpty)
+          Card(
+            child: ExpansionTile(
+              key: const ValueKey('device-bulk-download'),
+              leading: const Icon(Icons.download_for_offline_outlined),
+              title: const Text('Bulk download'),
+              subtitle: const Text(
+                'Pull a whole folder · automatic or TAR · resumes after a drop',
               ),
-        ],
+              shape: const Border(),
+              children: [
+                for (final root in roots)
+                  ListTile(
+                    dense: true,
+                    title: Text('${root['name']}'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: busy
+                        ? null
+                        : () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => FileBrowser(
+                                  core: widget.core,
+                                  peer: widget.peer,
+                                  registry: widget.registry,
+                                  candidates: widget.candidates,
+                                  root: root['id'] as String,
+                                  path: '.',
+                                ),
+                              ),
+                            );
+                            if (mounted) await load();
+                          },
+                  ),
+              ],
+            ),
+          ),
         const SizedBox(height: 12),
         if (const {
               'preparing',
@@ -4493,12 +4477,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               onPressed: busy ? null : () => remove(defaultHost),
               child: const Text('Remove device'),
             ),
-            if ((peerCaps?['os'] ?? widget.peer['os']) == null ||
-                (peerCaps?['os'] ?? widget.peer['os']) == 'linux')
-              TextButton(
-                onPressed: busy ? null : _removeLocally,
-                child: const Text('Remove without uninstalling daemon'),
-              ),
           ],
         ),
       ],
@@ -4856,36 +4834,28 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         onPressed: busy ? null : _showRoutePreferences,
         icon: const Icon(Icons.settings_outlined),
       ),
-      extra: SwitchListTile.adaptive(
-        key: const ValueKey('allow-peer-agent-ssh'),
-        contentPadding: EdgeInsets.zero,
-        title: Text('Allow ${widget.peer['name']} to SSH into this device'),
-        subtitle: Text(
-          !_rules.allows('agent_ssh')
-              ? 'Agent SSH is off on this device (Networks → Services), so no terminal opens.'
-              : _sshAccess['requested'] == true
-              ? 'This device has requested shell access. Approve only if you trust it.'
-              : 'Separate approval from file access. Runs as this device’s app/account.',
-        ),
-        value: _sshAccess['allowed'] == true,
-        onChanged: busy
-            ? null
-            : (allow) async {
-                try {
-                  final access = await widget.core.run([
-                    'peer-ssh-access',
-                    '${widget.peer['id']}',
-                    allow ? 'allow' : 'deny',
-                  ]) as Map;
-                  if (mounted) {
-                    setState(
-                      () => _sshAccess = Map<String, dynamic>.from(access),
-                    );
-                  }
-                } catch (e) {
-                  if (mounted) setState(() => offlineNote = '$e');
-                }
-              },
+      // Whether this device may open a terminal here is set in Overview → Access (SSH).
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'How Covey reaches ${widget.peer['name']}: route preferences, and SSH '
+            'accounts on it besides the paired Agent SSH.',
+          ),
+          if (_sshAccess['requested'] == true && _sshAccess['allowed'] != true)
+            ListTile(
+              key: const ValueKey('peer-ssh-requested'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.terminal),
+              title: Text(
+                '${widget.peer['name']} asked to open a terminal here',
+              ),
+              subtitle: const Text(
+                'Allow it in Overview → Access → SSH, only if you trust it.',
+              ),
+              onTap: () => _tabController.animateTo(0),
+            ),
+        ],
       ),
       actions: [
         TextButton.icon(

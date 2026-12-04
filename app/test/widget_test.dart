@@ -826,12 +826,11 @@ void main() {
           )
           .first;
       await tester.scrollUntilVisible(
-        find.text('Remove without uninstalling daemon'),
+        find.text('Remove device'),
         200,
         scrollable: list,
       );
       expect(find.text('Remove device'), findsOneWidget);
-      expect(find.text('Remove without uninstalling daemon'), findsOneWidget);
 
       // Path A: inside Remove device dialog -> Remove locally only
       await tester.tap(find.text('Remove device'));
@@ -847,33 +846,8 @@ void main() {
         isTrue,
       );
 
-      // Path B: direct Remove without uninstalling daemon button
-      core.calls.clear();
-      await tester.tap(find.text('Laptop'));
-      await tester.pumpAndSettle();
-      final list2 = find
-          .descendant(
-            of: find.byType(ListView).first,
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.text('Remove without uninstalling daemon'),
-        200,
-        scrollable: list2,
-      );
-      await tester.tap(find.text('Remove without uninstalling daemon'));
-      await tester.pumpAndSettle();
-      expect(find.text('Remove this device?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
-      await tester.pumpAndSettle();
-      expect(
-        core.calls.any(
-          (args) =>
-              args.length == 2 && args[0] == 'remove' && args[1] == 'laptop',
-        ),
-        isTrue,
-      );
+      // One Remove button: removing only here is a choice inside its dialog.
+      expect(find.text('Remove without uninstalling daemon'), findsNothing);
     },
   );
 
@@ -1220,7 +1194,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Laptop'));
     await tester.pumpAndSettle();
-    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.textContaining('Connected via Wi-Fi'), findsOneWidget);
     final overviewScroll = find
         .descendant(
           of: find.byType(ListView).first,
@@ -1240,10 +1214,12 @@ void main() {
     await tester.tap(find.widgetWithText(Tab, 'Overview'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Approved'),
+      find.byKey(const ValueKey('device-bulk-download')),
       -200,
       scrollable: overviewScroll,
     );
+    await tester.tap(find.byKey(const ValueKey('device-bulk-download')));
+    await tester.pumpAndSettle();
     await Scrollable.ensureVisible(
       tester.element(find.text('Approved')),
       alignment: .35,
@@ -1532,10 +1508,8 @@ void main() {
       expect(find.text('Remove arch-laptop?'), findsNothing);
       expect(find.textContaining('This device is revoked'), findsOneWidget);
       expect(find.text('Revoke device'), findsNothing);
-      expect(
-        find.text('Device is revoked — remove or re-pair to use connections.'),
-        findsOneWidget,
-      );
+      // The revoked notice above says what to do; the status line no longer repeats it.
+      expect(find.byKey(const ValueKey('device-open-files')), findsNothing);
       expect(find.text('Wi-Fi'), findsNothing);
       final detailScroll = find
           .descendant(
@@ -2060,7 +2034,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Laptop'));
       await tester.pumpAndSettle();
-      // The Remote desktop button is always shown now, so the page is a row taller.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('device-bulk-download')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('device-bulk-download')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Approved'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Approved'));
@@ -2641,7 +2620,7 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
 
       expect(core.approvedNewSubnet, isTrue);
-      expect(find.text('Connected via Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Connected via Wi-Fi'), findsOneWidget);
       expect(find.textContaining('10.100.102.12:8731'), findsWidgets);
     },
   );
@@ -3255,7 +3234,7 @@ void mainAdditionalTests() {
       await tester.pump(const Duration(milliseconds: 1400));
       await tester.pumpAndSettle();
       expect(core.restoreCalled, isTrue);
-      expect(find.text('Connected via Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Connected via Wi-Fi'), findsOneWidget);
     },
   );
 
@@ -3273,7 +3252,7 @@ void mainAdditionalTests() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Connected via Laptop Hotspot'), findsOneWidget);
+    expect(find.textContaining('Connected via Laptop Hotspot'), findsOneWidget);
     await tester.tap(find.widgetWithText(Tab, 'Connections'));
     await tester.pumpAndSettle();
     expect(find.text('Laptop Hotspot'), findsWidgets);
@@ -3308,7 +3287,7 @@ void mainAdditionalTests() {
       expect(core.joinedSsid, 'COVEY-AP-saved');
       await tester.tap(find.widgetWithText(Tab, 'Overview'));
       await tester.pumpAndSettle();
-      expect(find.text('Connected via Laptop Hotspot'), findsOneWidget);
+      expect(find.textContaining('Connected via Laptop Hotspot'), findsOneWidget);
       expect(find.text('Saved hotspot of Laptop'), findsNothing);
     },
   );
@@ -3340,10 +3319,6 @@ void mainAdditionalTests() {
         await tester.tap(find.widgetWithText(Tab, 'Connections'));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('manual-usb-adb')), shown);
-        expect(
-          find.textContaining('Agent SSH is off on this device'),
-          allowed ? findsNothing : findsOneWidget,
-        );
       },
     );
   }
@@ -4351,7 +4326,7 @@ void registerMultiPathAndSshTests() {
         find.textContaining('Speed test · 120.0 MiB in 5.0 s · 24.00 MiB/s'),
         findsOneWidget,
       );
-      expect(find.textContaining('Speed: 24.00 MiB/s'), findsOneWidget);
+      expect(find.text('24.0 MiB/s'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(Tab, 'Connections'));
       await tester.pumpAndSettle();
