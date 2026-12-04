@@ -56,7 +56,12 @@ func TestMonitoredProxyRelaysAndCountsTraffic(t *testing.T) {
 	if _, err := io.ReadFull(conn, reply); err != nil || string(reply) != "hello" {
 		t.Fatalf("echo got %q, err %v", reply, err)
 	}
+	// Bytes sent upstream are counted when the write returns, which can be after the echo
+	// already reached the client: wait for the counters instead of reading them once.
 	stats := monitored.snapshot()
+	for wait := time.Now().Add(time.Second); stats.TxBytes < 5 && time.Now().Before(wait); stats = monitored.snapshot() {
+		time.Sleep(time.Millisecond)
+	}
 	if stats.Active != 1 || stats.Connections != 1 || stats.RxBytes != 5 || stats.TxBytes != 5 {
 		t.Fatalf("wrong proxy totals: %+v", stats)
 	}
