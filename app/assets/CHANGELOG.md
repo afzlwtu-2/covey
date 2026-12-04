@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.15
+
+- Terminal, Remote desktop and Agents no longer stream to a screen you cannot see. Terminal output waits while another tab is open or Covey is in the background and appears when you return (shells and SSH keep running, and bells still ring). A remote desktop viewer in the background pauses the other computer, which stops sending picture, sound and pointer and resumes with a fresh picture. The Agents list stops while a thread is open. Notifications and alerts still arrive.
+- Agents: the tab keeps working after the agent restarts (an update, Restart agent, or Android restarting it) instead of refusing every request until Covey restarts. A thread's menu can end its session, which frees a place when a device runs its maximum of agents, and change its permission mode. Retry works after a failed connection, and the broken "Copy web app link" is gone.
+- The "Allow … to SSH into this device" switch now works for devices with their own access grant or tag rules, instead of snapping back. Network settings has a Covey relay switch, and the Covey relay card follows it. On Linux the Direct TCP card shows when it is listening. A device page no longer offers ADB over USB or hotspot hosting when those connection types are switched off, and explains when Agent SSH is off.
+
 ## 0.0.14
 
 - Pairing can use Covey relay as its route (Scan or enter invitation → Connect via). Removing a device also withdraws its relay access, and a device the relay already serves needs no second approval for files or speed tests.
