@@ -23,6 +23,103 @@ internal class LocalTerminal(
     private val detached = DetachedTerminal(activity.applicationContext)
     @Volatile private var closed = false
 
+    // While the terminal is not in front (another tab, or Covey in the background) output is
+    // held here instead of waking the Flutter UI for every chunk; the shells keep running. All
+    // three are touched on the UI thread only.
+    private var screenShown = true
+    private var activityShown = true
+    private val foreground get() = screenShown && activityShown
+    private val held = LinkedHashMap<String, ArrayDeque<String>>()
+    private val heldBytes = HashMap<String, Int>()
+    private val trimmed = HashSet<String>()
+
+    /** Delivers [frame] for [sessionId] now, or holds it while the terminal is not in front. */
+    private fun deliver(sessionId: String, frame: String) {
+        activity.runOnUiThread {
+            if (closed) return@runOnUiThread
+            if (foreground) {
+                emit(frame)
+                return@runOnUiThread
+            }
+            val queue = held.getOrPut(sessionId) { ArrayDeque() }
+            queue.addLast(ringHeldBells(sessionId, frame))
+            var bytes = (heldBytes[sessionId] ?: 0) + frame.length
+            // Keep the newest output; state frames (ready, closed) are tiny and always kept.
+            while (bytes > HELD_LIMIT_CHARS && queue.size > 1) {
+                val index = queue.indexOfFirst { it.contains("\"data\"") }
+                if (index < 0) break
+                bytes -= queue.removeAt(index).length
+                trimmed.add(sessionId)
+            }
+            heldBytes[sessionId] = bytes
+        }
+    }
+
+    // Bells in held output still alert: they are sent at once (at most one a second) and taken
+    // out of the held output so they do not ring again when it is drawn. A bell that ends an OSC
+    // sequence (a window title) is a terminator, not an alert. UI thread only.
+    private val bellState = HashMap<String, Int>()
+    private val lastBell = HashMap<String, Long>()
+
+    private fun ringHeldBells(sessionId: String, frame: String): String {
+        if (!frame.contains("\"data\"")) return frame
+        val json = runCatching { JSONObject(frame) }.getOrNull() ?: return frame
+        val bytes = runCatching { Base64.decode(json.optString("data"), Base64.DEFAULT) }.getOrNull() ?: return frame
+        val kept = java.io.ByteArrayOutputStream(bytes.size)
+        var state = bellState[sessionId] ?: 0
+        var rang = false
+        for (b in bytes) {
+            val c = b.toInt() and 0xff
+            var bell = false
+            when (state) {
+                0 -> if (c == 0x1b) state = 1 else if (c == 0x07) bell = true
+                1 -> { state = if (c == 0x5d) 2 else if (c == 0x1b) 1 else 0; if (state == 0 && c == 0x07) bell = true }
+                2 -> if (c == 0x07 || c == 0x18 || c == 0x1a) state = 0 else if (c == 0x1b) state = 3
+                else -> state = if (c == 0x5d) 2 else if (c == 0x1b) 1 else 0
+            }
+            if (bell) rang = true else kept.write(c)
+        }
+        bellState[sessionId] = state
+        if (!rang) return frame
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - (lastBell[sessionId] ?: 0L) >= 1000L) {
+            lastBell[sessionId] = now
+            emit(JSONObject().put("session_id", sessionId).put("bell", true).toString())
+        }
+        return json.put("data", Base64.encodeToString(kept.toByteArray(), Base64.NO_WRAP)).toString()
+    }
+
+    /** The terminal screen is the visible tab (set by the Flutter UI). */
+    fun setScreenShown(value: Boolean) = updateShown { screenShown = value }
+
+    /** Covey's window is visible (onStart / onStop). */
+    fun setActivityShown(value: Boolean) = updateShown { activityShown = value }
+
+    private fun updateShown(change: () -> Unit) {
+        activity.runOnUiThread {
+            if (closed) return@runOnUiThread
+            change()
+            if (!foreground) return@runOnUiThread
+            for ((sessionId, queue) in held) {
+                if (trimmed.remove(sessionId)) {
+                    val notice = "\r\n\u001b[2m[Older output from while the terminal was hidden was dropped]\u001b[0m\r\n"
+                    emit(JSONObject().put("session_id", sessionId).put("data",
+                        Base64.encodeToString(notice.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)).toString())
+                }
+                for (frame in queue) emit(frame)
+            }
+            held.clear()
+            heldBytes.clear()
+            trimmed.clear()
+            bellState.clear() // drawn output is not followed; the next hold starts outside any sequence
+        }
+    }
+
+    private companion object {
+        /** About 1 MiB of base64-framed output per hidden session. */
+        const val HELD_LIMIT_CHARS = 1_400_000
+    }
+
     private class Session(
         val reader: BufferedReader,
         val writer: BufferedWriter,
@@ -56,7 +153,7 @@ internal class LocalTerminal(
                             "data",
                             Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP),
                         )
-                        activity.runOnUiThread { if (!closed) emit(frame.toString()) }
+                        deliver(sessionId, frame.toString())
                     }
                     val emitProgress: (String, String, Long?, Long?) -> Unit = { phase, message, bytes, total ->
                         val frame = JSONObject()
@@ -66,7 +163,7 @@ internal class LocalTerminal(
                             .put("message", message)
                         if (bytes != null) frame.put("bytes", bytes)
                         if (total != null) frame.put("total", total)
-                        activity.runOnUiThread { if (!closed) emit(frame.toString()) }
+                        deliver(sessionId, frame.toString())
                     }
                     try {
                         TermuxBootstrap.ensureReady(context, emitLine, emitProgress,
@@ -83,7 +180,7 @@ internal class LocalTerminal(
                         .put("state", "setup")
                         .put("phase", "launching")
                         .put("message", "Starting shell...")
-                    activity.runOnUiThread { if (!closed) emit(launchingFrame.toString()) }
+                    deliver(sessionId, launchingFrame.toString())
                 }
                 if (closed || cancelled.get()) return@execute
                 if (TermuxBootstrap.hasTools(context)) {
@@ -100,7 +197,7 @@ internal class LocalTerminal(
                         val message = "\r\nBackground terminal unavailable. This session runs while Covey is open.\r\n"
                         val frame = JSONObject().put("session_id", sessionId).put("data",
                             Base64.encodeToString(message.toByteArray(), Base64.NO_WRAP))
-                        activity.runOnUiThread { if (!closed) emit(frame.toString()) }
+                        deliver(sessionId, frame.toString())
                         null
                     }
                 } else null
@@ -127,7 +224,7 @@ internal class LocalTerminal(
                                     } catch (_: Exception) {
                                         line
                                     }
-                                    activity.runOnUiThread { if (!closed) emit(tagged) }
+                                    deliver(sessionId, tagged)
                                 }
                             }
                             val code = proc?.waitFor()
@@ -143,7 +240,7 @@ internal class LocalTerminal(
                                         .put("session_id", sessionId)
                                         .put("state", "closed")
                                     message?.let { frame.put("error", it) }
-                                    activity.runOnUiThread { if (!closed) emit(frame.toString()) }
+                                    deliver(sessionId, frame.toString())
                                 }
                             }
                             runCatching { session.closeTransport() }
@@ -166,7 +263,7 @@ internal class LocalTerminal(
                         .put("session_id", sessionId)
                         .put("state", "closed")
                         .put("error", error.message ?: "Unable to start terminal session.")
-                    activity.runOnUiThread { if (!closed) emit(frame.toString()) }
+                    deliver(sessionId, frame.toString())
                 }
             } finally {
                 starts.remove(sessionId, cancelled)

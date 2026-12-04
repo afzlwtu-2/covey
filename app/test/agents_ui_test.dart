@@ -394,6 +394,32 @@ void main() {
       },
     );
 
+    testWidgets('the thread list stream stops while a thread is open', (
+      tester,
+    ) async {
+      _phone(tester);
+      final backend = FakeAgentsBackend(
+        providerList: const [_claude],
+        threadList: [_summary('a', AgentThreadStatus.idle)],
+        states: {'a': _state('a', AgentThreadStatus.idle, const [])},
+      );
+      final dir = FakeAgentsDirectory(backends: {'local': backend});
+      await tester.pumpWidget(
+        _app(AgentsTab(directory: dir, clock: () => _now)),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.threadListeners, 1);
+      await tester.tap(find.byKey(const ValueKey('agents-thread-a')));
+      await tester.pumpAndSettle();
+      expect(backend.threadListeners, 0);
+      expect(backend.watchers('a'), 1);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(backend.threadListeners, 1);
+      expect(backend.watchers('a'), 0);
+      expect(find.byKey(const ValueKey('agents-thread-a')), findsOneWidget);
+    });
+
     testWidgets('a muted agent shows a bell-off mark in the list', (
       tester,
     ) async {

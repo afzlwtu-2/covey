@@ -155,13 +155,11 @@ func providerEnabled(s Settings, id string, installed bool) bool {
 func (m *Manager) launchEnv() []string {
 	base := m.opts.Env()
 	env := base
-	path := envValue(env, "PATH")
 	if nb := m.nodeBin(); dirExists(nb) {
 		// Covey's own Node comes first: it is the one that is new enough.
-		path = envValue(env, "PATH")
-		env = setEnv(env, "PATH", nb+string(os.PathListSeparator)+path)
+		env = setEnv(env, "PATH", nb+string(os.PathListSeparator)+envValue(env, "PATH"))
 	}
-	path = envValue(env, "PATH")
+	path := envValue(env, "PATH")
 	if bin := m.toolsBin(); !strings.Contains(string(os.PathListSeparator)+path+string(os.PathListSeparator), string(os.PathListSeparator)+bin+string(os.PathListSeparator)) {
 		if path == "" {
 			path = bin

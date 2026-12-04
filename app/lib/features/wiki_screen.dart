@@ -1066,6 +1066,16 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Unrestricted battery use opens Android’s own exemption dialog.',
                       ),
                       (
+                        'Nothing streams to a hidden screen',
+                        'Terminal, Remote desktop and the Agents tab send nothing to the screen while you cannot see '
+                            'them. Terminal output waits in memory (about 1 MB per session, oldest dropped first) while '
+                            'another tab is open or Covey is in the background, and appears when you return; shells and SSH '
+                            'sessions keep running, and bells still ring. A remote desktop viewer pauses the host, which '
+                            'stops sending picture, sound and pointer and resumes at a fresh keyframe. The Agents tab stops '
+                            'its live streams and catches up on return. Notifications and alerts are unaffected. The same '
+                            'on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Tiers',
                         'Standard, Shizuku and Root behave identically: the foreground service and Android’s battery '
                             'exemption dialog need no privilege, so Root or Shizuku would add nothing here.',

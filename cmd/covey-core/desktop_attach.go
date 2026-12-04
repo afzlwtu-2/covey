@@ -29,7 +29,7 @@ type frameRenderer interface {
 
 // attachLine is one JSON command from the app on stdin.
 type attachLine struct {
-	T        string `json:"t"` // input | clip | keyframe | decode_ms | bye
+	T        string `json:"t"` // input | clip | keyframe | decode_ms | pause | resume | bye
 	Kind     string `json:"kind,omitempty"`
 	X        uint16 `json:"x,omitempty"`
 	Y        uint16 `json:"y,omitempty"`
@@ -126,6 +126,7 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 		decodeMs         atomic.Int64
 		rttMs            atomic.Int64
 		pingSent         atomic.Int64
+		paused           atomic.Bool // the viewer is not in front
 		once             sync.Once
 		done             = make(chan struct{})
 	)
@@ -162,6 +163,21 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 				_ = c.Write(remotedesk.MsgKeyframe, nil)
 			case "decode_ms":
 				decodeMs.Store(int64(l.DecodeMs))
+			case "pause", "resume":
+				// The host stops sending; hosts that predate pausing keep sending and the
+				// stream is dropped here instead, so nothing reaches the screen or speaker.
+				pause := l.T == "pause"
+				if paused.Swap(pause) == pause {
+					continue
+				}
+				flag := byte(0)
+				if pause {
+					flag = 1
+				}
+				_ = c.Write(remotedesk.MsgPause, []byte{flag})
+				if !pause {
+					_ = c.Write(remotedesk.MsgKeyframe, nil)
+				}
 			case "bye":
 				_ = c.WriteJSON(remotedesk.MsgBye, remotedesk.Bye{Reason: "viewer closed"})
 				return
@@ -217,6 +233,9 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 		switch kind {
 		case remotedesk.MsgVideo:
 			received.Add(int64(len(p) - 9))
+			if paused.Load() {
+				continue
+			}
 			frames.Add(1)
 			if render != nil {
 				f, err := remotedesk.DecodeVideo(p)
@@ -242,9 +261,14 @@ func desktopAttach(conn net.Conn, opts map[string]string, stdin io.Reader, stdou
 		case remotedesk.MsgClip:
 			_ = out.Write(remotedesk.MsgClip, p)
 		case remotedesk.MsgCursor:
-			_ = out.Write(remotedesk.MsgCursor, p)
+			if !paused.Load() {
+				_ = out.Write(remotedesk.MsgCursor, p)
+			}
 		case remotedesk.MsgAudio:
 			received.Add(int64(len(p)))
+			if paused.Load() {
+				continue
+			}
 			if player != nil {
 				if pkt, err := remotedesk.DecodeAudio(p); err == nil {
 					player.Push(pkt)

@@ -204,6 +204,38 @@ func TestRemoteDesktopAttach(t *testing.T) {
 			status++
 		}
 	}
+	// A paused viewer gets no video (statuses keep coming), and the resume brings it back.
+	_, _ = io.WriteString(inW, `{"t":"pause"}`+"\n")
+	video, status = 0, 0
+	for status < 3 {
+		kind, _, err := out.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch kind {
+		case remotedesk.MsgVideo:
+			video++
+		case msgStatus:
+			status++
+		}
+	}
+	if video > 2 { // one or two may already be on their way to stdout
+		t.Fatalf("paused viewer got %d frames", video)
+	}
+	_, _ = io.WriteString(inW, `{"t":"resume"}`+"\n")
+	deadline = time.Now().Add(10 * time.Second)
+	for video = 0; video < 3; {
+		if time.Now().After(deadline) {
+			t.Fatal("no video after resume")
+		}
+		kind, _, err := out.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == remotedesk.MsgVideo {
+			video++
+		}
+	}
 	_, _ = io.WriteString(inW, `{"t":"bye"}`+"\n")
 	select {
 	case <-done:

@@ -216,8 +216,13 @@ class RemoteDesktopScreen extends StatefulWidget {
   State<RemoteDesktopScreen> createState() => _RemoteDesktopScreenState();
 }
 
-class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
+class _RemoteDesktopScreenState extends State<RemoteDesktopScreen>
+    with WidgetsBindingObserver {
   final _link = _DesktopLink.create();
+
+  /// The screen is not in front (another app, the home screen, screen off):
+  /// the host stops sending picture, sound and pointer until it is back.
+  bool _away = false;
   StreamSubscription<Map<String, dynamic>>? _sub;
   int? _texture;
   String? _error;
@@ -310,8 +315,21 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
     if (Platform.isAndroid) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
+    WidgetsBinding.instance.addObserver(this);
     _sub = _link.events.listen(_onEvent);
     unawaited(_start());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // `inactive` is still on screen (split screen, a dialog over the app).
+    final away =
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+    if (away == _away) return;
+    _away = away;
+    _link.send({'t': away ? 'pause' : 'resume'});
   }
 
   Future<void> _start() async {
@@ -339,6 +357,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
         '--audio-kbps',
         '${s.audioKbps}',
       ]);
+      if (_away) _link.send({'t': 'pause'});
       if (mounted) setState(() => _texture = id);
     } on PlatformException catch (e) {
       if (mounted) setState(() => _error = e.message ?? e.code);
@@ -360,10 +379,9 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
           // Desktop viewers follow the local clipboard; Android warns on
           // every background read, so it sends on request instead.
           if (_clipboard && !Platform.isAndroid) {
-            _clipPoll ??= Timer.periodic(
-              const Duration(seconds: 1),
-              (_) => unawaited(_sendClipboard()),
-            );
+            _clipPoll ??= Timer.periodic(const Duration(seconds: 1), (_) {
+              if (!_away) unawaited(_sendClipboard());
+            });
           }
         case 'size':
           final w = (e['width'] as num?)?.toDouble() ?? 0;
@@ -408,6 +426,7 @@ class _RemoteDesktopScreenState extends State<RemoteDesktopScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (Platform.isAndroid) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }

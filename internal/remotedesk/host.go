@@ -318,6 +318,7 @@ type hostSession struct {
 	queue       []Frame
 	closed      bool
 	awaitingKey bool
+	paused      bool // the viewer is not in front: send nothing it would have to throw away
 	congested   bool // set by the sender, consumed by rate control
 	sentBytes   int64
 
@@ -348,6 +349,8 @@ func (s *hostSession) pump(ctx context.Context) error {
 			}
 			s.mu.Lock()
 			switch {
+			case s.paused:
+				// Nobody is watching; the resume asks for a keyframe.
 			case f.Key:
 				s.queue = append(s.queue[:0], f)
 				s.awaitingKey = false
@@ -409,9 +412,11 @@ func (s *hostSession) receive(ctx context.Context) error {
 			}
 		case MsgKeyframe:
 			s.src.RequestKeyframe()
+		case MsgPause:
+			s.setPaused(len(p) == 1 && p[0] == 1)
 		case MsgFeedback:
 			var fb Feedback
-			if json.Unmarshal(p, &fb) == nil {
+			if json.Unmarshal(p, &fb) == nil && !s.isPaused() {
 				s.adapt(fb, time.Now())
 			}
 		case MsgPing:
@@ -436,6 +441,37 @@ func (s *hostSession) receive(ctx context.Context) error {
 	}
 }
 
+// setPaused stops or restarts the stream for a viewer that left or came back to the front. While
+// paused the encoder runs at the lowest bitrate and its output is dropped; the resume restarts at
+// a keyframe so the first picture is whole.
+func (s *hostSession) setPaused(paused bool) {
+	s.mu.Lock()
+	if s.paused == paused {
+		s.mu.Unlock()
+		return
+	}
+	s.paused = paused
+	s.queue = s.queue[:0]
+	s.awaitingKey = !paused
+	kbps := s.cfg.Kbps
+	s.mu.Unlock()
+	if paused {
+		s.src.SetBitrate(minKbps)
+		s.logf("remote desktop: viewer in the background, stream paused")
+		return
+	}
+	s.src.SetBitrate(kbps)
+	s.src.RequestKeyframe()
+	s.lastFeedAt = time.Time{} // rate control starts over from the resumed stream
+	s.logf("remote desktop: viewer in front, stream resumed")
+}
+
+func (s *hostSession) isPaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.paused
+}
+
 // cursor forwards pointer updates; they are small and never queued
 // behind video for long, so the pointer stays responsive.
 func (s *hostSession) cursor(ctx context.Context, updates <-chan Cursor) {
@@ -446,6 +482,9 @@ func (s *hostSession) cursor(ctx context.Context, updates <-chan Cursor) {
 		case c, ok := <-updates:
 			if !ok {
 				return
+			}
+			if s.isPaused() {
+				continue
 			}
 			if err := s.conn.WriteJSON(MsgCursor, c); err != nil {
 				return
@@ -464,6 +503,9 @@ func (s *hostSession) audio(ctx context.Context, packets <-chan AudioPacket) {
 		case p, ok := <-packets:
 			if !ok {
 				return
+			}
+			if s.isPaused() {
+				continue
 			}
 			if err := s.conn.Write(MsgAudio, EncodeAudio(p)); err != nil {
 				return

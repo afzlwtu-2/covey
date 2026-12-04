@@ -47,6 +47,10 @@ const (
 	MsgBye      byte = 10 // JSON Bye, either side, then close
 	MsgCursor   byte = 11 // JSON Cursor, host → viewer (pointer drawn by the viewer)
 	MsgAudio    byte = 12 // host → viewer: 8-byte PTS (µs), one Opus packet (48 kHz stereo, 20 ms)
+	// MsgPause is viewer → host, one byte: 1 while the viewer's screen is not in front, 0 when it
+	// is again. A paused host sends no video, sound or pointer updates (clipboard, pings and bye
+	// still flow) and resumes at a fresh keyframe. Hosts that predate it ignore it.
+	MsgPause byte = 13
 )
 
 // Hello describes one side's capabilities.

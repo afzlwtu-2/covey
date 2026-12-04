@@ -127,7 +127,9 @@ class MainActivity : FlutterActivity() {
     private val appUpdates by lazy {
         AppUpdates(this, worker, { deviceSettings.verifyRootEnabled(forceRefresh = true) }, ::bundledChecksum)
     }
+    private var localTerminalCreated = false
     private val localTerminal by lazy {
+        localTerminalCreated = true
         LocalTerminal(this, { ::deviceSettings.isInitialized && deviceSettings.detachedTerminalEnabled() }) {
             localTerminalSink?.success(it)
         }
@@ -697,6 +699,7 @@ class MainActivity : FlutterActivity() {
             AndroidTailnet.syncProxy(this, tailnet, deviceSettings.tsnetConfig())
         }
         if (::wireguard.isInitialized) wireguard.visible(true)
+        if (localTerminalCreated) localTerminal.setActivityShown(true)
     }
 
     override fun onPause() {
@@ -708,6 +711,8 @@ class MainActivity : FlutterActivity() {
         if (::lan.isInitialized) lan.visible(false)
         if (::tailnet.isInitialized) tailnet.visible(false)
         if (::wireguard.isInitialized) wireguard.visible(false)
+        // Terminal output waits until Covey is visible again (the shells keep running).
+        if (localTerminalCreated) localTerminal.setActivityShown(false)
         super.onStop()
     }
 
@@ -1082,6 +1087,10 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "detachedLocalTerminals" -> localTerminal.listDetached { result.success(it) }
+                "localTerminalShown" -> {
+                    localTerminal.setScreenShown(call.argument<Boolean>("shown") != false)
+                    result.success(null)
+                }
                 "terminalBell" -> {
                     val mode = call.argument<String>("mode") ?: "beep_vibrate"
                     triggerTerminalBell(mode)

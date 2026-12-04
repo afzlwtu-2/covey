@@ -13,6 +13,7 @@ import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'folder_name_dialog.dart';
 import 'terminal_voice.dart';
+import 'terminal_bell_scanner.dart';
 import 'appearance.dart';
 import 'circuit_theme.dart';
 
@@ -643,6 +644,15 @@ class _TerminalSessionEntry {
   }
 
   StreamController<List<int>>? rawOutput;
+
+  /// Output that arrived while the terminal was not in front (Linux; Android holds it natively).
+  final held = <List<int>>[];
+  int heldBytes = 0;
+  bool heldTrimmed = false;
+
+  /// Bells in held output still alert, at most once a second.
+  final bells = TerminalBellScanner();
+  DateTime? lastHeldBell;
   LocalTerminalLink? link;
   StreamSubscription<String>? frames;
   StreamSubscription<String>? text;
@@ -668,6 +678,9 @@ class _TerminalSessionEntry {
     text = null;
     await rawOutput?.close();
     rawOutput = null;
+    held.clear();
+    heldBytes = 0;
+    heldTrimmed = false;
     final active = link;
     link = null;
     if (active != null) {
@@ -789,6 +802,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       widget.onConfigChanged?.call(_config);
       widget.onStatsChanged?.call(_workspace.stats);
       _syncStatsPolling();
+      _syncInFront();
       _ensureTerminalFocus();
     });
   }
@@ -797,6 +811,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   void didUpdateWidget(covariant LocalTerminalScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isActive != widget.isActive) {
+      _syncInFront();
       if (widget.isActive && _workspace.sessions.isEmpty) {
         unawaited(_restoreOrCreateSession());
       }
@@ -846,8 +861,83 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) =>
-      _syncStatsPolling();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncStatsPolling();
+    _syncInFront();
+  }
+
+  /// The terminal is the visible screen and Covey is on screen (an inactive window, such as
+  /// one behind the notification shade, still counts).
+  bool get _inFront {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return widget.isActive &&
+        (lifecycle == null ||
+            lifecycle == AppLifecycleState.resumed ||
+            lifecycle == AppLifecycleState.inactive);
+  }
+
+  bool? _shownSent;
+
+  /// Output is not streamed into the UI while the terminal is hidden: Android holds it natively
+  /// and Linux here, and both deliver it on return. Shells and SSH sessions keep running.
+  void _syncInFront() {
+    final front = _inFront;
+    if (front) {
+      for (final s in _workspace.sessions) {
+        _flushHeld(s);
+      }
+    }
+    if (_shownSent == front ||
+        widget.core is! LocalCore ||
+        !Platform.isAndroid) {
+      return;
+    }
+    _shownSent = front;
+    unawaited(
+      LocalCore.channel
+          .invokeMethod<void>('localTerminalShown', {'shown': front})
+          .catchError((_) {}),
+    );
+  }
+
+  static const _heldLimit = 1 << 20;
+
+  void _hold(_TerminalSessionEntry entry, List<int> bytes) {
+    entry.held.add(bytes);
+    entry.heldBytes += bytes.length;
+    while (entry.heldBytes > _heldLimit && entry.held.length > 1) {
+      entry.heldBytes -= entry.held.removeAt(0).length;
+      entry.heldTrimmed = true;
+    }
+  }
+
+  void _ringHeldBell(_TerminalSessionEntry entry) {
+    final now = DateTime.now();
+    final last = entry.lastHeldBell;
+    if (last != null && now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    entry.lastHeldBell = now;
+    _handleTerminalBell();
+  }
+
+  void _flushHeld(_TerminalSessionEntry entry) {
+    final out = entry.rawOutput;
+    if (entry.held.isEmpty || out == null) return;
+    if (entry.heldTrimmed) {
+      out.add(
+        utf8.encode(
+          '\r\n\x1b[2m[Older output from while the terminal was hidden was dropped]\x1b[0m\r\n',
+        ),
+      );
+    }
+    for (final chunk in entry.held) {
+      out.add(chunk);
+    }
+    entry.held.clear();
+    entry.heldBytes = 0;
+    entry.heldTrimmed = false;
+  }
 
   bool get _statsVisible {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -1223,8 +1313,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     if (!mounted) return;
     try {
       final frame = jsonDecode(event) as Map;
+      // A bell in output Android holds while the terminal is hidden.
+      if (frame['bell'] == true) {
+        _ringHeldBell(entry);
+        return;
+      }
       if (frame['data'] case final String data) {
-        entry.rawOutput?.add(base64Decode(data));
+        final bytes = base64Decode(data);
+        if (_inFront) {
+          entry.bells.take(bytes, strip: false);
+          entry.rawOutput?.add(bytes);
+        } else {
+          final (kept, rang) = entry.bells.take(bytes);
+          if (rang) _ringHeldBell(entry);
+          _hold(entry, kept);
+        }
         if (!entry.sawOutput) {
           entry.sawOutput = true;
           entry.stallTimer?.cancel();

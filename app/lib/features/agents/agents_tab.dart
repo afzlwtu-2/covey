@@ -92,7 +92,10 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   /// from where they were when the app returns. Alerts still arrive on their own channel.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
+    // `inactive` is still on screen (split screen, a dialog over the app).
+    final active =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     for (final backend in _backends.values) {
       backend.setActive(active);
     }
@@ -220,19 +223,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         _providers = providers;
         _connecting = false;
       });
-      _threadsSub = backend.threads().listen(
-        (list) {
-          if (mounted && gen == _gen) {
-            setState(() {
-              _threads = list;
-              _threadsError = null;
-            });
-          }
-        },
-        onError: (Object e) {
-          if (mounted && gen == _gen) setState(() => _threadsError = e);
-        },
-      );
+      _listenThreads(backend, gen);
     } catch (e) {
       if (!mounted || gen != _gen) return;
       setState(() {
@@ -240,6 +231,23 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         _connectError = e;
       });
     }
+  }
+
+  void _listenThreads(AgentsBackend backend, int gen) {
+    unawaited(_threadsSub?.cancel());
+    _threadsSub = backend.threads().listen(
+      (list) {
+        if (mounted && gen == _gen) {
+          setState(() {
+            _threads = list;
+            _threadsError = null;
+          });
+        }
+      },
+      onError: (Object e) {
+        if (mounted && gen == _gen) setState(() => _threadsError = e);
+      },
+    );
   }
 
   Future<void> _refresh() async {
@@ -282,6 +290,13 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       return;
     }
     if (!mounted) return;
+    // The list is hidden behind the thread: stop its stream until the thread closes.
+    final gen = _gen;
+    final listening = _threadsSub != null && host.key == _host?.key;
+    if (listening) {
+      unawaited(_threadsSub?.cancel());
+      _threadsSub = null;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => AgentThreadScreen(
@@ -293,6 +308,14 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (listening && mounted && gen == _gen && _threadsSub == null) {
+      final current = _host;
+      if (identical(_backends[host.key], backend)) {
+        _listenThreads(backend, gen);
+      } else if (current != null) {
+        await _selectHost(current); // the agent restarted while the thread was open
+      }
+    }
   }
 
   Future<void> _newThread() async {

@@ -201,3 +201,68 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// A viewer that leaves the front pauses the stream: no video, sound or pointer
+// updates reach it, and the resume starts at a keyframe at the old bitrate.
+func TestPausedViewerGetsNoStream(t *testing.T) {
+	src := &fakeSource{frames: make(chan Frame, 64)}
+	s := &hostSession{src: src, cfg: Config{Kbps: 8000, MaxKbps: 20000}, logf: func(string, ...any) {}}
+	s.cond = sync.NewCond(&s.mu)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = s.pump(ctx) }()
+	defer cancel()
+	src.frames <- Frame{Key: true, PTS: 1, Data: []byte{1}}
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.queue) == 1 })
+
+	s.setPaused(true)
+	for i := range 5 {
+		src.frames <- Frame{Key: i == 2, PTS: int64(10 + i), Data: []byte{2}}
+	}
+	waitFor(t, func() bool { return len(src.frames) == 0 })
+	time.Sleep(20 * time.Millisecond) // let the pump take the last frame
+	s.mu.Lock()
+	if len(s.queue) != 0 {
+		t.Fatalf("paused host queued %+v", s.queue)
+	}
+	s.mu.Unlock()
+
+	s.setPaused(false)
+	src.frames <- Frame{PTS: 20, Data: []byte{3}} // delta frame before the keyframe: dropped
+	src.frames <- Frame{Key: true, PTS: 21, Data: []byte{4}}
+	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.queue) == 1 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if s.queue[0].PTS != 21 || src.keyReqs != 1 || len(src.bitrates) != 2 || src.bitrates[0] != minKbps || src.bitrates[1] != 8000 {
+		t.Fatalf("queue=%+v keyReqs=%d bitrates=%v", s.queue, src.keyReqs, src.bitrates)
+	}
+}
+
+// Over the wire: a paused session answers pings but sends no video until resumed.
+func TestPauseMessageOverTheWire(t *testing.T) {
+	v, src, _, _, _ := startSession(t, true, Config{InputMode: "mouse"})
+	if err := v.Write(MsgPause, []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	// The ping is read after the pause, so the host is paused when the pong arrives.
+	_ = v.Write(MsgPing, []byte("12345678"))
+	if kind, _, _ := v.Read(); kind != MsgPong {
+		t.Fatalf("got %d, want pong", kind)
+	}
+	// A delta frame is dropped whether it lands before or after the resume.
+	src.frames <- Frame{PTS: 1, Data: []byte{1}}
+	_ = v.Write(MsgPause, []byte{0})
+	_ = v.Write(MsgPing, []byte("abcdefgh"))
+	if kind, p, _ := v.Read(); kind != MsgPong || string(p) != "abcdefgh" {
+		t.Fatalf("got %d %q while paused, want pong", kind, p)
+	}
+	src.frames <- Frame{Key: true, PTS: 2, Data: []byte{2}}
+	kind, p, err := v.Read()
+	if err != nil || kind != MsgVideo {
+		t.Fatalf("kind=%d err=%v", kind, err)
+	}
+	if f, _ := DecodeVideo(p); f.PTS != 2 {
+		t.Fatalf("resumed with frame %+v", f)
+	}
+}

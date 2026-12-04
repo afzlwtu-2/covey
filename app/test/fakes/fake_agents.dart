@@ -63,6 +63,9 @@ class FakeAgentsBackend implements AgentsBackend {
   final _threadListeners = <StreamController<List<AgentThreadSummary>>>{};
   final _stateListeners = <String, Set<StreamController<AgentThreadState>>>{};
 
+  /// Live `threads()` subscriptions.
+  int get threadListeners => _threadListeners.length;
+
   /// Live `watchThread` subscriptions per thread.
   int watchers(String threadId) => _stateListeners[threadId]?.length ?? 0;
 

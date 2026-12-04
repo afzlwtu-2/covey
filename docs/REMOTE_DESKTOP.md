@@ -17,6 +17,7 @@ Frames are a 1-byte type and a 4-byte big-endian length, then the payload. Hello
 3. Host → Video: flags (bit 0 keyframe), a 64-bit PTS in µs, then an Annex-B access unit. The stream starts with a keyframe that includes SPS/PPS.
 4. Viewer → Input. Pointer and touch positions are normalized to 0..65535. Keys are Linux evdev codes. The rest are text, wheel (1/120 detents; positive dy scrolls up and positive dx right, as in evdev), relative motion and global actions.
 5. Viewer → Feedback about twice a second (bytes received, decode latency). It may also ask for a Keyframe, and Ping/Pong measures RTT.
+6. Viewer → Pause (type 13, one byte: 1 paused, 0 resumed) when its screen leaves the front and comes back. A paused host sends no video, sound or pointer updates, holds the encoder at the minimum bitrate and resumes at a keyframe; clipboard, ping and bye still flow. Hosts that predate it ignore it, and `desktop attach` then drops the stream itself.
 
 Latency and data:
 - Encoders run low-latency: no B-frames, VBR with the viewer's cap as the ceiling, and keyframes only on request.
