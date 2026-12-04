@@ -174,13 +174,16 @@ type acpPlanEntry struct {
 }
 
 type acpUpdate struct {
-	SessionUpdate string            `json:"sessionUpdate"`
-	RawContent    json.RawMessage   `json:"content,omitempty"` // a block for chunks, a list for tool calls
-	MessageID     string            `json:"messageId,omitempty"`
-	Entries       []acpPlanEntry    `json:"entries,omitempty"`
-	CurrentModeID string            `json:"currentModeId,omitempty"`
-	ConfigOptions []acpConfigOption `json:"configOptions,omitempty"`
-	Title         *string           `json:"title,omitempty"`
+	SessionUpdate     string            `json:"sessionUpdate"`
+	RawContent        json.RawMessage   `json:"content,omitempty"` // a block for chunks, a list for tool calls
+	MessageID         string            `json:"messageId,omitempty"`
+	Entries           []acpPlanEntry    `json:"entries,omitempty"`
+	CurrentModeID     string            `json:"currentModeId,omitempty"`
+	ConfigOptions     []acpConfigOption `json:"configOptions,omitempty"`
+	AvailableCommands []struct {
+		Name string `json:"name"`
+	} `json:"availableCommands,omitempty"`
+	Title *string `json:"title,omitempty"`
 }
 
 // chunk returns the content block of a message/thought chunk.

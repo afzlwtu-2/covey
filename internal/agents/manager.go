@@ -262,6 +262,7 @@ type CreateRequest struct {
 	Cwd        string `json:"cwd"`
 	Prompt     string `json:"prompt"`
 	Model      string `json:"model"`
+	Effort     string `json:"effort"`
 	Mode       string `json:"mode"`
 	// Resume continues a session the agent keeps outside Covey (see ExternalSessions): its
 	// ACP session id. Title names the thread.
@@ -284,6 +285,9 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 	}
 	if len(req.Model) > 256 {
 		return "", errf(400, "invalid_model", "model id too long")
+	}
+	if len(req.Effort) > 256 {
+		return "", errf(400, "invalid_effort", "effort id too long")
 	}
 	cwd := req.Cwd
 	if cwd == "" {
@@ -325,11 +329,11 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 		return "", err
 	}
 	now := nowStamp()
-	s := m.newSession(dir, prov, sessionMeta{ID: id, ProviderID: prov.ID, Cwd: cwd, Mode: req.Mode, Model: req.Model,
+	s := m.newSession(dir, prov, sessionMeta{ID: id, ProviderID: prov.ID, Cwd: cwd, Mode: req.Mode,
 		Status: "running", CreatedAt: now, UpdatedAt: now,
 		AcpSessionID: req.Resume, LoadSession: req.Resume != "", Replay: req.Resume != "", Title: strings.TrimSpace(req.Title)})
 	s.slot = true
-	s.desiredMode, s.desiredModel = req.Mode, req.Model
+	s.desiredMode, s.desiredModel, s.desiredEffort = req.Mode, req.Model, req.Effort
 	s.mu.Lock()
 	s.ensureLoadedLocked()
 	s.persistMetaLocked()
@@ -341,34 +345,8 @@ func (m *Manager) Create(req CreateRequest) (string, error) {
 		if err := s.enqueue(req.Prompt); err != nil {
 			return id, err
 		}
-	} else {
-		m.workersMu.Lock()
-		defer m.workersMu.Unlock()
-		if m.closing.Load() {
-			return id, errf(503, "closing", "the agent host is shutting down")
-		}
-		m.workers.Add(1)
-		go func() {
-			defer m.workers.Done()
-			if err := s.ensureStarted(); err != nil {
-				s.mu.Lock()
-				if s.proc == nil && s.slot {
-					s.slot = false
-					m.release()
-				}
-				if !m.closing.Load() {
-					s.noticeLocked(err.Error(), true)
-					s.setStatusLocked("error")
-				}
-				s.mu.Unlock()
-				return
-			}
-			s.mu.Lock()
-			if s.meta.Status == "running" && !s.turnActive && len(s.queue) == 0 {
-				s.setStatusLocked("idle")
-			}
-			s.mu.Unlock()
-		}()
+	} else if err := s.open(); err != nil {
+		return id, err
 	}
 	m.listChanged()
 	return id, nil

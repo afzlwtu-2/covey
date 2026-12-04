@@ -78,7 +78,7 @@ func (h *harness) do(method, path string, body any) (int, map[string]any) {
 
 func (h *harness) create(prompt, mode string) string {
 	h.t.Helper()
-	code, out := h.do("POST", "/sessions", map[string]any{"providerId": "fake", "cwd": h.cwd, "prompt": prompt, "mode": mode, "effort": "ignored"})
+	code, out := h.do("POST", "/sessions", map[string]any{"providerId": "fake", "cwd": h.cwd, "prompt": prompt, "mode": mode})
 	if code != 200 {
 		h.t.Fatalf("create: %d %v", code, out)
 	}
@@ -86,10 +86,16 @@ func (h *harness) create(prompt, mode string) string {
 }
 
 type snap struct {
-	Seq     int64           `json:"seq"`
-	Partial bool            `json:"partial"`
-	Summary Summary         `json:"summary"`
-	Items   []storedItemOut `json:"items"`
+	Seq      int64   `json:"seq"`
+	Partial  bool    `json:"partial"`
+	Summary  Summary `json:"summary"`
+	Settings struct {
+		Models    []NamedItem `json:"models"`
+		Efforts   []NamedItem `json:"efforts"`
+		Effort    string      `json:"effort"`
+		CanResume bool        `json:"canResume"`
+	} `json:"settings"`
+	Items []storedItemOut `json:"items"`
 }
 
 // storedItemOut decodes the wire form of Item (including false booleans).
@@ -174,6 +180,53 @@ func kindIs(k string) func(storedItemOut) bool {
 }
 
 func idle(s snap) bool { return s.Summary.Status == "idle" }
+
+func TestSessionSelectionFollowsModelCapabilities(t *testing.T) {
+	h := newHarness(t, "", "COVEY_FAKE_CONFIG=1")
+	code, out := h.do("POST", "/sessions", map[string]any{"providerId": "fake", "prompt": "hello", "effort": "high"})
+	if code != 200 {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	id := out["id"].(string)
+	initial := h.waitSnap(id, "idle", idle)
+	if initial.Summary.Cwd != h.cwd || initial.Settings.Effort != "high" || len(initial.Settings.Models) != 2 {
+		t.Fatalf("initial session: %+v", initial)
+	}
+	path := "/sessions/" + id + "/selection"
+	set := func(kind, value string, want int) {
+		t.Helper()
+		if code, out := h.do("POST", path, map[string]string{"kind": kind, "value": value}); code != want {
+			t.Fatalf("set %s %s: %d %v", kind, value, code, out)
+		}
+	}
+	set("model", "fake-small", 200)
+	small := h.snapshot(id, 0)
+	if small.Summary.Model != "fake-small" || small.Settings.Effort != "" || len(small.Settings.Efforts) != 0 {
+		t.Fatalf("small model settings: %+v %+v", small.Summary, small.Settings)
+	}
+	set("effort", "high", 409)
+	set("model", "fake-large", 200)
+	set("effort", "high", 200)
+	if got := h.snapshot(id, 0).Settings.Effort; got != "high" {
+		t.Fatalf("effort after live change: %s", got)
+	}
+	if code, _ := h.do("DELETE", "/sessions/"+id, nil); code != 200 {
+		t.Fatalf("end: %d", code)
+	}
+	h.waitSnap(id, "session process stopped", func(s snap) bool { return s.Settings.CanResume })
+	if code, _ := h.do("POST", "/sessions/"+id+"/resume", nil); code != 200 {
+		t.Fatalf("resume: %d", code)
+	}
+	resumed := h.waitSnap(id, "resumed session", idle)
+	if resumed.Settings.Effort != "high" {
+		t.Fatalf("effort after resume: %s", resumed.Settings.Effort)
+	}
+	for _, item := range resumed.Items {
+		if item.Kind == "user" && item.Text != "hello" {
+			t.Fatalf("resume added a prompt: %+v", item)
+		}
+	}
+}
 
 func TestHelloTurnOverWebSocket(t *testing.T) {
 	h := newHarness(t, "")

@@ -25,6 +25,10 @@ DateTime? acpTime(Object? v) {
   return null;
 }
 
+extension on String? {
+  String? get nonEmpty => this?.isNotEmpty == true ? this : null;
+}
+
 /// Text for a field that should be a string but may arrive as structured JSON.
 String? acpText(Object? v) {
   if (v == null) return null;
@@ -125,7 +129,7 @@ AgentThreadSummary acpSummary(Map<String, Object?> s) {
     providerId: acpString(s['providerId']) ?? '',
     status: acpStatus(s['status']),
     projectName: cwd == null || cwd.isEmpty ? null : _basename(cwd),
-    model: acpString(s['model']),
+    model: acpString(s['model']).nonEmpty,
     updatedAt: acpTime(s['updatedAt']),
     preview: preview,
     muted: s['muted'] == true,
@@ -255,6 +259,7 @@ class AcpSessionState {
 
   final String id;
   Map<String, Object?>? summary;
+  Map<String, Object?> _settings = const {};
   final _items = <String, AgentItem>{};
 
   /// Highest sequence number applied; sent as `since` when reconnecting.
@@ -279,6 +284,7 @@ class AcpSessionState {
         final s = event['summary'];
         if (s is Map) summary = acpMap(s);
         summary ??= {'id': id};
+        _settings = acpMap(event['settings']);
         if (eventSeq != null) seq = eventSeq;
         return true;
       case 'item':
@@ -291,6 +297,7 @@ class AcpSessionState {
         final s = event['summary'];
         if (s is! Map) return false;
         summary = acpMap(s);
+        _settings = acpMap(event['settings']);
         if (eventSeq != null) seq = eventSeq;
         return true;
       default:
@@ -327,11 +334,30 @@ class AcpSessionState {
 
   AgentThreadState toState() {
     final s = summary ?? {'id': id};
+    final command = switch ((s['providerId'], _settings['usageCommand'])) {
+      ('claude', '/usage') => '/usage',
+      ('codex', '/status') => '/status',
+      _ => null,
+    };
     return AgentThreadState(
       summary: acpSummary({'id': id, ...s}),
       items: List.unmodifiable(_items.values),
       earlierCount: offset,
       cwd: acpString(s['cwd']),
+      effort: acpString(_settings['effort']).nonEmpty,
+      usageCommand: command,
+      canConfigure: _settings['live'] == true,
+      canResume: _settings['canResume'] == true,
+      models: [
+        for (final m in acpList(_settings['models']).map(acpMap))
+          if (acpString(m['id']) case final id? when id.isNotEmpty)
+            AgentModel(id: id, label: acpString(m['label']).nonEmpty ?? id),
+      ],
+      effortChoices: {
+        for (final e in acpList(_settings['efforts']).map(acpMap))
+          if (acpString(e['id']) case final id? when id.isNotEmpty)
+            id: acpString(e['label']).nonEmpty ?? id,
+      },
     );
   }
 }

@@ -254,7 +254,7 @@ void main() {
     );
 
     test(
-      'startThread posts providerId, cwd, prompt, model and the mode',
+      'startThread posts providerId, cwd, prompt, model, effort and mode',
       () async {
         final h = await _Harness.start(defaultMode: 'auto');
         final id = await h.backend.startThread(
@@ -263,7 +263,7 @@ void main() {
             cwd: '/home/u/covey',
             prompt: 'Add tests',
             model: 'qwen3-coder-plus',
-            effort: 'high', // no ACP field: dropped
+            effort: 'high',
             projectId: 'p1', // no ACP field: dropped
             permissionMode: 'auto-accept-edits',
           ),
@@ -276,6 +276,7 @@ void main() {
           'cwd': '/home/u/covey',
           'prompt': 'Add tests',
           'model': 'qwen3-coder-plus',
+          'effort': 'high',
           'mode': 'auto-accept-edits',
         });
 

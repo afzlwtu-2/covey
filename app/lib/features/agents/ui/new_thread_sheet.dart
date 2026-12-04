@@ -104,6 +104,10 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
       final providers = (await backend.providers())
           .where((p) => p.enabled)
           .toList();
+      String? home;
+      try {
+        home = (await backend.listDirectories(null)).path;
+      } catch (_) {}
       List<AgentProject> projects = const [];
       try {
         projects = await backend.projects();
@@ -118,7 +122,7 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
         if (_provider == null || !_provider!.ready) {
           _selectProvider(ready.isEmpty ? null : ready.first.id);
         }
-        _cwd ??= projects.isEmpty ? null : projects.first.path;
+        _cwd ??= home;
       });
     } catch (e) {
       if (!mounted || token != _loadToken) return;
@@ -517,6 +521,7 @@ class FolderPickerScreen extends StatefulWidget {
 
 class _FolderPickerScreenState extends State<FolderPickerScreen> {
   String? _path;
+  String? _requestedPath;
   List<String> _dirs = const [];
   bool _loading = true;
   String? _error;
@@ -530,6 +535,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
 
   Future<void> _open(String? path) async {
     final token = ++_token;
+    _requestedPath = path;
     setState(() {
       _loading = true;
       _error = null;
@@ -579,6 +585,12 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
+                IconButton(
+                  key: const ValueKey('agents-folder-home'),
+                  tooltip: 'Home folder',
+                  onPressed: _loading ? null : () => _open(null),
+                  icon: const Icon(Icons.home_outlined, size: 20),
+                ),
                 TextButton(
                   key: const ValueKey('agents-folder-crumb-root'),
                   onPressed: _loading ? null : () => _open('/'),
@@ -615,7 +627,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
                           ),
                           const SizedBox(height: 12),
                           OutlinedButton(
-                            onPressed: () => _open(_path),
+                            onPressed: () => _open(_requestedPath),
                             child: const Text('Retry'),
                           ),
                         ],
@@ -655,7 +667,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FilledButton(
                 key: const ValueKey('agents-folder-select'),
-                onPressed: path == null || _loading
+                onPressed: path == null || _loading || _error != null
                     ? null
                     : () => Navigator.pop(context, path),
                 style: FilledButton.styleFrom(

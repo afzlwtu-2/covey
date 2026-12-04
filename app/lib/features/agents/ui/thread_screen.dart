@@ -4,11 +4,13 @@
 
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../agents_backend.dart';
 import 'agents_style.dart';
+import 'home_widgets.dart' show UsageWindowBar;
 import 'provider_mark.dart';
 import 'timeline.dart';
 
@@ -39,9 +41,12 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
   final _approvalKeys = <String, GlobalKey>{};
   StreamSubscription<AgentThreadState>? _sub;
   AgentThreadState? _state;
+  List<AgentProvider> _loadedProviders = const [];
   Object? _streamError;
   bool _follow = true;
   bool _sending = false;
+  bool _changingSelection = false;
+  bool _scrollScheduled = false;
   bool _interrupting = false;
   bool _loadingEarlier = false;
   DateTime? _runningSince;
@@ -52,6 +57,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     super.initState();
     _composer.addListener(_onComposerChanged);
     _subscribe();
+    unawaited(_loadProviders());
   }
 
   @override
@@ -60,10 +66,13 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     if (oldWidget.threadId != widget.threadId ||
         !identical(oldWidget.backend, widget.backend)) {
       _state = null;
+      _loadedProviders = const [];
       _follow = true;
       _runningSince = null;
       _approvalKeys.clear();
+      _composer.clear();
       _subscribe();
+      unawaited(_loadProviders());
     }
   }
 
@@ -77,6 +86,23 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     _scroll.dispose();
     super.dispose();
   }
+
+  Future<void> _loadProviders() async {
+    if (widget.providers.isNotEmpty) return;
+    final backend = widget.backend;
+    try {
+      final providers = await backend.providers();
+      if (mounted && identical(widget.backend, backend)) {
+        setState(() => _loadedProviders = providers);
+      }
+    } catch (_) {
+      // Session-advertised capabilities still arrive with the thread.
+    }
+  }
+
+  AgentProvider? _provider(String? id) =>
+      widget.providers.where((p) => p.id == id).firstOrNull ??
+      _loadedProviders.where((p) => p.id == id).firstOrNull;
 
   void _onComposerChanged() => setState(() {});
 
@@ -116,7 +142,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       }
     });
     _syncTicker(running);
-    if (_follow) _scrollToEnd();
+    if (_follow && !_loadingEarlier) _scrollToEnd();
   }
 
   void _syncTicker(bool running) {
@@ -131,8 +157,11 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
   }
 
   void _scrollToEnd({bool animate = false, int passes = 3}) {
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || !_scroll.hasClients) return;
+      _scrollScheduled = false;
+      if (!mounted || !_follow || !_scroll.hasClients) return;
       final max = _scroll.position.maxScrollExtent;
       if (animate) {
         await _scroll.animateTo(
@@ -151,6 +180,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
         _scrollToEnd(passes: passes - 1);
       }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Adds the next page of older messages above the ones shown, keeping the view where it is.
@@ -226,6 +256,19 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     }
   }
 
+  Future<void> _resumeSession() async {
+    final control = _control;
+    if (control == null) return;
+    setState(() => _changingSelection = true);
+    try {
+      await control.resumeSession(widget.threadId);
+    } catch (e) {
+      _toast('Could not resume the session: ${agentsErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _changingSelection = false);
+    }
+  }
+
   Future<void> _changeMode() async {
     final control = _control;
     if (control == null) return;
@@ -266,8 +309,9 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       unawaited(_loadEarlier());
     }
     final atEnd = n.metrics.extentAfter < 48;
-    if (n is ScrollUpdateNotification && n.dragDetails != null) {
-      // The user moved the list: stop following unless they reached the end.
+    if (n is UserScrollNotification && n.direction != ScrollDirection.idle) {
+      if (_follow) setState(() => _follow = false);
+    } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
       if (_follow != atEnd) setState(() => _follow = atEnd);
     } else if (n is ScrollEndNotification && atEnd && !_follow) {
       setState(() => _follow = true);
@@ -275,18 +319,21 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     return false;
   }
 
-  void _toast(String text) =>
+  void _toast(String text) {
+    if (mounted) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
 
-  Future<void> _send() async {
-    final text = _composer.text.trim();
-    if (text.isEmpty || _sending) return;
+  Future<void> _send({String? command}) async {
+    final text = command ?? _composer.text.trim();
+    if (text.isEmpty || !_canSend) return;
     setState(() => _sending = true);
     try {
       await widget.backend.sendMessage(widget.threadId, text);
       if (!mounted) return;
-      if (_composer.text.trim() == text) _composer.clear();
+      if (command == null && _composer.text.trim() == text) _composer.clear();
       setState(() => _follow = true);
       _scrollToEnd(animate: true);
     } catch (e) {
@@ -295,6 +342,222 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       if (mounted) setState(() => _sending = false);
     }
   }
+
+  bool get _canSend =>
+      _state != null &&
+      _streamError == null &&
+      !_sending &&
+      !_changingSelection;
+
+  Future<void> _pickSelection({
+    required AgentSelection kind,
+    required Map<String, String> choices,
+    required String? current,
+  }) async {
+    final backend = widget.backend;
+    if (backend is! AgentSelectionControl) return;
+    final thread = widget.threadId;
+    final label = kind == AgentSelection.model ? 'Model' : 'Effort';
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(label),
+        children: [
+          for (final choice in choices.entries)
+            SimpleDialogOption(
+              key: ValueKey('agents-${kind.name}-${choice.key}'),
+              onPressed: () => Navigator.pop(ctx, choice.key),
+              child: Row(
+                children: [
+                  Expanded(child: Text(choice.value)),
+                  if (choice.key == current) const Icon(Icons.check, size: 18),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        picked == null ||
+        picked == current ||
+        widget.threadId != thread ||
+        !identical(widget.backend, backend)) {
+      return;
+    }
+    if (!_canChangeSelection) {
+      _toast('Wait for the current turn to finish');
+      return;
+    }
+    setState(() => _changingSelection = true);
+    try {
+      await (backend as AgentSelectionControl).setSelection(
+        thread,
+        kind,
+        picked,
+      );
+    } catch (e) {
+      _toast('Could not change ${label.toLowerCase()}: ${agentsErrorText(e)}');
+    } finally {
+      if (mounted) setState(() => _changingSelection = false);
+    }
+  }
+
+  bool get _canChangeSelection =>
+      _canSend &&
+      _state?.canConfigure == true &&
+      _state?.summary.ended == false &&
+      switch (_state?.summary.status) {
+        AgentThreadStatus.idle || AgentThreadStatus.error => true,
+        _ => false,
+      };
+
+  Future<void> _showUsage(AgentProvider provider) async {
+    List<AgentUsageWindow> windows = provider.usage;
+    try {
+      final fresh = await widget.backend.providers(refresh: true);
+      windows =
+          fresh.where((p) => p.id == provider.id).firstOrNull?.usage ?? windows;
+    } catch (e) {
+      _toast('Could not refresh usage: ${agentsErrorText(e)}');
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${provider.label} usage limits'),
+        content: windows.isEmpty
+            ? const Text('The provider has no usage data for this account.')
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final window in windows)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: UsageWindowBar(
+                          window: window,
+                          color: AgentsPalette.of(ctx).primary,
+                          now: DateTime.now(),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sessionControls(AgentThreadState state, AgentProvider? provider) {
+    final model = state.summary.model;
+    final models = state.models ?? provider?.models ?? const [];
+    final modelChoices = {for (final m in models) m.id: m.label};
+    final modelInfo = models.where((m) => m.id == model).firstOrNull;
+    final efforts =
+        state.effortChoices ??
+        {for (final e in modelInfo?.efforts ?? const <String>[]) e: e};
+    final selection = widget.backend is AgentSelectionControl;
+    final usageCommand = state.usageCommand;
+    final hasWindows = provider?.usage.isNotEmpty == true;
+    final canResume = state.canResume && _control != null;
+    if ((!selection || modelChoices.isEmpty && efforts.isEmpty) &&
+        !hasWindows &&
+        !canResume &&
+        usageCommand == null) {
+      return const SizedBox.shrink();
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          if (canResume && state.summary.status != AgentThreadStatus.running)
+            _sessionChip(
+              key: const ValueKey('agents-resume-session'),
+              icon: Icons.play_arrow,
+              label: 'Resume session',
+              tooltip: 'Resume to change session settings',
+              onPressed: _canSend ? _resumeSession : null,
+            ),
+          if (selection && modelChoices.isNotEmpty)
+            _sessionChip(
+              key: const ValueKey('agents-change-model'),
+              icon: Icons.memory,
+              label: modelChoices[model] ?? model ?? 'Model',
+              tooltip: 'Change model',
+              onPressed: !_canChangeSelection
+                  ? null
+                  : () => _pickSelection(
+                      kind: AgentSelection.model,
+                      choices: modelChoices,
+                      current: model,
+                    ),
+            ),
+          if (selection && efforts.isNotEmpty)
+            _sessionChip(
+              key: const ValueKey('agents-change-effort'),
+              icon: Icons.tune,
+              label: efforts[state.effort] ?? state.effort ?? 'Effort',
+              tooltip: 'Change effort',
+              onPressed: !_canChangeSelection
+                  ? null
+                  : () => _pickSelection(
+                      kind: AgentSelection.effort,
+                      choices: efforts,
+                      current: state.effort,
+                    ),
+            ),
+          if (hasWindows || usageCommand != null)
+            _sessionChip(
+              key: const ValueKey('agents-usage-limits'),
+              icon: Icons.speed,
+              label: 'Usage limits',
+              tooltip: 'View account usage limits',
+              onPressed: hasWindows
+                  ? () => _showUsage(provider!)
+                  : (!_canChangeSelection
+                        ? null
+                        : () => _send(command: usageCommand)),
+            ),
+          if (_changingSelection)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sessionChip({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: Tooltip(
+      message: tooltip,
+      child: ActionChip(
+        key: key,
+        avatar: Icon(icon, size: 16),
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 156),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        onPressed: onPressed,
+      ),
+    ),
+  );
 
   Future<void> _interrupt() async {
     if (_interrupting) return;
@@ -382,8 +645,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
   }
 
   String _providerLabel(String id) =>
-      widget.providers.where((p) => p.id == id).firstOrNull?.label ??
-      providerFallbackLabel(id);
+      _provider(id)?.label ?? providerFallbackLabel(id);
 
   @override
   Widget build(BuildContext context) {
@@ -391,9 +653,14 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     final s = _state;
     final summary = s?.summary ?? widget.initialSummary;
     final running = summary?.status == AgentThreadStatus.running;
+    final busy =
+        running || summary?.status == AgentThreadStatus.waitingApproval;
+    final provider = _provider(summary?.providerId);
     final subtitle = [
       if (summary != null) _providerLabel(summary.providerId),
-      if (summary?.model != null) summary!.model!,
+      if (summary?.model != null &&
+          (s?.models ?? provider?.models ?? const []).isEmpty)
+        summary!.model!,
       if (summary?.projectName != null)
         summary!.projectName!
       else if (s?.cwd != null)
@@ -510,7 +777,8 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
           if (_streamError != null) _streamErrorBanner(p),
           Expanded(child: _timeline(p, s)),
           if (running) _workingRow(p, summary!),
-          _composerBar(p, running),
+          if (s != null) _sessionControls(s, provider),
+          _composerBar(p, busy),
         ],
       ),
     );
@@ -600,66 +868,72 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
       children: [
         NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
-          child: ListView.separated(
-            key: const ValueKey('agents-timeline'),
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(
-              kAgentsPagePadding - 4,
-              16,
-              kAgentsPagePadding - 4,
-              24,
-            ),
-            itemCount:
-                (items.isEmpty ? 1 : items.length) + (hasEarlier ? 1 : 0),
-            separatorBuilder: (_, i) => SizedBox(
-              height: hasEarlier
-                  ? (i == 0 ? 8 : _gapAfter(items, i - 1))
-                  : _gapAfter(items, i),
-            ),
-            itemBuilder: (context, row) {
-              if (hasEarlier && row == 0) {
-                return Center(
-                  child: TextButton.icon(
-                    key: const ValueKey('agents-load-earlier'),
-                    onPressed: _loadingEarlier ? null : _loadEarlier,
-                    icon: _loadingEarlier
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.history, size: 18),
-                    label: Text(
-                      'Load earlier messages (${s.earlierCount} more)',
-                    ),
-                  ),
-                );
-              }
-              final i = row - (hasEarlier ? 1 : 0);
-              if (items.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.only(top: 48),
-                  child: Text(
-                    'No messages yet.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: p.muted),
-                  ),
-                );
-              }
-              final item = items[i];
-              return AgentTimelineEntry(
-                key: ValueKey('agents-item-${item.id}'),
-                item: item,
-                onRespond: _respond,
-                onAnswer: _answer,
-                onDismiss: _dismissQuestion,
-                approvalKey: item is AgentApprovalRequest
-                    ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
-                    : item is AgentUserInputRequest
-                    ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
-                    : null,
-              );
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) {
+              if (n.depth == 0 && _follow && !_loadingEarlier) _scrollToEnd();
+              return false;
             },
+            child: ListView.separated(
+              key: const ValueKey('agents-timeline'),
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(
+                kAgentsPagePadding - 4,
+                16,
+                kAgentsPagePadding - 4,
+                24,
+              ),
+              itemCount:
+                  (items.isEmpty ? 1 : items.length) + (hasEarlier ? 1 : 0),
+              separatorBuilder: (_, i) => SizedBox(
+                height: hasEarlier
+                    ? (i == 0 ? 8 : _gapAfter(items, i - 1))
+                    : _gapAfter(items, i),
+              ),
+              itemBuilder: (context, row) {
+                if (hasEarlier && row == 0) {
+                  return Center(
+                    child: TextButton.icon(
+                      key: const ValueKey('agents-load-earlier'),
+                      onPressed: _loadingEarlier ? null : _loadEarlier,
+                      icon: _loadingEarlier
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.history, size: 18),
+                      label: Text(
+                        'Load earlier messages (${s.earlierCount} more)',
+                      ),
+                    ),
+                  );
+                }
+                final i = row - (hasEarlier ? 1 : 0);
+                if (items.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 48),
+                    child: Text(
+                      'No messages yet.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: p.muted),
+                    ),
+                  );
+                }
+                final item = items[i];
+                return AgentTimelineEntry(
+                  key: ValueKey('agents-item-${item.id}'),
+                  item: item,
+                  onRespond: _respond,
+                  onAnswer: _answer,
+                  onDismiss: _dismissQuestion,
+                  approvalKey: item is AgentApprovalRequest
+                      ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
+                      : item is AgentUserInputRequest
+                      ? _approvalKeys.putIfAbsent(item.requestId, GlobalKey.new)
+                      : null,
+                );
+              },
+            ),
           ),
         ),
         if (!_follow)
@@ -768,7 +1042,9 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
                   icon: Icons.stop_rounded,
                   background: p.foreground,
                   foreground: p.screen,
-                  onPressed: _interrupting ? null : _interrupt,
+                  onPressed: _interrupting || _streamError != null
+                      ? null
+                      : _interrupt,
                 ),
               ],
               if (!running || hasText) ...[
@@ -779,7 +1055,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
                   icon: Icons.arrow_upward_rounded,
                   background: hasText ? p.primary : p.subtle,
                   foreground: hasText ? p.onPrimary : p.muted,
-                  onPressed: hasText && !_sending ? _send : null,
+                  onPressed: hasText && _canSend ? _send : null,
                 ),
               ],
             ],

@@ -351,6 +351,11 @@ class AgentThreadState {
     required this.items,
     this.cwd,
     this.effort,
+    this.models,
+    this.effortChoices,
+    this.usageCommand,
+    this.canConfigure = true,
+    this.canResume = false,
     this.tokenUsage,
     this.earlierCount = 0,
   });
@@ -362,6 +367,14 @@ class AgentThreadState {
   final int earlierCount;
   final String? cwd;
   final String? effort;
+
+  /// Session-advertised choices. Null uses the host’s provider catalog.
+  final List<AgentModel>? models;
+  final Map<String, String>? effortChoices;
+  final String? usageCommand;
+  final bool canConfigure;
+  final bool canResume;
+
   final ({int input, int cachedInput, int output})? tokenUsage;
 
   bool get hasPendingApproval =>
@@ -486,8 +499,18 @@ abstract class AgentSessionControl {
   /// [mode] is a [kAgentPermissionModes] key.
   Future<void> setMode(String threadId, String mode);
 
+  /// Reopens a session for editing its settings without sending a message.
+  Future<void> resumeSession(String threadId);
+
   /// Ends the agent process; the history stays.
   Future<void> endSession(String threadId);
+}
+
+enum AgentSelection { model, effort }
+
+/// Backends that can change the model or effort of an existing conversation.
+abstract class AgentSelectionControl {
+  Future<void> setSelection(String threadId, AgentSelection kind, String value);
 }
 
 /// A session an agent keeps outside Covey (started in a terminal or another app). Covey cannot

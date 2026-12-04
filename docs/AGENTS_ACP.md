@@ -88,10 +88,12 @@ All bodies are JSON. Errors: `{"code": "...", "message": "..."}` with a 4xx/5xx 
 | `GET agents/v1/providers/{id}/external?cursor=` | → `{"supported","sessions":[{"providerId","sessionId","cwd","title"?,"updatedAt"?,"active"?}],"nextCursor"?}`: the agent's own sessions (ACP `session/list`, newest first) that no Covey thread continues; `active` = changed in the last 3 minutes. `supported:false` when the agent cannot list or load |
 | `GET agents/v1/dirs?path=` | → `{"path","directories":[...]}` (child directories; default `$HOME`) |
 | `GET agents/v1/sessions` | → `{"sessions":[Summary...]}` newest first |
-| `POST agents/v1/sessions` | `{"providerId","cwd","prompt","model"?,"mode"?,"resume"?,"title"?}` → `{"id"}` (`mode` is one of `approval-required`, `auto-accept-edits`, `auto`, `full-access`; `resume` continues an external session with `session/load`, keeping the replayed history, and returns the existing thread if one already continues it; `prompt` may then be empty) |
+| `POST agents/v1/sessions` | `{"providerId","cwd","prompt","model"?,"effort"?,"mode"?,"resume"?,"title"?}` → `{"id"}` (`mode` is one of `approval-required`, `auto-accept-edits`, `auto`, `full-access`; `resume` continues an external session with `session/load`, keeping the replayed history, and returns the existing thread if one already continues it; `prompt` may then be empty) |
 | `POST agents/v1/sessions/{id}/prompt` | `{"text"}` → `{}` (queued if a turn is running) |
 | `POST agents/v1/sessions/{id}/permission` | `{"requestId","optionId"}` → `{}` |
 | `POST agents/v1/sessions/{id}/cancel` | → `{}` (ACP `session/cancel`) |
+| `POST agents/v1/sessions/{id}/resume` | → `{}` (opens a resumable session without sending a prompt) |
+| `POST agents/v1/sessions/{id}/selection` | `{"kind":"model","value":"<model-id>"}` → `{}` (use `kind: effort` for effort; choices come from the idle session) |
 | `POST agents/v1/sessions/{id}/mode` | `{"mode"}` → `{}` |
 | `POST agents/v1/sessions/{id}/mute` | `{"muted"}` → `{}` (a muted session raises no alerts; `Summary.muted`) |
 | `GET agents/v1/sessions/{id}/items?before={n}&limit={k}` | the `k` (default 50, at most 200) items before position `n`, oldest first → `{"items","offset","total"}` |
@@ -112,7 +114,11 @@ Session event stream (text frames, one JSON object each; the server pings every 
   socket and reconnects with `since` when it is shown again;
 - `{"type":"item","seq","item":Item}` — insert or replace by `item.id` (streaming text arrives as
   repeated replacements of the same item, coalesced ≥ 50 ms);
-- `{"type":"summary","seq","summary":Summary}`.
+- `{"type":"summary","seq","summary":Summary,"settings":Settings}`. The snapshot also includes
+  `Settings = {"models":[{"id","label"}],"efforts":[{"id","label"}],"effort","live","canResume","usageCommand"}`.
+  The model can change the effort choices. An agent that advertises Claude's `/usage` or Codex's
+  `/status` exposes that command through Usage limits, with the provider's report in the thread.
+  T3’s usage windows appear directly when its provider reports them.
 
 `Item` (mirrors the app's `AgentItem` types):
 - `{"id","kind":"user","text","at"}`
@@ -159,7 +165,8 @@ Session event stream (text frames, one JSON object each; the server pings every 
   auto/full-access), Gemini (default/autoEdit/—→autoEdit/yolo). Without `mode` at creation the
   agent's own current mode is kept and reported (Qwen with a user default of YOLO shows
   `full-access`). Models: `configOptions` category `model`, else the older `models` +
-  `session/set_model`.
+  `session/set_model`. Effort uses an advertised `thought_level` select. The host keeps the
+  effective choices when reopening a session where the agent still offers them.
 - **Providers.** `modes`/`models`/`protocolVersion`/sign-in state come from the last session of
   that provider (`STATE/agents/providers.json`); before any session all four modes are listed and
   `models` is empty. Linux adds `~/.local/bin`, npm/bun/volta and nvm/fnm bins to the systemd

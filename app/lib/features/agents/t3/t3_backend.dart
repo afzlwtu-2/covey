@@ -27,7 +27,7 @@ export 't3_rpc.dart' show T3RpcException, T3UpgradeException, T3FrameLogger;
 const t3OrchestrationProtocolVersion = 2;
 const _clientCapabilities = 'settingsSecretReferences,httpUsageLimitSources';
 
-class T3Backend implements AgentsBackend {
+class T3Backend implements AgentsBackend, AgentSelectionControl {
   T3Backend({
     required Uri baseUri,
     this.headers = const {},
@@ -536,14 +536,18 @@ class T3Backend implements AgentsBackend {
     return id;
   }
 
-  Future<Map<String, Object?>> _modelSelection(AgentStartRequest r) async {
+  Future<Map<String, Object?>> _modelSelection(
+    String providerId, {
+    String? model,
+    String? effort,
+    List<Object?> currentOptions = const [],
+  }) async {
     if (_rawProviders == null) await _serverConfig();
     final provider = _rawProviders!.firstWhere(
-      (p) => p['instanceId'] == r.providerId,
+      (p) => p['instanceId'] == providerId,
       orElse: () => const <String, Object?>{},
     );
     final models = asList(provider['models']).map(asMap).toList();
-    var model = r.model;
     if (model == null) {
       final def = models.firstWhere(
         (m) => m['isDefault'] == true,
@@ -552,10 +556,10 @@ class T3Backend implements AgentsBackend {
       model = asString(def['slug']);
     }
     if (model == null) {
-      throw ArgumentError('No model for provider ${r.providerId}');
+      throw ArgumentError('No model for provider $providerId');
     }
-    final options = <Map<String, Object?>>[];
-    if (r.effort != null) {
+    final options = currentOptions.map(asMap).toList();
+    if (effort != null) {
       final m = models.firstWhere(
         (m) => m['slug'] == model,
         orElse: () => const {},
@@ -566,19 +570,55 @@ class T3Backend implements AgentsBackend {
           (asString(provider['driver']) == 'codex'
               ? 'reasoningEffort'
               : 'effort');
-      options.add({'id': optionId, 'value': r.effort});
+      options.removeWhere((o) => o['id'] == optionId);
+      options.add({'id': optionId, 'value': effort});
     }
     return {
-      'instanceId': r.providerId,
+      'instanceId': providerId,
       'model': model,
       if (options.isNotEmpty) 'options': options,
     };
   }
 
   @override
+  Future<void> setSelection(
+    String threadId,
+    AgentSelection kind,
+    String value,
+  ) async {
+    final thread = _watches[threadId]?.state.thread;
+    final old = asMap(thread?['modelSelection']);
+    final provider = asString(
+      old['instanceId'] ?? thread?['providerInstanceId'],
+    );
+    final previousModel = asString(old['model']);
+    if (provider == null || previousModel == null) {
+      throw StateError(
+        'Wait for the thread to load before changing its settings',
+      );
+    }
+    final changesModel = kind == AgentSelection.model && value != previousModel;
+    final selection = await _modelSelection(
+      provider,
+      model: changesModel ? value : previousModel,
+      effort: kind == AgentSelection.effort ? value : null,
+      currentOptions: changesModel ? const [] : asList(old['options']),
+    );
+    await _dispatch({
+      'type': 'thread.model-selection.set',
+      'threadId': threadId,
+      'modelSelection': selection,
+    });
+  }
+
+  @override
   Future<String> startThread(AgentStartRequest request) async {
     final projectId = request.projectId ?? await _projectFor(request.cwd);
-    final selection = await _modelSelection(request);
+    final selection = await _modelSelection(
+      request.providerId,
+      model: request.model,
+      effort: request.effort,
+    );
     final mode =
         request.permissionMode ??
         runtimeMode ??

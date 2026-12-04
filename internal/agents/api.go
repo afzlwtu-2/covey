@@ -168,6 +168,30 @@ func (m *Manager) Handler() http.Handler {
 		}
 		writeJSON(w, 200, struct{}{})
 	}))
+	mux.HandleFunc("POST /sessions/{id}/resume", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		if err := s.open(); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, struct{}{})
+	}))
+	mux.HandleFunc("POST /sessions/{id}/selection", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var req struct {
+			Kind  string `json:"kind"`
+			Value string `json:"value"`
+		}
+		if err := decodeBody(w, r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if err := s.setSelection(ctx, req.Kind, req.Value); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, struct{}{})
+	}))
 	mux.HandleFunc("POST /sessions/{id}/mute", withSession(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var req struct {
 			Muted bool `json:"muted"`

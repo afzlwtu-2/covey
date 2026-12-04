@@ -333,12 +333,26 @@ class FakePreparingDirectory extends FakeAgentsDirectory
 
 /// A backend that can end a session and change its permission mode.
 class FakeSessionBackend extends FakeAgentsBackend
-    implements AgentSessionControl {
+    implements AgentSessionControl, AgentSelectionControl {
   FakeSessionBackend({super.states});
 
   @override
   Future<void> setMode(String threadId, String mode) async {
     calls.add(['mode', threadId, mode]);
+  }
+
+  @override
+  Future<void> setSelection(
+    String threadId,
+    AgentSelection kind,
+    String value,
+  ) async {
+    calls.add(['selection', threadId, kind, value]);
+  }
+
+  @override
+  Future<void> resumeSession(String threadId) async {
+    calls.add(['resume', threadId]);
   }
 
   @override

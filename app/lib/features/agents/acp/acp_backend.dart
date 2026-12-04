@@ -27,6 +27,7 @@ class AcpBackend
         AgentsBackend,
         AgentSetupApi,
         AgentSessionControl,
+        AgentSelectionControl,
         AgentExternalSessions {
   AcpBackend({
     required Uri baseUri,
@@ -437,6 +438,7 @@ class AcpBackend
         'cwd': request.cwd,
         'prompt': request.prompt,
         if (request.model != null) 'model': request.model,
+        if (request.effort != null) 'effort': request.effort,
         if (mode != null && kAgentPermissionModes.containsKey(mode))
           'mode': mode,
       },
@@ -491,6 +493,21 @@ class AcpBackend
   @override
   Future<void> setMode(String threadId, String mode) =>
       _send('POST', 'sessions/${_id(threadId)}/mode', body: {'mode': mode});
+
+  @override
+  Future<void> setSelection(
+    String threadId,
+    AgentSelection kind,
+    String value,
+  ) => _send(
+    'POST',
+    'sessions/${_id(threadId)}/selection',
+    body: {'kind': kind.name, 'value': value},
+  );
+
+  @override
+  Future<void> resumeSession(String threadId) =>
+      _send('POST', 'sessions/${_id(threadId)}/resume');
 
   /// Ends the session's agent process; its history is kept.
   @override

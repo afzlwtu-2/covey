@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-04T10:04:33Z — Shared Unexpected keyboard and Agents session controls.**
+
+- Android text fields use the terminal’s Unexpected key layout, flick recognition, cursor slider, haptics and voice entry. Key effects use border strokes, with AMOLED’s glow colour for breathing and a theme-tinted shine. Legacy RGB switches migrate to the key-border setting. The decoration preview uses the shared keycaps.
+- New Agents sessions default to the selected host’s home directory. Chats show controls for the current model and supported effort choices. Resumable ACP sessions can reopen without a prompt. Usage limits opens the advertised Claude or Codex readout in the thread or displays the windows reported by T3.
+- Go vet, the full Go suite and the Agents race suite passed. Flutter analysis and 218 tests passed with one opt-in live test skipped. A render test sampled AMOLED red breathing and shine on the key border and verified that the centre and deck pixels stayed unchanged. The widget test also enabled decoration during a flick. On a disposable Waydroid profile, with the virtual hardware keyboard flag overridden in the debugger, a flick and the spacebar slider typed in a pairing field with decoration enabled. A flick also typed in the Agents demo composer, which displayed the demo five-hour and weekly windows. The real-account quota readouts and physical Android hardware were not exercised.
+
+
 **2026-12-04T08:32Z — Keyboard decoration; Back closes the keyboard first; Covey mark in the status bar; AMOLED side line height.**
 
 - **Keyboard decoration** (`app/lib/features/keyboard_decoration.dart`, Settings → Keyboard → Keyboard decoration, also from the terminal's settings): RGB edge glow, RGB key backlight wave, breathing and a top-left → bottom-right shine in the theme colour, rainbow or white; speed, brightness, glow thickness; per keyboard (text boxes, terminal). Off by default; saved as `keyboard_decoration` (Android prefs whitelist and Linux settings file). Paint only; one ticker per open keyboard, paused by TickerMode/background, still with Remove animations. Widget tests plus offscreen renders; **Waydroid (claude-kbd, x86_64)**: preview and the real text-box keyboard showed the edge glow and per-key backlight.

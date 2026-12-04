@@ -856,6 +856,13 @@ void main() {
       _phone(tester);
       final backend = FakeAgentsBackend(
         providerList: const [_claude, _agy],
+        projectList: const [
+          AgentProject(
+            id: 'removed',
+            name: 'Old project',
+            path: '/tmp/covey-work',
+          ),
+        ],
         directories: {
           '/home/u': ['covey', 'notes'],
           '/home/u/covey': ['app'],
@@ -885,6 +892,7 @@ void main() {
         find.byKey(const ValueKey('agents-new-start')),
       );
       expect(start().onPressed, isNull);
+      expect(find.text('/home/u'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('agents-new-folder')));
       await tester.pumpAndSettle();
@@ -973,6 +981,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.calls, contains(equals(['end', 't'])));
     });
+
+    testWidgets(
+      'chat changes model and effort and preserves a draft when checking usage',
+      (tester) async {
+        final backend = FakeSessionBackend();
+        const state = AgentThreadState(
+          summary: AgentThreadSummary(
+            id: 't',
+            title: 'Editing session',
+            providerId: 'claude',
+            model: 'opus',
+            status: AgentThreadStatus.idle,
+          ),
+          items: [],
+          models: [
+            AgentModel(id: 'opus', label: 'Opus'),
+            AgentModel(id: 'sonnet', label: 'Sonnet'),
+          ],
+          effort: 'low',
+          effortChoices: {'low': 'Low', 'high': 'High'},
+          usageCommand: '/usage',
+        );
+        backend.states['t'] = state;
+        await _pumpThread(tester, backend, 't');
+        await tester.tap(find.byKey(const ValueKey('agents-change-model')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('agents-model-sonnet')));
+        await tester.pumpAndSettle();
+        expect(
+          backend.calls,
+          contains(equals(['selection', 't', AgentSelection.model, 'sonnet'])),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('agents-change-effort')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('agents-effort-high')));
+        await tester.pumpAndSettle();
+        expect(
+          backend.calls,
+          contains(equals(['selection', 't', AgentSelection.effort, 'high'])),
+        );
+
+        final field = find.byKey(const ValueKey('agents-composer-field'));
+        await tester.enterText(field, 'Keep this draft');
+        await tester.tap(find.byKey(const ValueKey('agents-usage-limits')));
+        await tester.pumpAndSettle();
+        expect(backend.calls, contains(equals(['send', 't', '/usage'])));
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          'Keep this draft',
+        );
+      },
+    );
 
     testWidgets('hosts without session control offer neither', (tester) async {
       final backend = FakeAgentsBackend();

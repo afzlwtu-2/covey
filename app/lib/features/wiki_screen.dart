@@ -884,6 +884,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Claude and Codex sessions started in a terminal or another app appear under "Open elsewhere" (changed in the last few minutes) and the collapsed "Earlier sessions". Tapping one continues it in a Covey thread with its history. Covey cannot join a terminal that is still running it: continuing an open one runs it in two places, so Covey asks first. Identical in Root, Shizuku and Standard.',
                       ),
                       (
+                        'Working folder and session controls',
+                        'New sessions start in the selected device’s home folder unless you choose another. In the thread, change Model or Effort when the agent offers those choices and is idle. Resume session reopens a saved session when supported. Usage limits reads the provider’s reported windows, which can include 5-hour, weekly and model-specific limits.',
+                      ),
+                      (
                         'How Covey connects',
                         'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or Covey relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
                       ),
@@ -1322,8 +1326,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Covey keyboard and device keyboard',
                         'With Settings → Use device keyboard off, Covey’s own keyboard opens in every text box '
-                            '(Settings, dialogs, pairing, Termux), so the app works even when no system keyboard is '
-                            'enabled. Turn it on to type with your phone keyboard everywhere; in Termux a mic button '
+                            '(Agents, Settings, dialogs and pairing) and in Termux. Both use the same Unexpected '
+                            'keycaps and flicks. Turn the setting on to use your phone keyboard; in Termux a mic button '
                             'then opens the same voice box, because Enter ↑ needs the built-in keyboard. When a physical '
                             'keyboard is attached Covey’s keyboard stays closed and you type on the hardware keyboard; '
                             'it returns when the keyboard is removed. Back (the button or the edge swipe) closes an '
@@ -1332,13 +1336,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Keyboard decoration',
-                        'Settings → Keyboard → Keyboard decoration (also in the terminal’s settings) adds light '
-                            'effects: an RGB glow running around the keyboard, an RGB backlight wave across the keys '
-                            '(text-box keyboard), breathing in the theme colour, rainbow or white, and a shine that '
-                            'sweeps from the top left to the bottom right. Speed, brightness and glow thickness are '
-                            'adjustable, and each keyboard (text boxes, terminal) can be switched separately. It is '
-                            'off until you turn it on. The effects only paint light: keys, typing and haptics do not '
-                            'change. They animate only while a keyboard is open and Covey is in front, and stand '
+                        'Settings → Keyboard → Keyboard decoration (also in the terminal’s settings) lights the '
+                            'border of each key. Choose an RGB wave, breathing in the theme accent, and a shine '
+                            'tinted with that accent. Adjust speed, brightness and thickness for text fields or '
+                            'the terminal. Decorations are off by default and preserve the shared layout, flicks '
+                            'and touch targets. They animate while the keyboard is visible and Covey is in front, and stand '
                             'still when Android’s Remove animations is on. Same speed and battery use in Standard, '
                             'Shizuku and Root.',
                       ),

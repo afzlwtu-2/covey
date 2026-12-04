@@ -22,6 +22,7 @@ type sessionMeta struct {
 	Title        string `json:"title"`
 	Cwd          string `json:"cwd"`
 	Model        string `json:"model"`
+	Effort       string `json:"effort,omitempty"`
 	Mode         string `json:"mode"`
 	AgentMode    string `json:"agentMode,omitempty"`
 	AcpSessionID string `json:"acpSessionId,omitempty"`
@@ -84,6 +85,7 @@ type Session struct {
 	dir  string
 	prov Provider
 
+	startMu     sync.Mutex // serializes session startup across a continuation and its first prompt
 	mu          sync.Mutex
 	meta        sessionMeta
 	loaded      bool
@@ -118,6 +120,12 @@ type Session struct {
 	modelLegacy   bool   // `models` + session/set_model
 	desiredMode   string
 	desiredModel  string
+	desiredEffort string
+	effort        acpConfigOption
+	usageCommand  string
+	configuring   bool
+	started       bool
+	opening       bool
 	modesObserved bool
 }
 
@@ -130,6 +138,24 @@ func newID() string {
 func (s *Session) summaryLocked() Summary {
 	return Summary{ID: s.meta.ID, ProviderID: s.meta.ProviderID, Title: s.meta.Title, Cwd: s.meta.Cwd,
 		Status: s.meta.Status, Model: s.meta.Model, Mode: s.meta.Mode, UpdatedAt: s.meta.UpdatedAt, Preview: s.meta.Preview, Muted: s.meta.Muted}
+}
+
+// Thread-only capabilities stay out of the session list and its broadcasts.
+func (s *Session) settingsLocked() map[string]any {
+	var efforts []NamedItem
+	for _, v := range s.effort.values() {
+		efforts = append(efforts, NamedItem{ID: v.Value, Label: v.Name})
+	}
+	live := s.started && s.proc != nil && !s.stopping
+	command := ""
+	if live {
+		command = s.usageCommand
+	}
+	return map[string]any{
+		"models": s.models, "efforts": efforts, "effort": s.meta.Effort,
+		"usageCommand": command, "live": live,
+		"canResume": !live && !s.stopping && s.meta.LoadSession && s.meta.AcpSessionID != "",
+	}
 }
 
 func (s *Session) Summary() Summary {
@@ -297,7 +323,7 @@ func (s *Session) summaryChangedLocked() {
 	s.persistMetaLocked()
 	s.seq++
 	s.jr.write(journalRecord{Seq: s.seq})
-	b, _ := json.Marshal(map[string]any{"type": "summary", "seq": s.seq, "summary": s.summaryLocked()})
+	b, _ := json.Marshal(map[string]any{"type": "summary", "seq": s.seq, "summary": s.summaryLocked(), "settings": s.settingsLocked()})
 	s.broadcastLocked(b)
 	s.m.listChanged()
 }
@@ -353,7 +379,7 @@ func (s *Session) subscribe(since int64, tail int) ([]byte, *subscriber) {
 			items = append(items, it)
 		}
 	}
-	ev := map[string]any{"type": "snapshot", "seq": s.seq, "summary": s.summaryLocked(), "items": items,
+	ev := map[string]any{"type": "snapshot", "seq": s.seq, "summary": s.summaryLocked(), "settings": s.settingsLocked(), "items": items,
 		"total": len(s.items), "offset": offset}
 	if partial {
 		ev["partial"] = true
@@ -401,6 +427,56 @@ func (s *Session) unsubscribe(sub *subscriber) {
 
 // ---- prompts and the agent process ----
 
+// open starts or resumes the process without adding a prompt to its history.
+func (s *Session) open() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		return errf(409, "session_stopping", "wait for the agent process to stop")
+	}
+	if s.started || s.opening || s.worker {
+		return nil
+	}
+	if s.meta.AcpSessionID != "" && !s.meta.LoadSession {
+		return errf(409, "session_ended", "this agent cannot resume an ended session")
+	}
+	s.m.workersMu.Lock()
+	defer s.m.workersMu.Unlock()
+	if s.m.closing.Load() {
+		return errf(503, "closing", "the agent host is shutting down")
+	}
+	if !s.slot {
+		if !s.m.acquire() {
+			return errTooMany
+		}
+		s.slot = true
+	}
+	s.opening = true
+	s.setStatusLocked("running")
+	s.m.workers.Add(1)
+	go func() {
+		defer s.m.workers.Done()
+		err := s.ensureStarted()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.opening = false
+		if err != nil && s.proc == nil && s.slot {
+			s.slot = false
+			s.m.release()
+		}
+		if s.meta.Status == "ended" || s.m.closing.Load() {
+			return
+		}
+		if err != nil {
+			s.noticeLocked(err.Error(), true)
+			s.setStatusLocked("error")
+		} else if s.meta.Status == "running" && !s.turnActive && len(s.queue) == 0 {
+			s.setStatusLocked("idle")
+		}
+	}()
+	return nil
+}
+
 // enqueue adds a user prompt and starts the worker that sends prompts one turn at a time.
 func (s *Session) enqueue(text string) error {
 	if len(text) > maxPromptBytes {
@@ -411,6 +487,9 @@ func (s *Session) enqueue(text string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.configuring {
+		return errf(409, "session_configuring", "wait for the session settings to finish changing")
+	}
 	s.ensureLoadedLocked()
 	if s.proc == nil && s.meta.AcpSessionID != "" && !s.meta.LoadSession {
 		return errf(409, "session_ended", "this agent cannot resume an ended session; start a new one")
@@ -452,8 +531,6 @@ func (s *Session) work() {
 			s.mu.Unlock()
 			return
 		}
-		text := s.queue[0]
-		s.queue = s.queue[1:]
 		s.mu.Unlock()
 		if err := s.ensureStarted(); err != nil {
 			s.mu.Lock()
@@ -476,7 +553,7 @@ func (s *Session) work() {
 			s.mu.Unlock()
 			return
 		}
-		s.runTurn(text)
+		s.runTurn()
 	}
 }
 
@@ -562,9 +639,15 @@ func stopProc(p *agentProc) {
 }
 
 func (s *Session) ensureStarted() error {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 	s.mu.Lock()
 	if s.proc != nil {
+		stopping := s.stopping
 		s.mu.Unlock()
+		if stopping {
+			return errf(409, "session_stopping", "wait for the agent process to stop")
+		}
 		return nil
 	}
 	if !s.slot {
@@ -575,6 +658,20 @@ func (s *Session) ensureStarted() error {
 		s.slot = true
 	}
 	s.stopping = false
+	s.modes, s.models = nil, nil
+	s.modesViaCfg, s.modelCfg = "", ""
+	s.modesObserved, s.modelLegacy, s.started = false, false, false
+	s.effort, s.usageCommand = acpConfigOption{}, ""
+	acpID, cwd := s.meta.AcpSessionID, s.meta.Cwd
+	desiredModel, desiredEffort := s.desiredModel, s.desiredEffort
+	if acpID != "" && !s.meta.Replay {
+		if desiredModel == "" {
+			desiredModel = s.meta.Model
+		}
+		if desiredEffort == "" {
+			desiredEffort = s.meta.Effort
+		}
+	}
 	s.mu.Unlock()
 
 	p, err := s.spawn()
@@ -604,10 +701,7 @@ func (s *Session) ensureStarted() error {
 	}
 	s.m.observeInit(s.prov.ID, p.init)
 
-	s.mu.Lock()
-	acpID, cwd := s.meta.AcpSessionID, s.meta.Cwd
 	canLoad := p.init.AgentCapabilities.LoadSession
-	s.mu.Unlock()
 	var res acpSessionResult
 	var err2 error
 	if acpID != "" {
@@ -639,18 +733,32 @@ func (s *Session) ensureStarted() error {
 	s.m.observeAuth(s.prov.ID, false)
 
 	s.mu.Lock()
+	if s.proc != p || s.stopping {
+		s.mu.Unlock()
+		return errors.New("session ended while starting")
+	}
 	s.meta.AcpSessionID = res.SessionID
 	s.meta.LoadSession = canLoad
+	desiredMode := s.desiredMode
 	s.meta.Replay = false
+	s.desiredModel, s.desiredEffort = "", ""
 	s.applySessionStateLocked(res.Modes, res.ConfigOptions, res.Models)
 	modes, models := s.modes, s.models
-	desiredMode, desiredModel := s.desiredMode, s.desiredModel
-	s.persistMetaLocked()
+	s.summaryChangedLocked()
 	s.mu.Unlock()
 	s.m.observeSession(s.prov.ID, modes, models)
 
-	if desiredModel != "" {
-		s.applyModel(ctx, desiredModel)
+	for _, setting := range []struct{ kind, value string }{
+		{"model", desiredModel}, {"effort", desiredEffort},
+	} {
+		if setting.value == "" {
+			continue
+		}
+		if err := s.applySelection(ctx, setting.kind, setting.value); err != nil {
+			s.mu.Lock()
+			s.noticeLocked(err.Error(), true)
+			s.mu.Unlock()
+		}
 	}
 	if desiredMode != "" {
 		if err := s.applyMode(ctx, desiredMode); err != nil {
@@ -659,6 +767,12 @@ func (s *Session) ensureStarted() error {
 			s.mu.Unlock()
 		}
 	}
+	s.mu.Lock()
+	if s.proc == p && !s.stopping {
+		s.started = true
+		s.summaryChangedLocked()
+	}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -699,6 +813,10 @@ func (s *Session) applySessionStateLocked(ms *acpModeState, cfg []acpConfigOptio
 		s.meta.AgentMode = ms.CurrentModeID
 		s.modesObserved = true
 	}
+	if cfg != nil {
+		s.effort = acpConfigOption{}
+		s.meta.Effort = ""
+	}
 	for _, o := range cfg {
 		switch o.Category {
 		case "mode":
@@ -717,8 +835,11 @@ func (s *Session) applySessionStateLocked(ms *acpModeState, cfg []acpConfigOptio
 				s.models = append(s.models, NamedItem{ID: v.Value, Label: v.Name})
 			}
 			s.modelCfg, s.modelLegacy = o.ID, false
-			if s.desiredModel == "" {
-				s.meta.Model = o.current()
+			s.meta.Model = o.current()
+		case "thought_level":
+			if len(o.values()) != 0 {
+				s.effort = o
+				s.meta.Effort = o.current()
 			}
 		}
 	}
@@ -728,9 +849,7 @@ func (s *Session) applySessionStateLocked(ms *acpModeState, cfg []acpConfigOptio
 			s.models = append(s.models, NamedItem{ID: m.ModelID, Label: m.Name})
 		}
 		s.modelLegacy = true
-		if s.desiredModel == "" {
-			s.meta.Model = legacy.CurrentModelID
-		}
+		s.meta.Model = legacy.CurrentModelID
 	}
 	if !s.modesObserved {
 		s.modesObserved = true // the agent has no session modes
@@ -782,41 +901,91 @@ func (s *Session) applyMode(ctx context.Context, ui string) error {
 	return nil
 }
 
-func (s *Session) applyModel(ctx context.Context, model string) {
+// setSelection changes one choice at a time. A model change can replace the
+// effort selector, so use the agent’s updated choices for the next edit.
+func (s *Session) setSelection(ctx context.Context, kind, value string) error {
+	if (kind != "model" && kind != "effort") || value == "" || len(value) > 256 {
+		return errf(400, "invalid_selection", "select an offered model or effort")
+	}
+	s.mu.Lock()
+	if !s.started || s.proc == nil || s.stopping {
+		s.mu.Unlock()
+		return errf(409, "session_ended", "resume the session before changing its settings")
+	}
+	if s.turnActive || len(s.queue) != 0 || s.configuring || s.meta.Status == "running" || s.meta.Status == "waiting" {
+		s.mu.Unlock()
+		return errf(409, "session_busy", "wait for the current turn or settings change to finish")
+	}
+	s.configuring = true
+	s.mu.Unlock()
+	defer s.clearConfiguring()
+	return s.applySelection(ctx, kind, value)
+}
+
+func (s *Session) clearConfiguring() {
+	s.mu.Lock()
+	s.configuring = false
+	s.mu.Unlock()
+}
+
+func (s *Session) applySelection(ctx context.Context, kind, value string) error {
 	s.mu.Lock()
 	p, acpID := s.proc, s.meta.AcpSessionID
 	models, cfg, legacy := s.models, s.modelCfg, s.modelLegacy
+	current := s.meta.Model
+	known := slices.ContainsFunc(models, func(m NamedItem) bool { return m.ID == value })
+	if kind == "effort" {
+		cfg, legacy = s.effort.ID, false
+		current = s.meta.Effort
+		known = slices.ContainsFunc(s.effort.values(), func(v acpSelectValue) bool { return v.Value == value })
+	}
 	s.mu.Unlock()
-	known := slices.ContainsFunc(models, func(m NamedItem) bool { return m.ID == model })
+	if value == current {
+		return nil
+	}
+	if p == nil {
+		return errf(409, "session_ended", "the agent process ended")
+	}
+	if !known || (cfg == "" && !legacy) {
+		return errf(409, "selection_unavailable", "the agent does not offer this %s", kind)
+	}
+
+	var res acpSessionResult
 	var err error
-	switch {
-	case !known:
-		err = fmt.Errorf("model %q is not offered by this agent", model)
-	case cfg != "":
-		err = p.conn.Call(ctx, "session/set_config_option", map[string]any{"sessionId": acpID, "configId": cfg, "value": model}, nil)
-	case legacy:
-		err = p.conn.Call(ctx, "session/set_model", map[string]any{"sessionId": acpID, "modelId": model}, nil)
-	default:
-		err = errors.New("this agent does not offer a model choice")
+	if legacy {
+		err = p.conn.Call(ctx, "session/set_model", map[string]string{"sessionId": acpID, "modelId": value}, nil)
+	} else {
+		err = p.conn.Call(ctx, "session/set_config_option",
+			map[string]string{"sessionId": acpID, "configId": cfg, "value": value}, &res)
+	}
+	if err != nil {
+		return errf(502, "agent_error", "the agent refused the %s change: %v", kind, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.desiredModel = ""
-	if err != nil {
-		s.noticeLocked("Model not changed: "+err.Error(), true)
-		return
+	if s.proc != p || s.stopping {
+		return errf(409, "session_ended", "the agent process ended")
 	}
-	s.meta.Model = model
+	if res.ConfigOptions != nil {
+		s.applySessionStateLocked(nil, res.ConfigOptions, nil)
+	} else if kind == "model" {
+		s.meta.Model = value
+	} else {
+		s.meta.Effort = value
+	}
 	s.summaryChangedLocked()
+	return nil
 }
 
-func (s *Session) runTurn(text string) {
+func (s *Session) runTurn() {
 	s.mu.Lock()
 	p, acpID := s.proc, s.meta.AcpSessionID
-	if p == nil {
+	if p == nil || s.stopping || len(s.queue) == 0 {
 		s.mu.Unlock()
 		return
 	}
+	text := s.queue[0]
+	s.queue = s.queue[1:]
 	s.turnActive = true
 	s.turnNo++
 	if len(s.perms) == 0 {
@@ -887,6 +1056,8 @@ func (s *Session) onExit(p *agentProc, werr error) {
 		return
 	}
 	s.proc = nil
+	s.started = false
+	s.usageCommand = ""
 	if s.slot {
 		s.slot = false
 		s.m.release()
@@ -895,6 +1066,9 @@ func (s *Session) onExit(p *agentProc, werr error) {
 	s.cancelPermsLocked()
 	if s.stopping || s.meta.Status == "ended" || s.m.closing.Load() {
 		s.stopping = false
+		if !s.m.closing.Load() {
+			s.summaryChangedLocked()
+		}
 		return
 	}
 	msg := "The agent exited"
@@ -1016,6 +1190,8 @@ func (s *Session) cancel() {
 	}
 	if active && s.meta.Status == "waiting" {
 		s.setStatusLocked("running")
+	} else if !active && dropped > 0 && s.meta.Status == "running" {
+		s.setStatusLocked("idle")
 	}
 	s.mu.Unlock()
 	if active && p != nil {
@@ -1028,7 +1204,11 @@ func (s *Session) setMode(ctx context.Context, ui string) error {
 		return errf(400, "invalid_mode", "mode must be one of %s", strings.Join(UIModes, ", "))
 	}
 	s.mu.Lock()
-	if s.proc == nil || s.meta.AcpSessionID == "" || !s.modesObserved {
+	if s.configuring {
+		s.mu.Unlock()
+		return errf(409, "session_configuring", "wait for the session settings to finish changing")
+	}
+	if !s.started || s.proc == nil || s.stopping || !s.modesObserved {
 		// Applied when the agent next starts.
 		s.desiredMode = ui
 		s.meta.Mode = ui
@@ -1036,7 +1216,9 @@ func (s *Session) setMode(ctx context.Context, ui string) error {
 		s.mu.Unlock()
 		return nil
 	}
+	s.configuring = true
 	s.mu.Unlock()
+	defer s.clearConfiguring()
 	return s.applyMode(ctx, ui)
 }
 
@@ -1061,7 +1243,8 @@ func (s *Session) onNotify(p *agentProc, method string, params json.RawMessage) 
 		return
 	}
 	var n struct {
-		Update json.RawMessage `json:"update"`
+		SessionID string          `json:"sessionId"`
+		Update    json.RawMessage `json:"update"`
 	}
 	if json.Unmarshal(params, &n) != nil {
 		return
@@ -1072,7 +1255,9 @@ func (s *Session) onNotify(p *agentProc, method string, params json.RawMessage) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.proc != p || (s.loading && !s.meta.Replay) {
+	if s.proc != p || (n.SessionID != "" && s.meta.AcpSessionID != "" && n.SessionID != s.meta.AcpSessionID) ||
+		(s.loading && !s.meta.Replay &&
+			u.SessionUpdate != "available_commands_update" && u.SessionUpdate != "config_option_update") {
 		return // a session/load replays history the journal already has
 	}
 	switch u.SessionUpdate {
@@ -1111,6 +1296,21 @@ func (s *Session) onNotify(p *agentProc, method string, params json.RawMessage) 
 		s.applySessionStateLocked(nil, u.ConfigOptions, nil)
 		s.meta.Mode = uiModeFor(s.meta.AgentMode, s.modes)
 		s.summaryChangedLocked()
+	case "available_commands_update":
+		// These provider-native readouts include the 5-hour and weekly windows
+		// when the account exposes them. Other slash commands stay in the composer.
+		want := map[string]string{"claude": "usage", "codex": "status"}[s.prov.ID]
+		command := ""
+		for _, c := range u.AvailableCommands {
+			if want != "" && c.Name == want {
+				command = "/" + want
+				break
+			}
+		}
+		if s.usageCommand != command {
+			s.usageCommand = command
+			s.summaryChangedLocked()
+		}
 	case "session_info_update":
 		if u.Title != nil && strings.TrimSpace(*u.Title) != "" {
 			s.meta.Title = flatten(*u.Title, 80)

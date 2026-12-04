@@ -27,13 +27,14 @@ type msg struct {
 }
 
 type agent struct {
-	wmu     sync.Mutex
-	out     *bufio.Writer
-	mu      sync.Mutex
-	next    int
-	waiting map[string]chan json.RawMessage
-	cancel  chan struct{}
-	mode    string
+	wmu           sync.Mutex
+	out           *bufio.Writer
+	mu            sync.Mutex
+	next          int
+	waiting       map[string]chan json.RawMessage
+	cancel        chan struct{}
+	mode          string
+	model, effort string
 }
 
 func (a *agent) send(v any) {
@@ -80,16 +81,40 @@ var modes = []map[string]string{
 }
 
 func (a *agent) sessionResult(sid string) map[string]any {
-	return map[string]any{
+	result := map[string]any{
 		"sessionId": sid,
 		"modes":     map[string]any{"currentModeId": a.mode, "availableModes": modes},
 		"models": map[string]any{"currentModelId": "fake-large", "availableModels": []map[string]string{
 			{"modelId": "fake-large", "name": "Fake Large"}, {"modelId": "fake-small", "name": "Fake Small"}}},
 	}
+	if a.model != "" {
+		result["configOptions"] = a.configOptions()
+	}
+	return result
+}
+
+func (a *agent) configOptions() []map[string]any {
+	options := []map[string]any{
+		{"id": "model", "category": "model", "type": "select", "currentValue": a.model,
+			"options": []map[string]string{
+				{"value": "fake-large", "name": "Fake Large"},
+				{"value": "fake-small", "name": "Fake Small"},
+			}},
+	}
+	if a.model == "fake-large" {
+		options = append(options, map[string]any{
+			"id": "reasoning_effort", "category": "thought_level", "type": "select", "currentValue": a.effort,
+			"options": []map[string]string{{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}},
+		})
+	}
+	return options
 }
 
 func Main() {
 	a := &agent{out: bufio.NewWriter(os.Stdout), waiting: map[string]chan json.RawMessage{}, mode: "default"}
+	if os.Getenv("COVEY_FAKE_CONFIG") == "1" {
+		a.model, a.effort = "fake-large", "low"
+	}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
@@ -143,6 +168,18 @@ func Main() {
 			a.mode = p.ModeID
 			a.reply(m.ID, map[string]any{})
 			a.update(p.SessionID, map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": p.ModeID})
+		case "session/set_config_option":
+			var p struct {
+				ConfigID string `json:"configId"`
+				Value    string `json:"value"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			if p.ConfigID == "model" {
+				a.model, a.effort = p.Value, "low"
+			} else {
+				a.effort = p.Value
+			}
+			a.reply(m.ID, map[string]any{"configOptions": a.configOptions()})
 		case "session/set_model":
 			a.reply(m.ID, map[string]any{})
 		case "session/cancel":
