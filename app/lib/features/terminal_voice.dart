@@ -8,6 +8,24 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'local_terminal.dart' show TerminalKeyboardConfig;
+
+Future<VoiceTypingResult?> showCoveyVoiceTyping(
+  BuildContext context,
+  CoreBridge core,
+  TerminalKeyboardConfig config,
+) {
+  final roman = config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
+  return VoiceTypingSheet.show(
+    context,
+    core,
+    language: roman ? 'ur-PK' : config.voiceLanguage,
+    preferOffline: config.voicePreferOffline,
+    autoRun: config.voiceAutoRun,
+    engine: roman ? 'system' : config.voiceEngine,
+    romanUrdu: roman,
+  );
+}
 
 /// Text from the dictation panel and whether to press Enter after it.
 class VoiceTypingResult {

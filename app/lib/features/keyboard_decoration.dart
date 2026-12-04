@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'appearance.dart';
+import 'local_terminal.dart'
+    show
+        TerminalKeyboardConfig,
+        UnexpectedKeyboardLayer,
+        UnexpectedTextKeyboard;
 
 /// Light effects for Covey's keyboards (Settings → Keyboard → Keyboard decoration).
 ///
@@ -16,11 +21,9 @@ import '../core/bridge.dart';
 class KeyboardDecor {
   const KeyboardDecor({
     this.enabled = false,
-    this.rgbEdge = true,
-    this.keyBacklight = false,
+    this.rgbBorders = true,
     this.breathing = false,
     this.shine = true,
-    this.color = 'theme',
     this.speed = 1.0,
     this.brightness = 0.7,
     this.glowWidth = 2.5,
@@ -31,21 +34,14 @@ class KeyboardDecor {
   /// Master switch. Off by default; the effect switches keep their choices while it is off.
   final bool enabled;
 
-  /// A rainbow light that runs around the keyboard's edge.
-  final bool rgbEdge;
+  /// A rainbow wave across the key borders.
+  final bool rgbBorders;
 
-  /// A rainbow wave across the key outlines (Covey keyboard only).
-  final bool keyBacklight;
-
-  /// The keyboard slowly brightens and dims in [color].
+  /// The key borders slowly brighten and dim in the theme accent.
   final bool breathing;
 
-  /// A sheen that sweeps from the top left to the bottom right.
+  /// A tinted highlight that sweeps across the key borders.
   final bool shine;
-
-  /// Colour of breathing and shine: 'theme' (the theme's accent), 'rgb' (cycles through the
-  /// rainbow) or 'white'.
-  final String color;
 
   /// 0.25–3×.
   final double speed;
@@ -53,7 +49,7 @@ class KeyboardDecor {
   /// 0.1–1.
   final double brightness;
 
-  /// Edge glow and key outline thickness, 1–6 px.
+  /// Key border thickness, 1–6 px.
   final double glowWidth;
 
   /// Apply to the keyboard in text boxes.
@@ -62,12 +58,11 @@ class KeyboardDecor {
   /// Apply to the terminal's keyboard.
   final bool terminal;
 
-  static const colors = ['theme', 'rgb', 'white'];
   static const minSpeed = 0.25, maxSpeed = 3.0;
   static const minBrightness = 0.1, maxBrightness = 1.0;
   static const minGlow = 1.0, maxGlow = 6.0;
 
-  bool get anyEffect => rgbEdge || keyBacklight || breathing || shine;
+  bool get anyEffect => rgbBorders || breathing || shine;
   bool get active => enabled && anyEffect;
 
   /// Whether the effects show on one keyboard.
@@ -76,11 +71,9 @@ class KeyboardDecor {
 
   KeyboardDecor copyWith({
     bool? enabled,
-    bool? rgbEdge,
-    bool? keyBacklight,
+    bool? rgbBorders,
     bool? breathing,
     bool? shine,
-    String? color,
     double? speed,
     double? brightness,
     double? glowWidth,
@@ -88,11 +81,9 @@ class KeyboardDecor {
     bool? terminal,
   }) => KeyboardDecor(
     enabled: enabled ?? this.enabled,
-    rgbEdge: rgbEdge ?? this.rgbEdge,
-    keyBacklight: keyBacklight ?? this.keyBacklight,
+    rgbBorders: rgbBorders ?? this.rgbBorders,
     breathing: breathing ?? this.breathing,
     shine: shine ?? this.shine,
-    color: color ?? this.color,
     speed: speed ?? this.speed,
     brightness: brightness ?? this.brightness,
     glowWidth: glowWidth ?? this.glowWidth,
@@ -102,11 +93,9 @@ class KeyboardDecor {
 
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
-    'rgb_edge': rgbEdge,
-    'key_backlight': keyBacklight,
+    'rgb_borders': rgbBorders,
     'breathing': breathing,
     'shine': shine,
-    'color': color,
     'speed': speed,
     'brightness': brightness,
     'glow_width': glowWidth,
@@ -123,14 +112,14 @@ class KeyboardDecor {
 
     bool flag(String key, bool fallback) =>
         map[key] is bool ? map[key] as bool : fallback;
-    final color = map['color'];
     return KeyboardDecor(
       enabled: flag('enabled', base.enabled),
-      rgbEdge: flag('rgb_edge', base.rgbEdge),
-      keyBacklight: flag('key_backlight', base.keyBacklight),
+      rgbBorders: flag(
+        'rgb_borders',
+        flag('rgb_edge', base.rgbBorders) || flag('key_backlight', false),
+      ),
       breathing: flag('breathing', base.breathing),
       shine: flag('shine', base.shine),
-      color: colors.contains(color) ? color as String : base.color,
       speed: num_('speed', base.speed, minSpeed, maxSpeed),
       brightness: num_(
         'brightness',
@@ -207,30 +196,32 @@ class _DecorData extends InheritedWidget {
   const _DecorData({
     required this.decor,
     required this.clock,
+    required this.accent,
     required super.child,
   });
   final KeyboardDecor? decor;
   final _DecorClock clock;
+  final Color accent;
 
   @override
   bool updateShouldNotify(_DecorData old) =>
-      old.decor != decor || old.clock != clock;
+      old.decor != decor || old.clock != clock || old.accent != accent;
 }
 
-/// Wraps a keyboard and paints the edge glow, breathing and shine over it. With [decor] null it
-/// follows [KeyboardDecorService]; pass one for a preview.
+/// Supplies a shared animation clock to a keyboard’s key borders. With [decor]
+/// null it follows [KeyboardDecorService].
 class KeyboardDecorFrame extends StatefulWidget {
   const KeyboardDecorFrame({
     super.key,
     required this.child,
     this.terminalKeyboard = false,
+    this.appearance = 'system',
     this.decor,
-    this.radius = 0,
   });
   final Widget child;
   final bool terminalKeyboard;
+  final String appearance;
   final KeyboardDecor? decor;
-  final double radius;
 
   @override
   State<KeyboardDecorFrame> createState() => _KeyboardDecorFrameState();
@@ -301,159 +292,29 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
 
   @override
   Widget build(BuildContext context) {
-    final decor = _decor;
-    if (!_on) {
-      return _DecorData(decor: null, clock: _clock, child: widget.child);
-    }
-    final accent = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
     return _DecorData(
-      decor: decor,
+      decor: _on ? _decor : null,
       clock: _clock,
-      child: RepaintBoundary(
-        child: CustomPaint(
-          key: ValueKey(
-            widget.terminalKeyboard
-                ? 'terminal-keyboard-decoration'
-                : 'covey-keyboard-decoration',
-          ),
-          foregroundPainter: _FramePainter(
-            clock: _clock,
-            decor: decor,
-            accent: accent,
-            radius: widget.radius,
-          ),
-          child: widget.child,
-        ),
-      ),
+      // AMOLED uses the glow accent even when its buttons are white.
+      accent: isAmoledTheme(widget.appearance)
+          ? scheme.tertiary
+          : scheme.primary,
+      child: RepaintBoundary(child: widget.child),
     );
   }
 }
 
-class _FramePainter extends CustomPainter {
-  _FramePainter({
-    required this.clock,
-    required this.decor,
-    required this.accent,
-    required this.radius,
-  }) : super(repaint: clock);
-
-  final _DecorClock clock;
-  final KeyboardDecor decor;
-  final Color accent;
-  final double radius;
-
-  static const _breathePeriod = 4.0;
-  static const _shinePeriod = 3.6;
-  static const _edgePeriod = 6.0;
-
-  Color _tint(double t) => switch (decor.color) {
-    'rgb' => _rainbow(t / 8),
-    'white' => Colors.white,
-    _ => accent,
-  };
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final t = clock.seconds;
-    final rect = Offset.zero & size;
-    final b = decor.brightness;
-
-    if (decor.breathing) {
-      // 0 → 1 → 0 every period, eased.
-      final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / _breathePeriod);
-      final c = _tint(t);
-      final shader = RadialGradient(
-        center: const Alignment(0, 1.1),
-        radius: 1.35,
-        colors: [
-          c.withValues(alpha: (0.10 + 0.40 * level) * b),
-          c.withValues(alpha: (0.03 + 0.16 * level) * b),
-          Colors.transparent,
-        ],
-        stops: const [0, 0.55, 1],
-      ).createShader(rect);
-      canvas.drawRect(rect, Paint()..shader = shader);
-    }
-
-    if (decor.shine) {
-      // The sweep takes the first 45% of each period, then rests.
-      final phase = (t / _shinePeriod) % 1.0;
-      if (phase < 0.45) {
-        final p = -0.25 + (phase / 0.45) * 1.5;
-        final c = Color.lerp(Colors.white, _tint(t), 0.35)!;
-        final shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.transparent,
-            c.withValues(alpha: 0.5 * b),
-            Colors.transparent,
-          ],
-          stops: [
-            (p - 0.16).clamp(0.0, 1.0),
-            p.clamp(0.0, 1.0),
-            (p + 0.16).clamp(0.0, 1.0),
-          ],
-        ).createShader(rect);
-        canvas.drawRect(
-          rect,
-          Paint()
-            ..shader = shader
-            ..blendMode = BlendMode.plus,
-        );
-      }
-    }
-
-    if (decor.rgbEdge) {
-      final w = decor.glowWidth;
-      final edge = RRect.fromRectAndRadius(
-        rect.deflate(w / 2),
-        Radius.circular(radius),
-      );
-      final turn = (t / _edgePeriod) % 1.0;
-      final sweep = SweepGradient(
-        colors: [for (var i = 0; i <= 6; i++) _rainbow(i / 6)],
-        transform: GradientRotation(2 * math.pi * turn),
-      ).createShader(rect);
-      canvas.drawRRect(
-        edge,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = w * 2.6
-          ..shader = sweep
-          ..color = Colors.white.withValues(alpha: 0.55 * b)
-          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, w * 1.6),
-      );
-      canvas.drawRRect(
-        edge,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = w
-          ..shader = sweep
-          ..color = Colors.white.withValues(alpha: 0.4 + 0.6 * b),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_FramePainter old) =>
-      old.decor != decor ||
-      old.accent != accent ||
-      old.radius != radius ||
-      old.clock != clock;
-}
-
-/// One key's RGB outline when "RGB key backlight" is on; otherwise just [child].
-class KeyBacklight extends StatelessWidget {
-  const KeyBacklight({
+/// Paints a key’s lighting inside its border. The render tree stays the same
+/// when the effect switches change, including during an in-progress flick.
+class KeyBorderDecoration extends StatelessWidget {
+  const KeyBorderDecoration({
     super.key,
     required this.index,
     required this.radius,
     required this.child,
   });
 
-  /// The key's position in reading order; neighbours get neighbouring hues.
   final int index;
   final double radius;
   final Widget child;
@@ -462,62 +323,91 @@ class KeyBacklight extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = context.dependOnInheritedWidgetOfExactType<_DecorData>();
     final decor = data?.decor;
-    if (data == null || decor == null || !decor.keyBacklight) return child;
     return CustomPaint(
-      foregroundPainter: _KeyPainter(
-        clock: data.clock,
-        decor: decor,
-        index: index,
-        radius: radius,
-      ),
+      foregroundPainter: decor == null
+          ? null
+          : _KeyBorderPainter(
+              clock: data!.clock,
+              decor: decor,
+              accent: data.accent,
+              index: index,
+              radius: radius,
+            ),
       child: child,
     );
   }
 }
 
-class _KeyPainter extends CustomPainter {
-  _KeyPainter({
+class _KeyBorderPainter extends CustomPainter {
+  _KeyBorderPainter({
     required this.clock,
     required this.decor,
+    required this.accent,
     required this.index,
     required this.radius,
   }) : super(repaint: clock);
+
   final _DecorClock clock;
   final KeyboardDecor decor;
+  final Color accent;
   final int index;
   final double radius;
-
-  static const _period = 5.0;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final c = _rainbow(clock.seconds / _period - index / 14);
-    final w = (decor.glowWidth * 0.5).clamp(0.8, 3.0);
-    final r = RRect.fromRectAndRadius(
-      (Offset.zero & size).deflate(w / 2),
-      Radius.circular(radius),
+    final t = clock.seconds;
+    final rect = Offset.zero & size;
+    final width = math.min(decor.glowWidth, size.shortestSide / 2);
+    final border = RRect.fromRectAndRadius(
+      rect.deflate(width / 2),
+      Radius.circular(math.max(0.0, radius - width / 2)),
     );
-    canvas.drawRRect(
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 2.2
-        ..color = c.withValues(alpha: 0.35 * decor.brightness)
-        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, w * 1.4),
-    );
-    canvas.drawRRect(
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w
-        ..color = c.withValues(alpha: 0.35 + 0.65 * decor.brightness),
-    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width;
+    if (decor.rgbBorders) {
+      paint.color = _rainbow(t / 5 - index / 24)
+          .withValues(alpha: decor.brightness);
+      canvas.drawRRect(border, paint);
+    }
+    if (decor.breathing) {
+      final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
+      paint.color = accent.withValues(
+        alpha: (0.15 + 0.85 * level) * decor.brightness,
+      );
+      canvas.drawRRect(border, paint);
+    }
+    if (decor.shine) {
+      final phase = ((t + 3.6 - (index % 48) * 0.022) / 3.6) % 1.0;
+      if (phase < 0.45) {
+        final center = -0.2 + phase / 0.45 * 1.4;
+        final tint = Color.lerp(accent, Colors.white, 0.32)!;
+        paint
+          ..color = tint
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              tint.withValues(alpha: 0),
+              tint.withValues(alpha: 0.9 * decor.brightness),
+              tint.withValues(alpha: 0),
+            ],
+            stops: [
+              (center - 0.2).clamp(0.0, 1.0),
+              center.clamp(0.0, 1.0),
+              (center + 0.2).clamp(0.0, 1.0),
+            ],
+          ).createShader(rect);
+        canvas.drawRRect(border, paint);
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(_KeyPainter old) =>
+  bool shouldRepaint(_KeyBorderPainter old) =>
       old.decor != decor ||
+      old.accent != accent ||
       old.index != index ||
       old.radius != radius ||
       old.clock != clock;
@@ -527,8 +417,7 @@ class _KeyPainter extends CustomPainter {
 String keyboardDecorSummary(KeyboardDecor d) {
   if (!d.enabled) return 'Off';
   final parts = [
-    if (d.rgbEdge) 'RGB edge',
-    if (d.keyBacklight) 'key backlight',
+    if (d.rgbBorders) 'RGB key borders',
     if (d.breathing) 'breathing',
     if (d.shine) 'shine',
   ];
@@ -539,8 +428,13 @@ String keyboardDecorSummary(KeyboardDecor d) {
 
 /// Settings → Keyboard → Keyboard decoration row.
 class KeyboardDecorationTile extends StatelessWidget {
-  const KeyboardDecorationTile({super.key, required this.core});
+  const KeyboardDecorationTile({
+    super.key,
+    required this.core,
+    this.appearance = 'system',
+  });
   final CoreBridge core;
+  final String appearance;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<KeyboardDecor>(
@@ -553,7 +447,8 @@ class KeyboardDecorationTile extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => KeyboardDecorationScreen(core: core),
+          builder: (_) =>
+              KeyboardDecorationScreen(core: core, appearance: appearance),
         ),
       ),
     ),
@@ -561,8 +456,15 @@ class KeyboardDecorationTile extends StatelessWidget {
 }
 
 class KeyboardDecorationScreen extends StatefulWidget {
-  const KeyboardDecorationScreen({super.key, required this.core});
+  const KeyboardDecorationScreen({
+    super.key,
+    required this.core,
+    this.appearance = 'system',
+    this.amoled,
+  });
   final CoreBridge core;
+  final String appearance;
+  final AmoledStyleConfig? amoled;
 
   @override
   State<KeyboardDecorationScreen> createState() =>
@@ -663,7 +565,32 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: _Preview(decor: d.copyWith(covey: true)),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: IgnorePointer(
+                child: UnexpectedTextKeyboard(
+                  key: const ValueKey('decor-preview'),
+                  config: const TerminalKeyboardConfig(
+                    rowHeight: 40,
+                    showKeyPopup: false,
+                  ),
+                  appearance: widget.appearance,
+                  amoled:
+                      widget.amoled ??
+                      AmoledStyleConfig.defaults(
+                        red: widget.appearance == 'amoled-red',
+                      ),
+                  layer: UnexpectedKeyboardLayer.qwerty,
+                  shift: false,
+                  capsLock: false,
+                  ctrl: false,
+                  fn: false,
+                  previewDecor: d.copyWith(covey: true),
+                  onKey: (_, {isRepeat = false}) {},
+                  onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                ),
+              ),
+            ),
           ),
           _switch(
             'enabled',
@@ -677,28 +604,19 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
           ),
           _header('Effects'),
           _switch(
-            'rgb-edge',
-            Icons.blur_on,
-            'RGB edge glow',
-            'A rainbow light runs around the keyboard',
-            d.rgbEdge,
-            (v) => _set(d.copyWith(rgbEdge: v)),
-            enabled: on,
-          ),
-          _switch(
-            'key-backlight',
+            'rgb-borders',
             Icons.keyboard_outlined,
-            'RGB key backlight',
-            'A rainbow wave across the key outlines (text-box keyboard)',
-            d.keyBacklight,
-            (v) => _set(d.copyWith(keyBacklight: v)),
+            'RGB key borders',
+            'A rainbow wave across the key borders',
+            d.rgbBorders,
+            (v) => _set(d.copyWith(rgbBorders: v)),
             enabled: on,
           ),
           _switch(
             'breathing',
             Icons.air,
             'Breathing',
-            'The keyboard slowly brightens and dims',
+            'Key borders slowly brighten and dim in the theme colour',
             d.breathing,
             (v) => _set(d.copyWith(breathing: v)),
             enabled: on,
@@ -707,47 +625,10 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'shine',
             Icons.flare,
             'Shine',
-            'A sheen sweeps from the top left to the bottom right',
+            'A theme-tinted highlight sweeps across key borders',
             d.shine,
             (v) => _set(d.copyWith(shine: v)),
             enabled: on,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Breathing and shine colour',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<String>(
-                  key: const ValueKey('decor-color'),
-                  segments: const [
-                    ButtonSegment(
-                      value: 'theme',
-                      label: Text('Theme'),
-                      icon: Icon(Icons.palette_outlined),
-                    ),
-                    ButtonSegment(
-                      value: 'rgb',
-                      label: Text('Rainbow'),
-                      icon: Icon(Icons.gradient),
-                    ),
-                    ButtonSegment(
-                      value: 'white',
-                      label: Text('White'),
-                      icon: Icon(Icons.light_mode_outlined),
-                    ),
-                  ],
-                  selected: {d.color},
-                  onSelectionChanged: on
-                      ? (s) => _set(d.copyWith(color: s.first))
-                      : null,
-                ),
-              ],
-            ),
           ),
           _header('Tuning'),
           _slider(
@@ -806,72 +687,6 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A few rows of keys in the keyboard's own colours, decorated as configured.
-class _Preview extends StatelessWidget {
-  const _Preview({required this.decor});
-  final KeyboardDecor decor;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    var index = 0;
-    Widget key(String label, {int flex = 10, bool dim = false}) => Expanded(
-      flex: flex,
-      child: Padding(
-        padding: const EdgeInsets.all(2.5),
-        child: KeyBacklight(
-          index: index++,
-          radius: 10,
-          child: Material(
-            color: dim ? cs.surfaceContainerHighest : cs.surface,
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(
-              height: 38,
-              child: Center(
-                child: Text(label, style: TextStyle(color: cs.onSurface)),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: KeyboardDecorFrame(
-        key: const ValueKey('decor-preview'),
-        decor: decor.copyWith(enabled: decor.enabled, covey: true),
-        radius: 14,
-        child: Material(
-          color: cs.surfaceContainerHigh,
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(children: [for (final c in 'qwertyuiop'.split('')) key(c)]),
-                Row(
-                  children: [
-                    const Spacer(flex: 5),
-                    for (final c in 'asdfghjkl'.split('')) key(c),
-                    const Spacer(flex: 5),
-                  ],
-                ),
-                Row(
-                  children: [
-                    key('⇧', flex: 15, dim: true),
-                    for (final c in 'zxcvbnm'.split('')) key(c),
-                    key('⌫', flex: 15, dim: true),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

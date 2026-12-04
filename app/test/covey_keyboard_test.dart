@@ -35,13 +35,13 @@ void main() {
 
   test('backspace removes one character, a selection, or a whole emoji', () {
     set('abc');
-    kb.backspace();
+    kb.erase();
     expect(kb.editing.text, 'ab');
     set('a😀', 3);
-    kb.backspace();
+    kb.erase();
     expect(kb.editing.text, 'a');
     set('', 0);
-    kb.backspace();
+    kb.erase();
     expect(kb.editing.text, '');
     kb.setEditingState(
       const TextEditingValue(
@@ -49,7 +49,7 @@ void main() {
         selection: TextSelection(baseOffset: 1, extentOffset: 3),
       ),
     );
-    kb.backspace();
+    kb.erase();
     expect(kb.editing.text, 'ad');
   });
 

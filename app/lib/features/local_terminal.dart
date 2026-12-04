@@ -741,7 +741,7 @@ class LocalTerminalScreen extends StatefulWidget {
   State<LocalTerminalScreen> createState() => LocalTerminalScreenState();
 }
 
-enum _KeyboardLayer { qwerty, numeric, greekMath }
+enum UnexpectedKeyboardLayer { qwerty, numeric, greekMath }
 
 class LocalTerminalScreenState extends State<LocalTerminalScreen>
     with WidgetsBindingObserver {
@@ -785,7 +785,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   bool _alt = false;
   bool _fn = false;
   bool _meta = false;
-  _KeyboardLayer _layer = _KeyboardLayer.qwerty;
+  UnexpectedKeyboardLayer _layer = UnexpectedKeyboardLayer.qwerty;
 
   _TerminalSessionEntry get _currentSession =>
       _workspace.sessions[_workspace.currentIndex.clamp(
@@ -1058,7 +1058,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   Future<void> _saveConfig(TerminalKeyboardConfig updated) async {
     final prev = _workspace.config;
     setState(() => _workspace.config = updated);
-    CoveyKeyboardService.instance.useSystemKeyboard = updated.useSystemKeyboard;
+    CoveyKeyboardService.instance.configure(updated);
     widget.onConfigChanged?.call(updated);
     if (prev.statsIntervalMs != updated.statsIntervalMs ||
         prev.showCpuUsage != updated.showCpuUsage ||
@@ -1125,39 +1125,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     String token, {
     bool isSwipeSlot = false,
     bool isRepeat = false,
-  }) {
-    if (isRepeat) {
-      if (_config.hapticFeedback) {
-        HapticFeedback.selectionClick();
-      }
-      return;
-    }
-    if (!_config.hapticFeedback && !_config.soundFeedback) return;
-    if (widget.core is LocalCore && Platform.isAndroid) {
-      unawaited(
-        LocalCore.channel
-            .invokeMethod<void>('terminalKeyFeedback', {
-              'key': token,
-              'haptic': _config.hapticFeedback,
-              'sound': _config.soundFeedback,
-              'is_swipe_slot': isSwipeSlot,
-              'duration_ms': _config.vibrateDurationMs,
-            })
-            .catchError((_) {}),
-      );
-      return;
-    }
-    if (_config.hapticFeedback) {
-      if (isSwipeSlot) {
-        HapticFeedback.selectionClick();
-      } else {
-        HapticFeedback.lightImpact();
-      }
-    }
-    if (_config.soundFeedback && !isSwipeSlot) {
-      SystemSound.play(SystemSoundType.click);
-    }
-  }
+  }) => triggerCoveyKeyFeedback(
+    widget.core,
+    _config,
+    token,
+    isSwipeSlot: isSwipeSlot,
+    isRepeat: isRepeat,
+  );
 
   Future<void> _restoreOrCreateSession() async {
     if (_restoringSessions) return;
@@ -1609,9 +1583,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       case 'switch_backward':
         setState(() {
           _layer = switch (_layer) {
-            _KeyboardLayer.qwerty => _KeyboardLayer.numeric,
-            _KeyboardLayer.numeric => _KeyboardLayer.qwerty,
-            _KeyboardLayer.greekMath => _KeyboardLayer.qwerty,
+            UnexpectedKeyboardLayer.qwerty => UnexpectedKeyboardLayer.numeric,
+            UnexpectedKeyboardLayer.numeric => UnexpectedKeyboardLayer.qwerty,
+            UnexpectedKeyboardLayer.greekMath => UnexpectedKeyboardLayer.qwerty,
           };
         });
         return;
@@ -1641,18 +1615,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   /// Opens the dictation panel and types its text into the current session.
   Future<void> openVoiceTyping() async {
-    final roman = _config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
-    final result = await VoiceTypingSheet.show(
-      context,
-      widget.core,
-      // Roman Urdu: Urdu recognition (the Android service; Parakeet has no
-      // Urdu), then offline transliteration in the panel.
-      language: roman ? 'ur-PK' : _config.voiceLanguage,
-      preferOffline: _config.voicePreferOffline,
-      autoRun: _config.voiceAutoRun,
-      engine: roman ? 'system' : _config.voiceEngine,
-      romanUrdu: roman,
-    );
+    final result = await showCoveyVoiceTyping(context, widget.core, _config);
     if (result == null || !mounted) return;
     _sendRawText(result.run ? '${result.text}\r' : result.text);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
@@ -1794,13 +1757,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         setState(() => _meta = !_meta);
         return;
       case 'switch_numeric':
-        setState(() => _layer = _KeyboardLayer.numeric);
+        setState(() => _layer = UnexpectedKeyboardLayer.numeric);
         return;
       case 'switch_text':
-        setState(() => _layer = _KeyboardLayer.qwerty);
+        setState(() => _layer = UnexpectedKeyboardLayer.qwerty);
         return;
       case 'switch_greekmath':
-        setState(() => _layer = _KeyboardLayer.greekMath);
+        setState(() => _layer = UnexpectedKeyboardLayer.greekMath);
         return;
       case 'switch_clipboard':
         setState(() => _clipboardPanelOpen = !_clipboardPanelOpen);
@@ -1821,8 +1784,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     }
 
     var effective = token;
-    if (_fn && _fnModmap.containsKey(token)) {
-      effective = _fnModmap[token]!;
+    if (_fn && fnKeymap.containsKey(token)) {
+      effective = fnKeymap[token]!;
     }
 
     String? seq = _specialSequence(effective);
@@ -1929,7 +1892,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   };
 
   // Exact <modmap> from termux_launcher_qwerty.xml + KeyModifier.java apply_fn_*
-  static const Map<String, String> _fnModmap = {
+  static const Map<String, String> fnKeymap = {
     'q': 'f1',
     'w': 'f2',
     'e': 'f3',
@@ -2631,8 +2594,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(ctx).push(
                       MaterialPageRoute<void>(
-                        builder: (_) =>
-                            KeyboardDecorationScreen(core: widget.core),
+                        builder: (_) => KeyboardDecorationScreen(
+                          core: widget.core,
+                          appearance: widget.appearance,
+                          amoled: widget.amoledConfig,
+                        ),
                       ),
                     ),
                   ),
@@ -3089,6 +3055,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             else if (_keyboardVisible && !_config.useSystemKeyboard)
               KeyboardDecorFrame(
                 terminalKeyboard: true,
+                appearance: widget.appearance,
                 child: _UnexpectedKeyboardWidget(
                   palette: palette,
                   config: _config,
@@ -3165,6 +3132,137 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 }
 
+void triggerCoveyKeyFeedback(
+  CoreBridge? core,
+  TerminalKeyboardConfig config,
+  String token, {
+  bool isSwipeSlot = false,
+  bool isRepeat = false,
+}) {
+  if (isRepeat) {
+    if (config.hapticFeedback) {
+      HapticFeedback.selectionClick();
+    }
+    return;
+  }
+  if (!config.hapticFeedback && !config.soundFeedback) return;
+  if (core is LocalCore && Platform.isAndroid) {
+    unawaited(
+      LocalCore.channel
+          .invokeMethod<void>('terminalKeyFeedback', {
+            'key': token,
+            'haptic': config.hapticFeedback,
+            'sound': config.soundFeedback,
+            'is_swipe_slot': isSwipeSlot,
+            'duration_ms': config.vibrateDurationMs,
+          })
+          .catchError((_) {}),
+    );
+    return;
+  }
+  if (config.hapticFeedback) {
+    if (isSwipeSlot) {
+      HapticFeedback.selectionClick();
+    } else {
+      HapticFeedback.lightImpact();
+    }
+  }
+  if (config.soundFeedback && !isSwipeSlot) {
+    SystemSound.play(SystemSoundType.click);
+  }
+}
+
+/// The terminal’s keycaps, layout and flick handling for an editable text field.
+class UnexpectedTextKeyboard extends StatefulWidget {
+  const UnexpectedTextKeyboard({
+    super.key,
+    required this.config,
+    required this.appearance,
+    required this.amoled,
+    required this.layer,
+    required this.shift,
+    required this.capsLock,
+    required this.ctrl,
+    required this.fn,
+    required this.onKey,
+    required this.onFeedback,
+    this.previewDecor,
+  });
+
+  final TerminalKeyboardConfig config;
+  final String appearance;
+  final AmoledStyleConfig amoled;
+  final UnexpectedKeyboardLayer layer;
+  final bool shift, capsLock, ctrl, fn;
+  final KeyboardDecor? previewDecor;
+  final void Function(String token, {bool isRepeat}) onKey;
+  final void Function(String token, {bool isSwipeSlot, bool isRepeat})
+  onFeedback;
+
+  @override
+  State<UnexpectedTextKeyboard> createState() => _UnexpectedTextKeyboardState();
+}
+
+class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
+  final _stack = GlobalKey();
+  final _popup = _KeyPopupOverlayController();
+
+  @override
+  void dispose() {
+    _popup.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = _TerminalVisualPalette.resolve(
+      context,
+      widget.appearance,
+      widget.amoled,
+    );
+    return ColoredBox(
+      color: palette.deckColor,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewPaddingOf(context).bottom,
+        ),
+        child: Stack(
+          key: _stack,
+          clipBehavior: Clip.none,
+          children: [
+            KeyboardDecorFrame(
+              appearance: widget.appearance,
+              decor: widget.previewDecor,
+              child: _UnexpectedKeyboardWidget(
+                palette: palette,
+                config: widget.config,
+                shift: widget.shift,
+                capsLock: widget.capsLock,
+                ctrl: widget.ctrl,
+                alt: false,
+                fn: widget.fn,
+                meta: false,
+                layer: widget.layer,
+                onKey: widget.onKey,
+                onFeedback: widget.onFeedback,
+                stackRootKey: _stack,
+                popupController: _popup,
+                textField: true,
+              ),
+            ),
+            if (widget.config.showKeyPopup)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: _KeyPopupOverlay(controller: _popup, palette: palette),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _UnexpectedKeySpec {
   const _UnexpectedKeySpec({
     required this.c,
@@ -3225,6 +3323,7 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
     required this.onFeedback,
     required this.stackRootKey,
     required this.popupController,
+    this.textField = false,
   });
 
   final _TerminalVisualPalette palette;
@@ -3235,12 +3334,47 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
   final bool alt;
   final bool fn;
   final bool meta;
-  final _KeyboardLayer layer;
+  final UnexpectedKeyboardLayer layer;
   final void Function(String token, {bool isRepeat}) onKey;
   final void Function(String token, {bool isSwipeSlot, bool isRepeat})
   onFeedback;
   final GlobalKey stackRootKey;
   final _KeyPopupOverlayController popupController;
+
+  final bool textField;
+
+  // Text fields share the same deck and directional slots. The slots for
+  // terminal windows and sessions carry text-editing commands here.
+  static _UnexpectedKeySpec _textKey(_UnexpectedKeySpec key) => switch (key.c) {
+    'ctrl' => _UnexpectedKeySpec(
+      c: key.c,
+      ne: 'paste',
+      se: key.se,
+      flex: key.flex,
+      isAction: true,
+    ),
+    'alt' => _UnexpectedKeySpec(
+      c: 'switch_numeric',
+      nw: 'fn',
+      ne: 'change_method',
+      flex: key.flex,
+      isAction: true,
+    ),
+    'space' when key.n != null => _UnexpectedKeySpec(
+      c: key.c,
+      w: key.w,
+      e: key.e,
+      n: 'paste',
+      nw: 'select_all',
+      ne: 'copy',
+      sw: 'cut',
+      se: 'switch_greekmath',
+      flex: key.flex,
+      isAction: true,
+      isSpaceBar: true,
+    ),
+    _ => key,
+  };
 
   // Optional number_row.xml from termux-launcher/inapp-keyboard
   static const List<_UnexpectedKeySpec> _numberRow = [
@@ -3533,15 +3667,17 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseRows = switch (layer) {
-      _KeyboardLayer.qwerty => _qwertyRows,
-      _KeyboardLayer.numeric => _numericRows,
-      _KeyboardLayer.greekMath => _greekMathRows,
+      UnexpectedKeyboardLayer.qwerty => _qwertyRows,
+      UnexpectedKeyboardLayer.numeric => _numericRows,
+      UnexpectedKeyboardLayer.greekMath => _greekMathRows,
     };
     final rows = <List<_UnexpectedKeySpec>>[
-      if (config.showNumberRow && layer == _KeyboardLayer.qwerty) _numberRow,
+      if (config.showNumberRow && layer == UnexpectedKeyboardLayer.qwerty)
+        _numberRow,
       ...baseRows,
     ];
     final rowH = config.rowHeight;
+    var keyIndex = 0;
     return Container(
       padding: const EdgeInsets.fromLTRB(2, 3, 2, 4),
       decoration: BoxDecoration(color: palette.deckColor),
@@ -3554,7 +3690,7 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
               child: SizedBox(
                 height:
                     (config.showNumberRow &&
-                        layer == _KeyboardLayer.qwerty &&
+                        layer == UnexpectedKeyboardLayer.qwerty &&
                         rIdx == 0)
                     ? rowH * 0.78
                     : (rIdx == rows.length - 1 ? rowH * 0.95 : rowH),
@@ -3569,9 +3705,11 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 2),
                             child: _UnexpectedKeyCap(
+                              key: ValueKey('unexpected-key-${spec.c}'),
                               palette: palette,
                               config: config,
-                              spec: spec,
+                              spec: textField ? _textKey(spec) : spec,
+                              index: keyIndex++,
                               shift: shift || capsLock,
                               capsLock: capsLock,
                               active:
@@ -3617,9 +3755,11 @@ class _FlickResolution {
 
 class _UnexpectedKeyCap extends StatefulWidget {
   const _UnexpectedKeyCap({
+    super.key,
     required this.palette,
     required this.config,
     required this.spec,
+    required this.index,
     required this.shift,
     required this.capsLock,
     required this.active,
@@ -3633,6 +3773,7 @@ class _UnexpectedKeyCap extends StatefulWidget {
   final _TerminalVisualPalette palette;
   final TerminalKeyboardConfig config;
   final _UnexpectedKeySpec spec;
+  final int index;
   final bool shift;
   final bool capsLock;
   final bool active;
@@ -3744,9 +3885,8 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
   }
 
   String _effectiveToken(String raw) {
-    if (widget.fnActive &&
-        LocalTerminalScreenState._fnModmap.containsKey(raw)) {
-      return LocalTerminalScreenState._fnModmap[raw]!;
+    if (widget.fnActive && LocalTerminalScreenState.fnKeymap.containsKey(raw)) {
+      return LocalTerminalScreenState.fnKeymap[raw]!;
     }
     return raw;
   }
@@ -3901,6 +4041,10 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
       'box' => const _RenderedSymbol('Box', smaller: true),
       'insert' => const _RenderedSymbol('Ins', smaller: true),
       'action' => const _RenderedSymbol('↵', smaller: true),
+      'paste' => const _RenderedSymbol('󰆒', smaller: true),
+      'copy' => const _RenderedSymbol('󰆏', smaller: true),
+      'cut' => const _RenderedSymbol('󰆐', smaller: true),
+      'select_all' => const _RenderedSymbol('󰒆', smaller: true),
       _ => () {
         if (val.startsWith('f') &&
             val.length <= 3 &&
@@ -3992,6 +4136,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (event) {
+        if (_activePointerId != null) return;
         _panStart = event.localPosition;
         _panDelta = Offset.zero;
         _firstAngle = null;
@@ -4023,6 +4168,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
         _startRepeatIfApplicable(s.c);
       },
       onPointerMove: (event) {
+        if (event.pointer != _activePointerId) return;
         final start = _panStart;
         if (start == null) return;
         final delta = event.localPosition - start;
@@ -4091,6 +4237,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
         }
       },
       onPointerCancel: (event) {
+        if (event.pointer != _activePointerId) return;
         _cancelRepeat();
         _panStart = null;
         _panDelta = Offset.zero;
@@ -4105,6 +4252,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
         _pressFxController.reverse();
       },
       onPointerUp: (event) {
+        if (event.pointer != _activePointerId) return;
         _cancelRepeat();
         final start = _panStart;
         _panStart = null;
@@ -4163,20 +4311,24 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                       pressedColor: p.pressedKeyColor,
                     )
                   : null,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                    color: borderColor,
-                    width: swiped ? (p.borderWidth + 0.35) : p.borderWidth,
+              child: KeyBorderDecoration(
+                index: widget.index,
+                radius: 5,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: borderColor,
+                      width: swiped ? (p.borderWidth + 0.35) : p.borderWidth,
+                    ),
                   ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 3.5,
+                    vertical: 2.5,
+                  ),
+                  child: child,
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 3.5,
-                  vertical: 2.5,
-                ),
-                child: child,
               ),
             ),
           );
@@ -4438,6 +4590,12 @@ class _KeyPopupOverlayController extends ChangeNotifier {
       exiting.remove(popup);
       notifyListeners();
     });
+  }
+
+  @override
+  void dispose() {
+    clearAll();
+    super.dispose();
   }
 
   void clearAll() {

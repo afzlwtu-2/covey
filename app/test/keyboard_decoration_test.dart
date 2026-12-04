@@ -1,6 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:covey/core/bridge.dart';
+import 'package:covey/features/appearance.dart';
 import 'package:covey/features/covey_keyboard.dart';
 import 'package:covey/features/keyboard_decoration.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,10 +29,9 @@ void main() {
     expect(KeyboardDecor.decode('not json').enabled, isFalse);
     const custom = KeyboardDecor(
       enabled: true,
-      keyBacklight: true,
+      rgbBorders: true,
       breathing: true,
       shine: false,
-      color: 'rgb',
       speed: 2,
       brightness: 0.4,
       glowWidth: 5,
@@ -38,13 +42,17 @@ void main() {
       'speed': 99,
       'brightness': -1,
       'glow_width': 0,
-      'color': 'plaid',
       'enabled': 'yes',
     });
     expect(wild.speed, KeyboardDecor.maxSpeed);
     expect(wild.brightness, KeyboardDecor.minBrightness);
     expect(wild.glowWidth, KeyboardDecor.minGlow);
-    expect(wild.color, 'theme');
+    expect(KeyboardDecor.fromJson({'rgb_edge': false}).rgbBorders, isFalse);
+    expect(
+      KeyboardDecor.fromJson({'rgb_edge': false, 'key_backlight': true})
+          .rgbBorders,
+      isTrue,
+    );
     expect(wild.enabled, isFalse);
     expect(
       const KeyboardDecor(
@@ -54,57 +62,162 @@ void main() {
       isFalse,
     );
     expect(
-      const KeyboardDecor(enabled: true, rgbEdge: false, shine: false).active,
+      const KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        shine: false,
+      ).active,
       isFalse,
     );
   });
 
-  testWidgets('the Covey keyboard paints the chosen effects and key lights', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: CoveyKeyboard(),
+  testWidgets(
+    'RGB, breathing and shine paint key borders while flicks still type',
+    (tester) async {
+      final kb = CoveyKeyboardService.instance;
+      TextInput.setInputControl(kb);
+      addTearDown(TextInput.restorePlatformInputControl);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextField(controller: controller, autofocus: true),
+                const CoveyKeyboard(),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    expect(find.byKey(const ValueKey('covey-keyboard')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('covey-keyboard-decoration')),
-      findsNothing,
-    );
+      );
+      await tester.pump();
+      final deck = find.byKey(const ValueKey('covey-keyboard'));
+      expect(deck, findsOneWidget);
+      final key = find.descendant(
+        of: deck,
+        matching: find.byKey(const ValueKey('unexpected-key-q')),
+      );
+      final borders = find.descendant(
+        of: deck,
+        matching: find.byType(KeyBorderDecoration),
+      );
+      expect(borders, findsAtLeastNWidgets(30));
+      CustomPaint firstBorder() => tester.widget<CustomPaint>(
+        find
+            .descendant(of: borders.first, matching: find.byType(CustomPaint))
+            .first,
+      );
+      expect(firstBorder().foregroundPainter, isNull);
+      final bounds = tester.getRect(key);
 
-    service.decor.value = const KeyboardDecor(
-      enabled: true,
-      keyBacklight: true,
-      breathing: true,
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(
-      find.byKey(const ValueKey('covey-keyboard-decoration')),
-      findsOneWidget,
-    );
-    // Every key carries its own light.
-    final lit = find.descendant(
-      of: find.byType(KeyBacklight),
-      matching: find.byType(CustomPaint),
-    );
-    expect(lit, findsAtLeastNWidgets(30));
-    expect(tester.takeException(), isNull);
+      // Enable decorations while a finger is down. The same pointer still
+      // resolves Q's north-east flick as 1.
+      final flick = await tester.startGesture(bounds.center);
+      service.decor.value = const KeyboardDecor(
+        enabled: true,
+        rgbBorders: true,
+        breathing: true,
+      );
+      await tester.pump();
+      expect(firstBorder().foregroundPainter, isNotNull);
+      expect(tester.getRect(key), bounds);
+      await flick.moveBy(const Offset(18, -18));
+      await flick.up();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(controller.text, '1');
 
-    // Text-box keyboard switched off in "Where": plain again.
-    service.decor.value = service.decor.value.copyWith(covey: false);
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('covey-keyboard-decoration')),
-      findsNothing,
-    );
-  });
+      service.decor.value = service.decor.value.copyWith(covey: false);
+      await tester.pump();
+      expect(firstBorder().foregroundPainter, isNull);
+      await tester.tap(key);
+      await tester.pump();
+      expect(controller.text, '1q');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'AMOLED red breathing and shine leave the deck and key fill alone',
+    (tester) async {
+      final sample = GlobalKey();
+      final theme = amoledTheme(
+        'amoled-red',
+        config: AmoledStyleConfig.defaults(red: true),
+      );
+      Future<void> show(KeyboardDecor decor) => tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Center(
+            child: RepaintBoundary(
+              key: sample,
+              child: KeyboardDecorFrame(
+                key: ValueKey(decor),
+                appearance: 'amoled-red',
+                decor: decor,
+                child: const ColoredBox(
+                  color: Colors.black,
+                  child: Padding(
+                    padding: EdgeInsets.all(10),
+                    child: KeyBorderDecoration(
+                      index: 0,
+                      radius: 5,
+                      child: ColoredBox(
+                        color: Color(0xff151515),
+                        child: SizedBox(width: 50, height: 30),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<List<List<int>>> pixels() async {
+        final box =
+            sample.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            for (final (x, y) in [(5, 25), (35, 25), (11, 25)])
+              [
+                for (var c = 0; c < 3; c++)
+                  data.getUint8((y * image.width + x) * 4 + c),
+              ],
+          ];
+        } finally {
+          image.dispose();
+        }
+      }
+
+      await show(const KeyboardDecor());
+      final baseline = (await tester.runAsync(pixels))!;
+      for (final decor in [
+        const KeyboardDecor(
+          enabled: true,
+          rgbBorders: false,
+          breathing: true,
+          shine: false,
+        ),
+        const KeyboardDecor(enabled: true, rgbBorders: false, shine: true),
+      ]) {
+        await show(decor);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final painted = (await tester.runAsync(pixels))!;
+        expect(painted.take(2), baseline.take(2));
+        expect(painted.last[0], greaterThan(painted.last[1]));
+        expect(painted.last[0], greaterThan(baseline.last[0]));
+        await show(const KeyboardDecor());
+      }
+    },
+  );
 
   testWidgets('the decoration screen applies at once and saves', (
     tester,
@@ -132,16 +245,13 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('decor-breathing')));
     await tester.pump();
-    await tester.tap(find.text('Rainbow'));
     await tester.pump(const Duration(milliseconds: 600));
     expect(service.decor.value.breathing, isTrue);
-    expect(service.decor.value.color, 'rgb');
     final saved = KeyboardDecor.decode(
       core.settings['keyboard_decoration'] as String?,
     );
     expect(saved.enabled, isTrue);
     expect(saved.breathing, isTrue);
-    expect(saved.color, 'rgb');
 
     // Leaving before the save timer fires still saves.
     await tester.tap(find.byKey(const ValueKey('decor-terminal')));

@@ -7,7 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'appearance.dart';
 import 'keyboard_decoration.dart';
+import 'local_terminal.dart';
+import 'terminal_voice.dart';
 
 /// Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard).
 ///
@@ -24,6 +27,13 @@ class CoveyKeyboardService with TextInputControl {
 
   /// Bumps whenever the box's text, selection or configuration changes.
   final changes = ValueNotifier<int>(0);
+
+  final keyConfig = ValueNotifier(const TerminalKeyboardConfig());
+
+  void configure(TerminalKeyboardConfig config) {
+    keyConfig.value = config;
+    useSystemKeyboard = config.useSystemKeyboard;
+  }
 
   TextInputClient? _client;
   TextInputConfiguration? config;
@@ -105,7 +115,7 @@ class CoveyKeyboardService with TextInputControl {
 
   TextSelection get _selection {
     final s = editing.selection;
-    if (s.isValid) return s;
+    if (s.isValid && s.end <= editing.text.length) return s;
     return TextSelection.collapsed(offset: editing.text.length);
   }
 
@@ -121,24 +131,73 @@ class CoveyKeyboardService with TextInputControl {
     );
   }
 
-  /// Deletes the selection, or the character before the caret.
-  void backspace() {
+  /// Deletes the selection, or one character on the requested side of the caret.
+  void erase({bool forward = false}) {
     final s = _selection;
     if (!s.isCollapsed) {
-      _apply(
-        TextEditingValue(
-          text: editing.text.replaceRange(s.start, s.end, ''),
-          selection: TextSelection.collapsed(offset: s.start),
-        ),
-      );
+      insert('');
       return;
     }
-    if (s.start == 0) return;
-    final start = _previous(s.start);
+    final at = s.start;
+    if (forward ? at == editing.text.length : at == 0) return;
+    final start = forward ? at : _previous(at);
+    final end = forward ? _next(at) : at;
     _apply(
       TextEditingValue(
-        text: editing.text.replaceRange(start, s.start, ''),
+        text: editing.text.replaceRange(start, end, ''),
         selection: TextSelection.collapsed(offset: start),
+      ),
+    );
+  }
+
+  void selectAll() => _apply(
+    editing.copyWith(
+      selection: TextSelection(
+        baseOffset: 0,
+        extentOffset: editing.text.length,
+      ),
+      composing: TextRange.empty,
+    ),
+  );
+
+  void copy({bool cut = false}) {
+    final selection = _selection;
+    if (selection.isCollapsed || obscured) return;
+    unawaited(
+      Clipboard.setData(
+        ClipboardData(text: selection.textInside(editing.text)),
+      ),
+    );
+    if (cut) insert('');
+  }
+
+  void moveLine(String token) {
+    final text = editing.text;
+    final at = _selection.extentOffset;
+    final start = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+    final newline = text.indexOf('\n', at);
+    final end = newline < 0 ? text.length : newline;
+    final column = at - start;
+    final previous = start < 2 ? 0 : text.lastIndexOf('\n', start - 2) + 1;
+    final after = end < text.length ? text.indexOf('\n', end + 1) : -1;
+    final offset = switch (token) {
+      'home' => start,
+      'end' => end,
+      'page_up' => 0,
+      'page_down' => text.length,
+      'up' => start == 0 ? 0 : (previous + column).clamp(previous, start - 1),
+      _ =>
+        end == text.length
+            ? end
+            : (end + 1 + column).clamp(
+                end + 1,
+                after < 0 ? text.length : after,
+              ),
+    };
+    _apply(
+      editing.copyWith(
+        selection: TextSelection.collapsed(offset: offset),
+        composing: TextRange.empty,
       ),
     );
   }
@@ -180,9 +239,10 @@ class CoveyKeyboardService with TextInputControl {
   }
 
   Future<void> paste() async {
+    final client = _client;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (text != null && text.isNotEmpty) insert(text);
+    if (_client == client && text != null && text.isNotEmpty) insert(text);
   }
 
   bool get multiline => kind == 'multiline';
@@ -267,9 +327,13 @@ class CoveyKeyboardScope extends StatefulWidget {
   const CoveyKeyboardScope({
     super.key,
     required this.core,
+    required this.appearance,
+    required this.amoled,
     required this.child,
   });
   final CoreBridge core;
+  final String appearance;
+  final AmoledStyleConfig amoled;
   final Widget child;
 
   @override
@@ -321,8 +385,8 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
                   settings['termux_keyboard_config'])
               as String?;
       if (raw == null || raw.isEmpty) return;
-      final map = jsonDecode(raw) as Map;
-      service.useSystemKeyboard = map['use_system_keyboard'] == true;
+      final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (mounted) service.configure(TerminalKeyboardConfig.fromJson(map));
     } catch (_) {}
   }
 
@@ -367,7 +431,11 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
           if (open)
             MediaQuery(
               data: media.copyWith(viewInsets: EdgeInsets.zero),
-              child: const CoveyKeyboard(),
+              child: CoveyKeyboard(
+                core: widget.core,
+                appearance: widget.appearance,
+                amoled: widget.amoled,
+              ),
             ),
         ],
       ),
@@ -375,12 +443,19 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
   }
 }
 
-enum _Layer { letters, symbols, moreSymbols, numbers }
-
 enum _Shift { off, once, caps }
 
 class CoveyKeyboard extends StatefulWidget {
-  const CoveyKeyboard({super.key});
+  const CoveyKeyboard({
+    super.key,
+    this.core,
+    this.appearance = 'system',
+    this.amoled,
+  });
+
+  final CoreBridge? core;
+  final String appearance;
+  final AmoledStyleConfig? amoled;
 
   @override
   State<CoveyKeyboard> createState() => _CoveyKeyboardState();
@@ -388,10 +463,13 @@ class CoveyKeyboard extends StatefulWidget {
 
 class _CoveyKeyboardState extends State<CoveyKeyboard> {
   final service = CoveyKeyboardService.instance;
-  _Layer layer = _Layer.letters;
-  _Shift shift = _Shift.off;
-  Timer? _repeat;
+  var _layer = UnexpectedKeyboardLayer.qwerty;
+  var _shift = _Shift.off;
+  bool _ctrl = false;
+  bool _fn = false;
   String? _lastKind;
+  TextInputClient? _lastClient;
+  DateTime? _lastShiftTap;
 
   @override
   void initState() {
@@ -402,344 +480,178 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
 
   @override
   void dispose() {
-    _repeat?.cancel();
     service.changes.removeListener(_changed);
     super.dispose();
   }
 
-  /// A new text box picks its own starting layer: digits for number and phone boxes.
   void _adopt() {
     final kind = service.kind;
-    if (kind == _lastKind) return;
-    _lastKind = kind;
-    layer = switch (kind) {
-      'number' || 'phone' => _Layer.numbers,
-      _ => _Layer.letters,
-    };
+    if (kind != _lastKind || service._client != _lastClient) {
+      _lastKind = kind;
+      _lastClient = service._client;
+      _layer = switch (kind) {
+        'number' || 'phone' => UnexpectedKeyboardLayer.numeric,
+        _ => UnexpectedKeyboardLayer.qwerty,
+      };
+      _shift = _Shift.off;
+      _ctrl = _fn = false;
+    }
     _autoShift();
   }
 
-  void _changed() {
-    if (!mounted) return;
-    setState(() {
-      _adopt();
-      _autoShift();
-    });
-  }
+  void _changed() => setState(_adopt);
 
-  /// Capitalises like the system keyboard: the first letter of a sentence or word, per the box.
   void _autoShift() {
-    if (shift == _Shift.caps || layer != _Layer.letters) return;
-    final cap = service.capitalization;
-    if (cap == TextCapitalization.none || service.obscured) {
-      shift = _Shift.off;
+    if (_shift == _Shift.caps ||
+        _layer != UnexpectedKeyboardLayer.qwerty ||
+        service.obscured) {
       return;
     }
     final text = service.editing.text;
-    final at = service.editing.selection.isValid
-        ? service.editing.selection.start
-        : text.length;
-    final before = at <= text.length ? text.substring(0, at) : text;
-    bool on;
-    switch (cap) {
-      case TextCapitalization.characters:
-        on = true;
-      case TextCapitalization.words:
-        on = before.isEmpty || RegExp(r'\s$').hasMatch(before);
-      case TextCapitalization.sentences:
-        on = before.trim().isEmpty || RegExp(r'[.!?]\s+$').hasMatch(before);
-      case TextCapitalization.none:
-        on = false;
-    }
-    shift = on ? _Shift.once : _Shift.off;
+    final before = text.substring(0, service._selection.start);
+    final capitalize = switch (service.capitalization) {
+      TextCapitalization.characters => true,
+      TextCapitalization.words =>
+        before.isEmpty || RegExp(r'\s$').hasMatch(before),
+      TextCapitalization.sentences =>
+        before.trim().isEmpty || RegExp(r'[.!?]\s+$').hasMatch(before),
+      TextCapitalization.none => false,
+    };
+    _shift = capitalize ? _Shift.once : _Shift.off;
   }
 
-  void _type(String ch) {
-    HapticFeedback.selectionClick();
-    final letter =
-        layer == _Layer.letters && ch.toLowerCase() != ch.toUpperCase();
-    service.insert(letter && shift != _Shift.off ? ch.toUpperCase() : ch);
-    if (shift == _Shift.once) shift = _Shift.off;
-  }
-
-  void _startRepeat() {
-    service.backspace();
-    HapticFeedback.selectionClick();
-    _repeat?.cancel();
-    _repeat = Timer(const Duration(milliseconds: 380), () {
-      _repeat = Timer.periodic(
-        const Duration(milliseconds: 55),
-        (_) => service.backspace(),
-      );
+  Future<void> _dictate(TerminalKeyboardConfig config) async {
+    final core = widget.core;
+    final field = FocusManager.instance.primaryFocus;
+    final ctx = field?.context;
+    final client = service._client;
+    if (core == null || ctx == null || client == null) return;
+    service.hide();
+    final result = await showCoveyVoiceTyping(ctx, core, config);
+    if (result == null || !ctx.mounted) return;
+    field!.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (service._client == client && field.hasFocus) {
+        service.insert(result.text);
+        if (result.run) service.enter();
+      }
     });
   }
 
-  void _stopRepeat() {
-    _repeat?.cancel();
-    _repeat = null;
-  }
-
-  /// Reading-order position of the next key, for the RGB key backlight.
-  int _keyIndex = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    _keyIndex = 0;
-    return TextFieldTapRegion(
-      child: ExcludeFocus(
-        child: KeyboardDecorFrame(
-          child: Material(
-            key: const ValueKey('covey-keyboard'),
-            color: cs.surfaceContainerHigh,
-            elevation: 6,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(4, 4, 4, 4 + bottom),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [_toolbar(cs), ..._rows(cs)],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _toolbar(ColorScheme cs) => SizedBox(
-    height: 40,
-    child: Row(
-      children: [
-        _tool(
-          Icons.keyboard_arrow_left,
-          'Move left',
-          () => service.moveCaret(-1),
-        ),
-        _tool(
-          Icons.keyboard_arrow_right,
-          'Move right',
-          () => service.moveCaret(1),
-        ),
-        _tool(Icons.content_paste, 'Paste', () => unawaited(service.paste())),
-        const Spacer(),
-        Text(
-          'Covey keyboard',
-          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
-        ),
-        const Spacer(),
-        _tool(Icons.keyboard_hide_outlined, 'Hide keyboard', () {
-          service.hide();
-          FocusManager.instance.primaryFocus?.unfocus();
-        }),
-      ],
-    ),
-  );
-
-  // No tooltip: the keyboard sits above the Navigator, so there is no Overlay for it.
-  Widget _tool(IconData icon, String label, VoidCallback onTap) => Semantics(
-    button: true,
-    label: label,
-    child: InkResponse(
-      onTap: onTap,
-      radius: 22,
-      child: SizedBox(width: 44, height: 40, child: Icon(icon, size: 20)),
-    ),
-  );
-
-  List<Widget> _rows(ColorScheme cs) {
-    switch (layer) {
-      case _Layer.numbers:
-        return [
-          _row([_k('1'), _k('2'), _k('3'), _backspace(cs, flex: 10)]),
-          _row([_k('4'), _k('5'), _k('6'), _k('.')]),
-          _row([_k('7'), _k('8'), _k('9'), _k('-')]),
-          _row([_k('+'), _k('0'), _k(','), _enter(cs, flex: 10)]),
-        ];
-      case _Layer.symbols:
-        return [
-          _row([for (final c in '1234567890'.split('')) _k(c)]),
-          _row([for (final c in '@#\$%&-+()'.split('')) _k(c)]),
-          _row([
-            _fn('=\\<', () => setState(() => layer = _Layer.moreSymbols)),
-            for (final c in '*"\':;!?'.split('')) _k(c),
-            _backspace(cs),
-          ]),
-          _bottom(cs, 'ABC', () => setState(() => layer = _Layer.letters)),
-        ];
-      case _Layer.moreSymbols:
-        return [
-          _row([for (final c in '1234567890'.split('')) _k(c)]),
-          _row([for (final c in '~`|^_={}[]'.split('')) _k(c)]),
-          _row([
-            _fn('?!#', () => setState(() => layer = _Layer.symbols)),
-            for (final c in '\\/<>€£¥'.split('')) _k(c),
-            _backspace(cs),
-          ]),
-          _bottom(cs, 'ABC', () => setState(() => layer = _Layer.letters)),
-        ];
-      case _Layer.letters:
-        return [
-          _row([for (final c in 'qwertyuiop'.split('')) _k(c)]),
-          _row([for (final c in 'asdfghjkl'.split('')) _k(c)], inset: 0.5),
-          _row([
-            _shiftKey(cs),
-            for (final c in 'zxcvbnm'.split('')) _k(c),
-            _backspace(cs),
-          ]),
-          _bottom(cs, '?123', () => setState(() => layer = _Layer.symbols)),
-        ];
+  void _handleKey(String token, {bool isRepeat = false}) {
+    final config = service.keyConfig.value;
+    if (isRepeat) {
+      triggerCoveyKeyFeedback(widget.core, config, token, isRepeat: true);
+    }
+    if (token == 'shift') {
+      final now = DateTime.now();
+      final doubleTap =
+          _lastShiftTap != null &&
+          now.difference(_lastShiftTap!) < const Duration(milliseconds: 350);
+      _lastShiftTap = now;
+      setState(
+        () => _shift = doubleTap
+            ? _Shift.caps
+            : (_shift == _Shift.off ? _Shift.once : _Shift.off),
+      );
+      return;
+    }
+    final effective = _ctrl
+        ? switch (token) {
+            'a' => 'select_all',
+            'c' => 'copy',
+            'x' => 'cut',
+            'v' => 'paste',
+            _ => token,
+          }
+        : (_fn ? LocalTerminalScreenState.fnKeymap[token] ?? token : token);
+    final upper = _shift != _Shift.off;
+    setState(() {
+      if (_shift == _Shift.once) _shift = _Shift.off;
+      if (effective != 'ctrl') _ctrl = false;
+      if (effective != 'fn') _fn = false;
+    });
+    switch (effective) {
+      case 'capslock':
+        setState(() => _shift = upper ? _Shift.off : _Shift.caps);
+      case 'ctrl':
+        setState(() => _ctrl = !_ctrl);
+      case 'fn':
+        setState(() => _fn = !_fn);
+      case 'switch_text':
+        setState(() => _layer = UnexpectedKeyboardLayer.qwerty);
+      case 'switch_numeric':
+        setState(() => _layer = UnexpectedKeyboardLayer.numeric);
+      case 'switch_greekmath':
+        setState(() => _layer = UnexpectedKeyboardLayer.greekMath);
+      case 'esc' || 'change_method':
+        service.hide();
+        FocusManager.instance.primaryFocus?.unfocus();
+      case 'cursor_left' || 'left':
+        service.moveCaret(-1);
+      case 'cursor_right' || 'right':
+        service.moveCaret(1);
+      case 'up' || 'down' || 'home' || 'end' || 'page_up' || 'page_down':
+        service.moveLine(effective);
+      case 'backspace' || 'delete':
+        service.erase(forward: effective == 'delete');
+      case 'select_all':
+        service.selectAll();
+      case 'copy':
+        service.copy();
+      case 'cut':
+        service.copy(cut: true);
+      case 'paste':
+        unawaited(service.paste());
+      case 'tool:voice.dictate:':
+        if (!service.obscured) unawaited(_dictate(config));
+      case 'space':
+        service.insert(' ');
+      case 'tab':
+        if (service.multiline) {
+          service.insert('\t');
+        } else {
+          FocusManager.instance.primaryFocus?.nextFocus();
+        }
+      case 'enter' || 'action':
+        service.enter();
+      default:
+        if (effective.runes.length == 1) {
+          service.insert(upper ? effective.toUpperCase() : effective);
+        }
     }
   }
 
-  Widget _row(List<Widget> keys, {double inset = 0}) => SizedBox(
-    height: 46,
-    child: Row(
-      children: [
-        if (inset > 0) Spacer(flex: (inset * 10).round()),
-        ...keys,
-        if (inset > 0) Spacer(flex: (inset * 10).round()),
-      ],
-    ),
-  );
-
-  Widget _bottom(ColorScheme cs, String switchLabel, VoidCallback onSwitch) {
-    final kind = service.kind;
-    return _row([
-      _fn(switchLabel, onSwitch, flex: 15),
-      if (kind == 'emailAddress') _k('@') else _k(','),
-      Expanded(
-        flex: 40,
-        child: _keyBox(
-          cs: cs,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            service.insert(' ');
-          },
-          child: const Icon(Icons.space_bar),
-        ),
-      ),
-      if (kind == 'url') _k('/') else _k('.'),
-      _enter(cs),
-    ]);
-  }
-
-  Widget _k(String ch) => Expanded(
-    flex: 10,
-    child: _keyBox(
-      cs: Theme.of(context).colorScheme,
-      onTap: () => setState(() => _type(ch)),
-      child: Text(
-        layer == _Layer.letters && shift != _Shift.off ? ch.toUpperCase() : ch,
-        style: const TextStyle(fontSize: 20),
-      ),
-    ),
-  );
-
-  Widget _fn(String label, VoidCallback onTap, {int flex = 15}) => Expanded(
-    flex: flex,
-    child: _keyBox(
-      cs: Theme.of(context).colorScheme,
-      onTap: onTap,
-      dim: true,
-      child: Text(label, style: const TextStyle(fontSize: 14)),
-    ),
-  );
-
-  Widget _shiftKey(ColorScheme cs) => Expanded(
-    flex: 15,
-    child: _keyBox(
-      cs: cs,
-      dim: shift == _Shift.off,
-      active: shift != _Shift.off,
-      onTap: () => setState(
-        () => shift = switch (shift) {
-          _Shift.off => _Shift.once,
-          _Shift.once => _Shift.caps,
-          _Shift.caps => _Shift.off,
-        },
-      ),
-      child: Icon(
-        shift == _Shift.caps ? Icons.keyboard_capslock : Icons.arrow_upward,
-        size: 22,
-      ),
-    ),
-  );
-
-  Widget _backspace(ColorScheme cs, {int flex = 15}) => Expanded(
-    flex: flex,
-    child: Listener(
-      onPointerDown: (_) => _startRepeat(),
-      onPointerUp: (_) => _stopRepeat(),
-      onPointerCancel: (_) => _stopRepeat(),
-      child: _keyBox(
-        cs: cs,
-        dim: true,
-        onTap: null,
-        child: const Icon(Icons.backspace_outlined, size: 22),
-      ),
-    ),
-  );
-
-  Widget _enter(ColorScheme cs, {int flex = 15}) {
-    final icon = switch (service.action) {
-      TextInputAction.search => Icons.search,
-      TextInputAction.next => Icons.arrow_forward,
-      TextInputAction.send => Icons.send,
-      TextInputAction.go => Icons.arrow_forward,
-      TextInputAction.newline => Icons.keyboard_return,
-      _ => service.multiline ? Icons.keyboard_return : Icons.check,
-    };
-    return Expanded(
-      flex: flex,
-      child: _keyBox(
-        cs: cs,
-        active: true,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          service.enter();
-        },
-        child: Icon(icon, size: 22),
-      ),
-    );
-  }
-
-  Widget _keyBox({
-    required ColorScheme cs,
-    required Widget child,
-    required VoidCallback? onTap,
-    bool dim = false,
-    bool active = false,
-  }) {
-    final fill = active
-        ? cs.primaryContainer
-        : dim
-        ? cs.surfaceContainerHighest
-        : cs.surface;
-    final ink = active ? cs.onPrimaryContainer : cs.onSurface;
-    return Padding(
-      padding: const EdgeInsets.all(2.5),
-      child: KeyBacklight(
-        index: _keyIndex++,
-        radius: 10,
-        child: Material(
-          color: fill,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: onTap,
-            child: Center(
-              child: IconTheme(
-                data: IconThemeData(color: ink),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(color: ink),
-                  child: child,
-                ),
+  @override
+  Widget build(BuildContext context) => TextFieldTapRegion(
+    child: ExcludeFocus(
+      child: ValueListenableBuilder<TerminalKeyboardConfig>(
+        valueListenable: service.keyConfig,
+        builder: (context, config, _) => UnexpectedTextKeyboard(
+          key: const ValueKey('covey-keyboard'),
+          config: config,
+          appearance: widget.appearance,
+          amoled:
+              widget.amoled ??
+              AmoledStyleConfig.defaults(
+                red: widget.appearance == 'amoled-red',
               ),
-            ),
-          ),
+          layer: _layer,
+          shift: _shift == _Shift.once,
+          capsLock: _shift == _Shift.caps,
+          ctrl: _ctrl,
+          fn: _fn,
+          onKey: _handleKey,
+          onFeedback: (token, {isSwipeSlot = false, isRepeat = false}) =>
+              triggerCoveyKeyFeedback(
+                widget.core,
+                config,
+                token,
+                isSwipeSlot: isSwipeSlot,
+                isRepeat: isRepeat,
+              ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

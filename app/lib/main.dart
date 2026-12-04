@@ -183,6 +183,8 @@ class _CoveyAppState extends State<CoveyApp> {
               _homeKey.currentState?._openRemoteTerminal(target),
           child: CoveyKeyboardScope(
             core: widget.core,
+            appearance: appearance,
+            amoled: amoledConfig,
             child: child ?? const SizedBox.shrink(),
           ),
         ),
