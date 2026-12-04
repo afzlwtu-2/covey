@@ -1102,7 +1102,12 @@ func run() error {
 				return errors.New("local approval must be allow or deny")
 			}
 		}
-		access, err := s.AgentSSHAccess(context.Background(), a[1], action)
+		var access storage.SSHAccess
+		if action == "" {
+			access, err = s.AgentSSHAccess(context.Background(), a[1], "")
+		} else {
+			access, err = s.SetAgentSSHAccess(context.Background(), a[1], action == "allow")
+		}
 		if err != nil {
 			return err
 		}

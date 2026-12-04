@@ -192,3 +192,38 @@ func TestTerminalShownOffUntilApproved(t *testing.T) {
 		t.Fatalf("legacy approval: shown=%v enforced=%v", shown(), enforced())
 	}
 }
+
+func TestTerminalSwitchWorksWhateverDecides(t *testing.T) {
+	s, a, b := accessStore(t)
+	ctx := context.Background()
+	// Rules off and no grant: the owner's approval decides.
+	if got, err := s.SetAgentSSHAccess(ctx, a, true); err != nil || !got.Allowed {
+		t.Fatalf("approval: %+v %v", got, err)
+	}
+	// A grant without the terminal used to overrule the switch.
+	if _, err := s.SetPeerAccess(ctx, a, []string{"files:read"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SetAgentSSHAccess(ctx, a, true); err != nil || !got.Allowed {
+		t.Fatalf("grant: %+v %v", got, err)
+	}
+	if acc, _ := s.PeerAccess(ctx, a); !slices.Contains(acc.Resources, "ssh") || !slices.Contains(acc.Resources, "files:read") {
+		t.Fatalf("grant should gain ssh and keep files: %v", acc.Resources)
+	}
+	if got, err := s.SetAgentSSHAccess(ctx, a, false); err != nil || got.Allowed {
+		t.Fatalf("deny: %+v %v", got, err)
+	}
+	if acc, _ := s.PeerAccess(ctx, a); slices.Contains(acc.Resources, "ssh") || !slices.Contains(acc.Resources, "files:read") {
+		t.Fatalf("deny should drop only ssh: %v", acc.Resources)
+	}
+	// Rules that deny the terminal: the switch gives this device its own grant.
+	if _, err := s.SaveACLPolicy(ctx, ACLPolicy{Enabled: true, Rules: []ACLRule{{ID: "files", Src: []string{"*"}, Dst: []string{"files:read"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SetAgentSSHAccess(ctx, b, true); err != nil || !got.Allowed {
+		t.Fatalf("rules: %+v %v", got, err)
+	}
+	if acc, _ := s.PeerAccess(ctx, b); !acc.Explicit || !slices.Contains(acc.Resources, "ssh") {
+		t.Fatalf("rules: grant %+v", acc)
+	}
+}

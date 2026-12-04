@@ -369,6 +369,7 @@ class FakeCore implements CoreBridge {
   final calls = <List<String>>[];
   List<dynamic> peerActions = [];
   bool tailnetReachable = false;
+  Map<String, dynamic> networkPolicy = {'network_agent_ssh': true};
   String tailnetHostname = 'termux';
   bool tailnetEnabled = false;
   int tailnetStartupFailures = 0;
@@ -495,7 +496,7 @@ class FakeCore implements CoreBridge {
         'id': 'fixture-operation',
         'stage': arguments.length > 2 ? arguments[2] : 'restored',
       },
-      'network-policy' => <String, dynamic>{'network_agent_ssh': true},
+      'network-policy' => networkPolicy,
       'ssh-hosts' => <Map<String, dynamic>>[],
       'peer-ssh-method' => {'method': 'auto'},
       'rename-peer' => {'name': arguments.last},
@@ -3308,9 +3309,44 @@ void mainAdditionalTests() {
       await tester.tap(find.widgetWithText(Tab, 'Overview'));
       await tester.pumpAndSettle();
       expect(find.text('Connected via Laptop Hotspot'), findsOneWidget);
-      expect(find.text('Saved Laptop Hotspot'), findsNothing);
+      expect(find.text('Saved hotspot of Laptop'), findsNothing);
     },
   );
+
+  for (final allowed in [true, false]) {
+    testWidgets(
+      'Network rules ${allowed ? 'keep' : 'hide'} the relay and USB ADB routes',
+      (tester) async {
+        final core = _StartableLinksCore()
+          ..networkPolicy = {
+            'network_agent_ssh': allowed,
+            'network_relay': allowed,
+            'network_adb': allowed,
+          };
+        final shown = allowed ? findsOneWidget : findsNothing;
+        await tester.pumpWidget(CoveyApp(core: core));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Networks'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('networks-transports')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('networks-relay')), shown);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Devices').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Laptop'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(Tab, 'Connections'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('manual-usb-adb')), shown);
+        expect(
+          find.textContaining('Agent SSH is off on this device'),
+          allowed ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
 
   testWidgets('Tailscale appears after the sidecar finishes starting', (
     tester,

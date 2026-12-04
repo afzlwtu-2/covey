@@ -278,6 +278,8 @@ class _DeviceDetailState extends State<DeviceDetail>
   bool _manualPath(_ReachablePath path) => _automaticRank(_pathKind(path)) == 4;
 
   bool get _canUseUsbAdb {
+    // ADB tunnels run over USB: both must be allowed in Network settings.
+    if (!_rules.allows('adb') || !_rules.allows('usb')) return false;
     final localOS =
         platformCaps['os'] ?? (Platform.isAndroid ? 'android' : 'linux');
     final peerOS = peerCaps?['os'];
@@ -3877,20 +3879,25 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     final localIsPhone = Platform.isAndroid;
     final phoneCaps = localIsPhone ? platformCaps : peerCaps;
     final laptopCaps = localIsPhone ? peerCaps : platformCaps;
+    final directAllowed = _rules.allows('direct');
     final phoneCanHotspotHost =
+        directAllowed &&
         _rules.allows('hotspot') &&
         phoneCaps?['hotspot_ap'] == true &&
         laptopCaps?['hotspot_sta'] == true;
     final laptopCanHotspotHost =
+        directAllowed &&
         _rules.allows('hotspot') &&
         laptopCaps?['hotspot_ap'] == true &&
         phoneCaps?['hotspot_sta'] == true;
     final phoneCanP2pHost =
+        directAllowed &&
         _rules.allows('wifi_direct') &&
         (phoneCaps?['wifi_direct_go'] ?? phoneCaps?['wifi_direct']) == true &&
         (laptopCaps?['wifi_direct'] == true ||
             laptopCaps?['hotspot_sta'] == true);
     final laptopCanP2pHost =
+        directAllowed &&
         _rules.allows('wifi_direct') &&
         laptopCaps?['wifi_direct_go'] == true &&
         (phoneCaps?['wifi_direct'] == true ||
@@ -4458,6 +4465,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             core: widget.core,
             peerId: widget.peer['id'] as String,
             deviceName: _deviceName,
+            onChanged: _reloadSshAccess,
           ),
         if (!isRevoked && widget.peer['status'] == 'paired')
           DeviceIntroduceCard(
@@ -4826,6 +4834,18 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     _ => _methodLabel(transport),
   };
 
+  Future<void> _reloadSshAccess() async {
+    try {
+      final access = await widget.core.run([
+        'peer-ssh-access',
+        '${widget.peer['id']}',
+      ]);
+      if (mounted && access is Map) {
+        setState(() => _sshAccess = Map<String, dynamic>.from(access));
+      }
+    } catch (_) {}
+  }
+
   Widget _agentSshCard() {
     return NetworkCard(
       icon: Icons.terminal,
@@ -4841,7 +4861,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         contentPadding: EdgeInsets.zero,
         title: Text('Allow ${widget.peer['name']} to SSH into this device'),
         subtitle: Text(
-          _sshAccess['requested'] == true
+          !_rules.allows('agent_ssh')
+              ? 'Agent SSH is off on this device (Networks → Services), so no terminal opens.'
+              : _sshAccess['requested'] == true
               ? 'This device has requested shell access. Approve only if you trust it.'
               : 'Separate approval from file access. Runs as this device’s app/account.',
         ),
@@ -4947,7 +4969,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         laptopCanP2pHost;
     final showManual =
         canStartDirect ||
-        (peerCaps == null && platformCaps['wifi'] != false) ||
+        (peerCaps == null &&
+            platformCaps['wifi'] != false &&
+            _rules.allows('direct')) ||
         linkPaths.isNotEmpty ||
         _savedDirect != null ||
         _resumedDirect?['active'] == true;
@@ -5061,8 +5085,8 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                       kind == 'wifi_direct'
                           ? 'Saved Wi-Fi Direct'
                           : (joined
-                                ? 'Saved Laptop Hotspot'
-                                : 'Saved Mobile Hotspot'),
+                                ? 'Saved hotspot of ${widget.peer['name']}'
+                                : 'Saved hotspot on this device'),
                     ),
                     subtitle: Text('${_savedDirect?['ssid'] ?? ''}'),
                     trailing: OutlinedButton(
@@ -5134,7 +5158,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${metaBits.isNotEmpty ? '$metaBits\n' : ''}${_keptUnconnectedDirect ? 'Kept as selected connection · peer not connected yet' : 'Open from previous session · laptop not connected yet'}',
+                          '${metaBits.isNotEmpty ? '$metaBits\n' : ''}${_keptUnconnectedDirect ? 'Kept as selected connection · peer not connected yet' : 'Open from previous session · ${widget.peer['name']} not connected yet'}',
                         ),
                         const SizedBox(height: 6),
                         Wrap(

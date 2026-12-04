@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import 'access_screen.dart';
 import 'device_groups.dart';
+import 'network_rules.dart';
 
 /// What a paired device may use on this device, in plain words. Each row is one service; the
 /// terminal row includes running commands. The first change turns what is allowed today into a
@@ -37,6 +38,10 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   String? _error;
   DeviceGroups? _groups;
 
+  /// Agent SSH switched off under Networks → Services refuses every terminal,
+  /// whatever this card grants.
+  bool _agentSshOff = false;
+
   /// This device's relay class ('trusted', 'limited', 'off' or 'owner'), shown only when this
   /// device owns a relay and so decides who may use it.
   String? _relayClass;
@@ -46,7 +51,17 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
     super.initState();
     unawaited(_loadGroups());
     unawaited(_loadRelay());
+    unawaited(_loadAgentSsh());
     _load();
+  }
+
+  Future<void> _loadAgentSsh() async {
+    try {
+      final rules = await NetworkRules.load(widget.core);
+      if (mounted) setState(() => _agentSshOff = !rules.allows('agent_ssh'));
+    } catch (_) {
+      /* Older cores have no network policy. */
+    }
   }
 
   Future<void> _loadRelay() async {
@@ -315,7 +330,9 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 key: 'ssh',
                 icon: Icons.terminal,
                 title: 'SSH',
-                subtitle: 'Open a terminal and run commands. Allowing it allows both.',
+                subtitle: _agentSshOff
+                    ? 'Agent SSH is off on this device (Networks → Services), so no terminal opens.'
+                    : 'Open a terminal and run commands. Allowing it allows both.',
                 resources: const {'ssh'},
               ),
               _switchRow(

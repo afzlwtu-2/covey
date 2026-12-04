@@ -83,11 +83,11 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
     }
   }
 
-  Future<void> _refresh({String? key, bool? enabled}) async {
+  Future<void> _refresh({String? key, bool? enabled, String? error}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _error = error;
     });
     try {
       _rules = await NetworkRules.load(widget.core);
@@ -241,6 +241,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                     ('direct', 'Direct TCP'),
                     ('tailnet', 'Tailscale'),
                     ('wireguard', 'WireGuard'),
+                    ('relay', 'Covey relay'),
                     ('adb', 'ADB tunnels'),
                     if (_caps['wifi'] == true || _caps['hotspot_sta'] == true)
                       ('wifi', 'Wi-Fi'),
@@ -263,6 +264,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                           ? null
                           : (value) async {
                               setState(() => _busy = true);
+                              String? failure;
                               try {
                                 await NetworkRules.save(
                                   widget.core,
@@ -270,11 +272,11 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
                                   value,
                                 );
                               } catch (e) {
-                                if (mounted) setState(() => _error = '$e');
+                                failure = 'Could not save ${item.$2}. $e';
                               } finally {
                                 if (mounted) {
                                   setState(() => _busy = false);
-                                  await _refresh();
+                                  await _refresh(error: failure);
                                 }
                               }
                             },

@@ -469,7 +469,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     context,
                     title: 'Connections, transports and links',
                     badges: const [],
-                    summary: 'Networks (the Wi-Fi icon in the top bar) manages this device. A device’s Connections screen manages how the two devices communicate.',
+                    summary: 'Networks (the Wi-Fi icon in the top bar) manages this device. A device’s Connections tab manages how the two devices communicate.',
                     rows: const [
                       (
                         'SSH backends',
@@ -477,7 +477,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Paired Agent SSH',
-                        'Uses the paired mTLS identity automatically: no password, key picker or fingerprint confirmation. The receiving owner separately approves SSH access in that paired device’s Connections screen. File access alone does not grant a shell. Revoking approval closes Agent SSH sessions.',
+                        'Uses the paired mTLS identity automatically: no password, key picker or fingerprint confirmation. The receiving owner separately allows SSH for that paired device: the SSH row of its Access card and the switch on its Connections tab change the same permission, whether the device follows tags and rules or has its own grant. Agent SSH switched off under Networks → Services refuses every terminal. File access alone does not grant a shell. Revoking approval closes Agent SSH sessions.',
                       ),
                       (
                         'SSH devices',
@@ -489,7 +489,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Where setup belongs',
-                        'Choose the peer before hosting or joining a hotspot or Wi-Fi Direct group. Global settings control availability and automation preferences; they do not silently switch radios.',
+                        'Choose the peer before hosting or joining a hotspot or Wi-Fi Direct group. Network settings → Connection availability turns each provider on or off: Direct TCP, Tailscale, WireGuard, Covey relay, ADB tunnels and each link kind. A route that is off is neither offered nor used (the agent leaves the relay when Covey relay is off); radios are never switched silently.',
                       ),
                       (
                         'Standard',
@@ -549,7 +549,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Links · L1/L2',
-                        'Set up a hotspot or Wi-Fi Direct with a peer from its Connections screen. Networks → Links shows local interface status and lets you bind the Direct TCP listener to an existing local interface. Mobile data is shown for awareness and stays outside Direct TLS. USB networking needs an IP interface. USB ADB needs an authorized Android-to-computer data connection and its own reverse tunnel.',
+                        'Set up a hotspot or Wi-Fi Direct with a peer from its Connections tab. Networks → Links shows local interface status and lets you bind the Direct TCP listener to an existing local interface. Mobile data is shown for awareness and stays outside Direct TLS. USB networking needs an IP interface. USB ADB needs an authorized Android-to-computer data connection and its own reverse tunnel.',
                       ),
                       (
                         'Setup permissions and efficiency',

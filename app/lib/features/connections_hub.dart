@@ -208,13 +208,16 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   }
 
   Widget _relayCard() {
-    final enabled = _relay['enabled'] == true;
+    final allowed = _rules.allows('relay');
+    final enabled = allowed && _relay['enabled'] == true;
     final relays = [
       for (final r in _relay['relays'] as List? ?? const [])
         if (r is Map && '${r['name'] ?? ''}'.isNotEmpty) '${r['name']}',
     ];
     final connected = relays.where((n) => _relayLive[n] == 'connected').length;
-    final status = !enabled
+    final status = !allowed
+        ? 'Not allowed'
+        : !enabled
         ? 'Off'
         : relays.isEmpty
         ? 'No relay'
@@ -231,7 +234,9 @@ class _ConnectionsHubState extends State<ConnectionsHub>
           : connected > 0
           ? TrafficLightLevel.green
           : TrafficLightLevel.amber,
-      detail: !enabled
+      detail: !allowed
+          ? 'Turned off in Network settings → Connection availability.'
+          : !enabled
           ? 'Optional · reach devices over mobile data. Off keeps Covey local-only.'
           : relays.isEmpty
           ? 'Add a relay by host name or IP.'
@@ -765,7 +770,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Stay online in the background'),
                     subtitle: const Text(
-                      'Agent, SSH and Tailscale keep running, also after a restart',
+                      'Agent, SSH, Tailscale and the relay keep running, also after a restart',
                     ),
                     value: _settings['stay_online_background'] != false,
                     onChanged: _busy
@@ -823,6 +828,8 @@ class _ConnectionsHubState extends State<ConnectionsHub>
               agentSsh
                   ? !terminalReady
                         ? 'Terminal setup required'
+                        : _settings['agent_enabled'] == false
+                        ? 'Turn on the Agent service to accept sessions'
                         : '${running ? 'Available through Agent' : 'Waiting for Agent'} · ${agent['active_ssh'] ?? ssh['agent_ssh_conns'] ?? 0} sessions'
                   : 'Off · Agent files and sharing stay available',
               agentSsh,
@@ -835,6 +842,8 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                 tailnetSsh
                     ? !terminalReady
                           ? 'Terminal setup required'
+                          : !_rules.allows('tailnet')
+                          ? 'Tailscale is off in Network settings → Connection availability'
                           : '${_tailnetRunning ? 'Tailnet port 22' : 'Sign in to Tailscale first'} · ${_tailnet?['active_ssh_conns'] ?? 0} sessions'
                     : 'Off · Tailscale transport stays available',
                 tailnetSsh,
@@ -905,12 +914,27 @@ class _ConnectionsHubState extends State<ConnectionsHub>
         .where((link) => _sameLink(link, selected))
         .firstOrNull;
     final liveKind = live == null ? null : _LinkKind.of(live);
-    final receiverNetwork = agent['network'];
+    // Android reports the listener's network; the Linux agent writes its
+    // interface and CIDR to its status file.
+    final receiverNetwork = agent['network'] is Map
+        ? Map<String, dynamic>.from(agent['network'] as Map)
+        : '${agent['interface'] ?? ''}'.isNotEmpty
+        ? <String, dynamic>{
+            'interface': agent['interface'],
+            'cidr': agent['cidr'],
+          }
+        : null;
     final listenerUp =
-        _android &&
-        receiverNetwork is Map &&
-        _sameLink(live, Map<String, dynamic>.from(receiverNetwork)) &&
+        _sameLink(live, receiverNetwork) &&
         (agent['state'] ?? widget.listenerState) == 'active';
+    // A selected link whose kind is switched off in Network settings.
+    final selectedKind = selected == null
+        ? null
+        : _LinkKind.of(_withDirectKind(selected));
+    final selectedBlocked =
+        live == null &&
+        selectedKind != null &&
+        !_rules.link(selectedKind.directKind ?? selectedKind.name);
     final tsState = switch (_tailnet?['state']) {
       'Running' => 'Running',
       'NeedsLogin' => 'Sign-in needed',
@@ -942,6 +966,8 @@ class _ConnectionsHubState extends State<ConnectionsHub>
           detail: live == null
               ? selected == null
                     ? 'TCP with mutual TLS. Bind a local interface under Links.'
+                    : selectedBlocked
+                    ? '${selectedKind.label} is off in Network settings → Connection availability. Choose another link under Links.'
                     : 'The local interface is unavailable. Check Links.'
               : [
                   '${liveKind!.label} · ${_address(live)}',
@@ -1017,7 +1043,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             ],
           ],
         ),
-      _relayCard(),
+      if (_rules.allows('relay') || _relay['enabled'] == true) _relayCard(),
       if (_rules.allows('adb') && _usbCable)
         NetworkCard(
           icon: Icons.developer_mode,
@@ -1167,7 +1193,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             title: kind.label,
             detail: [
               _linkStatus(kind, _linksOfKind(kind)),
-              'Set up a link with a peer in its Connections screen.',
+              'Start a link with a paired device from its Connections tab.',
             ].join('\n'),
             actions: [
               ?_bindAction(kind),
@@ -1179,7 +1205,12 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                       : () => _stopDirect(
                           session['kind'] as String? ?? kind.directKind!,
                         ),
-                  child: Text('Stop ${kind.label}'),
+                  // A joined peer network is left, not stopped.
+                  child: Text(
+                    session['kind'] == 'wifi_join'
+                        ? 'Disconnect'
+                        : 'Stop ${kind.label}',
+                  ),
                 ),
             ],
           ),

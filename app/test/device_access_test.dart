@@ -28,6 +28,7 @@ class _AccessCore extends LocalCore {
     ..remove('desktop:control');
 
   bool explicit;
+  bool agentSsh = true;
   Set<String> granted;
   final calls = <List<String>>[];
 
@@ -41,6 +42,9 @@ class _AccessCore extends LocalCore {
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.first == 'network-policy') {
+      return {'network_agent_ssh': agentSsh};
+    }
     if (arguments.first != 'access') return super.run(arguments, input: input);
     calls.add(arguments);
     if (arguments.length >= 3) {
@@ -148,5 +152,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(core.explicit, isFalse);
     expect(find.textContaining('Following tags and ACL rules'), findsOneWidget);
+  });
+
+  testWidgets('the terminal row says when Agent SSH is off on this device', (
+    tester,
+  ) async {
+    final core = _AccessCore()..agentSsh = false;
+    await tester.pumpWidget(_host(core));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Agent SSH is off on this device'),
+      findsOneWidget,
+    );
   });
 }

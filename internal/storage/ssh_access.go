@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // SSHAccess is separate from pairing and file grants. Only the local owner can approve it.
@@ -68,4 +69,31 @@ func (s *Store) AgentSSHAccess(ctx context.Context, peer, action string) (SSHAcc
 		}
 	}
 	return access, nil
+}
+
+// SetAgentSSHAccess allows or denies a terminal for a paired device in the layer that decides
+// it. The owner's approval is always recorded; when the device has its own grant, or tags and
+// rules decide for it, the grant changes too (starting from what the device may do today), so
+// the switch is never silently overruled.
+func (s *Store) SetAgentSSHAccess(ctx context.Context, peer string, allow bool) (SSHAccess, error) {
+	action := "deny"
+	if allow {
+		action = "allow"
+	}
+	access, err := s.AgentSSHAccess(ctx, peer, action)
+	if err != nil || access.Allowed == allow {
+		return access, err
+	}
+	grant, err := s.StartPeerAccess(ctx, peer)
+	if err != nil {
+		return access, err
+	}
+	next := slices.DeleteFunc(slices.Clone(grant.Resources), func(r string) bool { return r == "ssh" })
+	if allow {
+		next = append(next, "ssh")
+	}
+	if _, err = s.SetPeerAccess(ctx, peer, next); err != nil {
+		return access, err
+	}
+	return s.AgentSSHAccess(ctx, peer, "")
 }
