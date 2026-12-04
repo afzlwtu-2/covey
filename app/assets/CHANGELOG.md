@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.17
+
+- Covey uses the same Unexpected keyboard and flick gestures in Agents, other text fields and terminals. RGB, breathing and shine light each key border. Breathing follows the theme accent, and shine mixes that accent with white.
+- New agent sessions start in the selected device’s home folder. In chat, change the model and effort when the agent supports them, resume a saved session without sending a message, and check the provider’s five-hour and weekly usage when available.
+- Chat keeps its position while reading earlier messages, follows the latest reply as the keyboard opens, and lets you stop a turn while it waits for approval.
+
 ## 0.0.16
 
 - Keyboard decoration: Settings → Keyboard → Keyboard decoration adds an RGB glow around the keyboard, an RGB backlight wave across the keys, breathing in the theme colour (or rainbow or white) and a shine that sweeps from the top left to the bottom right, with speed, brightness and thickness. It can be set separately for the text-box keyboard and the terminal keyboard, and is off until you turn it on.
