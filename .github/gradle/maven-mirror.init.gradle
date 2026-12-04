@@ -1,0 +1,56 @@
+import org.gradle.api.initialization.resolve.RepositoriesMode
+
+// CI only (copied to ~/.gradle/init.d by the release workflow).
+// GitHub runners share addresses that Maven Central (repo.maven.apache.org)
+// rate-limits with HTTP 429, which failed release builds even with a warm
+// Gradle cache. Google's mirror of Maven Central is asked first; google(),
+// mavenCentral() and the Gradle plugin portal still follow for the rest.
+def mirrorUrl = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
+
+def preferMirror = { repos ->
+    if (repos.findByName('MavenCentralMirror') != null) {
+        return
+    }
+    def mirror = repos.maven {
+        name = 'MavenCentralMirror'
+        url = mirrorUrl
+        content {
+            // Google's own artifacts are only on google(); skip the 404s.
+            excludeGroupByRegex 'com\\.android(\\..*)?'
+            excludeGroupByRegex 'androidx\\..*'
+            excludeGroupByRegex 'com\\.google\\.android\\..*'
+        }
+    }
+    repos.remove(mirror)
+    repos.addFirst(mirror)
+}
+
+beforeSettings { settings ->
+    preferMirror(settings.pluginManagement.repositories)
+    preferMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+// Builds that take repositories only from settings (Flutter's Gradle plugin)
+// already have the mirror there and refuse project repositories.
+settingsEvaluated { settings ->
+    // A build that declares no plugin repositories normally gets the plugin
+    // portal; the mirror alone would take that default away.
+    def plugins = settings.pluginManagement.repositories
+    if (plugins.size() == 1 && plugins.findByName('MavenCentralMirror') != null) {
+        plugins.gradlePluginPortal()
+    }
+    def libraries = settings.dependencyResolutionManagement.repositories
+    if (libraries.size() == 1 && libraries.findByName('MavenCentralMirror') != null) {
+        libraries.clear()
+    }
+    settings.gradle.ext.coveyProjectRepos =
+        settings.dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.PREFER_PROJECT
+}
+
+allprojects { project ->
+    // Flutter plugins resolve their Gradle plugins in their own buildscript.
+    preferMirror(project.buildscript.repositories)
+    if (project.gradle.ext.has('coveyProjectRepos') && project.gradle.ext.coveyProjectRepos) {
+        preferMirror(project.repositories)
+    }
+}
