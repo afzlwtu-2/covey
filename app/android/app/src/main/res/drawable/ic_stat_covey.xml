@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar and notification icon: the Covey mark (ring and three birds) in one colour,
+     cropped from covey_mark_monochrome so it fills the 24dp status-bar box. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="68" android:viewportHeight="68">
+    <group android:translateX="-19.6" android:translateY="-16.6">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:pathData="M60,25.5 A22.5,22.5 0,1 1,60,70.5 A22.5,22.5 0,1 1,60,25.5 Z" />
+        <group android:translateX="63" android:translateY="45" android:rotation="-12" android:scaleX="17" android:scaleY="17">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z" />
+        </group>
+        <group android:translateX="45" android:translateY="62" android:rotation="-12" android:scaleX="12" android:scaleY="12">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z" />
+        </group>
+        <group android:translateX="32" android:translateY="74" android:rotation="-12" android:scaleX="8.5" android:scaleY="8.5">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z" />
+        </group>
+    </group>
+</vector>

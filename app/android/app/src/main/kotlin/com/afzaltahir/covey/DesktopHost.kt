@@ -222,7 +222,7 @@ object DesktopHost {
                     val tap = android.app.PendingIntent.getActivity(context, 0, ask,
                         android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
                     nm.notify(CONSENT_NOTIFICATION, android.app.Notification.Builder(context, CONSENT_CHANNEL)
-                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setSmallIcon(R.drawable.ic_stat_covey)
                         .setContentTitle("A paired device wants to see this screen")
                         .setContentText("Tap to allow screen sharing")
                         .setCategory(android.app.Notification.CATEGORY_CALL)

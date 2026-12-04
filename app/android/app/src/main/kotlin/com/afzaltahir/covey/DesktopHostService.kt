@@ -27,7 +27,7 @@ class DesktopHostService : Service() {
         val stop = android.app.PendingIntent.getService(this, 0,
             Intent(this, DesktopHostService::class.java).setAction("stop"), android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, "remote-desktop")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_covey)
             .setContentTitle("Sharing this screen")
             .setContentText("A paired device can see this screen.")
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())

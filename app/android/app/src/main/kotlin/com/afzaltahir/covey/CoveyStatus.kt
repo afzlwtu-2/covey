@@ -86,10 +86,7 @@ object CoveyStatus {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
-            .setSmallIcon(
-                if (TRANSFER in parts) android.R.drawable.stat_sys_download
-                else android.R.drawable.stat_sys_data_bluetooth
-            )
+            .setSmallIcon(R.drawable.ic_stat_covey)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)

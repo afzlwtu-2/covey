@@ -60,13 +60,8 @@ internal object AgentAlerts {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val icon = when (alert.optString("kind")) {
-            "approval", "question" -> android.R.drawable.ic_dialog_alert
-            "failed" -> android.R.drawable.stat_notify_error
-            else -> android.R.drawable.ic_dialog_info
-        }
         val notification = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(icon)
+            .setSmallIcon(R.drawable.ic_stat_covey)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
