@@ -95,3 +95,16 @@ func TestFindADBPathFromAndroidHome(t *testing.T) {
 		t.Fatalf("FindADBPath() = %q, want %q", got, fakeAdb)
 	}
 }
+
+func TestSyncLinkEnvOverridesCapabilitiesLink(t *testing.T) {
+	t.Setenv(EnvCapabilitiesJSON, `{"os":"android","hotspot_ap":true,"link":{"interface":"wlan0","frequency_mhz":-1}}`)
+	t.Setenv("COVEY_SYNC_INTERFACE", "wlan2")
+	t.Setenv("COVEY_SYNC_KIND", "hotspot")
+	caps := envCapabilities()
+	if caps == nil || caps.Link == nil {
+		t.Fatalf("expected capabilities link, got %+v", caps)
+	}
+	if caps.Link.Interface != "wlan2" || caps.Link.Kind != "hotspot" {
+		t.Fatalf("expected wlan2 hotspot link, got %+v", caps.Link)
+	}
+}

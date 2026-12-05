@@ -100,7 +100,17 @@ func ParseIwLinkDetails(iface, linkOut, infoOut string) *protocol.WifiLinkInfo {
 	case iwLinkHTRe.MatchString(linkOut):
 		info.WifiStandard = "Wi-Fi 4 (802.11n)"
 	}
-	if info.FrequencyMHz == 0 && info.WifiStandard == "" && info.SSID == "" {
+	for _, line := range strings.Split(infoOut, "\n") {
+		switch strings.TrimSpace(line) {
+		case "type AP":
+			info.Kind = "hotspot"
+		case "type P2P-GO", "type P2P-client":
+			info.Kind = "wifi_direct"
+		case "type managed":
+			info.Kind = "wifi"
+		}
+	}
+	if info.FrequencyMHz == 0 && info.WifiStandard == "" && info.SSID == "" && info.Kind == "" {
 		return nil
 	}
 	return info
@@ -163,6 +173,7 @@ func DetectCapabilities(ctx context.Context) *protocol.DeviceCapabilities {
 		}
 	}
 	caps.Link = WifiLinkDetails(ctx, "")
+	applySyncLinkEnv(caps)
 	return caps
 }
 

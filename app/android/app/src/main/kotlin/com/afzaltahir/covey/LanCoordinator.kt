@@ -292,6 +292,7 @@ class LanCoordinator(
                 builder.environment()["COVEY_DIRECT_AGENT"] = "1"
                 builder.environment()["COVEY_SYNC_INTERFACE"] = iface
                 builder.environment()["COVEY_SYNC_CIDR"] = cidr
+                androidLanKind(iface, tetheredWifi)?.let { builder.environment()["COVEY_SYNC_KIND"] = it }
                 val p = builder.start()
                 synchronized(this) {
                     if (owner != directGeneration) {
@@ -523,7 +524,8 @@ class LanCoordinator(
             return
         }
         val handle = selected["network_handle"] as? String ?: ""
-        val next = "$handle:${selected["interface"]}:${selected["cidr"]}"
+        val selectedKind = selected["kind"] as? String ?: ""
+        val next = "$handle:${selected["interface"]}:${selected["cidr"]}:$selectedKind"
         if (next == signature) {
             if (tetheringChanged) {
                 currentSelected = selected
@@ -550,6 +552,9 @@ class LanCoordinator(
                 builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                 builder.environment()["COVEY_SYNC_INTERFACE"] = selected["interface"] as String
                 builder.environment()["COVEY_SYNC_CIDR"] = selected["cidr"] as String
+                if (selectedKind.isNotEmpty()) {
+                    builder.environment()["COVEY_SYNC_KIND"] = selectedKind
+                }
                 if (handle.isNotEmpty()) {
                     builder.environment()["COVEY_NETWORK_HANDLE"] = handle
                 }

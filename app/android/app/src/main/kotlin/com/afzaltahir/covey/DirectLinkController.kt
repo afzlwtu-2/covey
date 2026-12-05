@@ -337,6 +337,7 @@ class DirectLinkController(
         val link = if (caps["wifi"] == true) linkDetails(activeIface.orEmpty()) else emptyMap()
         val linkJson = JSONObject()
             .put("interface", link["interface"] ?: "")
+            .put("kind", link["kind"] ?: "")
             .put("band", link["band"] ?: "")
             .put("channel", link["channel"] ?: 0)
             .put("frequency_mhz", link["frequency_mhz"] ?: 0)
@@ -1291,12 +1292,13 @@ class DirectLinkController(
         else -> ""
     }
 
-    fun linkDetails(iface: String = ""): Map<String, Any?> {
-        if (iface.startsWith("p2p") || (iface.isEmpty() && activeMode == "wifi_direct")) {
+    fun linkDetails(iface: String = "", kind: String = ""): Map<String, Any?> {
+        if (kind == "wifi_direct" || iface.startsWith("p2p") || (iface.isEmpty() && activeMode == "wifi_direct")) {
             val f = if (activeFreqMhz > 0) activeFreqMhz else queryP2pGroupFrequency()
             val b = bandForFreq(f).ifBlank { activeBand.orEmpty() }
             return mapOf(
                 "interface" to (iface.ifBlank { activeIface.orEmpty() }),
+                "kind" to "wifi_direct",
                 "frequency_mhz" to f,
                 "channel" to freqToChannel(f),
                 "band" to b,
@@ -1304,14 +1306,17 @@ class DirectLinkController(
                 "ssid" to activeSsid.orEmpty(),
             )
         }
-        if (iface.startsWith("ap") || iface.startsWith("swlan") || (iface.isEmpty() && activeMode == "hotspot")) {
+        if (kind == "hotspot" || iface.startsWith("ap") || iface.startsWith("swlan") || iface.startsWith("softap") || (iface.isEmpty() && activeMode == "hotspot")) {
+            val ownHotspot = activeMode == "hotspot" && (iface.isEmpty() || iface == activeIface)
+            val freq = if (ownHotspot) activeFreqMhz else 0
             return mapOf(
                 "interface" to (iface.ifBlank { activeIface.orEmpty() }),
-                "frequency_mhz" to activeFreqMhz,
-                "channel" to freqToChannel(activeFreqMhz),
-                "band" to activeBand.orEmpty(),
-                "wifi_standard" to activeWifiStd.orEmpty(),
-                "ssid" to activeSsid.orEmpty(),
+                "kind" to "hotspot",
+                "frequency_mhz" to freq,
+                "channel" to freqToChannel(freq),
+                "band" to if (ownHotspot) activeBand.orEmpty() else "",
+                "wifi_standard" to if (ownHotspot) activeWifiStd.orEmpty() else "",
+                "ssid" to if (ownHotspot) activeSsid.orEmpty() else "",
             )
         }
         var freq = 0
@@ -1343,6 +1348,7 @@ class DirectLinkController(
         } catch (_: Exception) {}
         return mapOf(
             "interface" to iface.ifBlank { "wlan0" },
+            "kind" to kind.ifBlank { "wifi" },
             "frequency_mhz" to freq,
             "channel" to freqToChannel(freq),
             "band" to bandForFreq(freq),

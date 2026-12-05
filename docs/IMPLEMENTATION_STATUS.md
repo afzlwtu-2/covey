@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-05T14:00:08Z — Active hotspot status on peer Connections.**
+
+- `LanCoordinator`, `DirectLinkController`, `linkctl`, and `protocol.WifiLinkInfo.Kind` now propagate the active LAN interface and kind (`COVEY_SYNC_INTERFACE`, `COVEY_SYNC_KIND`) into `capabilities.link`, including Linux `iw` AP/P2P/managed modes and Android 16 system tethering (`wlan2` hotspot).
+- In `DeviceDetail` → `Connections` → `Direct link setup`, when a peer is reachable on LAN and advertises `link.kind == "hotspot"` (or a `hotspot` interface), **Wi-Fi Hotspot** displays `Already connected on <Peer>’s Wi-Fi hotspot` instead of offering buttons to start a 5 GHz hotspot; a local system hotspot similarly shows `Already connected on this device’s Wi-Fi hotspot` without a bogus Stop button.
+- Checks: `go vet ./...`, `go test ./internal/linkctl/... ./protocol/... ./internal/server/... ./cmd/covey-core/...`, offline Gradle `:app:compileDebugKotlin` and `:app:testDebugUnitTest`, `flutter analyze`, and `flutter test` (219 passed, 1 skipped).
+
 **2026-12-05T13:27:41Z — Remove metered-connection handling.**
 
 - Android Wi-Fi and hotspot links (`LanCoordinator`, `AndroidWifiTethering`), Tailscale pull network binding (`TailnetCoordinator`, `CoreRuntime`, `pullPolicy`), Go transfer recovery (`internal/transfer/fallback.go`, `internal/transport/direct`), and Flutter UI/Wiki (`ConnectionsHub`, `FileBrowser`, `HomeDashboard`, `WikiScreen`, `docs/CONNECTION_STRATEGY.md`) no longer inspect or gate on Android's metered capability or emit `Metered` / `Use data for this download` prompts. Existing saved LAN policies with an `"unmetered"` key remain compatible, and **Recover on Wi-Fi** replaces **Recover on unmetered Wi-Fi**.

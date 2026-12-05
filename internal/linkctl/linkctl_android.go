@@ -20,7 +20,9 @@ func DetectCapabilities(ctx context.Context) *protocol.DeviceCapabilities {
 	if c := envCapabilities(); c != nil {
 		return c
 	}
-	return &protocol.DeviceCapabilities{OS: "android"}
+	caps := &protocol.DeviceCapabilities{OS: "android"}
+	applySyncLinkEnv(caps)
+	return caps
 }
 
 func WifiLinkDetails(ctx context.Context, _ string) *protocol.WifiLinkInfo {

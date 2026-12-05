@@ -251,6 +251,36 @@ func USBADBSerials(adbDevicesOutput string) []string {
 	return out
 }
 
+func applySyncLinkEnv(caps *protocol.DeviceCapabilities) {
+	if caps == nil {
+		return
+	}
+	iface := strings.TrimSpace(os.Getenv("COVEY_SYNC_INTERFACE"))
+	kind := strings.TrimSpace(os.Getenv("COVEY_SYNC_KIND"))
+	if iface == "" && kind == "" {
+		return
+	}
+	if caps.Link == nil {
+		caps.Link = &protocol.WifiLinkInfo{}
+	}
+	if iface != "" {
+		caps.Link.Interface = iface
+	}
+	if kind != "" {
+		caps.Link.Kind = kind
+	} else if caps.Link.Kind == "" {
+		switch {
+		case strings.HasPrefix(caps.Link.Interface, "ap"),
+			strings.HasPrefix(caps.Link.Interface, "swlan"),
+			strings.HasPrefix(caps.Link.Interface, "softap"):
+			caps.Link.Kind = "hotspot"
+		case strings.HasPrefix(caps.Link.Interface, "p2p"),
+			strings.HasPrefix(caps.Link.Interface, "cvp2p"):
+			caps.Link.Kind = "wifi_direct"
+		}
+	}
+}
+
 func envCapabilities() *protocol.DeviceCapabilities {
 	raw := strings.TrimSpace(os.Getenv(EnvCapabilitiesJSON))
 	if raw == "" {
@@ -263,5 +293,6 @@ func envCapabilities() *protocol.DeviceCapabilities {
 	if caps.CheckedAt == 0 {
 		caps.CheckedAt = time.Now().Unix()
 	}
+	applySyncLinkEnv(&caps)
 	return &caps
 }

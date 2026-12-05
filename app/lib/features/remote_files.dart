@@ -4931,6 +4931,43 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     final linkPaths = reachablePaths.where(
       (path) => _manualPath(path) && path.transport == 'lan',
     );
+    final peerLink = peerCaps?['link'] is Map
+        ? peerCaps!['link'] as Map
+        : null;
+    final peerLinkKind = '${peerLink?['kind'] ?? ''}';
+    final peerLinkIface = '${peerLink?['interface'] ?? ''}';
+    final peerHostingHotspot =
+        peerLinkKind == 'hotspot' ||
+        peerLinkIface.startsWith('ap') ||
+        peerLinkIface.startsWith('swlan') ||
+        peerLinkIface.startsWith('softap');
+    final activeLanPath = reachablePaths
+        .where((p) => p.transport == 'lan' || p.transport == 'direct-lan-v1')
+        .firstOrNull;
+    final routeTr = '${route?['transport'] ?? ''}';
+    final connectedOnPeerHotspot =
+        peerHostingHotspot &&
+        (activeLanPath != null ||
+            routeTr == 'lan' ||
+            routeTr == 'direct-lan-v1');
+    final hasLocalHotspotPath =
+        reachablePaths.any(
+          (p) =>
+              p.kind == 'hotspot' ||
+              (p.interfaceName ?? '').startsWith('ap') ||
+              (p.interfaceName ?? '').startsWith('swlan') ||
+              (p.interfaceName ?? '').startsWith('softap'),
+        ) ||
+        (_resumedDirect?['active'] == true &&
+            _resumedDirect?['kind'] == 'hotspot');
+    final coveyManagedDirect =
+        activeDirectKind != null ||
+        _resumedDirect?['active'] == true ||
+        _directLinkMeta.isNotEmpty ||
+        (linkPaths.isNotEmpty &&
+            ((linkPaths.first.interfaceName ?? '').startsWith('ap') ||
+                (linkPaths.first.interfaceName ?? '').startsWith('swlan') ||
+                (linkPaths.first.interfaceName ?? '').startsWith('p2p')));
     final adbStarted = reachablePaths.any((path) => path.transport == 'adb');
     final canStartDirect =
         phoneCanHotspotHost ||
@@ -4943,6 +4980,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             platformCaps['wifi'] != false &&
             _rules.allows('direct')) ||
         linkPaths.isNotEmpty ||
+        connectedOnPeerHotspot ||
         _savedDirect != null ||
         _resumedDirect?['active'] == true;
     final sameOS =
@@ -5030,13 +5068,23 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                       : null,
                 ),
                 if (linkPaths.isNotEmpty)
-                  ListTile(
-                    title: Text(linkPaths.first.label),
-                    trailing: TextButton(
-                      onPressed: busy ? null : _stopDirectLink,
-                      child: const Text('Stop'),
-                    ),
-                  ),
+                  coveyManagedDirect
+                      ? ListTile(
+                          title: Text(linkPaths.first.label),
+                          trailing: TextButton(
+                            onPressed: busy ? null : _stopDirectLink,
+                            child: const Text('Stop'),
+                          ),
+                        )
+                      : ListTile(
+                          key: const ValueKey('hotspot-already-connected'),
+                          leading: const Icon(Icons.wifi_tethering),
+                          title: const Text('Wi-Fi Hotspot'),
+                          subtitle: Text(
+                            'Already connected on this device’s Wi-Fi hotspot'
+                            '${linkPaths.first.endpoint.isNotEmpty ? ' · ${linkPaths.first.endpoint}' : ''}',
+                          ),
+                        ),
                 if (_savedDirect
                     case {
                       'kind': final String kind,
@@ -5193,14 +5241,20 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     laptopLabel: laptopCanP2pHost ? laptopName : null,
                   ),
                 if (!isRevoked &&
-                    !reachablePaths.any(
-                      (p) =>
-                          p.kind == 'hotspot' ||
-                          (p.interfaceName ?? '').startsWith('ap') ||
-                          (p.interfaceName ?? '').startsWith('swlan'),
-                    ) &&
-                    !(_resumedDirect?['active'] == true &&
-                        _resumedDirect?['kind'] == 'hotspot') &&
+                    !hasLocalHotspotPath &&
+                    connectedOnPeerHotspot)
+                  ListTile(
+                    key: const ValueKey('hotspot-already-connected'),
+                    leading: const Icon(Icons.wifi_tethering),
+                    title: const Text('Wi-Fi Hotspot'),
+                    subtitle: Text(
+                      'Already connected on ${widget.peer['name']}’s Wi-Fi hotspot'
+                      '${activeLanPath != null ? ' · ${activeLanPath.endpoint}' : ''}',
+                    ),
+                  )
+                else if (!isRevoked &&
+                    !hasLocalHotspotPath &&
+                    !connectedOnPeerHotspot &&
                     (phoneCanHotspotHost || laptopCanHotspotHost))
                   _directHostTile(
                     kind: 'hotspot',

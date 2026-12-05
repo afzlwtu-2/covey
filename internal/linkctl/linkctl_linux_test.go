@@ -46,4 +46,9 @@ func TestParseIwLinkDetails(t *testing.T) {
 	if ht == nil || ht.Band != "2.4 GHz" || ht.WifiStandard != "Wi-Fi 4 (802.11n)" {
 		t.Fatalf("expected Wi-Fi 4 2.4 GHz, got %+v", ht)
 	}
+
+	ap := ParseIwLinkDetails("wlan0", "", "Interface wlan0\n\ttype AP\n\tchannel 161 (5805 MHz), width: 80 MHz")
+	if ap == nil || ap.Kind != "hotspot" || ap.Channel != 161 {
+		t.Fatalf("expected hotspot kind for type AP, got %+v", ap)
+	}
 }

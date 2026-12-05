@@ -4446,6 +4446,99 @@ void registerMultiPathAndSshTests() {
       );
     },
   );
+
+  testWidgets(
+    'Connections shows already connected when peer is already hosting a hotspot',
+    (tester) async {
+      final core = _PeerHotspotClientCore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceDetail(
+            core: core,
+            peer: const {
+              'id': 'vivo',
+              'name': 'Vivo V50',
+              'os': 'android',
+              'status': 'paired',
+            },
+            registry: FeatureRegistry()..register(RemoteFilesFeature()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(Tab, 'Connections'));
+      await tester.pumpAndSettle();
+      final connScroll = find
+          .descendant(
+            of: find.byType(TabBarView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('hotspot-already-connected')),
+        140,
+        scrollable: connScroll,
+      );
+      expect(find.text('Wi-Fi Hotspot'), findsOneWidget);
+      expect(
+        find.textContaining('Already connected on Vivo V50’s Wi-Fi hotspot'),
+        findsOneWidget,
+      );
+      final hotspotTile = find.byKey(const ValueKey('hotspot-already-connected'));
+      expect(
+        find.descendant(of: hotspotTile, matching: find.byType(FilledButton)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: hotspotTile, matching: find.byType(OutlinedButton)),
+        findsNothing,
+      );
+      expect(find.text('This device (5 GHz)'), findsNothing);
+      expect(find.text('This device (2.4 GHz)'), findsNothing);
+    },
+  );
+}
+
+class _PeerHotspotClientCore extends _StartableLinksCore {
+  @override
+  Map<String, dynamic>? get network => const {
+    'interface': 'wlan0',
+    'cidr': '10.157.130.116/24',
+    'kind': 'wifi',
+    'network_handle': '4200',
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> networks() async => [network!];
+
+  @override
+  Future<Map<String, dynamic>> platformCapabilities() async => {
+    ...(await super.platformCapabilities()),
+    'os': 'android',
+    'wifi_direct_go': true,
+    'hotspot_5ghz_ap': true,
+  };
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    final cmd = _cliCmd(arguments);
+    if (cmd == 'peer-caps') {
+      return {
+        'capabilities': {
+          'os': 'android',
+          'wifi_5ghz': true,
+          'wifi_6': true,
+          'wifi_direct': true,
+          'wifi_direct_go': true,
+          'hotspot_ap': true,
+          'hotspot_5ghz_ap': true,
+          'hotspot_sta': true,
+          'link': {'interface': 'wlan2', 'kind': 'hotspot'},
+        },
+      };
+    }
+    return super.run(arguments, input: input);
+  }
 }
 
 class _StartableLinksCore extends _MultiPathCore {

@@ -2035,8 +2035,9 @@ class MainActivity : FlutterActivity() {
         @Suppress("UNCHECKED_CAST")
         val selectedNet = lanSnap["network"] as? Map<String, Any?>
         val selectedIface = selectedNet?.get("interface") as? String ?: ""
+        val selectedKind = selectedNet?.get("kind") as? String ?: ""
         val linkInfo = if (selectedIface.isNotEmpty()) {
-            try { directLink.linkDetails(selectedIface) } catch (_: Exception) { emptyMap() }
+            try { directLink.linkDetails(selectedIface, selectedKind) } catch (_: Exception) { emptyMap() }
         } else {
             emptyMap()
         }

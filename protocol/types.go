@@ -23,6 +23,7 @@ func DeviceDisplayName(name string) string {
 
 type WifiLinkInfo struct {
 	Interface    string `json:"interface,omitempty"`
+	Kind         string `json:"kind,omitempty"`
 	Band         string `json:"band,omitempty"`
 	Channel      int    `json:"channel,omitempty"`
 	FrequencyMHz int    `json:"frequency_mhz,omitempty"`
