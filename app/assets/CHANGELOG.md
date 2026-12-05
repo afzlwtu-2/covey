@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.0
+
+- When two devices are already connected over a peer or local Wi-Fi hotspot, the device's **Connections → Wi-Fi Hotspot** card reports that active hotspot connection instead of offering to start a 5 GHz hotspot.
+- Keyboard decoration is now in **Termux & Keyboard Settings** instead of Global Settings.
+- Keyboard breathing, RGB key borders, and shine all match the normal keycap border thickness and color styling without thick borders or washed-out white shine.
+
 ## 0.0.19
 
 - Android 16 system Wi-Fi hotspots (including interfaces such as `wlan2`) are recognized in Networks → Links, with interface-name detection retained for earlier Android versions.
