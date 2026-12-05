@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -34,6 +35,8 @@ class LanCoordinator(
     @Volatile private var staleRetries = 0
     private var initialized = false
     private var watching = false
+    private var tetheringWatcher: AutoCloseable? = null
+    @Volatile private var tetheredWifi = emptySet<String>()
     private var signature = ""
     @Volatile private var generation = 0
     @Volatile private var child: Process? = null
@@ -51,14 +54,16 @@ class LanCoordinator(
     }
 
     fun networks(): List<Map<String, Any?>> {
+        val hotspots = tetheredWifi
         val list = cm.allNetworks.mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
             val link = cm.getLinkProperties(network) ?: return@mapNotNull null
+            val iface = link.interfaceName ?: return@mapNotNull null
             val address = link.linkAddresses.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress } ?: return@mapNotNull null
-            mapOf("interface" to link.interfaceName, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
+            mapOf("interface" to iface, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
                 "network_handle" to network.networkHandle.toString(), "unmetered" to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
-                "kind" to "wifi",
+                "kind" to androidLanKind(iface, hotspots, registeredWifi = true),
                 "metered" to if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) "Unmetered Wi-Fi" else "Metered Wi-Fi: explicit approval required")
         }.toMutableList()
         // Detect local hotspot / Wi-Fi Direct group-owner interfaces that Android ConnectivityManager may not register as TRANSPORT_WIFI.
@@ -69,18 +74,12 @@ class LanCoordinator(
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
                 val name = iface.name ?: continue
-                if (!name.startsWith("ap") && !name.startsWith("swlan") && !name.startsWith("p2p") && !name.startsWith("wlan") && !name.startsWith("rndis") && !name.startsWith("usb") && !name.startsWith("eth")) continue
+                val kind = androidLanKind(name, hotspots) ?: continue
                 for (la in iface.interfaceAddresses) {
                     val addr = la.address
                     if (addr is Inet4Address && addr.isSiteLocalAddress) {
                         val cidr = "${addr.hostAddress}/${la.networkPrefixLength}"
                         if ("$name:$cidr" !in existing) {
-                            val kind = when {
-                                name.startsWith("p2p") -> "wifi_direct"
-                                name.startsWith("rndis") || name.startsWith("usb") || name.startsWith("eth") -> "usb_net"
-                                name.startsWith("wlan") -> "wifi"
-                                else -> "hotspot"
-                            }
                             list.add(mapOf(
                                 "interface" to name,
                                 "cidr" to cidr,
@@ -198,13 +197,15 @@ class LanCoordinator(
     fun allPhysicalInterfaces(): List<Map<String, Any?>> {
         val list = mutableListOf<Map<String, Any?>>()
         val seen = mutableSetOf<String>()
+        val hotspots = tetheredWifi
         for (network in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(network) ?: continue
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
             val link = cm.getLinkProperties(network) ?: continue
             val iface = link.interfaceName ?: continue
             val kind = when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                    androidLanKind(iface, hotspots, registeredWifi = true)
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
                     // Ignore carrier IMS / VoLTE / MMS / XCAP signalling PDNs that stay up
                     // in the background even when Mobile Data is turned off.
@@ -247,12 +248,8 @@ class LanCoordinator(
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
                 val name = iface.name ?: continue
-                val kind = when {
-                    name.startsWith("p2p") -> "wifi_direct"
-                    name.startsWith("ap") || name.startsWith("swlan") -> "hotspot"
-                    name.startsWith("rndis") || name.startsWith("usb") || name.startsWith("eth") -> "usb_net"
-                    else -> continue
-                }
+                val kind = androidLanKind(name, hotspots) ?: continue
+                if (kind == "wifi") continue
                 for (la in iface.interfaceAddresses) {
                     val addr = la.address
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
@@ -356,7 +353,21 @@ class LanCoordinator(
         if (needed && !watching) {
             cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
             watching = true
-        } else if (!needed && watching) { cm.unregisterNetworkCallback(callback); watching = false }
+            if (Build.VERSION.SDK_INT >= 36) {
+                tetheringWatcher = AndroidWifiTethering.watch(context) { interfaces ->
+                    if (interfaces != tetheredWifi) {
+                        tetheredWifi = interfaces
+                        refresh(tetheringChanged = true)
+                    }
+                }
+            }
+        } else if (!needed && watching) {
+            cm.unregisterNetworkCallback(callback)
+            tetheringWatcher?.close()
+            tetheringWatcher = null
+            tetheredWifi = emptySet()
+            watching = false
+        }
         refresh()
         updateDiscoveryLock()
     }
@@ -407,15 +418,20 @@ class LanCoordinator(
     private fun defaultWifi(options: List<Map<String, Any?>>): Map<String, Any?>? {
         val activeHandle = cm.activeNetwork?.networkHandle?.toString()
         val candidates = options.filter { network ->
-            network["kind"] == "wifi" && network["unmetered"] == true &&
-                !(network["network_handle"] as? String).isNullOrEmpty()
+            isRegisteredWifi(network) && network["unmetered"] == true
         }
         return candidates.firstOrNull { it["network_handle"] == activeHandle }
             ?: candidates.singleOrNull()
     }
 
+    // A tether can be registered as a Wi-Fi network. Keep its existing binding policy
+    // when the tethering callback identifies its physical role.
+    private fun isRegisteredWifi(link: Map<String, Any?>): Boolean =
+        (link["kind"] == "wifi" || link["kind"] == "hotspot") &&
+            !(link["network_handle"] as? String).isNullOrEmpty()
+
     fun approvedPullLan(): Map<String, Any?>? {
-        val options = networks().filter { it["kind"] == "wifi" }
+        val options = networks().filter { it["kind"] == "wifi" || isRegisteredWifi(it) }
         val policy = prefs.getString("policy", null)?.let(::JSONObject) ?: return defaultWifi(options)
         // A direct link hosted by the peer keeps this device on its station
         // interface, so it still owns a real Android network handle. Group-owner
@@ -448,7 +464,7 @@ class LanCoordinator(
         error("Previous Covey agent is still stopping")
     }
 
-    private fun refresh() {
+    private fun refresh(tetheringChanged: Boolean = false) {
         if (!agentEnabled()) {
             stopReceiver(); stopDirectListener()
             worker.execute {
@@ -527,7 +543,13 @@ class LanCoordinator(
         }
         val handle = selected["network_handle"] as? String ?: ""
         val next = "$handle:${selected["interface"]}:${selected["cidr"]}"
-        if (next == signature) return
+        if (next == signature) {
+            if (tetheringChanged) {
+                currentSelected = selected
+                event(statusSnapshot())
+            }
+            return
+        }
         CoreRuntime.networkChanged()
         stopReceiver(); signature = next; val owner = ++generation
         updateDiscoveryLock()

@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-05T13:04:01Z — Android system hotspot detection.**
+
+- Android 16 tethering events identify the Wi-Fi hotspot interface for Networks → Links, including names such as Vivo’s `wlan2`. The Android network handle and metering rules still govern binding. Earlier Android versions use interface-name detection.
+- On the physical Vivo and POCO running 0.0.18, Vivo advertised Direct TCP on its hotspot at `10.157.130.186:37855`. Android marked the POCO’s already-associated Wi-Fi link as metered and Covey was listening on loopback. Selecting that existing link in Covey moved its listener to `wlan0`. The laptop then authenticated to both phones with explicit Direct TCP peer-capability requests on the shared subnet; its hotspot uplink stayed in place.
+- Offline Kotlin compile and both classification tests passed. Flutter analysis, the focused Wiki test and the Android 13 Waydroid Links smoke check passed. The patched Android 16 callback still needs a hardware launch.
+
 **2026-12-05T12:08:43Z — Select this device in Agents while the gateway is down.**
 
 - The host picker uses the application's saved device name to list the local host before discovery finishes and after a gateway failure. An unavailable local host can be selected. Retry keeps that selection when the gateway returns.

@@ -552,6 +552,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Set up a hotspot or Wi-Fi Direct with a peer from its Connections tab. Networks → Links shows local interface status and lets you bind the Direct TCP listener to an existing local interface. Mobile data is shown for awareness and stays outside Direct TLS. USB networking needs an IP interface. USB ADB needs an authorized Android-to-computer data connection and its own reverse tunnel.',
                       ),
                       (
+                        'Using a hotspot already on',
+                        'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. On a client, look under Wi-Fi and choose Use for Direct TCP if Android marks the link as metered. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Setup permissions and efficiency',
                         'Root permits additional radio controls and unattended setup on supported hardware. Shizuku automates setup where Android grants shell access. Standard can use Android’s hotspot and Wi-Fi Direct APIs and may prompt for permission. After setup, the same link and transfer engine have the same throughput and battery efficiency in all three modes.',
                       ),
