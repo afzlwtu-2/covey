@@ -185,14 +185,14 @@ func TestStreamPullAndResume(t *testing.T) {
 	}
 }
 
-func TestPullWaitsForMeteredApprovalBeforeReading(t *testing.T) {
-	data := []byte("resumed after explicit mobile data approval")
+func TestPullWaitsForRouteRecoveryBeforeReading(t *testing.T) {
+	data := []byte("resumed after route recovery")
 	source := &fakeSource{data: data}
 	dest := filepath.Join(t.TempDir(), "resume")
-	approved, requested := false, false
+	ready, waited := false, false
 	routes := []Route{{Name: "tailnet", Open: func(context.Context) (Source, string, func(), error) {
-		if !approved {
-			return nil, "", nil, ErrMeteredPull
+		if !ready {
+			return nil, "", nil, ErrRouteChanged
 		}
 		return source, "tailnet-endpoint", nil, nil
 	}}}
@@ -200,16 +200,16 @@ func TestPullWaitsForMeteredApprovalBeforeReading(t *testing.T) {
 	defer cancel()
 	receipt, route, err := recoverPull(ctx, routes, "peer", manifest(data), dest, io.ErrUnexpectedEOF, 0, nil,
 		func(event RecoveryEvent) {
-			if event.State == "metered" {
-				requested = true
+			if event.State == "waiting" {
+				waited = true
 				if source.calls != 0 {
-					t.Fatalf("read file data before approval")
+					t.Fatalf("read file data before route recovered")
 				}
-				approved = true
+				ready = true
 			}
 		}, time.Second, time.Millisecond)
-	if err != nil || !requested || route != "tailnet" || receipt.Bytes != int64(len(data)) {
-		t.Fatalf("expected approval and successful download, got %+v %q %v", receipt, route, err)
+	if err != nil || !waited || route != "tailnet" || receipt.Bytes != int64(len(data)) {
+		t.Fatalf("expected recovery and successful download, got %+v %q %v", receipt, route, err)
 	}
 }
 

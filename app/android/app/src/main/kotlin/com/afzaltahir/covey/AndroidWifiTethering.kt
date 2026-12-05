@@ -15,6 +15,36 @@ internal fun androidLanKind(iface: String, tetheredWifi: Set<String>, registered
         else -> null
     }
 
+// A tether can be registered as a Wi-Fi network. Keep its existing binding policy
+// when the tethering callback identifies its physical role.
+internal fun isRegisteredWifiLink(link: Map<String, Any?>): Boolean =
+    (link["kind"] == "wifi" || link["kind"] == "hotspot") &&
+        !(link["network_handle"] as? String).isNullOrEmpty()
+
+internal fun defaultWifiNetwork(options: List<Map<String, Any?>>, activeHandle: String?): Map<String, Any?>? {
+    val candidates = options.filter(::isRegisteredWifiLink)
+    return candidates.firstOrNull { it["network_handle"] == activeHandle }
+        ?: candidates.singleOrNull()
+}
+
+internal fun matchWifiPolicy(
+    policyHandle: String,
+    policyCidr: String,
+    policyInterface: String,
+    allowWifiRoaming: Boolean,
+    options: List<Map<String, Any?>>,
+    activeHandle: String?,
+): Map<String, Any?>? {
+    val exact = options.firstOrNull { network ->
+        val handle = network["network_handle"] as? String ?: ""
+        handle == policyHandle &&
+            network["cidr"] == policyCidr &&
+            network["interface"] == policyInterface
+    }
+    if (exact != null || !allowWifiRoaming) return exact
+    return defaultWifiNetwork(options, activeHandle)
+}
+
 @TargetApi(36)
 internal object AndroidWifiTethering {
     fun watch(context: Context, onChanged: (Set<String>) -> Unit): AutoCloseable? {

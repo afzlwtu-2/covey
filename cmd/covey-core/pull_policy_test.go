@@ -59,31 +59,26 @@ func TestPullRecoveryHonorsPeerAndGlobalRouteSettings(t *testing.T) {
 	}
 }
 
-func TestMeteredPullApprovalIsScopedToOneSnapshot(t *testing.T) {
+func TestTailnetPullRequiresActiveHandleRegardlessOfCost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pull-a")
 	policy := pullPolicy{snapshot: path}
 	writePullPolicy(t, path, `{"tailnet_handle":"100","tailnet_cost":"metered"}`)
-	if _, err := policy.allowTailnet(); !errors.Is(err, transfer.ErrMeteredPull) {
-		t.Fatalf("unapproved mobile data should pause the download: %v", err)
-	}
-	writePullPolicy(t, path, `{"tailnet_handle":"100","tailnet_cost":"metered","metered_approved":true}`)
 	if handle, err := policy.allowTailnet(); err != nil || handle != "100" {
-		t.Fatalf("approved download should use the metered route: %s %v", handle, err)
+		t.Fatalf("handle should be allowed regardless of metered cost: %s %v", handle, err)
 	}
-	next := pullPolicy{snapshot: filepath.Join(t.TempDir(), "pull-b")}
-	writePullPolicy(t, next.snapshot, `{"tailnet_handle":"100","tailnet_cost":"metered","metered_approved":false}`)
-	if _, err := next.allowTailnet(); !errors.Is(err, transfer.ErrMeteredPull) {
-		t.Fatalf("a second download should need its own approval: %v", err)
+	writePullPolicy(t, path, `{"tailnet_handle":"101"}`)
+	if handle, err := policy.allowTailnet(); err != nil || handle != "101" {
+		t.Fatalf("handle without cost metadata should be allowed: %s %v", handle, err)
 	}
-	writePullPolicy(t, next.snapshot, `{"metered_approved":true}`)
-	if _, err := next.allowTailnet(); !errors.Is(err, transfer.ErrRouteChanged) {
-		t.Fatalf("unknown network should remain unavailable even after approval: %v", err)
+	writePullPolicy(t, path, `{"metered_approved":true}`)
+	if _, err := policy.allowTailnet(); !errors.Is(err, transfer.ErrRouteChanged) {
+		t.Fatalf("missing handle should remain unavailable: %v", err)
 	}
 }
 
-func TestMeteredChangePausesAnOpenTailnetDownload(t *testing.T) {
+func TestHandleChangePausesAnOpenTailnetDownload(t *testing.T) {
 	policy := pullPolicy{snapshot: filepath.Join(t.TempDir(), "pull")}
-	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"100","tailnet_cost":"unmetered"}`)
+	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"100"}`)
 	parent, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
 	attempt, release, err := policy.guard(parent)
@@ -91,13 +86,13 @@ func TestMeteredChangePausesAnOpenTailnetDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"101","tailnet_cost":"metered","metered_approved":false}`)
+	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"101"}`)
 	<-attempt.Done()
-	if err := context.Cause(attempt); !errors.Is(err, transfer.ErrMeteredPull) {
-		t.Fatalf("expected the active stream to pause for approval, got %v", err)
+	if err := context.Cause(attempt); !errors.Is(err, transfer.ErrRouteChanged) {
+		t.Fatalf("expected the active stream to pause for route change, got %v", err)
 	}
-	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"102","tailnet_cost":"unmetered"}`)
+	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"102"}`)
 	if handle, err := policy.allowTailnet(); err != nil || handle != "102" {
-		t.Fatalf("Wi-Fi recovery should not require approval: %s %v", handle, err)
+		t.Fatalf("new handle should resume without metered approval: %s %v", handle, err)
 	}
 }

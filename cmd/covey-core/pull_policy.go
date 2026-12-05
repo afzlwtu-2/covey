@@ -16,21 +16,10 @@ type pullPolicy struct{ snapshot string }
 
 func (p pullPolicy) allowTailnet() (string, error) {
 	var policy struct {
-		Handle    string `json:"tailnet_handle"`
-		Cost      string `json:"tailnet_cost"`
-		AllowOnce bool   `json:"metered_approved"`
+		Handle string `json:"tailnet_handle"`
 	}
 	data, err := os.ReadFile(p.snapshot)
 	if err != nil || json.Unmarshal(data, &policy) != nil || policy.Handle == "" {
-		return "", transfer.ErrRouteChanged
-	}
-	switch policy.Cost {
-	case "metered":
-		if !policy.AllowOnce {
-			return "", transfer.ErrMeteredPull
-		}
-	case "unmetered":
-	default:
 		return "", transfer.ErrRouteChanged
 	}
 	return policy.Handle, nil
@@ -48,9 +37,9 @@ func (p pullPolicy) bind(provider transport.Provider) error {
 	return nil
 }
 
-// guard checks policy while an overlay stream is active, including a metering
-// change on the same Android network. New dials also pin the network handle at
-// the sidecar, so a restart onto cellular cannot race the next download.
+// guard checks policy while an overlay stream is active so network changes
+// cancel the stream cleanly. New dials also pin the network handle at the
+// sidecar, so a route change cannot race the next download.
 func (p pullPolicy) guard(parent context.Context) (context.Context, func(), error) {
 	handle, err := p.allowTailnet()
 	if err != nil {
@@ -85,22 +74,18 @@ func (p pullPolicy) wait(ctx context.Context, report func(transfer.RecoveryEvent
 	defer cancel()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	last := ""
+	waiting := false
 	for {
 		_, err := p.allowTailnet()
 		if err == nil {
-			if last != "" {
+			if waiting {
 				report(transfer.RecoveryEvent{State: "resuming", Transport: "tailnet"})
 			}
 			return nil
 		}
-		state := "waiting"
-		if errors.Is(err, transfer.ErrMeteredPull) {
-			state = "metered"
-		}
-		if state != last {
-			report(transfer.RecoveryEvent{State: state, Transport: "tailnet"})
-			last = state
+		if !waiting {
+			report(transfer.RecoveryEvent{State: "waiting", Transport: "tailnet"})
+			waiting = true
 		}
 		select {
 		case <-ctx.Done():

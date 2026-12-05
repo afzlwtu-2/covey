@@ -19,7 +19,7 @@ type Provider struct {
 	Discovery func(context.Context) ([]transport.Candidate, error)
 }
 
-// NewCIDR is an explicit user declaration of an approved unmetered LAN. It also
+// NewCIDR is an explicit user declaration of an approved LAN. It also
 // works on Android versions that prohibit Go's netlink interface enumeration.
 func NewCIDR(iface, cidr string) (*Provider, error) {
 	p, err := netip.ParsePrefix(cidr)
@@ -63,7 +63,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if err := p.Check(c.Endpoint); err != nil {
 		return nil, err
 	}
-	if c.Cost.Metered || c.Cost.Internet || c.Cost.Relayed {
+	if c.Cost.Internet || c.Cost.Relayed {
 		return nil, errors.New("route policy denies bulk connection")
 	}
 	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl}

@@ -1671,15 +1671,6 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "allowMeteredPull" -> {
-                    try {
-                        val id = call.argument<String>("id") ?: ""
-                        check(CoreRuntime.allowMeteredPull(id)) { "This download is no longer waiting for approval" }
-                        result.success(null)
-                    } catch (e: Exception) {
-                        result.error("transfer_approval_failed", e.message, null)
-                    }
-                }
                 "cancel" -> {
                     val staging = cancelShareStaging
                     if (staging != null) staging.set(true) else CoreRuntime.cancel()

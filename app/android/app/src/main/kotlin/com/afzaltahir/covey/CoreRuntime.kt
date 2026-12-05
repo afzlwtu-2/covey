@@ -18,13 +18,11 @@ object CoreRuntime {
     @Volatile private var networkSensitive = false
     @Volatile private var fallbackAllowed = false
     @Volatile private var refreshPullLan: (() -> Unit)? = null
-    @Volatile private var approvePullMetered: ((String) -> Boolean)? = null
     /** Handle and CIDR of a direct group this device joined as a station. */
     @Volatile var directNetworkProvider: (() -> Pair<String, String>?)? = null
     private val operationLock = Any()
     private val readers = Executors.newCachedThreadPool()
     fun cancel() { process?.let(::cancelProcess) }
-    fun allowMeteredPull(id: String): Boolean = approvePullMetered?.invoke(id) == true
     fun refreshPullNetwork() { refreshPullLan?.invoke() }
 
     private fun cancelProcess(p: Process) {
@@ -144,13 +142,12 @@ object CoreRuntime {
         val manualLan = arguments.contains("--manual-lan-context")
         val snapshotLock = Any()
         var snapshotClosed = false
-        var meteredApproved = false
         var lastSnapshot: Map<String, Any?>? = null
         val publishSnapshot: () -> Unit = {
             if (snapshot != null) synchronized(snapshotLock) {
                 if (!snapshotClosed) {
                     val lan = if (manualLan) emptyMap() else approvedPullLan?.invoke().orEmpty()
-                    val network = lan + pullTailnet?.invoke().orEmpty() + ("metered_approved" to meteredApproved)
+                    val network = lan + pullTailnet?.invoke().orEmpty()
                     if (network != lastSnapshot) {
                         val file = snapshot.startWrite()
                         try {
@@ -214,22 +211,6 @@ object CoreRuntime {
             if (snapshot != null) {
                 publishSnapshot()
                 refreshPullLan = ::refreshSnapshot
-                approvePullMetered = { id ->
-                    synchronized(snapshotLock) {
-                        if (snapshotClosed || id != snapshot.baseFile.name) {
-                            false
-                        } else {
-                            meteredApproved = true
-                            try {
-                                publishSnapshot()
-                                true
-                            } catch (e: Exception) {
-                                meteredApproved = false
-                                throw e
-                            }
-                        }
-                    }
-                }
                 cm.registerDefaultNetworkCallback(defaultCallback)
                 watchingDefault = true
                 builder.environment()["COVEY_PULL_LAN"] = snapshot.baseFile.path
@@ -271,7 +252,6 @@ object CoreRuntime {
                                             "transfer_state" to obj.optString("transfer_state"),
                                             "transport" to obj.optString("transport"),
                                             "endpoint" to obj.optString("endpoint"),
-                                            "approval_id" to if (obj.optString("transfer_state") == "metered") snapshot?.baseFile?.name else null,
                                         ))
                                         return@forEachLine
                                     }
@@ -333,7 +313,6 @@ object CoreRuntime {
             child?.destroy()
             if (track) {
                 refreshPullLan = null
-                approvePullMetered = null
                 process = null
                 networkSensitive = false
                 fallbackAllowed = false

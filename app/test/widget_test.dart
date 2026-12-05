@@ -270,7 +270,6 @@ class FakeCore implements CoreBridge {
           'kind': 'wifi',
           'interface': network!['interface'] ?? 'test0',
           'cidr': network!['cidr'] ?? '192.168.50.2/24',
-          'unmetered': true,
           'connected': true,
         },
       if (wifiDirectReachable)
@@ -278,7 +277,6 @@ class FakeCore implements CoreBridge {
           'kind': 'wifi_direct',
           'interface': 'p2p-wlan0-0',
           'cidr': '192.168.49.1/24',
-          'unmetered': true,
           'connected': true,
         },
     ],
@@ -430,9 +428,6 @@ class FakeCore implements CoreBridge {
   Future<void> approveNetwork(Map<String, dynamic> network) async {}
   @override
   Future<void> cancel() async {}
-
-  @override
-  Future<void> allowMeteredPull(String approvalId) async {}
   @override
   Future<String?> saveDownload(String path) async => path;
   @override
@@ -866,7 +861,7 @@ void main() {
       // No slogan hero: the mode is shown once, on the permissions row.
       expect(find.text('Your device. Your rules.'), findsNothing);
       expect(find.text('Show hidden files by default'), findsNothing);
-      expect(find.text('Recover on unmetered Wi-Fi'), findsNothing);
+      expect(find.text('Recover on Wi-Fi'), findsNothing);
       expect(find.text('Laptop'), findsNothing);
       await tester.scrollUntilVisible(find.text('Keep screen awake'), 250);
       await tester.ensureVisible(find.text('Keep screen awake'));
@@ -1612,6 +1607,8 @@ void main() {
       expect(find.text('Change link'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
+      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.text('Radios, cables and network interfaces'),
         findsOneWidget,
@@ -1692,6 +1689,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
+      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.byKey(const ValueKey('direct-config-wifi_direct')),
         findsNothing,
@@ -1749,6 +1748,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Metered'), findsNothing);
       final stop = find.byKey(const ValueKey('direct-stop-wifi_direct'));
       await tester.ensureVisible(stop);
       await tester.tap(stop);
@@ -1771,6 +1771,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
+      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Metered'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('bind-local-link-wifi')));
       await tester.pumpAndSettle();
       final candidate = find.byKey(const ValueKey('l4-direct-underlay-wlan1'));
@@ -1783,6 +1785,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
+      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.byKey(const ValueKey('direct-config-wifi_direct')),
         findsNothing,
@@ -2065,6 +2069,8 @@ void main() {
       core.emitProgress({'transfer_state': 'waiting'});
       await tester.pump();
       expect(find.text('Waiting for connection…'), findsOneWidget);
+      expect(find.text('Choose another connection'), findsOneWidget);
+      expect(find.text('Use data for this download'), findsNothing);
       expect(
         tester
             .widget<LinearProgressIndicator>(
@@ -2073,19 +2079,6 @@ void main() {
             .value,
         0.5,
       );
-      core.emitProgress({
-        'transfer_state': 'metered',
-        'transport': 'tailnet',
-        'approval_id': 'active-download',
-      });
-      await tester.pump();
-      expect(find.textContaining('mobile or metered data'), findsOneWidget);
-      expect(find.text('Choose another connection'), findsOneWidget);
-      expect(core.approvals, isEmpty);
-      await tester.tap(find.text('Use data for this download'));
-      await tester.pump();
-      expect(core.approvals, ['active-download']);
-      expect(find.text('Use data for this download'), findsNothing);
       core.emitProgress({'transfer_state': 'resuming', 'transport': 'lan'});
       await tester.pump();
       expect(find.textContaining('Resuming over Wi-Fi'), findsOneWidget);
@@ -2432,12 +2425,6 @@ class _InterruptibleCore extends FakeCore {
   bool failPull = true;
   String activeTransport = 'lan';
   final initialPull = Completer<void>();
-  final approvals = <String>[];
-
-  @override
-  Future<void> allowMeteredPull(String approvalId) async {
-    approvals.add(approvalId);
-  }
 
   @override
   Future<void> cancel() async {
@@ -2504,13 +2491,11 @@ class _RoamedWifiCore extends FakeCore {
           'interface': 'wlan0',
           'cidr': '10.100.102.55/24',
           'kind': 'wifi',
-          'unmetered': true,
         }
       : {
           'interface': 'wlan0',
           'cidr': '192.168.50.2/24',
           'kind': 'wifi',
-          'unmetered': true,
         };
 
   @override
@@ -2519,7 +2504,6 @@ class _RoamedWifiCore extends FakeCore {
       'interface': 'wlan0',
       'cidr': '10.100.102.55/24',
       'kind': 'wifi',
-      'unmetered': true,
     },
   ];
 
@@ -5574,14 +5558,12 @@ class _HomeMonitorCore extends FakeCore {
           'kind': 'wifi',
           'interface': 'wlan0',
           'cidr': '192.168.1.20/24',
-          'unmetered': true,
           'connected': true,
         },
         {
           'kind': 'cellular',
           'interface': 'rmnet_data0',
           'cidr': '10.12.0.4/30',
-          'unmetered': false,
           'connected': true,
         },
       ],
@@ -5624,7 +5606,6 @@ class _DirectHubCore extends FakeCore {
         'interface': 'wlan0',
         'cidr': '192.168.50.2/24',
         'kind': 'wifi',
-        'unmetered': true,
       };
 
   @override

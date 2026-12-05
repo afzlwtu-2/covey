@@ -16,8 +16,8 @@ type Capabilities struct {
 	Streams, Discovery bool
 }
 type NetworkCost struct {
-	Metered, Internet, Relayed bool
-	Known                      bool
+	Internet, Relayed bool
+	Known             bool
 }
 type Candidate struct {
 	DeviceID        string        `json:"device_id"`

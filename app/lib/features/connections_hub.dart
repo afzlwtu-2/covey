@@ -411,12 +411,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                   ),
                   leading: Icon(_LinkKind.of(link)!.icon),
                   title: Text(_LinkKind.of(link)!.label),
-                  subtitle: Text(
-                    [
-                      _address(link),
-                      if (link['unmetered'] == false) 'Metered',
-                    ].join(' · '),
-                  ),
+                  subtitle: Text(_address(link)),
                   selected: _sameLink(active, link),
                   trailing: _sameLink(active, link)
                       ? const Icon(Icons.check)
@@ -673,15 +668,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     if (links.isEmpty) {
       return kind == _LinkKind.cellular ? 'Inactive' : 'Disconnected';
     }
-    return links
-        .map(
-          (link) => [
-            _address(link),
-            if (kind == _LinkKind.cellular || link['unmetered'] == false)
-              'Metered',
-          ].where((part) => part.isNotEmpty).join(' · '),
-        )
-        .join('\n');
+    return links.map(_address).where((part) => part.isNotEmpty).join('\n');
   }
 
   List<Widget> _services() {
@@ -971,7 +958,6 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                     : 'The local interface is unavailable. Check Links.'
               : [
                   '${liveKind!.label} · ${_address(live)}',
-                  if (live['unmetered'] == false) 'Metered',
                   if ('${linkDetails['wifi_standard'] ?? ''}'.isNotEmpty)
                     '${linkDetails['wifi_standard']}',
                   if ('${linkDetails['band'] ?? ''}'.isNotEmpty)
@@ -1148,7 +1134,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
               ? null
               : SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Recover on unmetered Wi-Fi'),
+                  title: const Text('Recover on Wi-Fi'),
                   value: selected?['allow_wifi_roaming'] == true,
                   onChanged: _busy
                       ? null

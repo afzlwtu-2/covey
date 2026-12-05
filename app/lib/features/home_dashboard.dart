@@ -321,7 +321,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         (_activeTransfer?['mib_per_second'] as num?)?.toDouble() ?? 0;
     final liveTotalBps = _rxRateBps + _txRateBps;
     final trafficLight = switch (_activeTransfer?['transfer_state']) {
-      'metered' || 'waiting' => TrafficLightLevel.amber,
+      'waiting' => TrafficLightLevel.amber,
       _ when _activeTransfer != null || liveTotalBps > 512 =>
         TrafficLightLevel.green,
       _ => TrafficLightLevel.off,

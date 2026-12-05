@@ -25,7 +25,6 @@ type Route struct {
 }
 
 var (
-	ErrMeteredPull  = errors.New("this download needs permission to use mobile or metered data")
 	ErrRouteChanged = errors.New("download network changed or is unavailable")
 )
 
@@ -37,7 +36,7 @@ func Interrupted(err error) bool {
 	}
 	var op *net.OpError
 	return errors.As(err, &op) ||
-		errors.Is(err, ErrMeteredPull) || errors.Is(err, ErrRouteChanged) ||
+		errors.Is(err, ErrRouteChanged) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
@@ -82,7 +81,6 @@ func recoverPull(
 	}
 	emit(RecoveryEvent{State: "waiting"})
 	for {
-		var meteredRoute string
 		for _, route := range routes {
 			if ctx.Err() != nil {
 				return Receipt{}, "", ctx.Err()
@@ -94,9 +92,6 @@ func recoverPull(
 			src, endpoint, cleanup, err := route.Open(probe)
 			cancel()
 			if err != nil {
-				if errors.Is(err, ErrMeteredPull) {
-					meteredRoute = route.Name
-				}
 				if errors.Is(err, ErrNonRetriable) {
 					return Receipt{}, "", err
 				}
@@ -106,9 +101,6 @@ func recoverPull(
 			if route.Guard != nil {
 				attempt, release, err = route.Guard(ctx)
 				if err != nil {
-					if errors.Is(err, ErrMeteredPull) {
-						meteredRoute = route.Name
-					}
 					if cleanup != nil {
 						cleanup()
 					}
@@ -143,16 +135,8 @@ func recoverPull(
 				deadline = time.Now().Add(waitBudget)
 				delay = initialDelay
 			}
-			if errors.Is(err, ErrMeteredPull) {
-				meteredRoute = route.Name
-			}
 		}
-		if meteredRoute != "" {
-			emit(RecoveryEvent{State: "metered", Transport: meteredRoute})
-			delay = min(delay, time.Second)
-		} else {
-			emit(RecoveryEvent{State: "waiting"})
-		}
+		emit(RecoveryEvent{State: "waiting"})
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			return Receipt{}, "", fmt.Errorf("connection did not recover; partial download kept: %w", lastErr)

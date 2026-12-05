@@ -553,7 +553,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Using a hotspot already on',
-                        'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. On a client, look under Wi-Fi and choose Use for Direct TCP if Android marks the link as metered. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
+                        'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. A device connected to that hotspot over Wi-Fi uses the link automatically and ignores Android’s metered flag; use Links only when you want to switch between multiple local interfaces. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
                       ),
                       (
                         'Setup permissions and efficiency',
@@ -609,7 +609,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Pairing permissions and efficiency',
-                        'Standard, Shizuku and Root use the same foreground Wi-Fi discovery and TLS pairing, with the same speed and battery use. Android asks for camera access when you open the scanner, and the camera stops when you leave it. Paste the code if camera access is unavailable. Android can use the current unmetered Wi-Fi automatically. Select a network in Networks when a metered link or multiple local networks require a choice.',
+                        'Standard, Shizuku and Root use the same foreground Wi-Fi discovery and TLS pairing, with the same speed and battery use. Android asks for camera access when you open the scanner, and the camera stops when you leave it. Paste the code if camera access is unavailable. Android uses the current Wi-Fi automatically. Select a network in Networks when multiple local networks require a choice.',
                       ),
                       (
                         'Network settings',
@@ -632,8 +632,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'An active download waits for the current connection or an approved alternate route, then resumes from saved bytes. The app keeps the partial download if the wait expires. Standard, Shizuku and Root use the same streaming and recovery code, with the same transfer efficiency.',
                       ),
                       (
-                        'Tailscale on mobile or metered data',
-                        'An Android download asks before using a metered Tailscale uplink, even when remote transfers are enabled for that device. Use data for this download applies only to the current download. Let Wi-Fi return automatically or choose another connection to set up Wi-Fi Direct or a hotspot. Standard, Shizuku and Root use the same approval and streaming path.',
+                        'Tailscale and cellular bulk routes',
+                        'A paired device’s Allow internet, relay and mobile data for transfers setting governs Tailscale, Covey relay and cellular bulk transfers. Same-hotspot Wi-Fi transfers ignore Android’s metered flag and stay on Direct TCP without extra prompts. Let Wi-Fi return automatically or choose another connection during recovery to switch to Wi-Fi Direct or a hotspot. Standard, Shizuku and Root use the same approval and streaming path.',
                       ),
                       (
                         'Connection setup',

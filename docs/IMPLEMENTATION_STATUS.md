@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-05T13:27:41Z — Remove metered-connection handling.**
+
+- Android Wi-Fi and hotspot links (`LanCoordinator`, `AndroidWifiTethering`), Tailscale pull network binding (`TailnetCoordinator`, `CoreRuntime`, `pullPolicy`), Go transfer recovery (`internal/transfer/fallback.go`, `internal/transport/direct`), and Flutter UI/Wiki (`ConnectionsHub`, `FileBrowser`, `HomeDashboard`, `WikiScreen`, `docs/CONNECTION_STRATEGY.md`) no longer inspect or gate on Android's metered capability or emit `Metered` / `Use data for this download` prompts. Existing saved LAN policies with an `"unmetered"` key remain compatible, and **Recover on Wi-Fi** replaces **Recover on unmetered Wi-Fi**.
+- Per-device permission (`remote_approved` / **Allow internet, relay and mobile data for transfers**) stays intact for Tailscale, Covey relay, and cellular bulk routes.
+- Checks: `gofmt`, `go vet ./...`, `go test -race ./...` (all packages passed), offline Gradle `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (including hotspot client eligibility and roaming helpers), `flutter analyze`, and `flutter test` (218 passed, 1 opt-in live T3 test skipped).
+- Physical hardware check on the Vivo V50 hotspot (`10.157.130.186:37855`): built and verified the signed ARM64 release APK (`43d1ccff...`) and updated POCO X6 Pro 5G (`JBKJF6JFAAIZUGP7`, Android 16) in place over ADB (`wlan0`, `10.157.130.116:34727`), preserving the Vivo hotspot uplink. POCO UI showed Direct TCP listening on `wlan0` and **Recover on Wi-Fi** with no `Metered` labels, connected directly to Vivo V50 (`22.87 MiB/s` speed test) and preserved **Allow internet, relay and mobile data for transfers**, and the laptop pulled a 1 MiB test file from POCO over Direct TCP with matching XXH64 (`d84d0d929cb87f79`). Vivo V50 (`10FF3607JR00038`) disconnected from USB ADB during install and stayed on `0.0.18` (reachable over the hotspot).
+
 **2026-12-05T13:04:01Z — Android system hotspot detection.**
 
 - Android 16 tethering events identify the Wi-Fi hotspot interface for Networks → Links, including names such as Vivo’s `wlan2`. The Android network handle and metering rules still govern binding. Earlier Android versions use interface-name detection.

@@ -15,7 +15,6 @@ abstract interface class CoreBridge {
   Future<List<Map<String, dynamic>>> networks();
   Future<void> approveNetwork(Map<String, dynamic> network);
   Future<void> cancel();
-  Future<void> allowMeteredPull(String approvalId);
   Future<String?> saveDownload(String path);
   Future<Map<String, dynamic>?> pickShareFile({bool directory = false});
   Future<Map<String, dynamic>> sendShareFile(
@@ -1483,10 +1482,6 @@ class LocalCore implements CoreBridge {
   }
 
   @override
-  Future<void> allowMeteredPull(String approvalId) =>
-      channel.invokeMethod<void>('allowMeteredPull', {'id': approvalId});
-
-  @override
   Future<void> cancel() async {
     if (Platform.isAndroid) {
       await channel.invokeMethod('cancel');
@@ -1716,7 +1711,6 @@ class LocalCore implements CoreBridge {
           'kind': kind,
           'interface': iface,
           'cidr': n['cidr'] ?? '',
-          'unmetered': kind != 'cellular',
           'connected': true,
         });
       }

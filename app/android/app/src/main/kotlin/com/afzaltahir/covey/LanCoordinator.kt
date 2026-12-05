@@ -62,9 +62,8 @@ class LanCoordinator(
             val iface = link.interfaceName ?: return@mapNotNull null
             val address = link.linkAddresses.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress } ?: return@mapNotNull null
             mapOf("interface" to iface, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
-                "network_handle" to network.networkHandle.toString(), "unmetered" to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
-                "kind" to androidLanKind(iface, hotspots, registeredWifi = true),
-                "metered" to if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) "Unmetered Wi-Fi" else "Metered Wi-Fi: explicit approval required")
+                "network_handle" to network.networkHandle.toString(),
+                "kind" to androidLanKind(iface, hotspots, registeredWifi = true))
         }.toMutableList()
         // Detect local hotspot / Wi-Fi Direct group-owner interfaces that Android ConnectivityManager may not register as TRANSPORT_WIFI.
         try {
@@ -84,9 +83,7 @@ class LanCoordinator(
                                 "interface" to name,
                                 "cidr" to cidr,
                                 "network_handle" to "",
-                                "unmetered" to true,
-                                "kind" to kind,
-                                "metered" to "Hotspot / P2P local interface (explicit approval required)"
+                                "kind" to kind
                             ))
                         }
                     }
@@ -231,13 +228,11 @@ class LanCoordinator(
             }
             val key = "$kind:$iface:$cidr"
             if (!seen.add(key)) continue
-            val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             list.add(mapOf(
                 "kind" to kind,
                 "interface" to iface,
                 "cidr" to cidr,
                 "network_handle" to network.networkHandle.toString(),
-                "unmetered" to unmetered,
                 "has_internet" to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
                 "connected" to true,
             ))
@@ -261,7 +256,6 @@ class LanCoordinator(
                                 "interface" to name,
                                 "cidr" to cidr,
                                 "network_handle" to "",
-                                "unmetered" to true,
                                 "has_internet" to false,
                                 "connected" to true,
                             ))
@@ -404,34 +398,21 @@ class LanCoordinator(
 
     private fun matchPolicy(policy: JSONObject?, options: List<Map<String, Any?>>): Map<String, Any?>? {
         if (policy == null) return null
-        val exact = options.firstOrNull { network ->
-            val handle = network["network_handle"] as? String ?: ""
-            handle == policy.optString("network_handle") &&
-                network["cidr"] == policy.optString("cidr") &&
-                network["interface"] == policy.optString("interface") &&
-                (network["unmetered"] == true || !policy.optBoolean("unmetered"))
-        }
-        if (exact != null || !policy.optBoolean("allow_wifi_roaming")) return exact
-        return defaultWifi(options)
+        return matchWifiPolicy(
+            policyHandle = policy.optString("network_handle"),
+            policyCidr = policy.optString("cidr"),
+            policyInterface = policy.optString("interface"),
+            allowWifiRoaming = policy.optBoolean("allow_wifi_roaming"),
+            options = options,
+            activeHandle = cm.activeNetwork?.networkHandle?.toString(),
+        )
     }
 
-    private fun defaultWifi(options: List<Map<String, Any?>>): Map<String, Any?>? {
-        val activeHandle = cm.activeNetwork?.networkHandle?.toString()
-        val candidates = options.filter { network ->
-            isRegisteredWifi(network) && network["unmetered"] == true
-        }
-        return candidates.firstOrNull { it["network_handle"] == activeHandle }
-            ?: candidates.singleOrNull()
-    }
-
-    // A tether can be registered as a Wi-Fi network. Keep its existing binding policy
-    // when the tethering callback identifies its physical role.
-    private fun isRegisteredWifi(link: Map<String, Any?>): Boolean =
-        (link["kind"] == "wifi" || link["kind"] == "hotspot") &&
-            !(link["network_handle"] as? String).isNullOrEmpty()
+    private fun defaultWifi(options: List<Map<String, Any?>>): Map<String, Any?>? =
+        defaultWifiNetwork(options, cm.activeNetwork?.networkHandle?.toString())
 
     fun approvedPullLan(): Map<String, Any?>? {
-        val options = networks().filter { it["kind"] == "wifi" || isRegisteredWifi(it) }
+        val options = networks().filter { it["kind"] == "wifi" || isRegisteredWifiLink(it) }
         val policy = prefs.getString("policy", null)?.let(::JSONObject) ?: return defaultWifi(options)
         // A direct link hosted by the peer keeps this device on its station
         // interface, so it still owns a real Android network handle. Group-owner

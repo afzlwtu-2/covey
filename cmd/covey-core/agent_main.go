@@ -86,7 +86,7 @@ func runAgent() error {
 	}
 	state := flag.String("state", "", "private state directory (required)")
 	name := flag.String("name", "", "device name for first initialization")
-	iface := flag.String("interface", "wlan0", "approved unmetered LAN interface")
+	iface := flag.String("interface", "wlan0", "approved LAN interface")
 	cidr := flag.String("lan-cidr", "", "this device's approved local LAN IPv4/CIDR (or auto)")
 	port := flag.Int("port", 8731, "listen port")
 	loopbackPort := flag.Int("loopback-port", 0, "optional loopback listen port for ADB/SSH tunnels (defaults to --port when >0)")

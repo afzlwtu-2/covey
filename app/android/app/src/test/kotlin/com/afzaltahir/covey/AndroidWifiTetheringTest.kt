@@ -22,4 +22,37 @@ class AndroidWifiTetheringTest {
         assertEquals("usb_net", androidLanKind("rndis0", emptySet()))
         assertNull(androidLanKind("rmnet_data0", emptySet()))
     }
+
+    @Test
+    fun hotspotClientWifiIsEligibleWithoutMeteredHandling() {
+        val hotspotClientWifi = mapOf(
+            "interface" to "wlan0",
+            "cidr" to "10.157.130.116/24",
+            "network_handle" to "4200",
+            "kind" to "wifi",
+        )
+        assertEquals(hotspotClientWifi, defaultWifiNetwork(listOf(hotspotClientWifi), activeHandle = "4200"))
+        assertEquals(
+            hotspotClientWifi,
+            matchWifiPolicy(
+                policyHandle = "4200",
+                policyCidr = "10.157.130.116/24",
+                policyInterface = "wlan0",
+                allowWifiRoaming = false,
+                options = listOf(hotspotClientWifi),
+                activeHandle = "4200",
+            ),
+        )
+        assertEquals(
+            hotspotClientWifi,
+            matchWifiPolicy(
+                policyHandle = "9999",
+                policyCidr = "192.168.1.20/24",
+                policyInterface = "wlan0",
+                allowWifiRoaming = true,
+                options = listOf(hotspotClientWifi),
+                activeHandle = "4200",
+            ),
+        )
+    }
 }

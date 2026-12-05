@@ -5308,8 +5308,6 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
   String? receivedTransport;
   String? routeNotice;
   bool waitingForRoute = false;
-  String? meteredApprovalId;
-  bool approvingMetered = false;
   bool choosingDownloadRoute = false;
   bool pulling = false;
   Map<String, dynamic>? liveProgress;
@@ -5359,15 +5357,9 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
       }
       setState(() {
         if (p['transfer_state'] == 'waiting') {
-          meteredApprovalId = null;
           waitingForRoute = true;
           routeNotice = 'Waiting for connection…';
-        } else if (p['transfer_state'] == 'metered') {
-          meteredApprovalId = p['approval_id'] as String?;
-          waitingForRoute = true;
-          routeNotice = 'Paused. Tailscale would use mobile or metered data.';
         } else if (p['transfer_state'] == 'resuming') {
-          meteredApprovalId = null;
           waitingForRoute = false;
           routeNotice =
               'Resuming over ${connectionDisplayName('${p['transport'] ?? ''}')}';
@@ -5861,7 +5853,6 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
       interruptedPull = null;
       routeNotice = null;
       waitingForRoute = false;
-      meteredApprovalId = null;
       liveProgress = null;
       receivedMiB = null;
       receivedMode = null;
@@ -5948,7 +5939,6 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
         pulling = false;
         liveProgress = null;
         waitingForRoute = false;
-        meteredApprovalId = null;
       });
       if (choosingDownloadRoute) {
         choosingDownloadRoute = false;
@@ -5959,27 +5949,8 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> approveMeteredDownload() async {
-    final approval = meteredApprovalId;
-    if (approval == null || approvingMetered || choosingDownloadRoute) return;
-    setState(() => approvingMetered = true);
-    try {
-      await widget.core.allowMeteredPull(approval);
-      if (mounted && meteredApprovalId == approval) {
-        setState(() {
-          meteredApprovalId = null;
-          routeNotice = 'Connecting over Tailscale…';
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setState(() => approvingMetered = false);
-    }
-  }
-
   Future<void> chooseDownloadConnection() async {
-    if (!pulling || choosingDownloadRoute || approvingMetered) return;
+    if (!pulling || choosingDownloadRoute) return;
     setState(() => choosingDownloadRoute = true);
     try {
       await widget.core.cancel();
@@ -6753,24 +6724,11 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
               ),
             ),
           if (pulling && waitingForRoute)
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              children: [
-                if (meteredApprovalId != null)
-                  FilledButton(
-                    onPressed: approvingMetered || choosingDownloadRoute
-                        ? null
-                        : approveMeteredDownload,
-                    child: const Text('Use data for this download'),
-                  ),
-                OutlinedButton(
-                  onPressed: approvingMetered || choosingDownloadRoute
-                      ? null
-                      : chooseDownloadConnection,
-                  child: const Text('Choose another connection'),
-                ),
-              ],
+            OutlinedButton(
+              onPressed: choosingDownloadRoute
+                  ? null
+                  : chooseDownloadConnection,
+              child: const Text('Choose another connection'),
             ),
           if (busy && liveProgress != null)
             Padding(

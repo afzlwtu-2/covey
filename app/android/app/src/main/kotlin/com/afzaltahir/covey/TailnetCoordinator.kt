@@ -163,12 +163,8 @@ class TailnetCoordinator(private val context: Context, private val networkChange
     fun pullNetwork(): Map<String, Any?> {
         val handle = (internetNetwork() ?: network)?.get("network_handle") as? String ?: return emptyMap()
         if (handle.isEmpty()) return emptyMap()
-        val selected = connectivity.allNetworks.firstOrNull { it.networkHandle.toString() == handle } ?: return emptyMap()
-        val caps = connectivity.getNetworkCapabilities(selected) ?: return emptyMap()
-        val metered = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        return mapOf("tailnet_handle" to handle, "tailnet_cost" to if (metered) "metered" else "unmetered")
+        if (connectivity.allNetworks.none { it.networkHandle.toString() == handle }) return emptyMap()
+        return mapOf("tailnet_handle" to handle)
     }
 
     private fun control(target: String) {

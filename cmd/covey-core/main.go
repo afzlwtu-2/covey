@@ -248,7 +248,7 @@ func run() error {
 		return err
 	}
 	state := flag.String("state", "", "private state directory (required)")
-	iface := flag.String("interface", "wlan0", "approved unmetered LAN interface")
+	iface := flag.String("interface", "wlan0", "approved LAN interface")
 	cidr := flag.String("lan-cidr", "", "this device's approved local LAN IPv4/CIDR")
 	endpoint := flag.String("endpoint", "", "diagnostic explicit endpoint (normal use discovers by identity)")
 	transportID := flag.String("transport", "lan", "lan, adb, ssh, or explicitly selected tailnet")
@@ -800,7 +800,7 @@ func run() error {
 			for _, a := range addrs {
 				ip, _, e := net.ParseCIDR(a.String())
 				if e == nil && ip.To4() != nil && ip.IsPrivate() {
-					out = append(out, map[string]string{"interface": i.Name, "cidr": a.String(), "metered": "unknown; explicit approval required"})
+					out = append(out, map[string]string{"interface": i.Name, "cidr": a.String()})
 				}
 			}
 		}

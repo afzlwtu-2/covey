@@ -20,7 +20,7 @@ func TestDirectPolicyRejectsRemoteAndRelayedCandidates(t *testing.T) {
 	if p.Check("192.168.50.3:8731") != nil {
 		t.Fatal("on-link endpoint rejected")
 	}
-	for _, cost := range []transport.NetworkCost{{Metered: true}, {Internet: true}, {Relayed: true}} {
+	for _, cost := range []transport.NetworkCost{{Internet: true}, {Relayed: true}} {
 		if _, err = p.Dial(context.Background(), transport.Candidate{Endpoint: "192.168.50.3:8731", Cost: cost}); err == nil {
 			t.Fatal("unapproved network cost accepted")
 		}
