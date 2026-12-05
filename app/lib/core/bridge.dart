@@ -1357,6 +1357,10 @@ class LocalCore implements CoreBridge {
                 op == 'sync-owner-stop' ||
                 (op == 'syncthing' && arguments.last == 'status') ||
                 (op == 'connection' && arguments.length == 2) ||
+                // Agent discovery only reads state and probes the running gateway.
+                (arguments.length == 2 &&
+                    (op == 'agents' || op == 't3') &&
+                    const {'gateway', 'hosts'}.contains(arguments.last)) ||
                 ((op == 'share-text-access' ||
                         op == 'share-file-access' ||
                         op == 'sync-control-access' ||

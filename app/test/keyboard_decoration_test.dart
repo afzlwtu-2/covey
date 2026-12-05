@@ -81,14 +81,14 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
+          builder: (context, child) => Column(
+            children: [
+              Expanded(child: child!),
+              const CoveyKeyboard(),
+            ],
+          ),
           home: Scaffold(
-            body: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextField(controller: controller, autofocus: true),
-                const CoveyKeyboard(),
-              ],
-            ),
+            body: TextField(controller: controller, autofocus: true),
           ),
         ),
       );
@@ -99,6 +99,9 @@ void main() {
         of: deck,
         matching: find.byKey(const ValueKey('unexpected-key-q')),
       );
+      final label = find.descendant(of: key, matching: find.text('q'));
+      final labelStyle = DefaultTextStyle.of(tester.element(label)).style;
+      expect(labelStyle.decoration, isNot(TextDecoration.underline));
       final borders = find.descendant(
         of: deck,
         matching: find.byType(KeyBorderDecoration),

@@ -3220,7 +3220,7 @@ class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
       widget.appearance,
       widget.amoled,
     );
-    return ColoredBox(
+    return Material(
       color: palette.deckColor,
       child: Padding(
         padding: EdgeInsets.only(

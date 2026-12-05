@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-05T11:37:10Z — Keyboard labels and Agents tab.**
+
+- The shared text keyboard supplies its own Material surface so key labels render correctly when the keyboard is mounted beside the Navigator. A widget regression reproduced the underline and verified that decorated taps and flicks still type.
+- Agents host discovery and gateway lookup use parallel probes. On Linux, a loopback fixture reproduced `Another operation is active` during a pending core command before the fix and discovered the local host during the same command afterward.
+- Flutter analysis and 218 tests passed with one opt-in test skipped. Standard-tier Waydroid debug verified that Agents and Manage agents opened against the running local agent. With the virtual hardware keyboard flag overridden in the debugger, the pairing dialog showed clear key labels and accepted a key tap. Physical phones and live provider sign-in were outside this check.
+
 **2026-12-04T10:04:33Z — Shared Unexpected keyboard and Agents session controls.**
 
 - Android text fields use the terminal’s Unexpected key layout, flick recognition, cursor slider, haptics and voice entry. Key effects use border strokes, with AMOLED’s glow colour for breathing and a theme-tinted shine. Legacy RGB switches migrate to the key-border setting. The decoration preview uses the shared keycaps.
