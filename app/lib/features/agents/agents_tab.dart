@@ -17,9 +17,15 @@ import 'ui/new_thread_sheet.dart';
 import 'ui/thread_screen.dart';
 
 class AgentsTab extends StatefulWidget {
-  const AgentsTab({super.key, required this.directory, this.clock});
+  const AgentsTab({
+    super.key,
+    required this.directory,
+    this.openAgentServices,
+    this.clock,
+  });
 
   final AgentsDirectory directory;
+  final VoidCallback? openAgentServices;
 
   /// Time source for relative times and countdowns (tests pass a fixed clock).
   final DateTime Function()? clock;
@@ -526,12 +532,13 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
                 ),
                 child: Row(
                   children: [
-                    Flexible(
-                      child: HostSwitcherButton(
-                        host: _host,
-                        onTap: (_hosts?.isNotEmpty ?? false) ? _pickHost : null,
+                    if (_hosts?.isNotEmpty ?? false)
+                      Flexible(
+                        child: HostSwitcherButton(
+                          host: _host,
+                          onTap: _pickHost,
+                        ),
                       ),
-                    ),
                     if (_demo) ...[
                       const SizedBox(width: 8),
                       AgentsPill(label: 'Demo', color: p.warning),
@@ -618,6 +625,11 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
               onPressed: _loadHosts,
               child: const Text('Retry'),
             ),
+            if (widget.openAgentServices case final open?)
+              TextButton(
+                onPressed: open,
+                child: const Text('Open agent settings'),
+              ),
             if (kDebugMode && !_demo) _demoButton(),
           ],
         ),

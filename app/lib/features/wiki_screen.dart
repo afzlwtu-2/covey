@@ -872,6 +872,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'On every Covey device, the phone included: Covey’s agent host starts each agent itself over the Agent Client Protocol (Qwen Code, Gemini CLI, Codex, Claude, Antigravity). Agents use that device’s own sign-ins. Computers that already run T3 Code also appear as a separate “· T3” host. Covey is not affiliated with T3 Code or the agent vendors.',
                       ),
                       (
+                        'Gateway on Android',
+                        'Keep Agent service on under Networks → Services → Covey agent. While Covey is open, the Agents tab reaches its gateway on loopback even without an approved network link. Paired hosts still need an available route. Standard, Shizuku and Root use the same local gateway with the same speed and battery use.',
+                      ),
+                      (
                         'Manage agents',
                         'Agents are off on each device until you turn them on under Manage. Switching an agent on installs it automatically: on Android into Covey’s Termux (Node.js and Codex from Termux packages, agents from npm into Covey’s own folder), on computers from npm into Covey’s own folder (Node.js 22 or newer must be installed). Covey reuses an installed codex or claude so versions and sign-ins match your terminal. Claude Code and Antigravity have no Android build. Switching an agent off hides it without uninstalling it. Sign in to each agent once in a terminal.',
                       ),

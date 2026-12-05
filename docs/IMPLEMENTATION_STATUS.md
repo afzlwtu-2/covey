@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-05T11:58:31Z — Android Agents without an approved link.**
+
+- The foreground Android app starts the existing loopback agent when there is no approved network link, even with USB debugging and the overlay transports off. The Agent service switch still controls whether the agent runs. The tab shows the host picker once hosts are listed and links to agent settings when Android gateway discovery fails.
+- Standard-tier Waydroid reproduced "Agents are unavailable" and the inert "Choose host" on the previous build with USB debugging off. The fixed build opened the local host picker in that configuration. Turning Agent service off stopped the gateway and exposed the settings shortcut. Re-enabling it and tapping Retry restored the host picker. Flutter analysis and 218 tests passed with one opt-in test skipped. The physical POCO was unreachable by ADB and Tailscale during this check.
+
 **2026-12-05T11:37:10Z — Keyboard labels and Agents tab.**
 
 - The shared text keyboard supplies its own Material surface so key labels render correctly when the keyboard is mounted beside the Navigator. A widget regression reproduced the underline and verified that decorated taps and flicks still type.

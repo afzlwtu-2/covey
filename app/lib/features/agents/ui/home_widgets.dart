@@ -435,7 +435,7 @@ class HostSwitcherButton extends StatelessWidget {
   });
 
   final AgentHost? host;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {

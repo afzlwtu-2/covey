@@ -230,6 +230,7 @@ void main() {
       expect(find.textContaining('gateway not running'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byKey(const ValueKey('agents-new-thread')), findsNothing);
+      expect(find.byKey(const ValueKey('agents-host-switcher')), findsNothing);
 
       dir.hostsError = null;
       dir.backends['local'] = FakeAgentsBackend(providerList: const [_claude]);
@@ -237,6 +238,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agents-hosts-error')), findsNothing);
       expect(find.byKey(const ValueKey('agents-no-threads')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agents-host-switcher')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('host switcher shows reasons and switches backends', (

@@ -482,7 +482,8 @@ class LanCoordinator(
             val offlineOrUnselected = if (options.isEmpty()) "offline" else "approval_required"
             emitState(offlineOrUnselected, mapOf("state" to offlineOrUnselected, "network" to null))
             val adbOn = try { Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 } catch (_: Exception) { false }
-            if (!adbOn && !overlayEnabled()) {
+            // The foreground Agents tab uses the local gateway even without an approved link.
+            if (!visible && !adbOn && !overlayEnabled()) {
                 stopReceiver()
                 return
             }

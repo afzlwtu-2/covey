@@ -1227,7 +1227,12 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
-                                3 => AgentsTab(directory: _agentsDirectory),
+                                3 => AgentsTab(
+                                  directory: _agentsDirectory,
+                                  openAgentServices: Platform.isAndroid
+                                      ? _openConnections
+                                      : null,
+                                ),
                                 _ => QuickShare(
                                   core: widget.core,
                                   peers: peers,
