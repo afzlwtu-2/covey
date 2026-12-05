@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.19
+
+- Android 16 system Wi-Fi hotspots (including interfaces such as `wlan2`) are recognized in Networks → Links, with interface-name detection retained for earlier Android versions.
+- Same-hotspot Wi-Fi links ignore Android's metered flag and work automatically for Direct TCP without metered-connection prompts or labels, and **Recover on Wi-Fi** replaces **Recover on unmetered Wi-Fi**.
+- Per-device permission (**Allow internet, relay and mobile data for transfers**) remains required for Tailscale, Covey relay, and cellular bulk transfers.
+
 ## 0.0.18
 
 - Fixed double underlines on the shared Covey keyboard in dialogs and other text fields.
