@@ -37,7 +37,7 @@ class KeyboardDecor {
   /// A rainbow wave across the key borders.
   final bool rgbBorders;
 
-  /// The key borders slowly brighten and dim in the theme accent.
+  /// The key borders slowly brighten and dim.
   final bool breathing;
 
   /// A tinted highlight that sweeps across the key borders.
@@ -223,6 +223,11 @@ class KeyboardDecorFrame extends StatefulWidget {
   final String appearance;
   final KeyboardDecor? decor;
 
+  static bool isBreathing(BuildContext context) {
+    final data = context.dependOnInheritedWidgetOfExactType<_DecorData>();
+    return data?.decor?.breathing == true;
+  }
+
   @override
   State<KeyboardDecorFrame> createState() => _KeyboardDecorFrameState();
 }
@@ -313,11 +318,15 @@ class KeyBorderDecoration extends StatelessWidget {
     required this.index,
     required this.radius,
     required this.child,
+    this.borderColor,
+    this.borderWidth = 1.0,
   });
 
   final int index;
   final double radius;
   final Widget child;
+  final Color? borderColor;
+  final double borderWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -330,6 +339,8 @@ class KeyBorderDecoration extends StatelessWidget {
               clock: data!.clock,
               decor: decor,
               accent: data.accent,
+              borderColor: borderColor,
+              borderWidth: borderWidth,
               index: index,
               radius: radius,
             ),
@@ -343,6 +354,8 @@ class _KeyBorderPainter extends CustomPainter {
     required this.clock,
     required this.decor,
     required this.accent,
+    required this.borderColor,
+    required this.borderWidth,
     required this.index,
     required this.radius,
   }) : super(repaint: clock);
@@ -350,6 +363,8 @@ class _KeyBorderPainter extends CustomPainter {
   final _DecorClock clock;
   final KeyboardDecor decor;
   final Color accent;
+  final Color? borderColor;
+  final double borderWidth;
   final int index;
   final double radius;
 
@@ -358,32 +373,45 @@ class _KeyBorderPainter extends CustomPainter {
     if (size.isEmpty) return;
     final t = clock.seconds;
     final rect = Offset.zero & size;
-    final width = math.min(decor.glowWidth, size.shortestSide / 2);
-    final border = RRect.fromRectAndRadius(
-      rect.deflate(width / 2),
-      Radius.circular(math.max(0.0, radius - width / 2)),
-    );
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width;
-    if (decor.rgbBorders) {
-      paint.color = _rainbow(t / 5 - index / 24)
-          .withValues(alpha: decor.brightness);
-      canvas.drawRRect(border, paint);
-    }
+    final paint = Paint()..style = PaintingStyle.stroke;
     if (decor.breathing) {
       final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
-      paint.color = accent.withValues(
-        alpha: (0.15 + 0.85 * level) * decor.brightness,
+      final width = math.min(borderWidth, size.shortestSide / 2);
+      final border = RRect.fromRectAndRadius(
+        rect.deflate(width / 2),
+        Radius.circular(math.max(0.0, radius - width / 2)),
       );
+      final baseColor = borderColor ?? accent;
+      final alpha = (0.15 + 0.85 * level) * decor.brightness;
+      paint
+        ..strokeWidth = width
+        ..color = baseColor.withValues(alpha: baseColor.a * alpha);
+      canvas.drawRRect(border, paint);
+    }
+    if (decor.rgbBorders) {
+      final width = math.min(decor.glowWidth, size.shortestSide / 2);
+      final border = RRect.fromRectAndRadius(
+        rect.deflate(width / 2),
+        Radius.circular(math.max(0.0, radius - width / 2)),
+      );
+      paint
+        ..strokeWidth = width
+        ..color = _rainbow(t / 5 - index / 24)
+            .withValues(alpha: decor.brightness);
       canvas.drawRRect(border, paint);
     }
     if (decor.shine) {
       final phase = ((t + 3.6 - (index % 48) * 0.022) / 3.6) % 1.0;
       if (phase < 0.45) {
+        final width = math.min(decor.glowWidth, size.shortestSide / 2);
+        final border = RRect.fromRectAndRadius(
+          rect.deflate(width / 2),
+          Radius.circular(math.max(0.0, radius - width / 2)),
+        );
         final center = -0.2 + phase / 0.45 * 1.4;
         final tint = Color.lerp(accent, Colors.white, 0.32)!;
         paint
+          ..strokeWidth = width
           ..color = tint
           ..shader = LinearGradient(
             begin: Alignment.topLeft,
@@ -408,6 +436,8 @@ class _KeyBorderPainter extends CustomPainter {
   bool shouldRepaint(_KeyBorderPainter old) =>
       old.decor != decor ||
       old.accent != accent ||
+      old.borderColor != borderColor ||
+      old.borderWidth != borderWidth ||
       old.index != index ||
       old.radius != radius ||
       old.clock != clock;
@@ -616,7 +646,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'breathing',
             Icons.air,
             'Breathing',
-            'Key borders slowly brighten and dim in the theme colour',
+            'Key borders slowly brighten and dim',
             d.breathing,
             (v) => _set(d.copyWith(breathing: v)),
             enabled: on,

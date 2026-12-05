@@ -1345,8 +1345,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Keyboard decoration',
                         'Settings → Keyboard → Keyboard decoration (also in the terminal’s settings) lights the '
-                            'border of each key. Choose an RGB wave, breathing in the theme accent, and a shine '
-                            'tinted with that accent. Adjust speed, brightness and thickness for text fields or '
+                            'border of each key. Choose an RGB wave, breathing on the normal key borders, and a shine '
+                            'tinted with the theme accent. Adjust speed, brightness and thickness for text fields or '
                             'the terminal. Decorations are off by default and preserve the shared layout, flicks '
                             'and touch targets. They animate while the keyboard is visible and Covey is in front, and stand '
                             'still when Android’s Remove animations is on. Same speed and battery use in Standard, '

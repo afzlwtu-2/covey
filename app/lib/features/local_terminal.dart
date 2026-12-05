@@ -4295,6 +4295,13 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                   p.activeBorderColor.withValues(alpha: 0.72),
                   swiped ? 0.85 : (strength * 0.45),
                 )!;
+          final keyBorderWidth = swiped
+              ? (p.borderWidth + 0.35)
+              : p.borderWidth;
+          final breathingBorder =
+              KeyboardDecorFrame.isBreathing(context) &&
+              !widget.active &&
+              !swiped;
           return Transform.scale(
             scale: scale,
             child: CustomPaint(
@@ -4314,13 +4321,15 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
               child: KeyBorderDecoration(
                 index: widget.index,
                 radius: 5,
+                borderColor: borderColor,
+                borderWidth: keyBorderWidth,
                 child: Container(
                   decoration: BoxDecoration(
                     color: bgColor,
                     borderRadius: BorderRadius.circular(5),
                     border: Border.all(
-                      color: borderColor,
-                      width: swiped ? (p.borderWidth + 0.35) : p.borderWidth,
+                      color: breathingBorder ? Colors.transparent : borderColor,
+                      width: keyBorderWidth,
                     ),
                   ),
                   padding: const EdgeInsets.symmetric(

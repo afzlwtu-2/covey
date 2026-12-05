@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-05T14:13:43Z — Keyboard breathing uses normal border width and color.**
+
+- `KeyboardDecorFrame` / `KeyBorderDecoration` (`app/lib/features/keyboard_decoration.dart`) and `_UnexpectedKeyCap` (`app/lib/features/local_terminal.dart`) now paint the keyboard breathing effect using each key's normal border width (`palette.borderWidth`, e.g. `1.0 px` on System/Circuit/AMOLED or `1.6 px` on Matte) and normal border color (`borderColor`), suppressing the static underlying border while breathing is active so it does not double-stack or draw thick accent strokes (`glowWidth` continues to apply to RGB borders and shine). Updated [wiki_screen.dart](app/lib/features/wiki_screen.dart) and [keyboard_decoration_test.dart](app/test/keyboard_decoration_test.dart).
+- Checks: `flutter analyze` and `flutter test` (220 passed, 1 skipped, including `AMOLED red breathing and shine leave the deck and key fill alone` with `glowWidth: 5.0` and `UnexpectedTextKeyboard breathing matches normal border color and thickness`).
+
 **2026-12-05T14:00:08Z — Active hotspot status on peer Connections.**
 
 - `LanCoordinator`, `DirectLinkController`, `linkctl`, and `protocol.WifiLinkInfo.Kind` now propagate the active LAN interface and kind (`COVEY_SYNC_INTERFACE`, `COVEY_SYNC_KIND`) into `capabilities.link`, including Linux `iw` AP/P2P/managed modes and Android 16 system tethering (`wlan2` hotspot).

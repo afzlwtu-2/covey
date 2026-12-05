@@ -4,6 +4,11 @@ import 'package:covey/core/bridge.dart';
 import 'package:covey/features/appearance.dart';
 import 'package:covey/features/covey_keyboard.dart';
 import 'package:covey/features/keyboard_decoration.dart';
+import 'package:covey/features/local_terminal.dart'
+    show
+        TerminalKeyboardConfig,
+        UnexpectedKeyboardLayer,
+        UnexpectedTextKeyboard;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -187,7 +192,7 @@ void main() {
             format: ui.ImageByteFormat.rawRgba,
           ))!;
           return [
-            for (final (x, y) in [(5, 25), (35, 25), (11, 25)])
+            for (final (x, y) in [(5, 25), (35, 25), (10, 25), (11, 25)])
               [
                 for (var c = 0; c < 3; c++)
                   data.getUint8((y * image.width + x) * 4 + c),
@@ -200,24 +205,124 @@ void main() {
 
       await show(const KeyboardDecor());
       final baseline = (await tester.runAsync(pixels))!;
-      for (final decor in [
+
+      await show(
         const KeyboardDecor(
           enabled: true,
           rgbBorders: false,
           breathing: true,
           shine: false,
+          glowWidth: 5.0,
         ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final breathPixels = (await tester.runAsync(pixels))!;
+      expect(breathPixels.take(2), baseline.take(2));
+      // 1 px breathing border paints at x=10 and leaves x=11 at key fill even when glowWidth=5.
+      expect(breathPixels[2][0], greaterThan(breathPixels[2][1]));
+      expect(breathPixels[2][0], greaterThan(baseline[2][0]));
+      expect(breathPixels[3], baseline[3]);
+
+      await show(
         const KeyboardDecor(enabled: true, rgbBorders: false, shine: true),
-      ]) {
-        await show(decor);
-        for (var i = 0; i < 6; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final shinePixels = (await tester.runAsync(pixels))!;
+      expect(shinePixels.take(2), baseline.take(2));
+      expect(shinePixels[3][0], greaterThan(shinePixels[3][1]));
+      expect(shinePixels[3][0], greaterThan(baseline[3][0]));
+    },
+  );
+
+  testWidgets(
+    'UnexpectedTextKeyboard breathing matches normal border color and thickness',
+    (tester) async {
+      final sample = GlobalKey();
+      final theme = ThemeData.dark(useMaterial3: true);
+      Future<void> show(KeyboardDecor decor) => tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 420,
+                child: RepaintBoundary(
+                  key: sample,
+                  child: UnexpectedTextKeyboard(
+                    config: const TerminalKeyboardConfig(
+                      rowHeight: 40,
+                      showKeyPopup: false,
+                    ),
+                    appearance: 'dark',
+                    amoled: AmoledStyleConfig.defaults(),
+                    layer: UnexpectedKeyboardLayer.qwerty,
+                    shift: false,
+                    capsLock: false,
+                    ctrl: false,
+                    fn: false,
+                    previewDecor: decor,
+                    onKey: (_, {isRepeat = false}) {},
+                    onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await show(const KeyboardDecor());
+      final qKey = find.byKey(const ValueKey('unexpected-key-q'));
+      final keyRect = tester.getRect(qKey);
+      final repOrigin = tester.getTopLeft(find.byKey(sample));
+      final relLeft = keyRect.left - repOrigin.dx;
+      final relCenterY = (keyRect.center.dy - repOrigin.dy).round();
+      // 1 px border pixel vs 2 px interior pixel (would be covered if fat 5 px border were drawn).
+      final borderX = relLeft.round();
+      final insideX = (relLeft + 2).round();
+
+      Future<(List<int>, List<int>)> sampleKey() async {
+        final box =
+            sample.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage();
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          List<int> px(int x) => [
+            for (var c = 0; c < 3; c++)
+              data.getUint8((relCenterY * image.width + x) * 4 + c),
+          ];
+          return (px(borderX), px(insideX));
+        } finally {
+          image.dispose();
         }
-        final painted = (await tester.runAsync(pixels))!;
-        expect(painted.take(2), baseline.take(2));
-        expect(painted.last[0], greaterThan(painted.last[1]));
-        expect(painted.last[0], greaterThan(baseline.last[0]));
-        await show(const KeyboardDecor());
+      }
+
+      final (baseBorder, baseInside) = (await tester.runAsync(sampleKey))!;
+      await show(
+        const KeyboardDecor(
+          enabled: true,
+          rgbBorders: false,
+          breathing: true,
+          shine: false,
+          brightness: 1.0,
+          glowWidth: 5.0,
+        ),
+      );
+      // Advance 2.0s (half of 4s period) so cos = -1 -> peak breathing level.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final (breathBorder, breathInside) = (await tester.runAsync(sampleKey))!;
+      expect(breathInside, baseInside);
+      // Border color matches the normal dark border (0xff31403d), not bright primary accent.
+      for (var c = 0; c < 3; c++) {
+        expect((breathBorder[c] - baseBorder[c]).abs(), lessThanOrEqualTo(2));
       }
     },
   );
