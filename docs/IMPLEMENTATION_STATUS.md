@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-05T14:33:36Z — Move keyboard decoration to Termux & Keyboard Settings; crisp RGB borders & theme-accent shine (v0.1.0).**
+
+- Removed `KeyboardDecorationTile` from Global Settings (`app/lib/features/settings_screen.dart`), leaving `Keyboard decoration` inside **Termux & Keyboard Settings** (`app/lib/features/local_terminal.dart`) with `KeyboardDecorationTile` live effect summary.
+- Updated `_KeyBorderPainter` (`app/lib/features/keyboard_decoration.dart`) and `_UnexpectedKeyCap` (`app/lib/features/local_terminal.dart`) so RGB borders and shine use normal `borderWidth` (matching breathing) instead of bold `glowWidth`, removed the unused Glow thickness slider (`glowWidth` kept in `KeyboardDecor` JSON for compatibility), suppressed the base static border while RGB borders or breathing run, and removed the `0.32` white lerp on shine (`accent` directly at `0.75 * brightness`). Updated [wiki_screen.dart](app/lib/features/wiki_screen.dart), [keyboard_decoration_test.dart](app/test/keyboard_decoration_test.dart), and [widget_test.dart](app/test/widget_test.dart).
+- Checks: `scripts/check.sh`, `flutter analyze`, and `flutter test` (220 passed, 1 opt-in live test skipped).
+
 **2026-12-05T14:13:43Z — Keyboard breathing uses normal border width and color.**
 
 - `KeyboardDecorFrame` / `KeyBorderDecoration` (`app/lib/features/keyboard_decoration.dart`) and `_UnexpectedKeyCap` (`app/lib/features/local_terminal.dart`) now paint the keyboard breathing effect using each key's normal border width (`palette.borderWidth`, e.g. `1.0 px` on System/Circuit/AMOLED or `1.6 px` on Matte) and normal border color (`borderColor`), suppressing the static underlying border while breathing is active so it does not double-stack or draw thick accent strokes (`glowWidth` continues to apply to RGB borders and shine). Updated [wiki_screen.dart](app/lib/features/wiki_screen.dart) and [keyboard_decoration_test.dart](app/test/keyboard_decoration_test.dart).

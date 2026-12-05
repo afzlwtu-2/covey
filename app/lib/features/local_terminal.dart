@@ -2582,25 +2582,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     onChanged: (v) =>
                         updateCfg(_config.copyWith(useSystemKeyboard: v)),
                   ),
-                  ListTile(
-                    key: const ValueKey('terminal-keyboard-decoration'),
+                  KeyboardDecorationTile(
+                    tileKey: const ValueKey('terminal-keyboard-decoration'),
+                    core: widget.core,
+                    appearance: widget.appearance,
+                    amoled: widget.amoledConfig,
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.auto_awesome_outlined),
-                    title: const Text('Keyboard decoration'),
-                    subtitle: const Text(
-                      'RGB edge glow, breathing and shine on the keyboard',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(ctx).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => KeyboardDecorationScreen(
-                          core: widget.core,
-                          appearance: widget.appearance,
-                          amoled: widget.amoledConfig,
-                        ),
-                      ),
-                    ),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -4298,8 +4286,8 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
           final keyBorderWidth = swiped
               ? (p.borderWidth + 0.35)
               : p.borderWidth;
-          final breathingBorder =
-              KeyboardDecorFrame.isBreathing(context) &&
+          final suppressBaseBorder =
+              KeyboardDecorFrame.suppressesBaseBorder(context) &&
               !widget.active &&
               !swiped;
           return Transform.scale(
@@ -4328,7 +4316,9 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                     color: bgColor,
                     borderRadius: BorderRadius.circular(5),
                     border: Border.all(
-                      color: breathingBorder ? Colors.transparent : borderColor,
+                      color: suppressBaseBorder
+                          ? Colors.transparent
+                          : borderColor,
                       width: keyBorderWidth,
                     ),
                   ),

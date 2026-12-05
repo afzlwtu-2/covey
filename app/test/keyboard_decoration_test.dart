@@ -147,7 +147,7 @@ void main() {
   );
 
   testWidgets(
-    'AMOLED red breathing and shine leave the deck and key fill alone',
+    'AMOLED red breathing, rgbBorders and shine leave the deck and key fill alone',
     (tester) async {
       final sample = GlobalKey();
       final theme = amoledTheme(
@@ -226,15 +226,41 @@ void main() {
       expect(breathPixels[3], baseline[3]);
 
       await show(
-        const KeyboardDecor(enabled: true, rgbBorders: false, shine: true),
+        const KeyboardDecor(
+          enabled: true,
+          rgbBorders: true,
+          breathing: false,
+          shine: false,
+          glowWidth: 5.0,
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final rgbPixels = (await tester.runAsync(pixels))!;
+      expect(rgbPixels.take(2), baseline.take(2));
+      // 1 px RGB border paints at x=10 and leaves interior x=11 at key fill.
+      expect(rgbPixels[2], isNot(baseline[2]));
+      expect(rgbPixels[3], baseline[3]);
+
+      await show(
+        const KeyboardDecor(
+          enabled: true,
+          rgbBorders: false,
+          breathing: false,
+          shine: true,
+          glowWidth: 5.0,
+        ),
       );
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       final shinePixels = (await tester.runAsync(pixels))!;
       expect(shinePixels.take(2), baseline.take(2));
-      expect(shinePixels[3][0], greaterThan(shinePixels[3][1]));
-      expect(shinePixels[3][0], greaterThan(baseline[3][0]));
+      // 1 px pure accent shine paints at x=10 without white washout and leaves x=11 untouched.
+      expect(shinePixels[2][0], greaterThan(shinePixels[2][1]));
+      expect(shinePixels[2][0], greaterThan(baseline[2][0]));
+      expect(shinePixels[3], baseline[3]);
     },
   );
 
@@ -338,9 +364,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: KeyboardDecorationScreen(core: core)),
     );
-    // Off: effect switches are disabled.
+    // Off: effect switches are disabled, and glow-width slider is removed.
     final shine = find.byKey(const ValueKey('decor-shine'));
     expect(tester.widget<SwitchListTile>(shine).onChanged, isNull);
+    expect(find.byKey(const ValueKey('decor-glow-width')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('decor-enabled')));
     await tester.pump();

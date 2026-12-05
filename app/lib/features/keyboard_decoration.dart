@@ -13,7 +13,7 @@ import 'local_terminal.dart'
         UnexpectedKeyboardLayer,
         UnexpectedTextKeyboard;
 
-/// Light effects for Covey's keyboards (Settings → Keyboard → Keyboard decoration).
+/// Light effects for Covey's keyboards (Termux & Keyboard Settings → Keyboard decoration).
 ///
 /// Everything here is paint only: the effects never change key sizes, touch targets or what a
 /// key types. They animate only while a keyboard is on screen and Covey is in front, and stand
@@ -228,6 +228,11 @@ class KeyboardDecorFrame extends StatefulWidget {
     return data?.decor?.breathing == true;
   }
 
+  static bool suppressesBaseBorder(BuildContext context) {
+    final decor = context.dependOnInheritedWidgetOfExactType<_DecorData>()?.decor;
+    return decor != null && (decor.breathing || decor.rgbBorders);
+  }
+
   @override
   State<KeyboardDecorFrame> createState() => _KeyboardDecorFrameState();
 }
@@ -373,29 +378,26 @@ class _KeyBorderPainter extends CustomPainter {
     if (size.isEmpty) return;
     final t = clock.seconds;
     final rect = Offset.zero & size;
-    final paint = Paint()..style = PaintingStyle.stroke;
+    final width = math.min(borderWidth, size.shortestSide / 2);
+    final border = RRect.fromRectAndRadius(
+      rect.deflate(width / 2),
+      Radius.circular(math.max(0.0, radius - width / 2)),
+    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width;
     if (decor.breathing) {
       final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
-      final width = math.min(borderWidth, size.shortestSide / 2);
-      final border = RRect.fromRectAndRadius(
-        rect.deflate(width / 2),
-        Radius.circular(math.max(0.0, radius - width / 2)),
-      );
       final baseColor = borderColor ?? accent;
       final alpha = (0.15 + 0.85 * level) * decor.brightness;
       paint
-        ..strokeWidth = width
+        ..shader = null
         ..color = baseColor.withValues(alpha: baseColor.a * alpha);
       canvas.drawRRect(border, paint);
     }
     if (decor.rgbBorders) {
-      final width = math.min(decor.glowWidth, size.shortestSide / 2);
-      final border = RRect.fromRectAndRadius(
-        rect.deflate(width / 2),
-        Radius.circular(math.max(0.0, radius - width / 2)),
-      );
       paint
-        ..strokeWidth = width
+        ..shader = null
         ..color = _rainbow(t / 5 - index / 24)
             .withValues(alpha: decor.brightness);
       canvas.drawRRect(border, paint);
@@ -403,22 +405,16 @@ class _KeyBorderPainter extends CustomPainter {
     if (decor.shine) {
       final phase = ((t + 3.6 - (index % 48) * 0.022) / 3.6) % 1.0;
       if (phase < 0.45) {
-        final width = math.min(decor.glowWidth, size.shortestSide / 2);
-        final border = RRect.fromRectAndRadius(
-          rect.deflate(width / 2),
-          Radius.circular(math.max(0.0, radius - width / 2)),
-        );
         final center = -0.2 + phase / 0.45 * 1.4;
-        final tint = Color.lerp(accent, Colors.white, 0.32)!;
+        final tint = accent;
         paint
-          ..strokeWidth = width
           ..color = tint
           ..shader = LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
               tint.withValues(alpha: 0),
-              tint.withValues(alpha: 0.9 * decor.brightness),
+              tint.withValues(alpha: 0.75 * decor.brightness),
               tint.withValues(alpha: 0),
             ],
             stops: [
@@ -456,29 +452,42 @@ String keyboardDecorSummary(KeyboardDecor d) {
   return s[0].toUpperCase() + s.substring(1);
 }
 
-/// Settings → Keyboard → Keyboard decoration row.
+/// Keyboard settings → Keyboard decoration row.
 class KeyboardDecorationTile extends StatelessWidget {
   const KeyboardDecorationTile({
     super.key,
     required this.core,
     this.appearance = 'system',
+    this.amoled,
+    this.tileKey = const ValueKey('terminal-keyboard-decoration'),
+    this.dense = false,
+    this.contentPadding,
   });
   final CoreBridge core;
   final String appearance;
+  final AmoledStyleConfig? amoled;
+  final Key tileKey;
+  final bool dense;
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<KeyboardDecor>(
     valueListenable: KeyboardDecorService.instance.decor,
     builder: (context, d, _) => ListTile(
-      key: const ValueKey('settings-keyboard-decoration'),
+      key: tileKey,
+      dense: dense,
+      contentPadding: contentPadding,
       leading: const Icon(Icons.auto_awesome_outlined),
       title: const Text('Keyboard decoration'),
       subtitle: Text(keyboardDecorSummary(d)),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              KeyboardDecorationScreen(core: core, appearance: appearance),
+          builder: (_) => KeyboardDecorationScreen(
+            core: core,
+            appearance: appearance,
+            amoled: amoled,
+          ),
         ),
       ),
     ),
@@ -679,15 +688,6 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             divisions: 18,
             onChanged: (v) => _set(d.copyWith(brightness: v)),
           ),
-          _slider(
-            key: 'glow-width',
-            label: 'Glow thickness: ${d.glowWidth.toStringAsFixed(1)} px',
-            value: d.glowWidth,
-            min: KeyboardDecor.minGlow,
-            max: KeyboardDecor.maxGlow,
-            divisions: 10,
-            onChanged: (v) => _set(d.copyWith(glowWidth: v)),
-          ),
           _header('Where'),
           _switch(
             'covey',
@@ -702,7 +702,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'terminal',
             Icons.terminal,
             'Terminal keyboard',
-            'Edge glow, breathing and shine on the terminal\'s keyboard',
+            'RGB wave, breathing and shine on the terminal\'s keyboard',
             d.terminal,
             (v) => _set(d.copyWith(terminal: v)),
             enabled: on,

@@ -5222,6 +5222,15 @@ void _syncModeTests() {
         jsonDecode(core.settings['terminal_keyboard_config'] as String),
         containsPair('stats_interval_ms', 5000),
       );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('terminal-keyboard-decoration')),
+        80,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.byKey(const ValueKey('terminal-keyboard-decoration')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -5317,6 +5326,7 @@ void _syncModeTests() {
       await tester.pumpWidget(MaterialApp(home: SettingsScreen(core: core)));
       await tester.pumpAndSettle();
       expect(find.text('Tailscale (tsnet)'), findsNothing);
+      expect(find.text('Keyboard decoration'), findsNothing);
 
       // Root features submenu renders switches OFF and disabled while root_enabled is false.
       await tester.scrollUntilVisible(find.text('Root features'), 200);

@@ -14,7 +14,6 @@ import 'circuit_theme.dart';
 import 'settings_section.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
-import 'keyboard_decoration.dart';
 import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
 import 'public_shares.dart';
@@ -596,16 +595,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ],
                   ]),
-                section('Keyboard', Icons.keyboard_outlined, [
-                  if (android) ...[
+                if (android)
+                  section('Keyboard', Icons.keyboard_outlined, [
                     KeyboardVoiceSettings(core: widget.core),
-                    const Divider(height: 1),
-                  ],
-                  KeyboardDecorationTile(
-                    core: widget.core,
-                    appearance: widget.appearance ?? 'system',
-                  ),
-                ]),
+                  ]),
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [
                     LinuxTraySettings(core: widget.core),
