@@ -5,6 +5,7 @@
 - `LanCoordinator`, `DirectLinkController`, `linkctl`, and `protocol.WifiLinkInfo.Kind` now propagate the active LAN interface and kind (`COVEY_SYNC_INTERFACE`, `COVEY_SYNC_KIND`) into `capabilities.link`, including Linux `iw` AP/P2P/managed modes and Android 16 system tethering (`wlan2` hotspot).
 - In `DeviceDetail` → `Connections` → `Direct link setup`, when a peer is reachable on LAN and advertises `link.kind == "hotspot"` (or a `hotspot` interface), **Wi-Fi Hotspot** displays `Already connected on <Peer>’s Wi-Fi hotspot` instead of offering buttons to start a 5 GHz hotspot; a local system hotspot similarly shows `Already connected on this device’s Wi-Fi hotspot` without a bogus Stop button.
 - Checks: `go vet ./...`, `go test ./internal/linkctl/... ./protocol/... ./internal/server/... ./cmd/covey-core/...`, offline Gradle `:app:compileDebugKotlin` and `:app:testDebugUnitTest`, `flutter analyze`, and `flutter test` (219 passed, 1 skipped).
+- Physical hardware check: built and installed local `e8f78fe` (`0.0.19+2000019`) onto the laptop (`~/.local/share/covey`), POCO X6 Pro 5G (`JBKJF6JFAAIZUGP7`), and Vivo V50 (`10.157.130.186:5555` TCP ADB, disconnected afterward). Vivo `peer-caps` reported `link: {"interface": "wlan2", "kind": "hotspot"}`, and POCO's `Vivo V50` → `Connections` UI displayed **Wi-Fi Hotspot** → `Already connected on Vivo V50’s Wi-Fi hotspot · 10.157.130.186:42383` without 5 GHz start buttons.
 
 **2026-12-05T13:27:41Z — Remove metered-connection handling.**
 
