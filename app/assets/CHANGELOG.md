@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.0.18
+
+- Fixed double underlines on the shared Covey keyboard in dialogs and other text fields.
+- Agents keeps this device selectable by name when its local agent is unavailable. Retry keeps your host selection, and Android offers a shortcut to the agent settings.
+- On Android, Agents can reach the local gateway while Covey is open without an approved network link or USB debugging. Host discovery can also run while another Covey operation is in progress.
+
 ## 0.0.17
 
 - Covey uses the same Unexpected keyboard and flick gestures in Agents, other text fields and terminals. RGB, breathing and shine light each key border. Breathing follows the theme accent, and shine mixes that accent with white.
