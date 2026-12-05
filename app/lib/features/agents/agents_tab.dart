@@ -20,11 +20,13 @@ class AgentsTab extends StatefulWidget {
   const AgentsTab({
     super.key,
     required this.directory,
+    this.localDeviceName,
     this.openAgentServices,
     this.clock,
   });
 
   final AgentsDirectory directory;
+  final String? localDeviceName;
   final VoidCallback? openAgentServices;
 
   /// Time source for relative times and countdowns (tests pass a fixed clock).
@@ -69,6 +71,27 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   Timer? _clockTimer;
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
+
+  List<AgentHost> get _hostChoices =>
+      _withLocalHost(_hostsError == null ? _hosts ?? const [] : const []);
+
+  // The current device's identity is available before its gateway responds.
+  List<AgentHost> _withLocalHost(List<AgentHost> hosts) {
+    if (hosts.any((host) => host.deviceId == 'local')) return hosts;
+    final name = widget.localDeviceName?.trim();
+    return [
+      AgentHost(
+        deviceId: 'local',
+        name: name == null || name.isEmpty
+            ? 'This device'
+            : '$name (this device)',
+        detail: _loadingHosts
+            ? 'Checking local agent…'
+            : 'Local agent unavailable',
+      ),
+      ...hosts,
+    ];
+  }
 
   @override
   void initState() {
@@ -145,7 +168,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     unawaited(_loadHosts());
   }
 
-  Future<void> _loadHosts() async {
+  Future<void> _loadHosts({bool refresh = false}) async {
     setState(() {
       _loadingHosts = true;
       _hostsError = null;
@@ -154,27 +177,35 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       final hosts = await _dir.hosts();
       if (!mounted) return;
       _checkEpoch();
-      final keep = hosts.where((h) => h.key == _host?.key).firstOrNull;
-      final pick =
-          keep ??
-          hosts.where((h) => h.available).firstOrNull ??
-          hosts.firstOrNull;
       setState(() {
         _hosts = hosts;
         _loadingHosts = false;
       });
+      final choices = _withLocalHost(hosts);
+      final keep = choices.where((h) => h.key == _host?.key).firstOrNull;
+      final pick =
+          keep ??
+          choices.where((h) => h.available).firstOrNull ??
+          hosts.firstOrNull ??
+          choices.first;
       final changed =
-          pick?.key != _host?.key || pick?.available != _host?.available;
-      if (pick != null && (changed || _backends[pick.key] == null)) {
-        await _selectHost(pick);
-      } else if (pick != null) {
+          pick.key != _host?.key || pick.available != _host?.available;
+      if (refresh || changed || _backends[pick.key] == null) {
+        await _selectHost(pick, refresh: refresh);
+      } else {
         setState(() => _host = pick);
       }
     } catch (e) {
       if (!mounted) return;
+      _gen++;
+      unawaited(_threadsSub?.cancel());
+      _threadsSub = null;
+      _closeBackends();
       setState(() {
         _hostsError = e;
+        _hosts = null;
         _loadingHosts = false;
+        _connecting = false;
       });
     }
   }
@@ -383,31 +414,17 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _refresh() async {
-    final host = _host;
-    if (_hostsError != null || _hosts == null || host == null) {
-      await _loadHosts();
-      return;
-    }
-    try {
-      final hosts = await _dir.hosts();
-      if (!mounted) return;
-      _checkEpoch();
-      setState(() => _hosts = hosts);
-    } catch (_) {}
-    final current = _hosts?.where((h) => h.key == host.key).firstOrNull ?? host;
-    await _selectHost(current, refresh: true);
-  }
+  Future<void> _refresh() => _loadHosts(refresh: true);
 
   Future<void> _pickHost() async {
-    final hosts = _hosts;
-    if (hosts == null || hosts.isEmpty) return;
     final h = await showHostPicker(
       context,
-      hosts: hosts,
+      hosts: _hostChoices,
       selectedId: _host?.key,
     );
-    if (h != null && mounted) await _selectHost(h);
+    if (h == null || !mounted) return;
+    final current = _hostChoices.where((host) => host.key == h.key).firstOrNull;
+    if (current != null) await _selectHost(current);
   }
 
   Future<void> _openThread(
@@ -506,6 +523,8 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
           ?.showSnackBar(SnackBar(content: Text(text)));
 
   bool get _connected =>
+      !_loadingHosts &&
+      _hostsError == null &&
       _host != null &&
       _host!.available &&
       !_connecting &&
@@ -515,6 +534,8 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    final displayedHost =
+        (_hostsError == null ? _host : null) ?? _hostChoices.first;
     return ColoredBox(
       key: const ValueKey('agents-tab'),
       color: p.screen,
@@ -532,13 +553,12 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
                 ),
                 child: Row(
                   children: [
-                    if (_hosts?.isNotEmpty ?? false)
-                      Flexible(
-                        child: HostSwitcherButton(
-                          host: _host,
-                          onTap: _pickHost,
-                        ),
+                    Flexible(
+                      child: HostSwitcherButton(
+                        host: displayedHost,
+                        onTap: _pickHost,
                       ),
+                    ),
                     if (_demo) ...[
                       const SizedBox(width: 8),
                       AgentsPill(label: 'Demo', color: p.warning),
@@ -609,16 +629,23 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   );
 
   List<Widget> _statusChildren(AgentsPalette p) {
-    if (_hostsError != null) {
+    final hostsError = _hostsError;
+    final host = _host;
+    final localUnavailable =
+        host?.deviceId == 'local' && host?.available == false;
+    if (hostsError != null || (!_loadingHosts && localUnavailable)) {
       return [
         AgentsMessage(
           key: const ValueKey('agents-hosts-error'),
           icon: Icons.cloud_off_outlined,
           tone: p.danger,
-          title: 'Agents are unavailable',
-          body:
-              'Covey could not reach its agent gateway: ${agentsErrorText(_hostsError!)}. '
-              'The Agents tab needs the Covey agent running on this device.',
+          title: hostsError == null
+              ? 'Local agent unavailable'
+              : 'Agents are unavailable',
+          body: hostsError == null
+              ? 'Covey could not reach the local agent. Start the Covey agent on this device and retry.'
+              : 'Covey could not reach its agent gateway: ${agentsErrorText(hostsError)}. '
+                    'The Agents tab needs the Covey agent running on this device.',
           actions: [
             OutlinedButton(
               key: const ValueKey('agents-retry'),
@@ -635,27 +662,12 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         ),
       ];
     }
-    if (_hosts == null) {
+    if (_loadingHosts || host == null) {
       return const [
         SizedBox(height: 120),
         Center(child: CircularProgressIndicator()),
       ];
     }
-    if (_hosts!.isEmpty) {
-      return [
-        AgentsMessage(
-          key: const ValueKey('agents-no-hosts'),
-          icon: Icons.devices_outlined,
-          title: 'No hosts yet',
-          body:
-              'Agents run on your own computers and phones. Pair a device in Devices. '
-              'Each device sets its own agents up when you share them there; nothing '
-              'has to be installed by hand.',
-          actions: [if (kDebugMode && !_demo) _demoButton()],
-        ),
-      ];
-    }
-    final host = _host!;
     if (!host.available) {
       final detail = host.detail ?? '';
       final notShared = detail.contains('not shared');

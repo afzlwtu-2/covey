@@ -434,7 +434,7 @@ class HostSwitcherButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final AgentHost? host;
+  final AgentHost host;
   final VoidCallback onTap;
 
   @override
@@ -454,7 +454,7 @@ class HostSwitcherButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                h?.deviceId == 'local'
+                h.deviceId == 'local'
                     ? Icons.smartphone_outlined
                     : Icons.computer_outlined,
                 size: 16,
@@ -463,7 +463,7 @@ class HostSwitcherButton extends StatelessWidget {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  h?.name ?? 'Choose host',
+                  h.name,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
@@ -472,17 +472,15 @@ class HostSwitcherButton extends StatelessWidget {
                   ),
                 ),
               ),
-              if (h != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: h.available ? p.success : p.muted,
-                  ),
+              const SizedBox(width: 6),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: h.available ? p.success : p.muted,
                 ),
-              ],
+              ),
               const SizedBox(width: 2),
               Icon(Icons.expand_more, size: 18, color: p.muted),
             ],

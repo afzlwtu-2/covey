@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-05T12:08:43Z — Select this device in Agents while the gateway is down.**
+
+- The host picker uses the application's saved device name to list the local host before discovery finishes and after a gateway failure. An unavailable local host can be selected. Retry keeps that selection when the gateway returns.
+- Standard-tier Waydroid verified that the named local host was selectable with Agent service off. Re-enabling the service and tapping Retry reopened the selected local host without runtime errors. The widget regression selects a POCO-named local host before the gateway recovers and confirms that Retry connects to it even when a laptop is also available.
+
 **2026-12-05T11:58:31Z — Android Agents without an approved link.**
 
 - The foreground Android app starts the existing loopback agent when there is no approved network link, even with USB debugging and the overlay transports off. The Agent service switch still controls whether the agent runs. The tab shows the host picker once hosts are listed and links to agent settings when Android gateway discovery fails.

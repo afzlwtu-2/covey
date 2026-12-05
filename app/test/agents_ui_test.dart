@@ -214,15 +214,25 @@ void main() {
       expect(dir.epoch, 1);
     });
 
-    testWidgets('hosts() failure shows an explanatory error, not a spinner', (
+    testWidgets('the local device can be selected when host discovery fails', (
       tester,
     ) async {
       _phone(tester);
       final dir = FakeAgentsDirectory(
+        hosts: const [
+          AgentHost(deviceId: 'laptop', name: 'Laptop', available: true),
+          AgentHost(deviceId: 'local', name: 'This phone', available: true),
+        ],
         hostsError: StateError('gateway not running'),
       );
       await tester.pumpWidget(
-        _app(AgentsTab(directory: dir, clock: () => _now)),
+        _app(
+          AgentsTab(
+            directory: dir,
+            localDeviceName: 'POCO X6 Pro 5G',
+            clock: () => _now,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agents-hosts-error')), findsOneWidget);
@@ -230,7 +240,17 @@ void main() {
       expect(find.textContaining('gateway not running'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byKey(const ValueKey('agents-new-thread')), findsNothing);
-      expect(find.byKey(const ValueKey('agents-host-switcher')), findsNothing);
+      final switcher = find.byKey(const ValueKey('agents-host-switcher'));
+      expect(find.text('POCO X6 Pro 5G (this device)'), findsOneWidget);
+      await tester.tap(switcher);
+      await tester.pumpAndSettle();
+      final local = find.byKey(const ValueKey('agents-host-local'));
+      expect(local, findsOneWidget);
+      expect(find.text('Local agent unavailable'), findsOneWidget);
+      await tester.tap(local);
+      await tester.pumpAndSettle();
+      expect(local, findsNothing);
+      expect(dir.opened, isEmpty);
 
       dir.hostsError = null;
       dir.backends['local'] = FakeAgentsBackend(providerList: const [_claude]);
@@ -238,10 +258,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agents-hosts-error')), findsNothing);
       expect(find.byKey(const ValueKey('agents-no-threads')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('agents-host-switcher')),
-        findsOneWidget,
-      );
+      expect(find.text('This phone'), findsOneWidget);
+      expect(dir.opened, ['local']);
     });
 
     testWidgets('host switcher shows reasons and switches backends', (

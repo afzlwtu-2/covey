@@ -1229,6 +1229,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                                 1 => devices(),
                                 3 => AgentsTab(
                                   directory: _agentsDirectory,
+                                  localDeviceName: identity?['name'] as String?,
                                   openAgentServices: Platform.isAndroid
                                       ? _openConnections
                                       : null,
