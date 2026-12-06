@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-06T08:15:07Z — Covey 0.1.1 tagged and pushed.**
+
+- With the user's approval, `main` and tag `v0.1.1` were pushed at `9d933d4` (README now describes the 0.1.1 features). The release workflow builds and publishes the GitHub assets; it was not monitored.
+- Release gate: `scripts/check.sh` formatting, vet and every Go test passed except `TestPairAndEnrollThroughRelay`, which needs a locally built `covey-relay` (CI skips it). It times out intermittently waiting for the approved device's relay connection: 2 of 12 runs at `9ec33a0` and 2 of 11 at `9d933d4`, so it predates this release and is not caused by the battery change. It remains open.
+- The local build of `9d933d4` (APK XXH64 `f05f979fdd950439`, verified signer, notices, arm64 contents and version) is installed on the laptop (agent active; previous build in `~/.local/share/covey/.release-0.1.1.rollback.Ra9iQF`), the USB POCO and the Vivo over ADB TCP/IP. Direct LAN `resolve` from the laptop returns app and core 0.1.1 at `9d933d4` from both phones, with the POCO reporting charging and plugged in.
+
 **2026-12-06T07:50:33Z — Wi-Fi approval follows the network name, power in the battery icon, folder download in Files.**
 
 - Route unverified on the POCO's Home for the Vivo, with both on the Vivo hotspot: the POCO's Use for Direct TCP approval matched only one Android network handle. Rejoining the hotspot produced a new handle, so the agent fell back to loopback (`--interface lo --no-discovery`) and every Home probe failed before reaching the Vivo. The approval now stores the Wi-Fi name (`ssid`) and a rejoined Wi-Fi with that name keeps it; other Wi-Fi still needs approval or Recover on Wi-Fi. Existing approvals learn the name while their exact network is up. Android reports the name only with location access, the same on Standard, Shizuku and Root; without it the exact match applies (documented in the Wiki). Kotlin unit tests cover the name match, a different name, a missing name and direct links.
