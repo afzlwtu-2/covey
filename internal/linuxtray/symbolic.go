@@ -18,53 +18,24 @@ const (
 	SymbolicAttentionIcon = "covey-attention-symbolic"
 )
 
-// The Covey mark (a flock rising across a sun) in the 68-unit box the app
-// draws it in (x 20..88, y 18..86): a ring and three birds.
+// Use the compact prompt and cursor from the Android status icon.
 const (
-	markLeft, markTop, markSpan = 20.0, 18.0, 68.0
-	sunX, sunY, sunR, ringWidth = 60.0, 48.0, 24.0, 5.0
-	birdPath                    = "M-1 -0.22C-0.66 -0.8 -0.24 -0.78 0 -0.18C0.24 -0.78 0.66 -0.8 1 -0.22C0.58 -0.4 0.24 -0.2 0 0.42C-0.24 -0.2 -0.58 -0.4 -1 -0.22Z"
-	badgeX, badgeY, badgeR      = 79.0, 27.0, 9.0
+	markLeft, markTop, markSpan = 31.0, 31.0, 46.0
+	strokeRadius                = 2.9
+	badgeX, badgeY, badgeR      = 71.0, 37.0, 5.5
 )
-
-var birds = []struct{ x, y, s float64 }{{63, 45, 17}, {45, 62, 12}, {32, 74, 8.5}}
 
 func symbolicSVG(attention bool) []byte {
 	var b bytes.Buffer
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="20 18 68 68">
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="31 31 46 46">
 <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#dedede}.ColorScheme-NegativeText{color:#da4453}</style>
-<g class="ColorScheme-Text" fill="currentColor" style="fill:currentColor">
-<path fill-rule="evenodd" d="M33.5 48a26.5 26.5 0 1 0 53 0a26.5 26.5 0 1 0 -53 0ZM38.5 48a21.5 21.5 0 1 0 43 0a21.5 21.5 0 1 0 -43 0Z"/>
+<path class="ColorScheme-Text" d="M38 45L48 54L38 63 M56 63H69" fill="none" stroke="currentColor" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round"/>
 `)
-	for _, bird := range birds {
-		b.WriteString(`<path transform="translate(` + ftoa(bird.x) + ` ` + ftoa(bird.y) + `) rotate(-12) scale(` + ftoa(bird.s) + `)" d="` + birdPath + `"/>` + "\n")
-	}
-	b.WriteString("</g>\n")
 	if attention {
-		b.WriteString(`<circle class="ColorScheme-NegativeText error" cx="79" cy="27" r="9" fill="currentColor" style="fill:currentColor"/>` + "\n")
+		b.WriteString(`<circle class="ColorScheme-NegativeText error" cx="71" cy="37" r="5.5" fill="currentColor" style="fill:currentColor"/>` + "\n")
 	}
 	b.WriteString("</svg>\n")
 	return b.Bytes()
-}
-
-func ftoa(f float64) string {
-	s := []byte{}
-	if f == math.Trunc(f) {
-		return string(appendInt(s, int(f)))
-	}
-	s = appendInt(s, int(f))
-	return string(append(append(s, '.'), byte('0'+int(math.Round((f-math.Trunc(f))*10)))))
-}
-
-func appendInt(b []byte, n int) []byte {
-	if n == 0 {
-		return append(b, '0')
-	}
-	var d []byte
-	for ; n > 0; n /= 10 {
-		d = append([]byte{byte('0' + n%10)}, d...)
-	}
-	return append(b, d...)
 }
 
 // installSymbolicIcons writes the symbolic icons under the user's icon
@@ -110,54 +81,18 @@ func installSymbolicIcons() string {
 	return root
 }
 
-// birdPolygon flattens the bird path (unit coordinates).
-var birdPolygon = func() [][2]float64 {
-	segs := [][4][2]float64{
-		{{-1, -0.22}, {-0.66, -0.8}, {-0.24, -0.78}, {0, -0.18}},
-		{{0, -0.18}, {0.24, -0.78}, {0.66, -0.8}, {1, -0.22}},
-		{{1, -0.22}, {0.58, -0.4}, {0.24, -0.2}, {0, 0.42}},
-		{{0, 0.42}, {-0.24, -0.2}, {-0.58, -0.4}, {-1, -0.22}},
-	}
-	var poly [][2]float64
-	for _, c := range segs {
-		for i := 0; i < 16; i++ {
-			t := float64(i) / 16
-			u := 1 - t
-			poly = append(poly, [2]float64{
-				u*u*u*c[0][0] + 3*u*u*t*c[1][0] + 3*u*t*t*c[2][0] + t*t*t*c[3][0],
-				u*u*u*c[0][1] + 3*u*u*t*c[1][1] + 3*u*t*t*c[2][1] + t*t*t*c[3][1],
-			})
-		}
-	}
-	return poly
-}()
-
-func inPolygon(x, y float64, poly [][2]float64) bool {
-	in := false
-	for i, j := 0, len(poly)-1; i < len(poly); j, i = i, i+1 {
-		a, b := poly[i], poly[j]
-		if (a[1] > y) != (b[1] > y) && x < (b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0] {
-			in = !in
-		}
-	}
-	return in
+func onStroke(x, y, x1, y1, x2, y2 float64) bool {
+	dx, dy := x2-x1, y2-y1
+	t := ((x-x1)*dx + (y-y1)*dy) / (dx*dx + dy*dy)
+	t = min(1, max(0, t))
+	px, py := x-x1-t*dx, y-y1-t*dy
+	return px*px+py*py <= strokeRadius*strokeRadius
 }
 
-// inMark reports whether a point of the 68-unit box is on the mark.
 func inMark(u, v float64) bool {
-	if d := math.Hypot(u-sunX, v-sunY); math.Abs(d-sunR) <= ringWidth/2 {
-		return true
-	}
-	rot := 12 * math.Pi / 180
-	for _, bird := range birds {
-		dx, dy := u-bird.x, v-bird.y
-		x := (dx*math.Cos(rot) - dy*math.Sin(rot)) / bird.s
-		y := (dx*math.Sin(rot) + dy*math.Cos(rot)) / bird.s
-		if inPolygon(x, y, birdPolygon) {
-			return true
-		}
-	}
-	return false
+	return onStroke(u, v, 38, 45, 48, 54) ||
+		onStroke(u, v, 48, 54, 38, 63) ||
+		onStroke(u, v, 56, 63, 69, 63)
 }
 
 // symbolicImage rasterizes the mark in a light panel color (4×4 samples per

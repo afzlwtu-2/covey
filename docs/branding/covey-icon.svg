@@ -1,18 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
-  <defs>
-    <path id="bird" d="M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z"/>
-  </defs>
-  <rect width="108" height="108" fill="#26331B"/>
-  <circle cx="60" cy="48" r="24" fill="#F2C14E"/>
-  <circle cx="60" cy="48" r="24" fill="none" stroke="#10140A" stroke-width="2.4"/>
-  <g fill="#10140A" transform="translate(2.2 2.2)">
-    <use href="#bird" transform="translate(63 45) rotate(-12) scale(17)"/>
-    <use href="#bird" transform="translate(45 62) rotate(-12) scale(12)"/>
-    <use href="#bird" transform="translate(32 74) rotate(-12) scale(8.5)"/>
-  </g>
-  <g stroke="#10140A" stroke-width="0.13" stroke-linejoin="round">
-    <use href="#bird" transform="translate(63 45) rotate(-12) scale(17)" fill="#26331B"/>
-    <use href="#bird" transform="translate(45 62) rotate(-12) scale(12)" fill="#F7F3DD"/>
-    <use href="#bird" transform="translate(32 74) rotate(-12) scale(8.5)" fill="#A9C95B"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512">
+<defs><linearGradient id="matteb0" gradientUnits="userSpaceOnUse" x1="28" y1="18" x2="82" y2="92"><stop offset="0" stop-color="#D4DC91" stop-opacity="1.000"/><stop offset="1" stop-color="#778647" stop-opacity="1.000"/></linearGradient><clipPath id="m"><rect x="18" y="18" width="72" height="72" rx="20"/></clipPath></defs>
+<g clip-path="url(#m)">
+<path d="M0,0 H108 V108 H0 Z" fill="url(#matteb0)"/>
+<path d="M34,32 H74 Q83,32 83,41 V67 Q83,76 74,76 H34 Q25,76 25,67 V41 Q25,32 34,32 Z" fill="#232B19" stroke="#546438" stroke-opacity="1.000" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M38,45 L48,54 L38,63" fill="none" stroke="#F5F2D9" stroke-opacity="1.000" stroke-width="5.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M56,63 H69" fill="none" stroke="#CBE87A" stroke-opacity="1.000" stroke-width="5.8" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
 </svg>

@@ -63,7 +63,7 @@ A **covey** is a small flock of birds that live and fly together and move as one
 
 The app does far more than link two devices: sync, remote desktop, vaults, sharing and moving between installs, across many devices at once. "Covey" names the group rather than a single connection. It is also short, easy to say and type, and distinct from other tools in this space.
 
-The icon shows the same idea: three birds of different sizes rising together across a gold sun, like devices of different kinds travelling as one.
+The icon uses a terminal prompt and cursor, with colors that follow the selected theme.
 
 ---
 
@@ -113,7 +113,7 @@ The icon shows the same idea: three birds of different sizes rising together acr
 
 ### Look and feel
 - Themes: System, Light, Dark, **AMOLED** (custom neon edges), **Matte Paper** (default; editable botanical canvas, and a Night jungle where only some flowers glow) and **Circuit** (a dark console look with cyan and violet accents, drifting light and a haptic tick on every tap; motion pauses whenever Covey is not on screen).
-- **An app icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Appearance → App icon follows the theme.
+- **A terminal icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Appearance → App icon follows the theme.
 - A built-in Wiki explains security, transports, privilege tiers and every feature.
 
 ---

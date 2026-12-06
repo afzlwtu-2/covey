@@ -230,7 +230,7 @@ func TestSymbolicIconsInstall(t *testing.T) {
 	}
 	for _, name := range []string{SymbolicIcon, SymbolicAttentionIcon} {
 		data, err := os.ReadFile(filepath.Join(root, "hicolor", "scalable", "apps", name+".svg"))
-		if err != nil || !strings.Contains(string(data), "ColorScheme-Text") || !strings.Contains(string(data), "scale(8.5)") {
+		if err != nil || !strings.Contains(string(data), "ColorScheme-Text") || !strings.Contains(string(data), "M38 45L48 54L38 63 M56 63H69") {
 			t.Fatalf("%s: %v\n%s", name, err, data)
 		}
 		if strings.Contains(string(data), "error") != (name == SymbolicAttentionIcon) {

@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-06T05:45:47Z — Visible breathing key borders and a terminal icon.**
+
+- The shared Covey keyboard keeps 45% of the normal border opacity at the dimmest point. Brightness controls the pulse above that floor. A pixel test checks that the outline stays visible at minimum brightness and reaches the normal border color at full brightness.
+- Covey uses a terminal prompt and cursor across the in-app mark, eight Android launcher themes, Android status and notification marks, and the Linux tray. Circuit list subtitles keep consistent text style inheritance during theme changes.
+- Analysis, the complete Flutter suite (220 passed, 1 opt-in test skipped), the focused Circuit suite after the transition fix, and the Go core and tray tests passed. An offline Waydroid debug launch verified the breathing-only preview and the Matte-to-Circuit launcher switch. The Circuit switch and hot reload passed after the fix. Physical Android and the live Linux tray were outside this check.
+
 **2026-12-05T14:33:36Z — Move keyboard decoration to Termux & Keyboard Settings; crisp RGB borders & theme-accent shine (v0.1.0).**
 
 - Removed `KeyboardDecorationTile` from Global Settings (`app/lib/features/settings_screen.dart`), leaving `Keyboard decoration` inside **Termux & Keyboard Settings** (`app/lib/features/local_terminal.dart`) with `KeyboardDecorationTile` live effect summary.

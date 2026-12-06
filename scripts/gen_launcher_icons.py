@@ -1,34 +1,29 @@
 #!/usr/bin/env python3
 """Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 
-One set of shapes per variant is written twice: as Android VectorDrawables (background and
-foreground layers of an adaptive icon, gradients via aapt:attr) and as an SVG used only for
-previews. Every variant keeps the same composition, the Covey sun (or moon) and a rising flock of
-three birds, inside the adaptive-icon safe zone.
+The terminal prompt and cursor sit inside the Android adaptive icon safe zone.
+The same shapes are used in the branding SVG and small Android icons.
 
-  python3 scripts/gen_launcher_icons.py            # write res/ files
-  python3 scripts/gen_launcher_icons.py --preview DIR   # also write SVG/PNG previews
+  python3 scripts/gen_launcher_icons.py               # vectors and branding SVG
+  python3 scripts/gen_launcher_icons.py --raster      # also refresh tracked PNGs (requires rsvg-convert)
+  python3 scripts/gen_launcher_icons.py --preview DIR # render theme previews
 """
 
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "app", "android", "app", "src", "main", "res")
 
-BIRD = ("M -1,-0.22 C -0.66,-0.80 -0.24,-0.78 0,-0.18 C 0.24,-0.78 0.66,-0.80 1,-0.22 "
-        "C 0.58,-0.40 0.24,-0.20 0,0.42 C -0.24,-0.20 -0.58,-0.40 -1,-0.22 Z")
-SUN = (60.0, 48.0, 24.0)
-# (x, y, scale) of the three birds, largest first.
-FLOCK = [(63.0, 45.0, 17.0), (45.0, 62.0, 12.0), (32.0, 74.0, 8.5)]
-TILT = -12.0
-# The mark is drawn at 80 % around the centre so the sun and the small bird clear round masks.
-MARK_SCALE = 0.8
+FRAME = "M34,32 H74 Q83,32 83,41 V67 Q83,76 74,76 H34 Q25,76 25,67 V41 Q25,32 34,32 Z"
+PROMPT = "M38,45 L48,54 L38,63"
+CURSOR = "M56,63 H69"
+GLYPH_WIDTH = 5.8
+WHITE = "#FFFFFFFF"
 
 
 def circle_path(cx: float, cy: float, r: float) -> str:
@@ -44,17 +39,12 @@ class Grad:
     geom: tuple[float, ...]
 
 
-Paint = "str | Grad | None"
-
-
 @dataclass
 class Shape:
     path: str
-    fill: object = None  # "#AARRGGBB" | Grad | None
+    fill: str | Grad | None = None
     stroke: str | None = None
     stroke_width: float = 0.0
-    # group transform (translate x,y, rotation, scale)
-    transform: tuple[float, float, float, float] | None = None
 
 
 @dataclass
@@ -62,7 +52,7 @@ class Variant:
     name: str
     label: str
     background: list[Shape]
-    foreground: list[Shape] = field(default_factory=list)
+    foreground: list[Shape]
 
 
 def argb(c: str) -> tuple[str, float]:
@@ -73,27 +63,13 @@ def argb(c: str) -> tuple[str, float]:
     return "#" + c[2:], int(c[:2], 16) / 255.0
 
 
-def mark(sun_fill, sun_stroke, sun_stroke_w, halo, birds, shadow, extra=()):
-    """Halo, sun and flock. birds: [(fill, stroke, stroke_w)] largest first."""
-    cx, cy, r = SUN
-    out: list[Shape] = []
-    if halo:
-        out.append(Shape(circle_path(cx, cy, r + 13), Grad("radial", halo, (cx, cy, r + 13))))
-    out.append(Shape(circle_path(cx, cy, r), sun_fill, sun_stroke, sun_stroke_w))
-    if shadow:
-        for (x, y, s) in FLOCK:
-            out.append(Shape(BIRD, shadow, transform=(x + 2.2, y + 2.2, TILT, s)))
-    for (x, y, s), (fill, stroke, sw) in zip(FLOCK, birds):
-        out.append(Shape(BIRD, fill, stroke, sw, transform=(x, y, TILT, s)))
-    out.extend(extra)
-    return out
+def glyph(prompt: str, cursor: str) -> list[Shape]:
+    return [Shape(PROMPT, stroke=prompt, stroke_width=GLYPH_WIDTH),
+            Shape(CURSOR, stroke=cursor, stroke_width=GLYPH_WIDTH)]
 
 
-def glow_dot(x, y, color_glow, color_core, r=1.1):
-    return [
-        Shape(circle_path(x, y, r * 3.4), Grad("radial", [(0, color_glow), (1, "#00" + color_glow[3:])], (x, y, r * 3.4))),
-        Shape(circle_path(x, y, r), color_core),
-    ]
+def mark(panel: str, frame: str, prompt: str, cursor: str) -> list[Shape]:
+    return [Shape(FRAME, panel, frame, 2.6), *glyph(prompt, cursor)]
 
 
 def grid(color: str, step: float = 9.0, r: float = 0.55) -> Shape:
@@ -109,99 +85,36 @@ def grid(color: str, step: float = 9.0, r: float = 0.55) -> Shape:
 
 
 FULL = "M0,0 H108 V108 H0 Z"
-INK = "#FF1B1E14"
 
 
 def variants() -> list[Variant]:
-    v: list[Variant] = []
-
-    # Matte (day): sage paper with a lighter centre, golden sun, ink flock.
-    v.append(Variant("matte", "Matte", [
-        Shape(FULL, Grad("radial", [(0, "#FFC9D173"), (0.55, "#FFA3AD4C"), (1, "#FF7A8533")], (50, 40, 86))),
-    ], mark(
-        Grad("radial", [(0, "#FFFFE7A0"), (0.6, "#FFF2C14E"), (1, "#FFDB9B2C")], (54, 38, 30)),
-        INK, 1.6,
-        [(0, "#66FFF2B0"), (1, "#00FFF2B0")],
-        [(INK, None, 0), ("#FFF7F3DD", INK, 0.12), ("#FF5C7E22", INK, 0.12)],
-        "#381B1E14",
-    )))
-
-    # Matte night: jungle night, a pale moon, a moonlit flock and two fireflies.
-    v.append(Variant("night", "Matte night", [
-        Shape(FULL, Grad("linear", [(0, "#FF07100B"), (1, "#FF143020")], (54, 0, 54, 108))),
-        Shape(FULL, Grad("radial", [(0, "#38CFE8D2"), (1, "#00CFE8D2")], (60, 44, 58))),
-    ], mark(
-        Grad("radial", [(0, "#FFFAFFF2"), (0.7, "#FFDCEBD3"), (1, "#FFB9D1B4")], (54, 40, 28)),
-        None, 0,
-        [(0, "#55E8F7DC"), (1, "#00E8F7DC")],
-        [("#FF0A140D", "#FF9FE8D0", 0.09), ("#FF16291C", "#FF9FE8D0", 0.1), ("#FF1F3A27", "#FF9FE8D0", 0.12)],
-        None,
-        extra=[*glow_dot(30, 40, "#99DFF77A", "#FFF6FFC8"), *glow_dot(80, 80, "#80DFF77A", "#FFF6FFC8", 0.9)],
-    )))
-
-    # Light: airy mist, warm sun, crisp ink and teal flock.
-    v.append(Variant("light", "Light", [
-        Shape(FULL, Grad("linear", [(0, "#FFFFFFFF"), (1, "#FFDDE9E5")], (20, 0, 88, 108))),
-    ], mark(
-        Grad("radial", [(0, "#FFFFE08A"), (0.65, "#FFF7B84A"), (1, "#FFE8962C")], (54, 38, 30)),
-        None, 0,
-        [(0, "#66FFC65A"), (1, "#00FFC65A")],
-        [("#FF172120", None, 0), ("#FFFFFFFF", "#FF172120", 0.12), ("#FF1F8C7A", "#FF172120", 0.12)],
-        "#26172120",
-    )))
-
-    # Dark: charcoal-teal depth, gold sun, flock with teal accent.
-    v.append(Variant("dark", "Dark", [
-        Shape(FULL, Grad("radial", [(0, "#FF22312D"), (0.6, "#FF121A18"), (1, "#FF080B0A")], (54, 40, 90))),
-    ], mark(
-        Grad("radial", [(0, "#FFFFE08A"), (0.65, "#FFF2B84A"), (1, "#FFD08E26")], (54, 38, 30)),
-        None, 0,
-        [(0, "#55F2C14E"), (1, "#00F2C14E")],
-        [("#FF07090A", "#FF000000", 0.1), ("#FFF3EFDA", "#FF000000", 0.12), ("#FF41C6B5", "#FF000000", 0.12)],
-        "#66000000",
-    )))
-
-    # AMOLED: true black, glowing gold sun, silver flock.
-    v.append(Variant("amoled", "AMOLED", [
-        Shape(FULL, "#FF000000"),
-    ], mark(
-        Grad("radial", [(0, "#FFFFE7A3"), (0.7, "#FFF0B448"), (1, "#FFB97A1A")], (54, 38, 30)),
-        None, 0,
-        [(0, "#66F2B448"), (0.6, "#22F2B448"), (1, "#00F2B448")],
-        [("#FF000000", "#FFE6E6E6", 0.09), ("#FFE6E6E6", None, 0), ("#FF8C8C8C", None, 0)],
-        None,
-    )))
-
-    # AMOLED green / red: black, a neon ring sun, flock in the accent.
-    for name, label, accent, deep, mid in [
-        ("green", "AMOLED green", "39FF88", "0B2416", "1FA35A"),
-        ("red", "AMOLED red", "FF4D5A", "2A0A0D", "B8323C"),
-    ]:
-        v.append(Variant(name, label, [
+    return [
+        Variant("matte", "Matte", [
+            Shape(FULL, Grad("linear", [(0, "#FFD4DC91"), (1, "#FF778647")], (28, 18, 82, 92))),
+        ], mark("#FF232B19", "#FF546438", "#FFF5F2D9", "#FFCBE87A")),
+        Variant("night", "Matte night", [
+            Shape(FULL, Grad("linear", [(0, "#FF234335"), (1, "#FF081611")], (24, 18, 82, 90))),
+        ], mark("#FF0E1F17", "#FF42745D", "#FFDFF8E7", "#FF9FE8D0")),
+        Variant("light", "Light", [
+            Shape(FULL, Grad("linear", [(0, WHITE), (1, "#FFB2D7D0")], (20, 18, 88, 90))),
+        ], mark("#FF16332F", "#FF4C8279", "#FFEFFFFB", "#FF80EBD6")),
+        Variant("dark", "Dark", [
+            Shape(FULL, Grad("linear", [(0, "#FF29423E"), (1, "#FF101917")], (20, 18, 88, 90))),
+        ], mark("#FF101B19", "#FF3C6B63", "#FFE1F8F3", "#FF48D4BF")),
+        Variant("amoled", "AMOLED", [
             Shape(FULL, "#FF000000"),
-            Shape(FULL, Grad("radial", [(0, f"#30{accent}"), (1, f"#00{accent}")], (60, 48, 52))),
-        ], mark(
-            Grad("radial", [(0, f"#FF{deep}"), (1, "#FF000000")], (60, 48, 24)),
-            f"#FF{accent}", 2.4,
-            [(0, f"#00{accent}"), (0.62, f"#66{accent}"), (1, f"#00{accent}")],
-            [("#FF000000", f"#FF{accent}", 0.1), (f"#FF{accent}", None, 0), (f"#FF{mid}", None, 0)],
-            None,
-        )))
-
-    # Circuit: deep-space void, a fine grid, cyan→violet sun, cyan-rimmed flock.
-    v.append(Variant("circuit", "Circuit", [
-        Shape(FULL, Grad("linear", [(0, "#FF0E1526"), (1, "#FF06090F")], (54, 0, 54, 108))),
-        Shape(FULL, Grad("radial", [(0, "#383DF5D8"), (1, "#003DF5D8")], (26, 24, 56))),
-        Shape(FULL, Grad("radial", [(0, "#448B7CFF"), (1, "#008B7CFF")], (90, 90, 62))),
-        grid("#1F7DF9FF"),
-    ], mark(
-        Grad("linear", [(0, "#FF3DF5D8"), (1, "#FF8B7CFF")], (42, 28, 80, 70)),
-        None, 0,
-        [(0, "#553DF5D8"), (0.6, "#228B7CFF"), (1, "#008B7CFF")],
-        [("#FF070A12", "#FF3DF5D8", 0.09), ("#FFE8F1FF", None, 0), ("#FF8B7CFF", None, 0)],
-        "#66000000",
-    )))
-    return v
+        ], mark("#FF101010", "#FF515151", WHITE, "#FFB6B6B6")),
+        Variant("green", "AMOLED green", [
+            Shape(FULL, Grad("radial", [(0, "#FF12321F"), (1, "#FF000000")], (54, 54, 47))),
+        ], mark("#FF07140D", "#FF258649", "#FFB6FFD1", "#FF39FF88")),
+        Variant("red", "AMOLED red", [
+            Shape(FULL, Grad("radial", [(0, "#FF39161B"), (1, "#FF000000")], (54, 54, 47))),
+        ], mark("#FF1B0C0F", "#FFA73842", "#FFFFC8CC", "#FFFF4D5A")),
+        Variant("circuit", "Circuit", [
+            Shape(FULL, Grad("linear", [(0, "#FF12343C"), (1, "#FF211B3E")], (18, 18, 90, 90))),
+            grid("#337DF9FF"),
+        ], mark("#FF0E1726", "#FF587BA2", "#FF63F4DF", "#FFAD9BFF")),
+    ]
 
 
 # ----------------------------------------------------------------------------------------------
@@ -230,28 +143,26 @@ def vd_paint(attr: str, paint) -> tuple[str, str]:
 def vd_shape(s: Shape, indent: str) -> str:
     fa, fc = vd_paint("fillColor", s.fill)
     sa, sc = vd_paint("strokeColor", s.stroke)
-    sw = f' android:strokeWidth="{s.stroke_width}" android:strokeLineJoin="round"' if s.stroke else ""
+    sw = (f' android:strokeWidth="{s.stroke_width}" android:strokeLineJoin="round"'
+          ' android:strokeLineCap="round"') if s.stroke else ""
     body = f'<path{fa}{sa}{sw} android:pathData="{s.path}"'
     body += (">" + (fc + sc).replace("\n", "\n" + indent) + "\n" + indent + "</path>") if (fc or sc) else " />"
-    if s.transform:
-        x, y, rot, sc_ = s.transform
-        return (f'{indent}<group android:translateX="{x}" android:translateY="{y}" android:rotation="{rot}" '
-                f'android:scaleX="{sc_}" android:scaleY="{sc_}">\n{indent}    {body}\n{indent}</group>')
     return indent + body
 
 
-def vector(shapes: list[Shape], comment: str, scale: float = 1.0) -> str:
-    inner = "\n".join(vd_shape(s, "        " if scale != 1 else "    ") for s in shapes)
-    if scale != 1:
-        inner = (f'    <group android:pivotX="54" android:pivotY="54" android:scaleX="{scale}" '
-                 f'android:scaleY="{scale}">\n{inner}\n    </group>')
+def vector(shapes: list[Shape], comment: str, *, status: bool = False) -> str:
+    inner = "\n".join(vd_shape(s, "        " if status else "    ") for s in shapes)
+    dp, viewport = (24, 46) if status else (108, 108)
+    if status:
+        inner = ('    <group android:translateX="-31" android:translateY="-31">\n'
+                 f'{inner}\n    </group>')
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        f"<!-- {comment} Generated by scripts/gen_launcher_icons.py; edit that instead. -->\n"
+        f"<!-- {comment} Generated by scripts/gen_launcher_icons.py. -->\n"
         '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
         '    xmlns:aapt="http://schemas.android.com/aapt"\n'
-        '    android:width="108dp" android:height="108dp"\n'
-        '    android:viewportWidth="108" android:viewportHeight="108">\n'
+        f'    android:width="{dp}dp" android:height="{dp}dp"\n'
+        f'    android:viewportWidth="{viewport}" android:viewportHeight="{viewport}">\n'
         f"{inner}\n</vector>\n"
     )
 
@@ -296,49 +207,67 @@ def svg_shape(s: Shape, defs: list[str], prefix: str) -> str:
     stroke = ""
     if s.stroke:
         rgb, a = argb(s.stroke)
-        stroke = f' stroke="{rgb}" stroke-opacity="{a:.3f}" stroke-width="{s.stroke_width}" stroke-linejoin="round"'
-    el = f'<path d="{s.path}" fill="{fill}"{stroke}/>'
-    if s.transform:
-        x, y, rot, sc = s.transform
-        el = f'<g transform="translate({x} {y}) rotate({rot}) scale({sc})">{el}</g>'
-    return el
+        stroke = (f' stroke="{rgb}" stroke-opacity="{a:.3f}" stroke-width="{s.stroke_width}"'
+                  ' stroke-linejoin="round" stroke-linecap="round"')
+    return f'<path d="{s.path}" fill="{fill}"{stroke}/>'
 
 
-def svg(v: Variant, mask: str) -> str:
+def svg(v: Variant, mask: str, size: int) -> str:
     defs: list[str] = []
-    bg = "".join(svg_shape(s, defs, f"{v.name}b") for s in v.background)
-    fg = "".join(svg_shape(s, defs, f"{v.name}f") for s in v.foreground)
+    bg = "\n".join(svg_shape(s, defs, f"{v.name}b") for s in v.background)
+    fg = "\n".join(svg_shape(s, defs, f"{v.name}f") for s in v.foreground)
     clip = {
         "circle": '<circle cx="54" cy="54" r="36"/>',
-        "squircle": '<rect x="18" y="18" width="72" height="72" rx="22"/>',
+        "squircle": '<rect x="18" y="18" width="72" height="72" rx="20"/>',
     }[mask]
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="216" height="216">'
-            f'<defs>{"".join(defs)}<clipPath id="m">{clip}</clipPath></defs>'
-            f'<g clip-path="url(#m)">{bg}<g transform="translate(54 54) scale({MARK_SCALE}) translate(-54 -54)">'
-            f"{fg}</g></g></svg>")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="{size}" height="{size}">\n'
+            f'<defs>{"".join(defs)}<clipPath id="m">{clip}</clipPath></defs>\n'
+            f'<g clip-path="url(#m)">\n{bg}\n{fg}\n</g>\n</svg>\n')
+
+
+def render_png(source: str, path: str) -> None:
+    subprocess.run(["rsvg-convert", "-o", path], input=source.encode(), check=True)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", help="directory for SVG/PNG previews")
+    ap.add_argument("--raster", action="store_true", help="refresh tracked PNGs")
     args = ap.parse_args()
     vs = variants()
     for v in vs:
         with open(os.path.join(RES, "drawable", f"covey_icon_bg_{v.name}.xml"), "w") as f:
             f.write(vector(v.background, f"Covey icon background, {v.label}."))
         with open(os.path.join(RES, "drawable", f"covey_icon_fg_{v.name}.xml"), "w") as f:
-            f.write(vector(v.foreground, f"Covey mark, {v.label}.", MARK_SCALE))
+            f.write(vector(v.foreground, f"Covey terminal mark, {v.label}."))
         name = "ic_launcher" if v.name == "matte" else f"ic_launcher_{v.name}"
         with open(os.path.join(RES, "mipmap-anydpi-v26", f"{name}.xml"), "w") as f:
             f.write(adaptive(v.name))
+    mono = [Shape(FRAME, stroke=WHITE, stroke_width=3.4), *glyph(WHITE, WHITE)]
+    with open(os.path.join(RES, "drawable", "covey_mark_monochrome.xml"), "w") as f:
+        f.write(vector(mono, "Single-color layer for Android themed icons."))
+    with open(os.path.join(RES, "drawable", "ic_stat_covey.xml"), "w") as f:
+        f.write(vector(glyph(WHITE, WHITE), "Covey status and notification icon.", status=True))
+
+    matte = vs[0]
+    branding = os.path.join(ROOT, "docs", "branding")
+    with open(os.path.join(branding, "covey-icon.svg"), "w") as f:
+        f.write(svg(matte, "squircle", 512))
+    if args.raster:
+        render_png(svg(matte, "squircle", 512), os.path.join(branding, "covey-icon-512.png"))
+        render_png(svg(matte, "squircle", 192), os.path.join(ROOT, "internal", "linuxtray", "covey.png"))
+        for density, size in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
+            render_png(svg(matte, "squircle", size), os.path.join(RES, f"mipmap-{density}", "ic_launcher.png"))
+
     if args.preview:
         os.makedirs(args.preview, exist_ok=True)
         for v in vs:
             for mask in ("circle", "squircle"):
                 p = os.path.join(args.preview, f"{v.name}-{mask}.svg")
+                source = svg(v, mask, 216)
                 with open(p, "w") as f:
-                    f.write(svg(v, mask))
-                subprocess.run(["rsvg-convert", "-w", "216", "-h", "216", p, "-o", p[:-4] + ".png"], check=True)
+                    f.write(source)
+                render_png(source, p[:-4] + ".png")
     print("\n".join(v.name for v in vs))
 
 
