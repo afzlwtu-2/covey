@@ -866,6 +866,23 @@ func run() error {
 		return output(runMigrations(context.Background(), s, *state))
 	case "firewall":
 		return firewallCommand(s, a[1:])
+	case "terminal-usage":
+		ctx := context.Background()
+		switch len(a) {
+		case 1:
+			usage, err := s.TerminalUsage(ctx)
+			if err != nil {
+				return err
+			}
+			return output(usage)
+		case 2:
+			if err := s.RecordTerminalUse(ctx, a[1]); err != nil {
+				return err
+			}
+			return output(true)
+		default:
+			return errors.New("terminal-usage [DEVICE_ID]")
+		}
 	case "peers":
 		peers, e := s.Peers()
 		if e != nil {
@@ -1461,7 +1478,9 @@ func run() error {
 		}
 		return output(res)
 	case "link-caps":
-		return output(linkctl.DetectCapabilities(context.Background()))
+		caps := linkctl.DetectCapabilities(context.Background())
+		caps.Battery = platform.Battery(*state)
+		return output(caps)
 	case "link-details":
 		liIface := ""
 		if len(a) >= 2 {
@@ -2011,8 +2030,9 @@ func run() error {
 			Software        *protocol.Software           `json:"software,omitempty"`
 			Features        []string                     `json:"features,omitempty"`
 			DesktopReason   string                       `json:"desktop_unavailable,omitempty"`
+			ActiveAgents    map[string]int               `json:"active_agents,omitempty"`
 			LastHandshakeAt int64                        `json:"last_handshake_at"`
-		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, handshake.Unix()})
+		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, c.verifiedDevice.ActiveAgents, handshake.Unix()})
 	case "peer-caps":
 		dev := c.verifiedDevice
 		return output(map[string]any{
@@ -2022,6 +2042,7 @@ func run() error {
 			"desktop_unavailable": dev.DesktopUnavailable,
 			"capabilities":        dev.Capabilities,
 			"software":            dev.Software,
+			"active_agents":       dev.ActiveAgents,
 			"rtt":                 candidate.RTT,
 			"endpoint":            candidate.Endpoint,
 			"transport":           candidate.Transport,

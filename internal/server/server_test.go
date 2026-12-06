@@ -11,6 +11,7 @@ import (
 	"covey/protocol"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -54,8 +55,12 @@ func TestDeviceCapabilitiesAndConnectionsPrepareAuth(t *testing.T) {
 			HotspotAP:  true,
 			HotspotSTA: true,
 			USBAdb:     true,
+			Battery:    &protocol.BatteryStatus{Percent: 71, Charging: true},
 		}
 	}
+	var shareAgents atomic.Bool
+	srv.AgentsShared = func(context.Context) bool { return shareAgents.Load() }
+	srv.ActiveAgents = func() map[string]int { return map[string]int{"Codex": 2} }
 	var gotKind string
 	srv.PrepareLink = func(_ context.Context, req protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error) {
 		gotKind = req.Kind
@@ -95,6 +100,32 @@ func TestDeviceCapabilitiesAndConnectionsPrepareAuth(t *testing.T) {
 	}
 	if dev.Capabilities == nil || !dev.Capabilities.Wifi6 || !dev.Capabilities.WifiDirect || !dev.Capabilities.USBAdb {
 		t.Fatalf("unexpected device capabilities: %+v", dev.Capabilities)
+	}
+	if dev.Capabilities.Battery == nil || dev.Capabilities.Battery.Percent != 71 || !dev.Capabilities.Battery.Charging {
+		t.Fatalf("unexpected battery: %+v", dev.Capabilities.Battery)
+	}
+	if len(dev.ActiveAgents) != 0 {
+		t.Fatalf("unshared agents were exposed: %+v", dev.ActiveAgents)
+	}
+	shareAgents.Store(true)
+	if err := cl.JSON(ctx, "/v1/device", nil, &dev); err != nil {
+		t.Fatal(err)
+	}
+	if dev.ActiveAgents["Codex"] != 2 {
+		t.Fatalf("unexpected shared agent activity: %+v", dev.ActiveAgents)
+	}
+	if _, err := srvStore.SaveACLPolicy(ctx, storage.ACLPolicy{Version: 1, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	dev = protocol.Device{}
+	if err := cl.JSON(ctx, "/v1/device", nil, &dev); err != nil {
+		t.Fatal(err)
+	}
+	if len(dev.ActiveAgents) != 0 {
+		t.Fatalf("ACL-denied agent activity was exposed: %+v", dev.ActiveAgents)
+	}
+	if _, err := srvStore.SaveACLPolicy(ctx, storage.ACLPolicy{Version: 1}); err != nil {
+		t.Fatal(err)
 	}
 
 	var prep protocol.ConnectionPrepareResult

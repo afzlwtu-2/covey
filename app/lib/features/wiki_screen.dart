@@ -528,6 +528,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Open a paired device to see and change what it may use on this device: files (none, browse, or browse and download), remote desktop (off, view, control), terminal and commands (one switch: allowing the terminal allows running commands), agents, Quick Share, folder sync, Termux files, agent actions, link setup and alerts. Changing any row decides for that device alone. Tags (such as tag:trusted or tag:family) label many devices at once, and ACL rules say what a tag may use; a device with no setting of its own follows them. When rules are enabled they are default-deny and an explicit Deny wins. Groups, tags and rules share one screen: Devices → Access. A device’s page also shows its relay level (Off, Limited or Trusted) when this device owns a Covey relay, and changes it there. Tailscale tags are separate: Covey reads tag:trusted only once, when pairing from your tailnet.',
                       ),
                       (
+                        'Battery and quick terminals',
+                        'Home shows this device’s battery and the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
+                      ),
+                      (
                         'Bluetooth',
                         'Not implemented as a usable route. RFCOMM streams and BLE GATT need separate adapters; Bluetooth pairing alone does not provide TCP/IP.',
                       ),

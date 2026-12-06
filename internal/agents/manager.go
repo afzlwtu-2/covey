@@ -257,6 +257,20 @@ func (m *Manager) List() []Summary {
 	return out
 }
 
+// ActiveProviders counts running turns and pending approvals by display name.
+func (m *Manager) ActiveProviders() map[string]int {
+	active := map[string]int{}
+	for _, session := range m.List() {
+		if session.Status != "running" && session.Status != "waiting" {
+			continue
+		}
+		if provider, ok := m.provider(session.ProviderID); ok {
+			active[provider.Label]++
+		}
+	}
+	return active
+}
+
 type CreateRequest struct {
 	ProviderID string `json:"providerId"`
 	Cwd        string `json:"cwd"`

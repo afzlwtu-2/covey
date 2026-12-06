@@ -567,7 +567,7 @@ func (s *Store) RemovePeer(id string) error {
 	if err = removePeerACLMetadataTx(tx, id); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?,?,?,?)", "connection."+id, "rate."+id, "actions."+id, "ssh."+id, "handshake."+id, peerAliasPrefix+id, "ssh-method-v1:"+id); err != nil {
+	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?,?,?,?,?)", "connection."+id, "rate."+id, "actions."+id, "ssh."+id, "handshake."+id, peerAliasPrefix+id, "ssh-method-v1:"+id, terminalUsagePrefix+id); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`UPDATE preferences SET value=json_remove(value, '$.agent_peer_id')

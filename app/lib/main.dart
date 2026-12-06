@@ -17,6 +17,7 @@ import 'features/network_rules.dart';
 import 'features/registry.dart';
 import 'features/remote_files.dart';
 import 'features/device_addresses.dart';
+import 'features/device_status.dart';
 import 'features/incoming_pair.dart';
 import 'features/pair_dialog.dart';
 import 'features/connections_hub.dart';
@@ -460,6 +461,74 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   List<Map<String, dynamic>> sshHosts = [];
+  Map<String, Map> _deviceReadings = {};
+  Map _terminalUsage = {};
+  Set<String> _lastProbedDevices = {};
+  DateTime? _lastDeviceProbe;
+  bool _probingDevices = false;
+
+  bool get _canProbeDevices {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return mounted &&
+        !_terminalOpen &&
+        tab <= 1 &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        ModalRoute.isCurrentOf(context) != false;
+  }
+
+  Future<void> _refreshDeviceReadings({bool force = false}) async {
+    if (!_canProbeDevices || _probingDevices) return;
+    final ids = {
+      for (final peer in peers)
+        if (peer['status'] == 'paired' && peer['id'] != identity?['id'])
+          peer['id'] as String,
+    };
+    if (ids.isEmpty && sshHosts.isEmpty) return;
+    final now = DateTime.now();
+    if (!force &&
+        _lastDeviceProbe != null &&
+        now.difference(_lastDeviceProbe!) < const Duration(seconds: 45) &&
+        setEquals(ids, _lastProbedDevices)) {
+      return;
+    }
+    _probingDevices = true;
+    _lastDeviceProbe = now;
+    _lastProbedDevices = ids;
+    final core = widget.core;
+    final readings = <String, Map>{};
+    final usage = core
+        .run(['terminal-usage'])
+        .then<Map?>(
+          (value) => value is Map ? value : null,
+          onError: (Object _) => null,
+        );
+    try {
+      final ordered = ids.toList();
+      for (var i = 0; i < ordered.length && _canProbeDevices; i += 3) {
+        await Future.wait(
+          ordered.skip(i).take(3).map((id) async {
+            try {
+              final result = await core.run(['resolve', id]);
+              if (result is Map) readings[id] = result;
+            } catch (_) {
+              // A sleeping or older peer does not prevent the other cards from updating.
+            }
+          }),
+        );
+      }
+      final history = await usage;
+      if (!_canProbeDevices) {
+        _lastDeviceProbe = null;
+        return;
+      }
+      setState(() {
+        _deviceReadings = readings;
+        if (history != null) _terminalUsage = history;
+      });
+    } finally {
+      _probingDevices = false;
+    }
+  }
 
   DeviceGroups? groups;
   bool _inviteOpen = false;
@@ -560,6 +629,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       );
     }
     _schedulePairingCompletion();
+    if (tab <= 1) unawaited(_refreshDeviceReadings());
   }
 
   void _pruneIncomingPairingRequests() {
@@ -1580,9 +1650,112 @@ class _BridgeHomeState extends State<BridgeHome> {
     ),
     onOpenNetworks: _openConnections,
     onGoToTab: _selectTab,
+    quickTerminals: _quickTerminals(),
+    refreshDevices: _refreshDeviceReadings,
     permissionsStatus: _permissionsStatus,
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
+
+  List<QuickTerminal> _quickTerminals() {
+    final paired = <String, Map<String, dynamic>>{
+      for (final peer in peers.whereType<Map>())
+        if (peer['status'] == 'paired' && peer['id'] != identity?['id'])
+          peer['id'] as String: Map<String, dynamic>.from(peer),
+    };
+    final targets = [
+      ...paired.values,
+      ...sshHosts.where((host) => !paired.containsKey(host['agent_peer_id'])),
+    ].where((target) => groups?.isHidden('${target['id']}') != true);
+    final ranked =
+        targets.map((target) {
+          final id = target['id'] as String;
+          final isPeer = paired.containsKey(id);
+          var count = 0;
+          var last = 0;
+          for (final key in [
+            id,
+            if (isPeer)
+              for (final host in sshHosts)
+                if (host['agent_peer_id'] == id) host['id'],
+          ]) {
+            final usage = _terminalUsage[key];
+            if (usage is! Map) continue;
+            count += (usage['count'] as num?)?.toInt() ?? 0;
+            final recent = (usage['last'] as num?)?.toInt() ?? 0;
+            if (recent > last) last = recent;
+          }
+          final reading = _deviceReadings[id];
+          return (
+            target: target,
+            isPeer: isPeer,
+            reading: reading,
+            count: count,
+            last: last,
+          );
+        }).toList()..sort((a, b) {
+          final count = b.count.compareTo(a.count);
+          if (count != 0) return count;
+          final last = b.last.compareTo(a.last);
+          if (last != 0) return last;
+          if ((a.reading == null) != (b.reading == null)) {
+            return a.reading == null ? 1 : -1;
+          }
+          return '${a.target['name']}'.compareTo('${b.target['name']}');
+        });
+    return [
+      for (final item in ranked.take(2))
+        QuickTerminal(
+          id: item.target['id'] as String,
+          name: '${item.target['name']}',
+          connection: item.isPeer
+              ? _pairedConnectionLabel(item.reading)
+              : switch (item.target['transport']) {
+                  'tailnet' => 'Tailscale SSH',
+                  'wireguard' => 'WireGuard SSH',
+                  'adb' => 'SSH over USB',
+                  'direct' => 'Direct SSH',
+                  _ => 'SSH',
+                },
+          battery: _peerBattery(item.target['id']),
+          activeAgents: {
+            if (item.reading?['active_agents'] case final Map activity)
+              for (final entry in activity.entries)
+                if (entry.key is String &&
+                    entry.value is int &&
+                    entry.value > 0)
+                  entry.key as String: entry.value as int,
+          },
+          onOpen: item.isPeer
+              ? () => _openPeerDetails(item.target, initialAction: 'terminal')
+              : () => _openSshHost(item.target),
+        ),
+    ];
+  }
+
+  DeviceBattery? _peerBattery(Object? id) {
+    final caps = _deviceReadings[id]?['capabilities'];
+    return DeviceBattery.from(caps is Map ? caps['battery'] : null);
+  }
+
+  String _pairedConnectionLabel(Map? reading) {
+    if (reading == null) return 'Route unverified';
+    final caps = reading['capabilities'];
+    final link = caps is Map ? caps['link'] : null;
+    final kinds = {widget.core.network?['kind'], if (link is Map) link['kind']};
+    return switch (reading['transport']) {
+      'lan' ||
+      'direct-lan-v1' when kinds.contains('hotspot') => 'Wi-Fi hotspot',
+      'lan' ||
+      'direct-lan-v1' when kinds.contains('wifi_direct') => 'Wi-Fi Direct',
+      'lan' || 'direct-lan-v1' => 'Direct TCP',
+      'tailnet' || 'tailscaled-v1' || 'tsnet-v1' => 'Tailscale',
+      'wireguard' || 'wireguard-v1' => 'WireGuard',
+      'relay' => 'Covey relay',
+      'adb' => 'ADB over USB',
+      'ssh' => 'SSH tunnel',
+      _ => 'Route unverified',
+    };
+  }
 
   Future<void> _openSshHost([Map<String, dynamic>? host]) async {
     final beforeIds = sshHosts.map((h) => '${h['id'] ?? ''}').toSet();
@@ -1952,6 +2125,9 @@ class _BridgeHomeState extends State<BridgeHome> {
             peer: Map<String, dynamic>.from(p),
             candidates: candidates,
           ),
+          if (_peerBattery(p['id']) case final battery?
+              when p['status'] == 'paired')
+            DeviceBatteryLabel(battery),
           if ((p['tags'] as List?)?.isNotEmpty == true)
             Padding(
               padding: const EdgeInsets.only(top: 4),

@@ -2020,9 +2020,8 @@ class MainActivity : FlutterActivity() {
             null
         }
         val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
+        val battery = BatterySnapshot.status(batteryIntent)
+        val batteryPct = battery?.get("percent") ?: -1
         val batteryStatus = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val batteryCharging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
             batteryStatus == BatteryManager.BATTERY_STATUS_FULL
@@ -2048,6 +2047,7 @@ class MainActivity : FlutterActivity() {
 
         return mapOf(
             "os" to "android",
+            "battery" to battery,
             "timestamp_ms" to System.currentTimeMillis(),
             "resources" to if (includeResources) sampleResourceDiagnostics() else emptyMap<String, Any?>(),
             "traffic" to mapOf(

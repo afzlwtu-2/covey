@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.1
+
+- Home opens your two most-used remote terminals and shows each device’s verified connection, battery and shared Covey agent activity. Devices shows battery levels reported by paired Android and Linux devices.
+- Keyboard breathing keeps a faint outline throughout the pulse.
+- The Covey icon is now a terminal prompt with colors for each theme.
+
 ## 0.1.0
 
 - When two devices are already connected over a peer or local Wi-Fi hotspot, the device's **Connections → Wi-Fi Hotspot** card reports that active hotspot connection instead of offering to start a 5 GHz hotspot.

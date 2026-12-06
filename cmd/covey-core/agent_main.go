@@ -197,12 +197,14 @@ func runAgent() error {
 	// The built-in ACP agent host: sessions are children of this daemon and are stopped
 	// gracefully when it exits.
 	var agentsAPI http.Handler
+	var activeAgents func() map[string]int
 	if agentMgr, aerr := newAgentsManager(*state, alerts); aerr != nil {
 		fmt.Fprintf(os.Stderr, "{\"agents_error\":%q}\n", aerr.Error())
 	} else {
 		defer agentMgr.Close()
 		alerts.reg = agentMgr.Registry()
 		agentsAPI = agentMgr.Handler()
+		activeAgents = agentMgr.ActiveProviders
 	}
 	defer linkctl.CloseWifiDirect()
 	var primaryMu sync.Mutex
@@ -452,6 +454,7 @@ func runAgent() error {
 		}
 		srv.Capabilities = func(ctx context.Context) *protocol.DeviceCapabilities {
 			caps := linkctl.DetectCapabilities(ctx)
+			caps.Battery = platform.Battery(*state)
 			if overlays != nil {
 				refreshRoutes()
 				caps.TailnetEndpoint, caps.WireGuardEndpoints = overlays.endpoints()
@@ -477,6 +480,7 @@ func runAgent() error {
 			return ep, err == nil && cfg.Share
 		}
 		srv.Agents = agentsAPI
+		srv.ActiveAgents = activeAgents
 		srv.AgentsShared = func(ctx context.Context) bool { return loadAgentsSettings(ctx, s).Share }
 		srv.LinkActive = func(ctx context.Context) bool { return linkctl.ActiveDirectLink(ctx, *state)["active"] == true }
 		srv.PrepareLink = func(pctx context.Context, req protocol.ConnectionPrepareRequest) (protocol.ConnectionPrepareResult, error) {

@@ -126,6 +126,7 @@ type Server struct {
 	Agents http.Handler
 	// AgentsShared reports `covey-core agents share on`.
 	AgentsShared func(context.Context) bool
+	ActiveAgents func() map[string]int
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -383,8 +384,14 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		software.Package = true
 		available = append(available, protocol.AppUpdateFeature)
 	}
+	var activeAgents map[string]int
+	if s.ActiveAgents != nil && s.AgentsShared != nil && s.AgentsShared(r.Context()) &&
+		s.agentsACLAllows(r.Context(), peerID(r)) {
+		activeAgents = s.ActiveAgents()
+	}
 	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name,
-		Features: available, Capabilities: caps, Software: &software, DesktopUnavailable: desktopReason})
+		Features: available, Capabilities: caps, Software: &software,
+		DesktopUnavailable: desktopReason, ActiveAgents: activeAgents})
 }
 
 func (s *Server) speedtest(w http.ResponseWriter, r *http.Request) {

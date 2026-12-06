@@ -1335,6 +1335,16 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           entry.setupTotal = (frame['total'] as num?)?.toInt();
         });
       } else if (frame['state'] == 'ready') {
+        if (!entry.ready) {
+          final target = entry.remote?['peer'] ?? entry.remote?['ssh_host'];
+          if (target is String && target.isNotEmpty) {
+            unawaited(
+              widget.core
+                  .run(['terminal-usage', target])
+                  .then<void>((_) {}, onError: (Object _) {}),
+            );
+          }
+        }
         if (!entry.sawOutput) {
           entry.stallTimer?.cancel();
           entry.stallTimer = Timer(_stallTimeout, () {

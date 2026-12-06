@@ -669,6 +669,7 @@ class LocalCore implements CoreBridge {
     final adbEnabled = linkCaps['usb_adb'] == true;
     return {
       'os': linkCaps['os'] ?? 'linux',
+      'battery': linkCaps['battery'],
       'wifi_5ghz': linkCaps['wifi_5ghz'] == true,
       'wifi_6': linkCaps['wifi_6'] == true,
       'wifi_6ghz': linkCaps['wifi_6ghz'] == true,
@@ -1255,7 +1256,9 @@ class LocalCore implements CoreBridge {
     if (devicePeer != null) {
       final connection = await run(['connection', devicePeer]) as Map;
       final transport = connection['transport'] as String? ?? 'lan';
-      if (transport == 'tailnet') {
+      if (transport == 'relay' && op == 'resolve') {
+        args.addAll(['--transport', 'relay']);
+      } else if (transport == 'tailnet') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
             ? connection['endpoint'] as String
             : (connection['tailnet_endpoint'] as String? ?? '');
@@ -1340,6 +1343,7 @@ class LocalCore implements CoreBridge {
                   'resolve',
                   'roots',
                   'peer-caps',
+                  'terminal-usage',
                   'networks',
                   'adb-devices',
                   'share-inbox',
@@ -1794,6 +1798,7 @@ class LocalCore implements CoreBridge {
 
     return {
       'os': 'linux',
+      'battery': caps['battery'],
       'timestamp_ms': DateTime.now().millisecondsSinceEpoch,
       'traffic': {
         'uid_rx_bytes': rxBytes,

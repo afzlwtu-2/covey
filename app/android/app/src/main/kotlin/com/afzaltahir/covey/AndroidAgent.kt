@@ -13,6 +13,7 @@ internal class AndroidAgent private constructor(context: Context) {
             instance ?: AndroidAgent(context.applicationContext).also { instance = it }
     }
 
+    private val battery = BatterySnapshot(context)
     private val documents = DocumentsGateway(context)
     private val tailnet = AndroidTailnet.coordinator(context)
     val wireguard = WireguardCoordinator(context)

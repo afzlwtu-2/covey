@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'device_software.dart';
+import 'device_status.dart';
 import 'public_shares.dart';
 import 'tailnet_panel.dart';
 import 'traffic_details.dart';
@@ -28,6 +29,24 @@ class _HomeAlert {
   final VoidCallback onAction;
 }
 
+class QuickTerminal {
+  const QuickTerminal({
+    required this.id,
+    required this.name,
+    required this.connection,
+    required this.onOpen,
+    this.battery,
+    this.activeAgents = const {},
+  });
+
+  final String id;
+  final String name;
+  final String connection;
+  final DeviceBattery? battery;
+  final Map<String, int> activeAgents;
+  final VoidCallback onOpen;
+}
+
 /// Live traffic, SSH listener status, and alerts that need attention.
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({
@@ -42,6 +61,8 @@ class HomeDashboard extends StatefulWidget {
     required this.onGoToTab,
     this.permissionsStatus,
     this.onOpenPermissions,
+    this.quickTerminals = const [],
+    this.refreshDevices,
   });
 
   final CoreBridge core;
@@ -54,6 +75,8 @@ class HomeDashboard extends StatefulWidget {
   final ValueChanged<int> onGoToTab;
   final Map<String, dynamic>? permissionsStatus;
   final VoidCallback? onOpenPermissions;
+  final List<QuickTerminal> quickTerminals;
+  final Future<void> Function({bool force})? refreshDevices;
 
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
@@ -177,6 +200,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _prevTsMs = null;
     _inboxCheckedAt = null;
     if (!visible) return;
+    unawaited(widget.refreshDevices?.call(force: true));
     unawaited(_refresh());
     _pollTimer = Timer.periodic(
       const Duration(seconds: 3),
@@ -212,6 +236,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   Future<void> _refresh() async {
     if (!_monitoring || _refreshing) return;
     _refreshing = true;
+    unawaited(widget.refreshDevices?.call());
     try {
       // The inbox needs a CLI process, so it refreshes every 15 s rather than
       // with every 3 s traffic sample.
@@ -311,6 +336,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final localBattery = DeviceBattery.from(_runtime['battery']);
     final scheme = theme.colorScheme;
     final ssh = _map('ssh');
     final tailnet = _map('tailnet_status');
@@ -422,18 +448,30 @@ class _HomeDashboardState extends State<HomeDashboard>
     ];
 
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: () async {
+        await Future.wait([
+          _refresh(),
+          ?widget.refreshDevices?.call(force: true),
+        ]);
+      },
       child: ListView(
         key: const ValueKey('home-dashboard'),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            child: Text(
-              widget.identity?['name'] as String? ?? 'Starting Covey…',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.identity?['name'] as String? ?? 'Starting Covey…',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (localBattery != null) DeviceBatteryLabel(localBattery),
+              ],
             ),
           ),
           Card(
@@ -681,6 +719,53 @@ class _HomeDashboardState extends State<HomeDashboard>
               ],
             ),
           ),
+          if (widget.quickTerminals.isNotEmpty)
+            Card(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Quick terminals',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => widget.onGoToTab(1),
+                          child: const Text('All devices'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final terminal in widget.quickTerminals)
+                    ListTile(
+                      key: ValueKey('home-quick-terminal-${terminal.id}'),
+                      leading: const Icon(Icons.terminal),
+                      title: Text(terminal.name),
+                      subtitle: Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          Text(terminal.connection),
+                          if (terminal.battery case final battery?)
+                            DeviceBatteryLabel(battery),
+                          for (final agent in terminal.activeAgents.entries)
+                            Text(
+                              agent.value == 1
+                                  ? '${agent.key} active'
+                                  : '${agent.key} ×${agent.value} active',
+                            ),
+                        ],
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: terminal.onOpen,
+                    ),
+                ],
+              ),
+            ),
           if (alerts.isNotEmpty) ...[
             const SizedBox(height: 8),
             Card(

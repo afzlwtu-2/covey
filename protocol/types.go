@@ -32,6 +32,11 @@ type WifiLinkInfo struct {
 	SSID         string `json:"ssid,omitempty"`
 }
 
+type BatteryStatus struct {
+	Percent  int  `json:"percent"`
+	Charging bool `json:"charging"`
+}
+
 type DeviceCapabilities struct {
 	OS                 string   `json:"os,omitempty"`
 	Wifi5GHz           bool     `json:"wifi_5ghz,omitempty"`
@@ -52,9 +57,10 @@ type DeviceCapabilities struct {
 	// LANEndpoints are this device's current direct listener addresses. Peers learn them
 	// over an authenticated stream (for example through covey-relay) and use them only
 	// if they fall inside their own approved local subnet.
-	LANEndpoints []string      `json:"lan_endpoints,omitempty"`
-	Link         *WifiLinkInfo `json:"link,omitempty"`
-	CheckedAt    int64         `json:"checked_at_utc,omitempty"`
+	LANEndpoints []string       `json:"lan_endpoints,omitempty"`
+	Link         *WifiLinkInfo  `json:"link,omitempty"`
+	Battery      *BatteryStatus `json:"battery,omitempty"`
+	CheckedAt    int64          `json:"checked_at_utc,omitempty"`
 }
 
 type ConnectionPrepareRequest struct {
@@ -103,6 +109,7 @@ type Device struct {
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 	Software     *Software           `json:"software,omitempty"`
+	ActiveAgents map[string]int      `json:"active_agents,omitempty"`
 	// DesktopUnavailable says why this device cannot share its screen (for example, no
 	// Wayland session), so a viewer explains the missing Remote desktop.
 	DesktopUnavailable string `json:"desktop_unavailable,omitempty"`

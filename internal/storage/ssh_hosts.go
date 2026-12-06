@@ -134,7 +134,7 @@ func (s *Store) RemoveSSHHost(ctx context.Context, id string) error {
 	if _, err = tx.ExecContext(ctx, "UPDATE preferences SET value='auto' WHERE key GLOB 'ssh-method-v1:*' AND value=?", "ssh:"+id); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM preferences WHERE key=?", peerGroupPrefix+id); err != nil {
+	if _, err = tx.ExecContext(ctx, "DELETE FROM preferences WHERE key IN (?,?)", peerGroupPrefix+id, terminalUsagePrefix+id); err != nil {
 		return err
 	}
 	return tx.Commit()

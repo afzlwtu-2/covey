@@ -21,6 +21,7 @@ import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
 import 'device_access.dart';
+import 'device_status.dart';
 import 'device_groups.dart' show friendlyCoreError;
 import 'device_introduce.dart';
 import 'device_software.dart';
@@ -4209,6 +4210,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                               )
                             : null),
                 ),
+                if (DeviceBattery.from(peerCaps?['battery']) case final battery?
+                    when route != null && !_peerCapsCached)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: DeviceBatteryLabel(battery),
+                  ),
                 const Divider(height: 1),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),

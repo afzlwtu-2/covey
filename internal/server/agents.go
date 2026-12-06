@@ -28,7 +28,7 @@ func (s *Server) agentsRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer := peerID(r)
-	if enabled, allowed, err := s.Store.CheckPeerACL(r.Context(), peer, agentsACLResource); err != nil || (enabled && !allowed) {
+	if !s.agentsACLAllows(r.Context(), peer) {
 		fail(w, 403, "acl_denied")
 		return
 	}
@@ -41,6 +41,11 @@ func (s *Server) agentsRoute(w http.ResponseWriter, r *http.Request) {
 	http.StripPrefix("/v1/agents/v1", s.Agents).ServeHTTP(w, r.WithContext(ctx))
 }
 
+func (s *Server) agentsACLAllows(ctx context.Context, peer string) bool {
+	enabled, allowed, err := s.Store.CheckPeerACL(ctx, peer, agentsACLResource)
+	return err == nil && (!enabled || allowed)
+}
+
 // watchPeerAccess cancels a long-lived request once the peer is revoked, loses the ACL grant,
 // or the feature stops being shared.
 func (s *Server) watchPeerAccess(ctx context.Context, cancel context.CancelFunc, peer string, shared func(context.Context) bool) {
@@ -51,8 +56,7 @@ func (s *Server) watchPeerAccess(ctx context.Context, cancel context.CancelFunc,
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			enabled, allowed, err := s.Store.CheckPeerACL(ctx, peer, agentsACLResource)
-			if !s.pairedID(peer) || !shared(ctx) || err != nil || (enabled && !allowed) {
+			if !s.pairedID(peer) || !shared(ctx) || !s.agentsACLAllows(ctx, peer) {
 				cancel()
 				return
 			}

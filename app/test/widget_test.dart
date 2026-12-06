@@ -1140,7 +1140,13 @@ void main() {
     expect(find.text('Agent & app connections'), findsNothing);
     expect(find.byKey(const ValueKey('home-signal-network')), findsNothing);
     expect(find.byKey(const ValueKey('home-signal-traffic')), findsNothing);
-    expect(find.text('Laptop'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-quick-terminal-laptop')),
+        matching: find.text('Laptop'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('10.0.0.5:8731'), findsNothing);
     expect(core.calls.any((c) => c.first == 'list'), isFalse);
 
@@ -1466,6 +1472,8 @@ void main() {
       expect(find.byKey(const ValueKey('home-battery-usage')), findsNothing);
       final proxy = find.text('Local SOCKS5 proxy');
       await tester.scrollUntilVisible(proxy, 120, scrollable: scrollable);
+      await tester.ensureVisible(proxy);
+      await tester.pumpAndSettle();
       await tester.tap(proxy);
       await tester.pumpAndSettle();
       final destination = find.text('example.net');
@@ -1980,6 +1988,58 @@ void main() {
     expect(find.byTooltip('SSH settings'), findsOneWidget);
   });
 
+  testWidgets('Home ranks two SSH shortcuts and shows their device status', (
+    tester,
+  ) async {
+    final core = _QuickTerminalCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+
+    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('home-dashboard')),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
+    expect(tester.getTopLeft(phone).dy, lessThan(tester.getTopLeft(laptop).dy));
+    expect(
+      find.byKey(const ValueKey('home-quick-terminal-server')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.text('61%')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.text('Codex ×2 active')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: laptop, matching: find.text('73%')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('All devices'));
+    await tester.pumpAndSettle();
+    expect(find.text('61%'), findsOneWidget);
+    expect(find.text('73%'), findsOneWidget);
+    expect(find.text('Server'), findsOneWidget);
+
+    await tester.tap(find.text('Home').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(phone, 140, scrollable: scrollable);
+    await tester.ensureVisible(phone);
+    await tester.pumpAndSettle();
+    await tester.tap(phone);
+    await tester.pumpAndSettle();
+    expect(find.byType(LocalTerminalScreen), findsOneWidget);
+  });
+
   testWidgets('Matte paper and AMOLED themes render cleanly', (tester) async {
     final core = FakeCore();
     await tester.pumpWidget(CoveyApp(core: core));
@@ -2303,6 +2363,51 @@ void main() {
   registerRelayOptionTests();
   registerRelayScreenTests();
   mainAdditionalTests();
+}
+
+class _QuickTerminalCore extends FakeCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    final cmd = _cliCmd(arguments);
+    if (cmd == 'identity') return {'id': 'local', 'name': 'Local'};
+    if (cmd == 'peers') {
+      return [
+        for (final (id, name) in [
+          ('laptop', 'Laptop'),
+          ('phone', 'Phone'),
+          ('server', 'Server'),
+        ])
+          {'id': id, 'name': name, 'status': 'paired'},
+      ];
+    }
+    if (cmd == 'terminal-usage') {
+      return {
+        'phone': {'count': 5, 'last': 1},
+        'laptop': {'count': 3, 'last': 2},
+        'server': {'count': 1, 'last': 3},
+      };
+    }
+    if (cmd == 'resolve' || cmd == 'peer-caps') {
+      final peer = arguments.last;
+      return {
+        'transport': 'direct-lan-v1',
+        'endpoint': '192.168.50.3:8731',
+        'interface': 'test0',
+        'features': ['agent-ssh-v1'],
+        'capabilities': {
+          'os': peer == 'phone' ? 'android' : 'linux',
+          if (peer == 'phone') 'link': {'kind': 'hotspot'},
+          if (peer != 'server')
+            'battery': {
+              'percent': peer == 'phone' ? 61 : 73,
+              'charging': peer == 'phone',
+            },
+        },
+        if (peer == 'phone') 'active_agents': {'Codex': 2},
+      };
+    }
+    return super.run(arguments, input: input);
+  }
 }
 
 class _LatePairingCore extends FakeCore {
