@@ -34,14 +34,27 @@ func linuxBattery(root string) *protocol.BatteryStatus {
 		return nil
 	}
 	total, count := 0, 0
-	charging := false
+	charging, plugged := false, false
 	for _, supply := range supplies {
 		dir := filepath.Join(root, supply.Name())
 		read := func(name string) string {
 			raw, _ := os.ReadFile(filepath.Join(dir, name))
 			return strings.TrimSpace(string(raw))
 		}
-		if read("type") != "Battery" || read("scope") == "Device" || read("present") == "0" {
+		if read("scope") == "Device" {
+			continue
+		}
+		switch read("type") {
+		case "Mains", "USB", "USB_C", "USB_PD", "Wireless":
+			// An adapter that is online powers the machine even when its
+			// battery is full or a charge limit holds it.
+			plugged = plugged || read("online") == "1"
+			continue
+		case "Battery":
+		default:
+			continue
+		}
+		if read("present") == "0" {
 			continue
 		}
 		level, err := strconv.Atoi(read("capacity"))
@@ -50,10 +63,12 @@ func linuxBattery(root string) *protocol.BatteryStatus {
 		}
 		total += level
 		count++
-		charging = charging || read("status") == "Charging"
+		status := read("status")
+		charging = charging || status == "Charging"
+		plugged = plugged || status == "Charging" || status == "Full" || status == "Not charging"
 	}
 	if count == 0 {
 		return nil
 	}
-	return &protocol.BatteryStatus{Percent: (total + count/2) / count, Charging: charging}
+	return &protocol.BatteryStatus{Percent: (total + count/2) / count, Charging: charging, Plugged: plugged || charging}
 }

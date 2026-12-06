@@ -2016,6 +2016,25 @@ void main() {
       findsOneWidget,
     );
     expect(
+      find.descendant(
+        of: phone,
+        matching: find.byKey(const ValueKey('battery-charging')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: laptop,
+        matching: find.byKey(const ValueKey('battery-plugged')),
+      ),
+      findsOneWidget,
+    );
+    Finder batteryTip(String message) => find.byWidgetPredicate(
+      (widget) => widget is Tooltip && widget.message == message,
+    );
+    expect(batteryTip('Battery 73%, plugged in'), findsOneWidget);
+    expect(batteryTip('Battery 61%, charging'), findsOneWidget);
+    expect(
       find.descendant(of: laptop, matching: find.text('Direct TCP')),
       findsOneWidget,
     );
@@ -2488,6 +2507,7 @@ class _QuickTerminalCore extends FakeCore {
             'battery': {
               'percent': peer == 'phone' ? 61 : 73,
               'charging': peer == 'phone',
+              'plugged': peer == 'laptop',
             },
         },
         if (peer == 'phone') 'active_agents': {'Codex': 2},

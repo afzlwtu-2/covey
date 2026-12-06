@@ -35,6 +35,9 @@ type WifiLinkInfo struct {
 type BatteryStatus struct {
 	Percent  int  `json:"percent"`
 	Charging bool `json:"charging"`
+	// Plugged is true while external power is connected, including when the
+	// battery is full or held by a charge limit and not charging.
+	Plugged bool `json:"plugged,omitempty"`
 }
 
 type DeviceCapabilities struct {

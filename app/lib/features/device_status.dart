@@ -4,17 +4,26 @@ String deviceNetworkKey(Map<String, dynamic>? network) =>
     '${network?['interface']}:${network?['cidr']}:${network?['ssid']}';
 
 class DeviceBattery {
-  const DeviceBattery(this.percent, this.charging);
+  const DeviceBattery(this.percent, this.charging, {bool plugged = false})
+    : plugged = plugged || charging;
 
   static DeviceBattery? from(Object? data) {
     if (data is! Map || data['percent'] is! int) return null;
     final percent = data['percent'] as int;
     if (percent < 0 || percent > 100) return null;
-    return DeviceBattery(percent, data['charging'] == true);
+    return DeviceBattery(
+      percent,
+      data['charging'] == true,
+      plugged: data['plugged'] == true,
+    );
   }
 
   final int percent;
   final bool charging;
+
+  /// External power is connected, also when the battery is full or a charge
+  /// limit holds it and it is not charging.
+  final bool plugged;
 }
 
 class DeviceBatteryLabel extends StatelessWidget {
@@ -25,7 +34,11 @@ class DeviceBatteryLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final description =
-        'Battery ${battery.percent}%${battery.charging ? ', charging' : ''}';
+        'Battery ${battery.percent}%${battery.charging
+            ? ', charging'
+            : battery.plugged
+            ? ', plugged in'
+            : ''}';
     return Tooltip(
       message: description,
       excludeFromSemantics: true,
@@ -35,14 +48,7 @@ class DeviceBatteryLabel extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              battery.charging
-                  ? Icons.battery_charging_full
-                  : battery.percent <= 15
-                  ? Icons.battery_alert
-                  : Icons.battery_std,
-              size: 16,
-            ),
+            BatteryGlyph(battery),
             const SizedBox(width: 3),
             Text('${battery.percent}%'),
           ],
@@ -50,4 +56,139 @@ class DeviceBatteryLabel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A battery filled to its level, with a bolt inside while charging and a plug
+/// inside while external power is connected without charging.
+class BatteryGlyph extends StatelessWidget {
+  const BatteryGlyph(this.battery, {super.key, this.size = 16});
+
+  final DeviceBattery battery;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        IconTheme.of(context).color ??
+        DefaultTextStyle.of(context).style.color ??
+        Colors.white;
+    final low = battery.percent <= 15 && !battery.plugged;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        key: ValueKey(
+          battery.charging
+              ? 'battery-charging'
+              : battery.plugged
+              ? 'battery-plugged'
+              : 'battery-level',
+        ),
+        painter: _BatteryPainter(
+          level: battery.percent / 100,
+          color: low ? Theme.of(context).colorScheme.error : color,
+          symbol: battery.charging
+              ? _BatterySymbol.bolt
+              : battery.plugged
+              ? _BatterySymbol.plug
+              : _BatterySymbol.none,
+        ),
+      ),
+    );
+  }
+}
+
+enum _BatterySymbol { none, bolt, plug }
+
+class _BatteryPainter extends CustomPainter {
+  _BatteryPainter({
+    required this.level,
+    required this.color,
+    required this.symbol,
+  });
+
+  final double level;
+  final Color color;
+  final _BatterySymbol symbol;
+
+  // Drawn on a 16 × 16 grid like the Material battery icons.
+  static final _bolt = Path()
+    ..moveTo(8.9, 4.6)
+    ..lineTo(5.6, 9.4)
+    ..lineTo(7.9, 9.4)
+    ..lineTo(7.1, 13.4)
+    ..lineTo(10.4, 8.4)
+    ..lineTo(8.1, 8.4)
+    ..close();
+
+  static final _plug = Path()
+    ..addRect(const Rect.fromLTWH(6.3, 4.8, 1.1, 2.2))
+    ..addRect(const Rect.fromLTWH(8.6, 4.8, 1.1, 2.2))
+    ..addRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(5.5, 7, 5, 3.2),
+        const Radius.circular(1.2),
+      ),
+    )
+    ..addRect(const Rect.fromLTWH(7.4, 10.2, 1.2, 2.8));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 16, size.height / 16);
+    canvas.saveLayer(const Rect.fromLTWH(0, 0, 16, 16), Paint());
+    final fill = Paint()..color = color;
+    final outline = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(6, 0.8, 4, 1.8),
+        const Radius.circular(0.5),
+      ),
+      fill,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(3.9, 2.4, 8.2, 12.8),
+        const Radius.circular(1.4),
+      ),
+      outline,
+    );
+    final inside = const Rect.fromLTWH(5.4, 3.9, 5.2, 9.8);
+    final height = inside.height * level.clamp(0.0, 1.0);
+    if (height > 0) {
+      canvas.drawRect(
+        Rect.fromLTRB(
+          inside.left,
+          inside.bottom - height,
+          inside.right,
+          inside.bottom,
+        ),
+        fill,
+      );
+    }
+    final mark = switch (symbol) {
+      _BatterySymbol.bolt => _bolt,
+      _BatterySymbol.plug => _plug,
+      _BatterySymbol.none => null,
+    };
+    if (mark != null) {
+      // Cut out of the filled part, solid over the empty part, so the symbol
+      // reads at every level.
+      final top = inside.bottom - height;
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(0, top, 16, 16));
+      canvas.drawPath(mark, Paint()..blendMode = BlendMode.clear);
+      canvas.restore();
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(0, 0, 16, top));
+      canvas.drawPath(mark, fill);
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BatteryPainter old) =>
+      old.level != level || old.color != color || old.symbol != symbol;
 }

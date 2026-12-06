@@ -53,10 +53,13 @@ internal class BatterySnapshot(context: Context) {
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
             if (scale <= 0 || level !in 0..scale) return null
+            val charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+                BatteryManager.BATTERY_STATUS_CHARGING
             return mapOf(
                 "percent" to (level * 100L / scale).toInt(),
-                "charging" to (intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
-                    BatteryManager.BATTERY_STATUS_CHARGING),
+                "charging" to charging,
+                // AC, USB, wireless or dock power, also when full or held by a charge limit.
+                "plugged" to (charging || intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0),
             )
         }
     }
