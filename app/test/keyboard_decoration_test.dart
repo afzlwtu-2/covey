@@ -265,7 +265,7 @@ void main() {
   );
 
   testWidgets(
-    'UnexpectedTextKeyboard breathing matches normal border color and thickness',
+    'UnexpectedTextKeyboard breathing keeps a visible outline at minimum brightness',
     (tester) async {
       final sample = GlobalKey();
       final theme = ThemeData.dark(useMaterial3: true);
@@ -330,16 +330,25 @@ void main() {
       }
 
       final (baseBorder, baseInside) = (await tester.runAsync(sampleKey))!;
-      await show(
-        const KeyboardDecor(
-          enabled: true,
-          rgbBorders: false,
-          breathing: true,
-          shine: false,
-          brightness: 1.0,
-          glowWidth: 5.0,
-        ),
+      const breathing = KeyboardDecor(
+        enabled: true,
+        rgbBorders: false,
+        breathing: true,
+        shine: false,
+        brightness: KeyboardDecor.minBrightness,
+        glowWidth: 5.0,
       );
+      await show(breathing);
+      final (dimBorder, dimInside) = (await tester.runAsync(sampleKey))!;
+      expect(dimInside, baseInside);
+      for (var c = 0; c < 3; c++) {
+        final contrast = (baseBorder[c] - baseInside[c]).abs();
+        final dimContrast = (dimBorder[c] - dimInside[c]).abs();
+        expect(dimContrast, greaterThanOrEqualTo(contrast * 0.4));
+        expect(dimContrast, lessThan(contrast));
+      }
+
+      await show(breathing.copyWith(brightness: 1.0));
       // Advance 2.0s (half of 4s period) so cos = -1 -> peak breathing level.
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));

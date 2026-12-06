@@ -37,7 +37,7 @@ class KeyboardDecor {
   /// A rainbow wave across the key borders.
   final bool rgbBorders;
 
-  /// The key borders slowly brighten and dim.
+  /// The key borders slowly brighten and dim while staying visible.
   final bool breathing;
 
   /// A tinted highlight that sweeps across the key borders.
@@ -229,7 +229,9 @@ class KeyboardDecorFrame extends StatefulWidget {
   }
 
   static bool suppressesBaseBorder(BuildContext context) {
-    final decor = context.dependOnInheritedWidgetOfExactType<_DecorData>()?.decor;
+    final decor = context
+        .dependOnInheritedWidgetOfExactType<_DecorData>()
+        ?.decor;
     return decor != null && (decor.breathing || decor.rgbBorders);
   }
 
@@ -389,7 +391,10 @@ class _KeyBorderPainter extends CustomPainter {
     if (decor.breathing) {
       final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
       final baseColor = borderColor ?? accent;
-      final alpha = (0.15 + 0.85 * level) * decor.brightness;
+      // Brightness controls the pulse above the floor, so even the lowest
+      // brightness setting keeps the key outline visible.
+      const minimum = 0.45;
+      final alpha = minimum + (1 - minimum) * level * decor.brightness;
       paint
         ..shader = null
         ..color = baseColor.withValues(alpha: baseColor.a * alpha);
@@ -655,7 +660,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'breathing',
             Icons.air,
             'Breathing',
-            'Key borders slowly brighten and dim',
+            'Key borders pulse while keeping a visible outline',
             d.breathing,
             (v) => _set(d.copyWith(breathing: v)),
             enabled: on,
