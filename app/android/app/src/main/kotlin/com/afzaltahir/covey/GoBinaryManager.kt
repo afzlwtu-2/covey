@@ -108,10 +108,22 @@ object GoBinaryManager {
         val activePath = prefs.getString("active_path_$role", null)
         if (!activePath.isNullOrBlank()) {
             val f = File(activePath)
-            if (f.exists() && f.isFile && f.canExecute()) {
+            // An app update bundles a newer binary than a hot-swap made before it. Only a
+            // file the user picked stays in place across updates.
+            val superseded = prefs.getString("source_$role", null) != "picked-file" &&
+                prefs.getLong("updated_at_$role", 0L) < packageStamp(context)
+            if (!superseded && f.exists() && f.isFile && f.canExecute()) {
                 return f
             }
-            prefs.edit().remove("active_path_$role").remove("source_$role").apply()
+            if (superseded) Log.i(TAG, "App update supersedes hot-swapped $role ${f.name}")
+            prefs.edit()
+                .remove("active_path_$role")
+                .remove("source_$role")
+                .remove("xxh64_$role")
+                .remove("version_$role")
+                .remove("go_$role")
+                .remove("updated_at_$role")
+                .apply()
         }
         return bundled(context, role)
     }
