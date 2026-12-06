@@ -322,6 +322,13 @@ func (c *Client) OpenStream(ctx context.Context, root, path string, offset int64
 	return res.Body, nil
 }
 
+// OfferRelays gives the connected device this owner's covey-relays.
+func (c *Client) OfferRelays(ctx context.Context, offer protocol.RelayOffer) (protocol.RelayOfferResponse, error) {
+	var out protocol.RelayOfferResponse
+	err := c.PostJSON(ctx, protocol.RelayOfferPath, offer, &out)
+	return out, err
+}
+
 // Introduce asks the connected device to pair with another of this device's paired devices
 // (or, with Action "remove", to take such an introduction back). The connected device must
 // have given this device the "introduce" access.

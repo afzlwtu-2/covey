@@ -186,6 +186,14 @@ only store URLs.
   still requires the one-time invitation token. The device then joins the relays. The
   invitation's class (`relay invite-class`, default `limited`) applies once the owner approves
   the pairing. Short QR/code invitations have no room for relays.
+- **Offered by the owner.** A device paired another way (a short code, Nearby, an
+  introduction, or before relays existed) has no relays even after the owner approves it.
+  Devices report their relay owner (`relay_fleet`) in `/v1/device`. When the owner connects to
+  an approved (`trusted`/`limited`) device that reports none, it posts its relays to
+  `/v1/relay/offer` over the authenticated connection; choosing a relay class in the device's
+  access card sends the same offer, and `covey-core relay-offer PEER` sends it by hand. The
+  device accepts only from the owner device itself (the fleet ID is the sender), keeps another
+  owner's relays, and a later offer only adds relays without turning them back on.
 - **Approval.** Until the owner approves, a device's agent reports "waiting for owner
   approval" and retries every 8–16 s. The owner's agent pushes the signed policy within 10 s
   of an approval, pairing, revocation or a relay reconnecting with an older policy.

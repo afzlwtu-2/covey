@@ -282,6 +282,48 @@ func withdrawRelayPeerTx(tx *sql.Tx, id string) error {
 	return err
 }
 
+// ErrOtherRelayFleet means this device already uses another owner's relays.
+var ErrOtherRelayFleet = errors.New("this device already uses another owner's relays")
+
+// JoinRelayFleet saves an owner's relays. A device without relays joins and turns them
+// on; a device of the same owner gains any relays it lacks and keeps its on/off choice
+// unless enable is set (a new invitation from that owner). It returns "joined",
+// "updated" or "already".
+func (s *Store) JoinRelayFleet(ctx context.Context, fleet string, relays []RelayEndpoint, enable bool) (string, error) {
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil {
+		return "", err
+	}
+	fleet = strings.ToLower(strings.TrimSpace(fleet))
+	if cfg.Fleet != "" && cfg.Fleet != fleet {
+		return "", ErrOtherRelayFleet
+	}
+	status := "already"
+	if cfg.Fleet == "" {
+		cfg.Fleet, cfg.Enabled, status = fleet, true, "joined"
+	} else if enable && !cfg.Enabled {
+		cfg.Enabled, status = true, "updated"
+	}
+	known := map[string]bool{}
+	for _, r := range cfg.Relays {
+		known[strings.ToLower(strings.TrimSpace(r.Name))] = true
+	}
+	for _, r := range relays {
+		if name := strings.ToLower(strings.TrimSpace(r.Name)); !known[name] {
+			known[name] = true
+			cfg.Relays = append(cfg.Relays, r)
+			if status == "already" {
+				status = "updated"
+			}
+		}
+	}
+	if status == "already" {
+		return status, nil
+	}
+	_, err = s.SaveRelaySettings(ctx, cfg)
+	return status, err
+}
+
 func (s *Store) SaveRelaySettings(ctx context.Context, in RelaySettings) (RelaySettings, error) {
 	out, err := validateRelaySettings(in)
 	if err != nil {

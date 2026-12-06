@@ -1226,6 +1226,7 @@ class LocalCore implements CoreBridge {
       'speedtest',
       'send-text',
       'introduce',
+      'relay-offer',
       'send-file',
       'send-folder',
       'file-push',

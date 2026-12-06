@@ -634,6 +634,10 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary: 'Select the connection, transport, and compatible verified link in the device’s Overview. Use Connections to set up links, manage access and fallback, and inspect route details.',
                     rows: const [
                       (
+                        'Relays for every approved device',
+                        'A device paired with a short code, Nearby or an introduction does not learn your relays from the pairing. When your relay owner connects to such a device it has approved for relays, or when you choose its relay class, the owner hands over the relays and the device connects to them; it accepts relays only from the owner itself. Home checks the relay too when a device’s saved direct route is gone, for example after switching to mobile data, if that device allows route fallback. This works the same on Standard, Shizuku and Root.',
+                      ),
+                      (
                         'Automatic recovery',
                         'Automatic routing prefers authenticated direct LAN, then your Covey relay, then Tailscale, then WireGuard. A device lists its relay route only when the relay is on here and the other device answers through it. While Device Details is open it checks for a direct route even when the peer changes networks and this device stays put. An explicit transport preference takes precedence. A preferred local link type follows the interface across Wi-Fi networks. The same route policy applies in Standard, Shizuku and Root.',
                       ),

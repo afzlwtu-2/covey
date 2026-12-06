@@ -1805,7 +1805,7 @@ func run() error {
 	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID}
 	overlayAllowed := *remoteApproved
 	switch a[0] {
-	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer":
+	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer", "relay-offer":
 		// Peer authentication and bounded control requests precede bulk consent.
 		overlayAllowed = true
 	}
@@ -2024,6 +2024,10 @@ func run() error {
 			candidate.MiBPerSecond = conn.LastMiBPerSecond
 			candidate.BytesPerSecond = conn.LastMiBPerSecond * 1024 * 1024
 		}
+		// An approved device that paired outside a relay invitation learns the relays here.
+		if joined, _ := offerRelays(ctx, s, id, cl, c.verifiedDevice, false); joined == "joined" && c.verifiedDevice.Capabilities != nil {
+			c.verifiedDevice.Capabilities.RelayFleet = id.ID
+		}
 		return output(struct {
 			transport.Candidate
 			Capabilities    *protocol.DeviceCapabilities `json:"capabilities,omitempty"`
@@ -2049,6 +2053,15 @@ func run() error {
 		})
 	case "introduce":
 		return introduceCommand(ctx, s, cl, a)
+	case "relay-offer":
+		status, err := offerRelays(ctx, s, id, cl, c.verifiedDevice, true)
+		if err != nil {
+			return err
+		}
+		if status == "" {
+			return errors.New("relays are offered only by their owner, to a device approved for them that supports offers")
+		}
+		return output(map[string]string{"status": status, "id": peer.ID})
 	case "file-push", "file-remove":
 		if c.selectedTransport != "lan" || !candidate.Direct {
 			return errors.New("Termux file management needs the approved local Wi-Fi connection")

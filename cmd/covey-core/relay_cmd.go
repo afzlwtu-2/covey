@@ -310,25 +310,42 @@ func short(id string) string {
 
 // joinRelays saves the owner's relays on a device that paired through an invitation.
 func joinRelays(ctx context.Context, s *storage.Store, inv *protocol.RelayInvite) error {
-	cfg, err := s.RelaySettings(ctx)
-	if err != nil {
-		return err
-	}
-	if cfg.Fleet != "" && cfg.Fleet != inv.Fleet {
-		return fmt.Errorf("this device already uses relays of owner %s", short(cfg.Fleet))
-	}
-	cfg.Fleet, cfg.Enabled = inv.Fleet, true
-	known := map[string]bool{}
-	for _, r := range cfg.Relays {
-		known[r.Name] = true
-	}
+	relays := make([]storage.RelayEndpoint, 0, len(inv.Relays))
 	for _, r := range inv.Relays {
-		if !known[r.Name] {
-			cfg.Relays = append(cfg.Relays, storage.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
+		relays = append(relays, storage.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
+	}
+	_, err := s.JoinRelayFleet(ctx, inv.Fleet, relays, true)
+	if errors.Is(err, storage.ErrOtherRelayFleet) {
+		if cfg, e := s.RelaySettings(ctx); e == nil {
+			return fmt.Errorf("this device already uses relays of owner %s", short(cfg.Fleet))
 		}
 	}
-	_, err = s.SaveRelaySettings(ctx, cfg)
 	return err
+}
+
+// offerRelays gives this owner's relays to a connected device that the owner approved
+// for relays and that reports none (it paired outside a relay invitation). It returns
+// the device's answer, or "" when nothing was offered.
+func offerRelays(ctx context.Context, s *storage.Store, id *auth.Identity, cl *client.Client, dev protocol.Device, force bool) (string, error) {
+	if !slices.Contains(dev.Features, protocol.RelayOfferFeature) {
+		return "", nil
+	}
+	if !force && (dev.Capabilities == nil || dev.Capabilities.RelayFleet != "") {
+		return "", nil
+	}
+	cfg, err := s.RelaySettings(ctx)
+	if err != nil || !cfg.Enabled || cfg.Fleet != id.ID || len(cfg.Relays) == 0 {
+		return "", err
+	}
+	if class := cfg.Peers[dev.ID]; class != "trusted" && class != "limited" {
+		return "", nil
+	}
+	offer := protocol.RelayOffer{Fleet: cfg.Fleet}
+	for _, r := range cfg.Relays {
+		offer.Relays = append(offer.Relays, protocol.RelayEndpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
+	}
+	res, err := cl.OfferRelays(ctx, offer)
+	return res.Status, err
 }
 
 // addInvitationRelay gives an owner's invitation the relays and a join pass, and records

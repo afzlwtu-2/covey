@@ -164,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(AgentsPathPrefix, s.agentsRoute)
 	mux.HandleFunc("POST "+NotifyPath, s.notify)
 	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
+	mux.HandleFunc("POST "+protocol.RelayOfferPath, s.relayOffer)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -348,7 +349,13 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	if s.Capabilities != nil {
 		caps = s.Capabilities(r.Context())
 	}
-	available := []string{"remote-files-v1", protocol.TextShareFeature}
+	available := []string{"remote-files-v1", protocol.TextShareFeature, protocol.RelayOfferFeature}
+	if cfg, err := s.Store.RelaySettings(r.Context()); err == nil && cfg.Fleet != "" {
+		if caps == nil {
+			caps = &protocol.DeviceCapabilities{}
+		}
+		caps.RelayFleet = cfg.Fleet
+	}
 	if s.PrepareLink != nil && s.RestoreLink != nil {
 		available = append(available, "network-link-lease-v1")
 	}

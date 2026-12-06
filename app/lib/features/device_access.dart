@@ -105,6 +105,15 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
     try {
       await widget.core.run(['relay', 'approve', widget.peerId, value]);
       if (mounted) setState(() => _relayClass = value);
+      if (value == 'trusted' || value == 'limited') {
+        // A device paired outside a relay invitation has no relays yet: hand it
+        // ours now if it is reachable; otherwise the next connection does.
+        unawaited(
+          widget.core
+              .run(['relay-offer', widget.peerId])
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)

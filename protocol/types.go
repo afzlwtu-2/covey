@@ -63,7 +63,10 @@ type DeviceCapabilities struct {
 	LANEndpoints []string       `json:"lan_endpoints,omitempty"`
 	Link         *WifiLinkInfo  `json:"link,omitempty"`
 	Battery      *BatteryStatus `json:"battery,omitempty"`
-	CheckedAt    int64          `json:"checked_at_utc,omitempty"`
+	// RelayFleet is the owner whose covey-relays this device uses; empty when it has
+	// none. The owner offers its relays to an approved device that reports none.
+	RelayFleet string `json:"relay_fleet,omitempty"`
+	CheckedAt  int64  `json:"checked_at_utc,omitempty"`
 }
 
 type ConnectionPrepareRequest struct {
@@ -143,6 +146,25 @@ type RelayInvite struct {
 	Relays   []RelayEndpoint `json:"relays"`
 	Grant    string          `json:"grant"`
 	GrantSig string          `json:"grant_sig"`
+}
+
+// RelayOfferPath lets a relay owner give its relays to a device it already paired
+// with outside a relay invitation, once the owner approved that device for relays.
+const (
+	RelayOfferPath    = "/v1/relay/offer"
+	RelayOfferFeature = "relay-offer-v1"
+)
+
+// RelayOffer is sent by the owner device itself: Fleet must be the sender's ID.
+type RelayOffer struct {
+	Fleet  string          `json:"fleet"`
+	Relays []RelayEndpoint `json:"relays"`
+}
+
+// RelayOfferResponse is "joined" (the device had no relays and now uses these),
+// "updated" (same owner, relays added) or "already".
+type RelayOfferResponse struct {
+	Status string `json:"status"`
 }
 type PairRequest struct {
 	Token string `json:"token"`
