@@ -84,4 +84,16 @@ class AndroidWifiTetheringTest {
         assertEquals("hrm-v50", cleanWifiSsid("\"hrm-v50\""))
         assertNull(cleanWifiSsid("<unknown ssid>"))
     }
+
+    @Test
+    fun ownHotspotLeavesTheAgentOnTheInternet() {
+        // This phone's own hotspot on Android 16 is local-only: binding to it
+        // would cut the relay, Tailscale and DNS off.
+        assertEquals(false, bindsProcessToNetwork(hasInternet = false, localOnly = true))
+        // Ordinary Wi-Fi, and a joined group Android routes only when bound, stay bound.
+        assertEquals(true, bindsProcessToNetwork(hasInternet = true, localOnly = false))
+        assertEquals(true, bindsProcessToNetwork(hasInternet = false, localOnly = false))
+        assertNull(processNetworkHandle(null, ""))
+        assertEquals("42", processNetworkHandle(null, "42"))
+    }
 }

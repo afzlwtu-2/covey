@@ -21,6 +21,27 @@ internal fun isRegisteredWifiLink(link: Map<String, Any?>): Boolean =
     (link["kind"] == "wifi" || link["kind"] == "hotspot") &&
         !(link["network_handle"] as? String).isNullOrEmpty()
 
+/**
+ * Whether a helper process should bind itself to an approved network. A
+ * local-only network, such as this phone's own hotspot on Android 16, has no
+ * internet: a process bound to it cannot reach a relay, Tailscale or DNS.
+ * Android already routes the hotspot's subnet to it for unbound sockets, so
+ * the process stays unbound there and keeps the default network for the rest.
+ */
+internal fun bindsProcessToNetwork(hasInternet: Boolean, localOnly: Boolean): Boolean =
+    hasInternet || !localOnly
+
+/** The handle to pass as COVEY_NETWORK_HANDLE, or null to leave the process unbound. */
+internal fun processNetworkHandle(cm: android.net.ConnectivityManager?, handle: String?): String? {
+    if (handle.isNullOrEmpty()) return null
+    if (cm == null || android.os.Build.VERSION.SDK_INT < 35) return handle
+    val network = cm.allNetworks.firstOrNull { it.networkHandle.toString() == handle } ?: return handle
+    val caps = cm.getNetworkCapabilities(network) ?: return handle
+    val internet = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    val localOnly = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK)
+    return handle.takeIf { bindsProcessToNetwork(internet, localOnly) }
+}
+
 internal fun defaultWifiNetwork(options: List<Map<String, Any?>>, activeHandle: String?): Map<String, Any?>? {
     val candidates = options.filter(::isRegisteredWifiLink)
     return candidates.firstOrNull { it["network_handle"] == activeHandle }

@@ -135,8 +135,9 @@ class WireguardCoordinator(private val context: Context) {
                 }
                 val builder = ProcessBuilder(binary.path, "--state", stateDir.path, "--backend", "userspace")
                 builder.environment().apply {
-                    if (handle.isNotEmpty()) {
-                        put("COVEY_NETWORK_HANDLE", handle)
+                    val bound = processNetworkHandle(context.getSystemService(android.net.ConnectivityManager::class.java), handle)
+                    if (bound != null) {
+                        put("COVEY_NETWORK_HANDLE", bound)
                     } else {
                         remove("COVEY_NETWORK_HANDLE")
                     }

@@ -590,8 +590,8 @@ class LanCoordinator(
                 if (selectedKind.isNotEmpty()) {
                     builder.environment()["COVEY_SYNC_KIND"] = selectedKind
                 }
-                if (handle.isNotEmpty()) {
-                    builder.environment()["COVEY_NETWORK_HANDLE"] = handle
+                processNetworkHandle(cm, handle)?.let {
+                    builder.environment()["COVEY_NETWORK_HANDLE"] = it
                 }
                 stopOrphanedMainAgent()
                 val process = builder.start(); child = process

@@ -283,8 +283,9 @@ class TailnetCoordinator(private val context: Context, private val networkChange
                 val builder = ProcessBuilder(binary.path, "--state", directory.path, "--name", "termux")
                 builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                 builder.environment().apply {
-                    if (handle.isNotEmpty()) {
-                        put("COVEY_NETWORK_HANDLE", handle)
+                    val bound = processNetworkHandle(connectivity, handle)
+                    if (bound != null) {
+                        put("COVEY_NETWORK_HANDLE", bound)
                     } else {
                         remove("COVEY_NETWORK_HANDLE")
                     }

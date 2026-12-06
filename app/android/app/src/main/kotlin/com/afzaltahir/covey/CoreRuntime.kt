@@ -66,7 +66,7 @@ object CoreRuntime {
         val directHandle = directNetworkProvider?.invoke()?.takeIf { cidr != null && it.second == cidr }?.first
         val builder = ProcessBuilder(listOf(binary.path) + arguments).redirectErrorStream(false)
         builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
-        (selectedWifi?.networkHandle?.toString() ?: directHandle)?.let {
+        processNetworkHandle(cm, selectedWifi?.networkHandle?.toString() ?: directHandle)?.let {
             builder.environment()["COVEY_NETWORK_HANDLE"] = it
         }
         val vpn = cm.activeNetwork?.takeIf {
@@ -215,8 +215,8 @@ object CoreRuntime {
                 watchingDefault = true
                 builder.environment()["COVEY_PULL_LAN"] = snapshot.baseFile.path
             }
-            if (approvedHandle != null) {
-                builder.environment()["COVEY_NETWORK_HANDLE"] = approvedHandle
+            processNetworkHandle(cm, approvedHandle)?.let {
+                builder.environment()["COVEY_NETWORK_HANDLE"] = it
             }
             // Use the VPN visible to this app. An excluded app has a physical
             // default network and continues to use the app-private node.
