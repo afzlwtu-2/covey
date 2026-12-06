@@ -9,6 +9,9 @@ these notes after an update and when a newer release is offered.
 - Quick terminals prefer a verified local connection in Automatic mode, including when both devices are on the same hotspot.
 - Screens open with what they last showed and refresh quietly. Progress appears for something you start, such as connecting, saving a change, a transfer, a backup or a restore. Agents stays ready behind the other tabs.
 - Home shows the batteries of your other devices and leaves this device’s battery to the status bar. An app update now replaces an older Covey engine left from before the update, which had kept battery levels from appearing.
+- The battery icon shows a bolt while a device charges and a plug while it is plugged in but not charging, such as when it is full or held by a charge limit.
+- Rejoining a Wi-Fi you approved for Direct TCP, such as a phone hotspot turned off and on, keeps Direct TCP. Devices on it no longer show Route unverified until the link is approved again.
+- Bulk download moved into Files: open a device's folder menu and choose Download (resumable, TAR). Device details no longer repeats the device's folders.
 - Keyboard breathing keeps a faint outline, reaches a brighter peak and lets you choose the breathing color.
 - The Covey icon is now a covey of machines, a screen and a phone behind a terminal, with colors for each theme. It fits round, squircle and themed launcher icons.
 
