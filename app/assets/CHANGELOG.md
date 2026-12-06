@@ -6,9 +6,11 @@ these notes after an update and when a newer release is offered.
 ## 0.1.1
 
 - Home opens your two most-used remote terminals and shows each device’s verified connection, battery and shared Covey agent activity. Devices shows battery levels reported by paired Android and Linux devices.
-- Quick terminals prefer a verified local connection in Automatic mode, including when both devices are on the same hotspot. Connections and Settings open with cached details and refresh quietly.
+- Quick terminals prefer a verified local connection in Automatic mode, including when both devices are on the same hotspot.
+- Screens open with what they last showed and refresh quietly. Progress appears for something you start, such as connecting, saving a change, a transfer, a backup or a restore. Agents stays ready behind the other tabs.
+- Home shows the batteries of your other devices and leaves this device’s battery to the status bar. An app update now replaces an older Covey engine left from before the update, which had kept battery levels from appearing.
 - Keyboard breathing keeps a faint outline, reaches a brighter peak and lets you choose the breathing color.
-- The Covey icon is now a terminal prompt with colors for each theme.
+- The Covey icon is now a covey of machines, a screen and a phone behind a terminal, with colors for each theme. It fits round, squircle and themed launcher icons.
 
 ## 0.1.0
 
