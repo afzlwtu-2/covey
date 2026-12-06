@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-06T09:45:43Z — Covey 0.1.2 tagged and pushed.**
+
+- With the user's approval, `main` and tag `v0.1.2` were pushed at `06730ed` (version `0.1.2+2001002`, changelog and README). The release workflow builds and publishes the GitHub assets; it was not monitored.
+- Release gate: `scripts/check.sh` (format, vet, every Go test including `TestPairAndEnrollThroughRelay`, which passed this run), Flutter analysis and 227 Flutter tests (one opt-in skip) passed.
+- Local build (APK XXH64 `21841f61e4565e71`, verified signer, notices, arm64 contents and version) is installed on the laptop (agent active, previous build in `~/.local/share/covey/.release-0.1.2.rollback.TTtZ5K`) and on the Vivo over ADB TCP/IP. The laptop reaches the Vivo at app and core 0.1.2 over the relay and over direct LAN. The POCO was off USB, so it still runs 0.1.1 (it answers over the relay); install the APK on it when it is connected again.
+
 **2026-12-06T09:24:42Z — the Vivo hotspot host reaches the relay; POCO on mobile data reaches the Vivo (local, not pushed).**
 
 - The POCO's Home showed Route unverified for the Vivo on mobile data for three reasons. (1) Home kept the saved Direct route, so it now falls back to `--transport relay resolve` when the device allows route fallback (`e9e8e75`, widget test). (2) The Vivo was paired by code and never got the relays, so the relay owner now offers them over `/v1/relay/offer` (`relay-offer-v1`). It sends the offer when it connects to a device whose relay class is trusted or limited, or when that class is chosen. The device accepts only from the fleet owner itself, keeps a relay it has switched off, and refuses another owner (`c0d0361`, integration test, end to end on the laptop with a disposable device). (3) The Vivo then held the relays but stayed offline. Its agent was bound with `COVEY_NETWORK_HANDLE` to its own hotspot, which Android 16 marks `LOCAL_NETWORK` with no `INTERNET` or DNS, and the default network is cellular.
