@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+String deviceNetworkKey(Map<String, dynamic>? network) =>
+    '${network?['interface']}:${network?['cidr']}:${network?['ssid']}';
+
 class DeviceBattery {
   const DeviceBattery(this.percent, this.charging);
 

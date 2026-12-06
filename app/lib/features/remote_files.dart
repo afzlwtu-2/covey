@@ -36,12 +36,14 @@ class DeviceDetail extends StatefulWidget {
     this.candidates = const [],
     this.forDownload = false,
     this.initialAction,
+    this.initialRoute,
   });
   final CoreBridge core;
   final Map<String, dynamic> peer;
   final FeatureRegistry registry;
   final List<dynamic> candidates;
   final bool forDownload;
+  final Map? initialRoute;
 
   /// 'files', 'desktop' or 'terminal': opened once the device is ready
   /// (from the Linux tray). The page stays if it never becomes available.
@@ -83,6 +85,11 @@ class _ReachablePath {
 }
 
 class _DeviceDetailSnapshot {
+  String? network;
+  String sshMethod = 'auto';
+  List<Map<String, dynamic>> sshHosts = const [];
+  Map<String, dynamic> sshAccess = const {};
+  NetworkRules rules = const NetworkRules();
   Map<String, dynamic>? connectionCfg;
   Map<String, dynamic>? route;
   List<dynamic> roots = const [];
@@ -119,7 +126,8 @@ class _DeviceDetailState extends State<DeviceDetail>
   bool _leasedRemoteOperation = false;
   String _sshMethod = 'auto';
   List<Map<String, dynamic>> _sshHosts = [];
-  bool busy = true;
+  bool busy = false;
+  bool _preferencesReady = false;
   bool probingPaths = false;
   String? offlineNote;
   String? testingPathId, testMessage;
@@ -162,13 +170,15 @@ class _DeviceDetailState extends State<DeviceDetail>
   int _selectedBandwidthMhz = 0;
   double? measuredSpeedMiBs;
   final Map<String, double> _pathSpeeds = {};
+  String get _networkKey => deviceNetworkKey(widget.core.network);
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     final peerId = widget.peer['id'] as String;
     final snap = _peerCache[widget.core]?[peerId];
-    if (snap != null) {
+    if (snap != null && snap.network == _networkKey) {
       connectionCfg = snap.connectionCfg;
       route = snap.route;
       roots = List<dynamic>.from(snap.roots);
@@ -191,15 +201,71 @@ class _DeviceDetailState extends State<DeviceDetail>
       wgPeers = List<dynamic>.from(snap.wgPeers);
       measuredSpeedMiBs = snap.measuredSpeedMiBs;
       _pathSpeeds.addAll(snap.pathSpeeds);
-      busy = false;
-      probingPaths = false;
+      _sshMethod = snap.sshMethod;
+      _sshHosts = snap.sshHosts;
+      _sshAccess = snap.sshAccess;
+      _rules = snap.rules;
+      _preferencesReady = true;
+    }
+    final hint = widget.initialRoute;
+    if (hint != null &&
+        widget.peer['status'] == 'paired' &&
+        (route == null || _handshakeTime(hint) >= _handshakeTime(route))) {
+      _seedRoute(hint);
     }
     _networkEvents = widget.core.networkEvents.listen(_onNetworkEvent);
     _routeHealth = Timer.periodic(
       const Duration(seconds: 15),
       (_) => unawaited(_checkForegroundRoute()),
     );
-    unawaited(load(background: snap != null));
+    final routeIsFresh =
+        route != null &&
+        DateTime.now().millisecondsSinceEpoch ~/ 1000 - _handshakeTime(route) <
+            45;
+    unawaited(
+      load(
+        background: true,
+        checkStored: !routeIsFresh,
+        refreshPaths: !routeIsFresh,
+      ),
+    );
+  }
+
+  int _handshakeTime(Map? reading) =>
+      (reading?['last_handshake_at'] as num?)?.toInt() ?? 0;
+
+  void _seedRoute(Map reading) {
+    final previous = route;
+    route = Map<String, dynamic>.from(reading);
+    final transport = _connectedTransport;
+    if (transport == null) return;
+    final network = transport == 'lan' ? widget.core.network : null;
+    final path = _pathFromResolve(
+      transport,
+      route!,
+      interfaceName: network?['interface'] as String?,
+      cidr: network?['cidr'] as String?,
+      kind: network?['kind'] as String?,
+      networkMap: network,
+    );
+    reachablePaths = [
+      path,
+      ...reachablePaths.where((other) => other.id != path.id),
+    ];
+    if (previous?['endpoint'] != route?['endpoint']) roots = [];
+    if (reading['capabilities'] case final Map caps) {
+      peerCaps = _mergePeerCaps(
+        caps,
+        features: reading['features'],
+        software: reading['software'],
+        desktopUnavailable: reading['desktop_unavailable'],
+      );
+    } else if (reading['features'] is List) {
+      peerCaps = _mergePeerCaps(
+        peerCaps ?? const {},
+        features: reading['features'],
+      );
+    }
   }
 
   String? get _connectedTransport => switch (route?['transport']) {
@@ -491,6 +557,11 @@ class _DeviceDetailState extends State<DeviceDetail>
     final peerId = widget.peer['id'] as String;
     final map = _peerCache[widget.core] ?? (_peerCache[widget.core] = {});
     map[peerId] = _DeviceDetailSnapshot()
+      ..network = _networkKey
+      ..sshMethod = _sshMethod
+      ..sshHosts = _sshHosts
+      ..sshAccess = _sshAccess
+      ..rules = _rules
       ..connectionCfg = connectionCfg == null
           ? null
           : Map<String, dynamic>.from(connectionCfg!)
@@ -836,8 +907,13 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
   }
 
-  Future<void> load({bool background = false, bool checkStored = true}) async {
+  Future<void> load({
+    bool background = false,
+    bool checkStored = true,
+    bool refreshPaths = true,
+  }) async {
     final revision = ++_loadRevision;
+    probingPaths = refreshPaths && testingPathId == null;
     _tailnetRetry?.cancel();
     final tailnetRevision = ++_tailnetProbeRevision;
     _tailnetReconnecting = false;
@@ -994,10 +1070,18 @@ class _DeviceDetailState extends State<DeviceDetail>
     // Render loaded metadata & cached/resumed state immediately without blocking the UI.
     if (mounted) {
       setState(() {
+        _preferencesReady = true;
         busy = false;
-        probingPaths = !background && testingPathId == null;
       });
     }
+    if (!refreshPaths) {
+      if (_activeReachablePath() case final path? when roots.isEmpty) {
+        unawaited(_fetchRoots(peerId, path));
+      }
+      _savePeerCache();
+      return;
+    }
+    var storedFailed = false;
     await Future.wait([
       if (checkStored)
         () async {
@@ -1045,8 +1129,7 @@ class _DeviceDetailState extends State<DeviceDetail>
             }
           } catch (e) {
             if (!mounted || revision != _loadRevision) return;
-            route = null;
-            roots = [];
+            storedFailed = true;
             offlineNote = _friendlyError(e);
           }
         }(),
@@ -1078,6 +1161,10 @@ class _DeviceDetailState extends State<DeviceDetail>
     if (mounted) {
       setState(() {
         reachablePaths = probed;
+        if (storedFailed) {
+          route = null;
+          roots = [];
+        }
         probingPaths = false;
         busy = false;
       });
@@ -4031,7 +4118,8 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     required String effectiveTransport,
   }) {
     final action = widget.initialAction;
-    if (action == null || _initialActionDone || busy) return;
+    if (action == null || _initialActionDone || busy || !_preferencesReady)
+      return;
     final features = peerCaps?['features'] as List? ?? const [];
     final Future<void> Function()? open = switch (action) {
       'files' when peerCaps != null || roots.isNotEmpty => _openDeviceFiles,
@@ -4179,25 +4267,17 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                             'Connected via ${_selectedMethodLabel(effectiveTransport)}',
                             if (linkBits.isNotEmpty) linkBits.join(' · '),
                           ].join('\n')
-                        : (_reconnectingSelectedTailnet
-                              ? 'Reconnecting to Tailscale…'
-                              : isRevoked
-                              ? (offlineNote ?? 'Device revoked')
-                              : (probingPaths || busy)
-                              ? 'Connecting… trying Wi-Fi first, then the relay and other routes.'
-                              : (offlineNote ??
-                                    'Device not currently reachable')),
+                        : (offlineNote ??
+                              (isRevoked
+                                  ? 'Device revoked'
+                                  : 'No verified connection')),
                   ),
-                  trailing:
-                      route == null && !isRevoked && (probingPaths || busy)
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : route == null && !isRevoked
+                  trailing: route == null && !isRevoked
                       ? TextButton(
-                          onPressed: _reconnectingSelectedTailnet
+                          onPressed:
+                              busy ||
+                                  probingPaths ||
+                                  _reconnectingSelectedTailnet
                               ? null
                               : _retryConnection,
                           child: const Text('Retry'),
@@ -4335,7 +4415,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               children: [
                 FilledButton.tonalIcon(
                   key: const ValueKey('device-open-terminal'),
-                  onPressed: busy || !hasSsh
+                  onPressed: busy || !_preferencesReady || !hasSsh
                       ? null
                       : () => _openSelectedSsh(
                           activeEndpoint,
@@ -5219,7 +5299,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     leading: const Icon(Icons.help_outline),
                     title: const Text('Peer wireless support'),
                     subtitle: Text(
-                      probingPaths ? 'Checking wireless capabilities…' : 'Tap Check support when the peer is reachable to inspect Hotspot and Wi-Fi Direct options.',
+                      'Check support to inspect Hotspot and Wi-Fi Direct options.',
                     ),
                     trailing: TextButton(
                       key: const ValueKey('direct-check-support'),

@@ -74,6 +74,15 @@ String _address(Map<String, dynamic> network) => [
   network['cidr'],
 ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
 
+typedef _ConnectionsSnapshot = ({
+  List<Map<String, dynamic>> networks,
+  Map<String, dynamic> caps,
+  Map<String, dynamic> settings,
+  NetworkRules rules,
+  Map<String, dynamic> relay,
+  Map<String, dynamic> relayLive,
+});
+
 class ConnectionsHub extends StatefulWidget {
   const ConnectionsHub({
     super.key,
@@ -84,6 +93,13 @@ class ConnectionsHub extends StatefulWidget {
   final CoreBridge core;
   final String? listenerState;
 
+  static final _runtimeCache = Expando<Map<String, dynamic>>();
+  static final _snapshots = Expando<_ConnectionsSnapshot>();
+
+  static void rememberRuntime(CoreBridge core, Map<String, dynamic> status) {
+    if (status.isNotEmpty) _runtimeCache[core] = status;
+  }
+
   @override
   State<ConnectionsHub> createState() => _ConnectionsHubState();
 }
@@ -93,7 +109,6 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   NetworkLayer _view = NetworkLayer.services;
   final _usbLink = GlobalKey();
 
-  bool _loading = true;
   bool _working = false;
   int _loadGeneration = 0;
   String? _error;
@@ -110,7 +125,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   Map<String, dynamic> _relayLive = const {};
   StreamSubscription<Map<String, dynamic>>? _netSub;
 
-  bool get _busy => _loading || _working;
+  bool get _busy => _working;
   bool get _android =>
       Platform.isAndroid ||
       _runtime['os'] == 'android' ||
@@ -145,15 +160,24 @@ class _ConnectionsHubState extends State<ConnectionsHub>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _netSub = widget.core.networkEvents.listen(
-      (_) => unawaited(_load(silent: true)),
-    );
+    if (ConnectionsHub._snapshots[widget.core] case final cached?) {
+      _availableNetworks = cached.networks;
+      _caps = cached.caps;
+      _settings = cached.settings;
+      _rules = cached.rules;
+      _relay = cached.relay;
+      _relayLive = cached.relayLive;
+    }
+    if (ConnectionsHub._runtimeCache[widget.core] case final runtime?) {
+      _applyRuntime(runtime);
+    }
+    _netSub = widget.core.networkEvents.listen((_) => unawaited(_load()));
     unawaited(_load());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_load(silent: true));
+    if (state == AppLifecycleState.resumed) unawaited(_load());
   }
 
   @override
@@ -163,28 +187,43 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     super.dispose();
   }
 
-  Future<void> _load({bool silent = false}) async {
+  void _applyRuntime(Map<String, dynamic> runtime) {
+    _runtime = runtime;
+    _tailnet = runtime['tailnet_status'] as Map?;
+    _wireguard = runtime['wireguard_status'] as Map?;
+  }
+
+  void _saveSnapshot() {
+    ConnectionsHub._snapshots[widget.core] = (
+      networks: _availableNetworks,
+      caps: _caps,
+      settings: _settings,
+      rules: _rules,
+      relay: _relay,
+      relayLive: _relayLive,
+    );
+  }
+
+  Future<void> _load() async {
     if (!mounted) return;
     final generation = ++_loadGeneration;
-    if (!silent) setState(() => _loading = true);
     final results = await Future.wait([
-      widget.core.networks().catchError((_) => <Map<String, dynamic>>[]),
-      widget.core.platformCapabilities().catchError((_) => <String, dynamic>{}),
-      widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
-      widget.core.appSettings().catchError((_) => <String, dynamic>{}),
-      NetworkRules.load(widget.core).catchError((_) => const NetworkRules()),
+      widget.core.networks().catchError((_) => _availableNetworks),
+      widget.core.platformCapabilities().catchError((_) => _caps),
+      widget.core.runtimeStatus().catchError((_) => _runtime),
+      widget.core.appSettings().catchError((_) => _settings),
+      NetworkRules.load(widget.core).catchError((_) => _rules),
     ]);
     if (!mounted || generation != _loadGeneration) return;
     setState(() {
       _availableNetworks = results[0] as List<Map<String, dynamic>>;
       _caps = results[1] as Map<String, dynamic>;
-      _runtime = results[2] as Map<String, dynamic>;
+      _applyRuntime(results[2] as Map<String, dynamic>);
       _settings = results[3] as Map<String, dynamic>;
       _rules = results[4] as NetworkRules;
-      _tailnet = _runtime['tailnet_status'] as Map?;
-      _wireguard = _runtime['wireguard_status'] as Map?;
-      _loading = false;
     });
+    ConnectionsHub.rememberRuntime(widget.core, _runtime);
+    _saveSnapshot();
     unawaited(_loadRelay());
   }
 
@@ -195,6 +234,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       setState(() {
         _relay = Map<String, dynamic>.from(settings['settings'] as Map? ?? {});
       });
+      _saveSnapshot();
       if (_relay['enabled'] != true) return;
       final status = await widget.core.run(['relay', 'status']);
       if (!mounted || status is! Map) return;
@@ -202,6 +242,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       setState(() {
         _relayLive = Map<String, dynamic>.from(agent['relays'] as Map? ?? {});
       });
+      _saveSnapshot();
     } catch (_) {
       // Older cores or no relay command: the card shows Off.
     }
@@ -278,7 +319,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
-      await _load(silent: true);
+      await _load();
     }
   }
 
@@ -608,7 +649,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                             checking = true;
                           });
                           try {
-                            await _load(silent: true);
+                            await _load();
                             if (!ctx.mounted) return;
                             if (!_wiredAdb ||
                                 _usbSerial != serial ||
@@ -618,7 +659,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                             final host = await _triggerHostAdbReverseViaPeers(
                               serial,
                             );
-                            await _load(silent: true);
+                            await _load();
                             if (!ctx.mounted) return;
                             result = host.triggered
                                 ? 'Command accepted by ${host.hostName}. Check the paired device route to verify the agent.'
@@ -636,7 +677,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                   onPressed: checking
                       ? null
                       : () async {
-                          await _load(silent: true);
+                          await _load();
                           if (ctx.mounted) update(() {});
                         },
                   child: const Text('Check status'),
@@ -1101,7 +1142,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     final session = _directSession;
     final capFreshness = _formatCheckedAge(_caps['checked_at_utc']);
     return [
-      if (_caps.isEmpty && !_loading)
+      if (_caps.isEmpty && _runtime.isEmpty)
         NetworkCard(
           icon: Icons.help_outline,
           title: 'Local link support unknown',

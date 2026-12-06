@@ -20,6 +20,13 @@ import 'public_shares.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
 
+typedef _SettingsSnapshot = ({
+  Map<String, dynamic> values,
+  Map<String, dynamic> runtime,
+  Map<String, dynamic> permissions,
+  String? version,
+});
+
 /// App-wide access, execution-mode submenus, verbose logging, and Go library management.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -35,6 +42,48 @@ class SettingsScreen extends StatefulWidget {
 
   /// Applies a theme; Matte, AMOLED and Circuit open their editors on the given context.
   final Future<void> Function(BuildContext context, String value)? onAppearance;
+
+  static final _snapshots = Expando<_SettingsSnapshot>();
+
+  static Future<void> prefetch(CoreBridge core) async {
+    try {
+      final snapshot = await _readSnapshot(core);
+      _snapshots[core] ??= snapshot;
+    } catch (_) {}
+  }
+
+  static Future<_SettingsSnapshot> _readSnapshot(CoreBridge core) async {
+    final result = await core.appSettings();
+    final android = result['android'] == true && core is LocalCore;
+    final info = await Future.wait<Object?>([
+      () async {
+        try {
+          if (android) return await AppUpdates.version();
+          if (result['android'] != true && Platform.isLinux) {
+            return await LinuxShell.installedVersion();
+          }
+        } catch (_) {}
+        return null;
+      }(),
+      if (android)
+        core
+            .permissionsStatus(autoGrant: false)
+            .catchError((_) => <String, dynamic>{})
+      else
+        Future.value(<String, dynamic>{}),
+      if (result['go_runtime'] case final Map runtime)
+        Future.value(Map<String, dynamic>.from(runtime))
+      else
+        core.goBinariesStatus().catchError((_) => <String, dynamic>{}),
+    ]);
+    return (
+      values: result,
+      permissions: info[1] as Map<String, dynamic>,
+      runtime: info[2] as Map<String, dynamic>,
+      version: info[0] as String?,
+    );
+  }
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -45,7 +94,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   Map<String, dynamic> values = {};
   Map<String, dynamic> goRuntime = {};
   Map<String, dynamic> permissions = {};
-  bool loading = true, saving = false;
+  bool saving = false;
+  int _loadRevision = 0;
   String? error;
   String? notice;
   String? appVersion;
@@ -103,6 +153,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (SettingsScreen._snapshots[widget.core] case final cached?) {
+      _display(cached);
+    }
     load();
   }
 
@@ -121,69 +174,44 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> load() async {
+    final revision = ++_loadRevision;
     try {
-      final result = await widget.core.appSettings();
-      String? version;
-      Map<String, dynamic> permStatus = {};
-      if (result['android'] != true && Platform.isLinux) {
-        version = await LinuxShell.installedVersion();
-      }
-      if (result['android'] == true && widget.core is LocalCore) {
-        if (mounted) {
-          _backupSubscription ??= _backupEvents.receiveBroadcastStream().listen(
-            (event) {
-              if (mounted) {
-                setState(() {
-                  _backupProgress = event is Map
-                      ? Map<String, dynamic>.from(event)
-                      : null;
-                });
-              }
-            },
-          );
-        }
-        try {
-          version = await AppUpdates.version();
-        } on PlatformException {
-          // Settings remains usable if the platform version is unavailable.
-        }
-        try {
-          permStatus = await widget.core.permissionsStatus(autoGrant: false);
-        } on PlatformException {
-          // Settings remains usable if permission inspection fails.
-        }
-      }
-      Map<String, dynamic> rt = {};
-      if (result['go_runtime'] is Map) {
-        rt = Map<String, dynamic>.from(result['go_runtime'] as Map);
-      } else {
-        try {
-          rt = await widget.core.goBinariesStatus();
-        } catch (_) {}
-      }
-      if (mounted) {
-        setState(() {
-          values = result;
-          goRuntime = rt;
-          permissions = permStatus;
-          appVersion = version;
-          loading = false;
+      final snapshot = await SettingsScreen._readSnapshot(widget.core);
+      if (!mounted || revision != _loadRevision) return;
+      if (snapshot.values['android'] == true && widget.core is LocalCore) {
+        _backupSubscription ??= _backupEvents.receiveBroadcastStream().listen((
+          event,
+        ) {
+          if (mounted) {
+            setState(
+              () => _backupProgress = event is Map
+                  ? Map<String, dynamic>.from(event)
+                  : null,
+            );
+          }
         });
       }
+      SettingsScreen._snapshots[widget.core] = snapshot;
+      setState(() => _display(snapshot));
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          error = '$e';
-          loading = false;
-        });
+      if (mounted && revision == _loadRevision && values.isEmpty) {
+        setState(() => error = '$e');
       }
     }
+  }
+
+  void _display(_SettingsSnapshot snapshot) {
+    values = snapshot.values;
+    goRuntime = snapshot.runtime;
+    permissions = snapshot.permissions;
+    appVersion = snapshot.version;
   }
 
   Future<void> action(Future<void> Function() operation) async {
     if (saving) {
       return;
     }
+    _loadRevision++;
     setState(() {
       saving = true;
       error = null;
@@ -232,6 +260,12 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (result['go_runtime'] is Map) {
           goRuntime = Map<String, dynamic>.from(result['go_runtime'] as Map);
         }
+        SettingsScreen._snapshots[widget.core] = (
+          values: values,
+          runtime: goRuntime,
+          permissions: permissions,
+          version: appVersion,
+        );
       });
     }
   });
@@ -459,7 +493,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         title: Text(title),
         subtitle: Text(subtitle),
         value: values[key] == true,
-        onChanged: saving ? null : (value) => save(key, value),
+        onChanged: saving || values.isEmpty
+            ? null
+            : (value) => save(key, value),
       );
 
   String _modeLabel(String mode) => switch (mode) {
@@ -471,7 +507,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final android = values['android'] == true;
+    final android =
+        values['android'] == true || (values.isEmpty && Platform.isAndroid);
     final execMode = '${values['execution_mode'] ?? 'standard'}';
     final rootOn = values['root_enabled'] == true;
     final shizukuOn = values['shizuku_enabled'] == true;
@@ -501,7 +538,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
-                if (loading || saving) const LinearProgressIndicator(),
+                if (saving) const LinearProgressIndicator(),
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),

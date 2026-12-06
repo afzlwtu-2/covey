@@ -135,6 +135,7 @@ class _CoveyAppState extends State<CoveyApp> {
       );
     } finally {
       if (mounted) setState(() => _appearanceReady = true);
+      if (mounted) unawaited(SettingsScreen.prefetch(widget.core));
       widget.onAppearanceReady?.call();
     }
   }
@@ -465,7 +466,47 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map _terminalUsage = {};
   Set<String> _lastProbedDevices = {};
   DateTime? _lastDeviceProbe;
+  String? _lastDeviceNetwork;
   bool _probingDevices = false;
+
+  String get _deviceNetwork => deviceNetworkKey(widget.core.network);
+
+  Future<Map?> _probeDeviceReading(String id) async {
+    final core = widget.core;
+    final connection = await core.run(['connection', id]) as Map;
+    final tryDirectFirst =
+        core.network?['cidr'] is String &&
+        connection['preferred_transport'] == 'auto' &&
+        connection['transport'] != 'lan';
+    Future<Map?> direct([String? endpoint]) async {
+      try {
+        return await core.run([
+          '--transport',
+          'lan',
+          if (endpoint != null) ...['--endpoint', endpoint],
+          'resolve',
+          id,
+        ]) as Map;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    if (tryDirectFirst) {
+      if (await direct() case final reading?) return reading;
+    }
+    final saved = await core.run(['resolve', id]) as Map;
+    final caps = saved['capabilities'];
+    if (tryDirectFirst && caps is Map && caps['lan_endpoints'] is List) {
+      // Overlay discovery can supply the peer's current LAN listener. The
+      // core checks the approved subnet and authenticates the same peer.
+      for (final endpoint
+          in (caps['lan_endpoints'] as List).whereType<String>().take(2)) {
+        if (await direct(endpoint) case final reading?) return reading;
+      }
+    }
+    return saved;
+  }
 
   bool get _canProbeDevices {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -485,9 +526,11 @@ class _BridgeHomeState extends State<BridgeHome> {
     };
     if (ids.isEmpty && sshHosts.isEmpty) return;
     final now = DateTime.now();
+    final network = _deviceNetwork;
     if (!force &&
         _lastDeviceProbe != null &&
         now.difference(_lastDeviceProbe!) < const Duration(seconds: 45) &&
+        network == _lastDeviceNetwork &&
         setEquals(ids, _lastProbedDevices)) {
       return;
     }
@@ -508,8 +551,8 @@ class _BridgeHomeState extends State<BridgeHome> {
         await Future.wait(
           ordered.skip(i).take(3).map((id) async {
             try {
-              final result = await core.run(['resolve', id]);
-              if (result is Map) readings[id] = result;
+              final result = await _probeDeviceReading(id);
+              if (result != null) readings[id] = result;
             } catch (_) {
               // A sleeping or older peer does not prevent the other cards from updating.
             }
@@ -517,11 +560,12 @@ class _BridgeHomeState extends State<BridgeHome> {
         );
       }
       final history = await usage;
-      if (!_canProbeDevices) {
+      if (!_canProbeDevices || network != _deviceNetwork) {
         _lastDeviceProbe = null;
         return;
       }
       setState(() {
+        _lastDeviceNetwork = network;
         _deviceReadings = readings;
         if (history != null) _terminalUsage = history;
       });
@@ -1618,6 +1662,9 @@ class _BridgeHomeState extends State<BridgeHome> {
           registry: registry,
           candidates: candidates,
           initialAction: initialAction,
+          initialRoute: _lastDeviceNetwork == _deviceNetwork
+              ? _deviceReadings[peer['id']]
+              : null,
         ),
       ),
     );

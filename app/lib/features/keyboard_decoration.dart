@@ -23,6 +23,7 @@ class KeyboardDecor {
     this.enabled = false,
     this.rgbBorders = true,
     this.breathing = false,
+    this.breathingColor = 0,
     this.shine = true,
     this.speed = 1.0,
     this.brightness = 0.7,
@@ -39,6 +40,9 @@ class KeyboardDecor {
 
   /// The key borders slowly brighten and dim while staying visible.
   final bool breathing;
+
+  /// An opaque ARGB preset, or zero to use the theme colors.
+  final int breathingColor;
 
   /// A tinted highlight that sweeps across the key borders.
   final bool shine;
@@ -73,6 +77,7 @@ class KeyboardDecor {
     bool? enabled,
     bool? rgbBorders,
     bool? breathing,
+    int? breathingColor,
     bool? shine,
     double? speed,
     double? brightness,
@@ -83,6 +88,7 @@ class KeyboardDecor {
     enabled: enabled ?? this.enabled,
     rgbBorders: rgbBorders ?? this.rgbBorders,
     breathing: breathing ?? this.breathing,
+    breathingColor: breathingColor ?? this.breathingColor,
     shine: shine ?? this.shine,
     speed: speed ?? this.speed,
     brightness: brightness ?? this.brightness,
@@ -95,6 +101,7 @@ class KeyboardDecor {
     'enabled': enabled,
     'rgb_borders': rgbBorders,
     'breathing': breathing,
+    if (breathingColor != 0) 'breathing_color': breathingColor,
     'shine': shine,
     'speed': speed,
     'brightness': brightness,
@@ -112,6 +119,7 @@ class KeyboardDecor {
 
     bool flag(String key, bool fallback) =>
         map[key] is bool ? map[key] as bool : fallback;
+    final color = map['breathing_color'];
     return KeyboardDecor(
       enabled: flag('enabled', base.enabled),
       rgbBorders: flag(
@@ -119,6 +127,9 @@ class KeyboardDecor {
         flag('rgb_edge', base.rgbBorders) || flag('key_backlight', false),
       ),
       breathing: flag('breathing', base.breathing),
+      breathingColor: color is int && color >= 0xff000000 && color <= 0xffffffff
+          ? color
+          : 0,
       shine: flag('shine', base.shine),
       speed: num_('speed', base.speed, minSpeed, maxSpeed),
       brightness: num_(
@@ -388,23 +399,26 @@ class _KeyBorderPainter extends CustomPainter {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = width;
-    if (decor.breathing) {
-      final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
-      final baseColor = borderColor ?? accent;
-      // Brightness controls the pulse above the floor, so even the lowest
-      // brightness setting keeps the key outline visible.
-      const minimum = 0.45;
-      final alpha = minimum + (1 - minimum) * level * decor.brightness;
-      paint
-        ..shader = null
-        ..color = baseColor.withValues(alpha: baseColor.a * alpha);
-      canvas.drawRRect(border, paint);
-    }
     if (decor.rgbBorders) {
       paint
         ..shader = null
         ..color = _rainbow(t / 5 - index / 24)
             .withValues(alpha: decor.brightness);
+      canvas.drawRRect(border, paint);
+    }
+    if (decor.breathing) {
+      final level = 0.5 - 0.5 * math.cos(2 * math.pi * t / 4);
+      final base = decor.breathingColor == 0
+          ? borderColor ?? accent
+          : Color(decor.breathingColor);
+      final peak = decor.breathingColor == 0
+          ? Color.lerp(base.withValues(alpha: 1), accent, 0.65)!
+          : base;
+      paint.color = Color.lerp(
+        base.withValues(alpha: base.a * 0.45),
+        peak.withValues(alpha: 1),
+        level * decor.brightness,
+      )!;
       canvas.drawRRect(border, paint);
     }
     if (decor.shine) {
@@ -516,6 +530,14 @@ class KeyboardDecorationScreen extends StatefulWidget {
 }
 
 class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
+  static const _breathingColors = {
+    0: 'Theme',
+    0xff00e5ff: 'Cyan',
+    0xffb49cff: 'Violet',
+    0xffffd660: 'Amber',
+    0xff64e895: 'Green',
+    0xffffffff: 'White',
+  };
   final _service = KeyboardDecorService.instance;
   late KeyboardDecor d = _service.decor.value;
   Timer? _saveTimer;
@@ -664,6 +686,27 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             d.breathing,
             (v) => _set(d.copyWith(breathing: v)),
             enabled: on,
+          ),
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('Breathing color'),
+            trailing: DropdownButton<int>(
+              key: const ValueKey('decor-breathing-color'),
+              value: _breathingColors.containsKey(d.breathingColor)
+                  ? d.breathingColor
+                  : null,
+              hint: const Text('Custom'),
+              items: [
+                for (final preset in _breathingColors.entries)
+                  DropdownMenuItem(
+                    value: preset.key,
+                    child: Text(preset.value),
+                  ),
+              ],
+              onChanged: on && d.breathing
+                  ? (value) => _set(d.copyWith(breathingColor: value))
+                  : null,
+            ),
           ),
           _switch(
             'shine',

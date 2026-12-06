@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'connections_hub.dart';
 import 'device_software.dart';
 import 'device_status.dart';
 import 'public_shares.dart';
@@ -200,7 +201,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     _prevTsMs = null;
     _inboxCheckedAt = null;
     if (!visible) return;
-    unawaited(widget.refreshDevices?.call(force: true));
     unawaited(_refresh());
     _pollTimer = Timer.periodic(
       const Duration(seconds: 3),
@@ -261,6 +261,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       ]);
       if (!mounted || !_monitoring) return;
       final snap = results[0] as Map<String, dynamic>;
+      ConnectionsHub.rememberRuntime(widget.core, snap);
       final inboxCount = results[1] as int;
 
       final traffic = snap['traffic'] is Map

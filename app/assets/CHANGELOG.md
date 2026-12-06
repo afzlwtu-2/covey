@@ -6,7 +6,8 @@ these notes after an update and when a newer release is offered.
 ## 0.1.1
 
 - Home opens your two most-used remote terminals and shows each device’s verified connection, battery and shared Covey agent activity. Devices shows battery levels reported by paired Android and Linux devices.
-- Keyboard breathing keeps a faint outline throughout the pulse.
+- Quick terminals prefer a verified local connection in Automatic mode, including when both devices are on the same hotspot. Connections and Settings open with cached details and refresh quietly.
+- Keyboard breathing keeps a faint outline, reaches a brighter peak and lets you choose the breathing color.
 - The Covey icon is now a terminal prompt with colors for each theme.
 
 ## 0.1.0

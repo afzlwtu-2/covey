@@ -26,6 +26,7 @@ import 'package:covey/features/registry.dart';
 import 'package:covey/features/remote_files.dart';
 import 'package:covey/features/folder_exclusions.dart';
 import 'package:covey/features/home_dashboard.dart';
+import 'package:covey/features/connections_hub.dart';
 import 'package:covey/features/device_access.dart';
 import 'package:covey/features/settings_screen.dart';
 import 'package:covey/features/sync_screen.dart';
@@ -1997,10 +1998,12 @@ void main() {
 
     final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
     final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
-    final scrollable = find.descendant(
-      of: find.byKey(const ValueKey('home-dashboard')),
-      matching: find.byType(Scrollable),
-    ).first;
+    final scrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('home-dashboard')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
     await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
     expect(tester.getTopLeft(phone).dy, lessThan(tester.getTopLeft(laptop).dy));
     expect(
@@ -2023,6 +2026,21 @@ void main() {
       find.descendant(of: laptop, matching: find.text('73%')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: laptop, matching: find.text('Direct TCP')),
+      findsOneWidget,
+    );
+    expect(
+      core.calls.lastWhere((args) => args.last == 'laptop' && args.contains('--endpoint')),
+      [
+        '--transport',
+        'lan',
+        '--endpoint',
+        '192.168.50.3:8731',
+        'resolve',
+        'laptop',
+      ],
+    );
 
     await tester.tap(find.text('All devices'));
     await tester.pumpAndSettle();
@@ -2035,10 +2053,44 @@ void main() {
     await tester.scrollUntilVisible(phone, 140, scrollable: scrollable);
     await tester.ensureVisible(phone);
     await tester.pumpAndSettle();
+    final beforeOpening = core.calls
+          .where((args) => args.contains('resolve'))
+        .length;
     await tester.tap(phone);
     await tester.pumpAndSettle();
     expect(find.byType(LocalTerminalScreen), findsOneWidget);
+    expect(
+        core.calls.where((args) => args.contains('resolve')),
+      hasLength(beforeOpening),
+    );
   });
+
+  testWidgets(
+    'Settings and Networks render their cached state during refresh',
+    (tester) async {
+      final core = _CachedScreensCore();
+      core.settings['keep_awake'] = true;
+      await SettingsScreen.prefetch(core);
+      ConnectionsHub.rememberRuntime(core, await core.runtimeStatus());
+      core.settingsRead = Completer<Map<String, dynamic>>();
+      core.runtimeRead = Completer<Map<String, dynamic>>();
+      tester.view.physicalSize = const Size(800, 1700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: SettingsScreen(core: core)));
+      final awake = find.widgetWithText(SwitchListTile, 'Keep screen awake');
+      expect(tester.widget<SwitchListTile>(awake).value, isTrue);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.pumpWidget(
+        MaterialApp(home: ConnectionsHub(core: core, listenerState: null)),
+      );
+      expect(find.text('Running'), findsWidgets);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      core.settingsRead!.complete(await FakeCore().appSettings());
+      core.runtimeRead!.complete({});
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('Matte paper and AMOLED themes render cleanly', (tester) async {
     final core = FakeCore();
@@ -2387,10 +2439,27 @@ class _QuickTerminalCore extends FakeCore {
         'server': {'count': 1, 'last': 3},
       };
     }
+    if (cmd == 'connection' && arguments.last == 'laptop') {
+      return {'transport': 'relay', 'preferred_transport': 'auto'};
+    }
     if (cmd == 'resolve' || cmd == 'peer-caps') {
+      calls.add(arguments);
       final peer = arguments.last;
+      if (peer == 'laptop' && _flagVal(arguments, '--endpoint') == null) {
+        if (_flagVal(arguments, '--transport') == 'lan') {
+          throw StateError('LAN discovery unavailable');
+        }
+        return {
+          'transport': 'relay',
+          'endpoint': 'relay.covey:443',
+          'capabilities': {
+            'lan_endpoints': ['192.168.50.3:8731'],
+          },
+        };
+      }
       return {
         'transport': 'direct-lan-v1',
+        'last_handshake_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
         'endpoint': '192.168.50.3:8731',
         'interface': 'test0',
         'features': ['agent-ssh-v1'],
@@ -2408,6 +2477,20 @@ class _QuickTerminalCore extends FakeCore {
     }
     return super.run(arguments, input: input);
   }
+}
+
+class _CachedScreensCore extends FakeCore {
+  Completer<Map<String, dynamic>>? settingsRead;
+  Completer<Map<String, dynamic>>? runtimeRead;
+
+  @override
+  Future<Map<String, dynamic>> appSettings({Map<String, dynamic>? update}) =>
+      settingsRead?.future ?? super.appSettings(update: update);
+
+  @override
+  Future<Map<String, dynamic>> runtimeStatus({bool includeResources = false}) =>
+      runtimeRead?.future ??
+      super.runtimeStatus(includeResources: includeResources);
 }
 
 class _LatePairingCore extends FakeCore {

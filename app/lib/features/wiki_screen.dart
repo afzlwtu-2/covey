@@ -1350,7 +1350,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Keyboard decoration',
                         'Termux & Keyboard Settings → Keyboard decoration lights the '
                             'border of each key at its normal thickness. Choose an RGB wave, breathing that '
-                            'keeps a faint outline at its dimmest, and a theme-accent shine. Adjust speed and brightness for '
+                            'keeps a faint outline at its dimmest and brightens toward the chosen breathing color, '
+                            'and a theme-accent shine. Adjust speed and brightness for '
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '
                             'visible and Covey is in front, and stand still when Android’s Remove animations '

@@ -265,7 +265,7 @@ void main() {
   );
 
   testWidgets(
-    'UnexpectedTextKeyboard breathing keeps a visible outline at minimum brightness',
+    'Keyboard breathing keeps the faint outline and strengthens the peak',
     (tester) async {
       final sample = GlobalKey();
       final theme = ThemeData.dark(useMaterial3: true);
@@ -355,10 +355,15 @@ void main() {
       }
       final (breathBorder, breathInside) = (await tester.runAsync(sampleKey))!;
       expect(breathInside, baseInside);
-      // Border color matches the normal dark border (0xff31403d), not bright primary accent.
-      for (var c = 0; c < 3; c++) {
-        expect((breathBorder[c] - baseBorder[c]).abs(), lessThanOrEqualTo(2));
-      }
+      expect(
+        breathBorder.reduce((a, b) => a + b),
+        greaterThan(baseBorder.reduce((a, b) => a + b) + 80),
+      );
+
+      await show(breathing.copyWith(brightness: 1, breathingColor: 0xff00e5ff));
+      final (cyanBorder, cyanInside) = (await tester.runAsync(sampleKey))!;
+      expect(cyanInside, baseInside);
+      expect(cyanBorder[2], greaterThan(cyanBorder[0] + 100));
     },
   );
 
@@ -389,6 +394,10 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('decor-breathing')));
     await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('decor-breathing-color')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Violet').last);
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(service.decor.value.breathing, isTrue);
     final saved = KeyboardDecor.decode(
@@ -396,6 +405,7 @@ void main() {
     );
     expect(saved.enabled, isTrue);
     expect(saved.breathing, isTrue);
+    expect(saved.breathingColor, 0xffb49cff);
 
     // Leaving before the save timer fires still saves.
     await tester.tap(find.byKey(const ValueKey('decor-terminal')));
