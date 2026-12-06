@@ -55,4 +55,33 @@ class AndroidWifiTetheringTest {
             ),
         )
     }
+
+    @Test
+    fun rejoinedWifiKeepsItsApprovalByName() {
+        val rejoined = mapOf(
+            "interface" to "wlan0",
+            "cidr" to "10.44.12.30/24",
+            "network_handle" to "5100",
+            "kind" to "wifi",
+            "ssid" to "hrm-v50",
+        )
+        val otherWifi = rejoined + mapOf("network_handle" to "5200", "cidr" to "192.168.1.9/24", "ssid" to "cafe")
+        fun match(ssid: String, kind: String = "wifi", options: List<Map<String, Any?>>) = matchWifiPolicy(
+            policyHandle = "4200",
+            policyCidr = "10.157.130.116/24",
+            policyInterface = "wlan0",
+            allowWifiRoaming = false,
+            options = options,
+            activeHandle = "5100",
+            policySsid = ssid,
+            policyKind = kind,
+        )
+        assertEquals(rejoined, match("hrm-v50", options = listOf(rejoined)))
+        assertNull(match("hrm-v50", options = listOf(otherWifi)))
+        // Without a remembered name, or for a direct link, only the exact network matches.
+        assertNull(match("", options = listOf(rejoined)))
+        assertNull(match("hrm-v50", kind = "wifi_direct", options = listOf(rejoined)))
+        assertEquals("hrm-v50", cleanWifiSsid("\"hrm-v50\""))
+        assertNull(cleanWifiSsid("<unknown ssid>"))
+    }
 }

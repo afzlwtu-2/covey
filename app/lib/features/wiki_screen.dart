@@ -562,6 +562,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. A device connected to that hotspot over Wi-Fi uses the link automatically and ignores Android’s metered flag; use Links only when you want to switch between multiple local interfaces. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
                       ),
                       (
+                        'Rejoining an approved Wi-Fi',
+                        'Android gives a Wi-Fi a new network handle, and often a new address, each time you rejoin it, for example after a phone hotspot is turned off and on. Covey keeps a Use for Direct TCP approval for the same Wi-Fi name, so Direct TCP returns without approving the link again; a Wi-Fi with another name still needs approval, or Recover on Wi-Fi. Android reports the name only while Covey has location access, which works the same on Standard, Shizuku and Root; without it, only the exact network you approved is used.',
+                      ),
+                      (
                         'Setup permissions and efficiency',
                         'Root permits additional radio controls and unattended setup on supported hardware. Shizuku automates setup where Android grants shell access. Standard can use Android’s hotspot and Wi-Fi Direct APIs and may prompt for permission. After setup, the same link and transfer engine have the same throughput and battery efficiency in all three modes.',
                       ),

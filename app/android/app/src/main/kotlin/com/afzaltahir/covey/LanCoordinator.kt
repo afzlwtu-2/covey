@@ -29,7 +29,8 @@ class LanCoordinator(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = context.getSharedPreferences("covey-lan", Context.MODE_PRIVATE)
-    private val lock = context.getSystemService(WifiManager::class.java).createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
+    private val wifi = context.getSystemService(WifiManager::class.java)
+    private val lock = wifi.createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
     private var visible = false
     private var terminalActive = false
     @Volatile private var staleRetries = 0
@@ -61,9 +62,11 @@ class LanCoordinator(
             val link = cm.getLinkProperties(network) ?: return@mapNotNull null
             val iface = link.interfaceName ?: return@mapNotNull null
             val address = link.linkAddresses.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress } ?: return@mapNotNull null
+            val ssid = wifiSsid(caps, address.address)
             mapOf("interface" to iface, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
                 "network_handle" to network.networkHandle.toString(),
-                "kind" to androidLanKind(iface, hotspots, registeredWifi = true))
+                "kind" to androidLanKind(iface, hotspots, registeredWifi = true)) +
+                if (ssid != null) mapOf("ssid" to ssid) else emptyMap()
         }.toMutableList()
         // Detect local hotspot / Wi-Fi Direct group-owner interfaces that Android ConnectivityManager may not register as TRANSPORT_WIFI.
         try {
@@ -108,6 +111,25 @@ class LanCoordinator(
             if (current != null) approve(current + ("allow_wifi_roaming" to false))
         }
         refresh()
+    }
+
+    /** The joined Wi-Fi's name, when location access lets Android report it (all tiers). */
+    private fun wifiSsid(caps: NetworkCapabilities, address: java.net.InetAddress): String? {
+        if (Build.VERSION.SDK_INT >= 29) {
+            cleanWifiSsid((caps.transportInfo as? android.net.wifi.WifiInfo)?.ssid)?.let { return it }
+        }
+        // Android 12+ redacts the name from getNetworkCapabilities(); the station's
+        // connection info still has it when the app holds location access.
+        return try {
+            @Suppress("DEPRECATION")
+            val info = wifi.connectionInfo ?: return null
+            @Suppress("DEPRECATION")
+            val ip = info.ipAddress
+            val bytes = byteArrayOf(ip.toByte(), (ip shr 8).toByte(), (ip shr 16).toByte(), (ip shr 24).toByte())
+            if (bytes.contentEquals(address.address)) cleanWifiSsid(info.ssid) else null
+        } catch (_: SecurityException) {
+            null
+        }
     }
 
     private fun isDirectSubInterface(iface: String, kind: String): Boolean {
@@ -406,7 +428,19 @@ class LanCoordinator(
             allowWifiRoaming = policy.optBoolean("allow_wifi_roaming"),
             options = options,
             activeHandle = cm.activeNetwork?.networkHandle?.toString(),
+            policySsid = policy.optString("ssid"),
+            policyKind = policy.optString("kind"),
         )
+    }
+
+    /** An approval saved before networks carried their name learns it while that exact network is up. */
+    private fun rememberApprovedSsid(policy: JSONObject?, selected: Map<String, Any?>?) {
+        if (policy == null || selected == null || policy.optString("ssid").isNotBlank()) return
+        if (policy.optString("kind") != "wifi" || policy.optBoolean("direct")) return
+        val ssid = selected["ssid"] as? String ?: return
+        if (selected["network_handle"] != policy.optString("network_handle") ||
+            selected["cidr"] != policy.optString("cidr")) return
+        prefs.edit().putString("policy", policy.put("ssid", ssid).toString()).apply()
     }
 
     private fun defaultWifi(options: List<Map<String, Any?>>): Map<String, Any?>? =
@@ -475,6 +509,7 @@ class LanCoordinator(
             }
         }
         if (selected == null && policy == null) selected = defaultWifi(options)
+        rememberApprovedSsid(policy, selected)
         if (selected == null) {
             CoreRuntime.networkChanged()
             val offlineOrUnselected = if (options.isEmpty()) "offline" else "approval_required"

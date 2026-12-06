@@ -34,6 +34,8 @@ internal fun matchWifiPolicy(
     allowWifiRoaming: Boolean,
     options: List<Map<String, Any?>>,
     activeHandle: String?,
+    policySsid: String = "",
+    policyKind: String = "",
 ): Map<String, Any?>? {
     val exact = options.firstOrNull { network ->
         val handle = network["network_handle"] as? String ?: ""
@@ -41,9 +43,21 @@ internal fun matchWifiPolicy(
             network["cidr"] == policyCidr &&
             network["interface"] == policyInterface
     }
-    if (exact != null || !allowWifiRoaming) return exact
-    return defaultWifiNetwork(options, activeHandle)
+    if (exact != null) return exact
+    if (allowWifiRoaming) return defaultWifiNetwork(options, activeHandle)
+    // Rejoining the approved Wi-Fi (a phone's hotspot that was turned off and on,
+    // or a router after a drop) gives Android a new network handle and often a
+    // new address. The same network name keeps that approval; other Wi-Fi does not.
+    if (policySsid.isBlank() || policyKind != "wifi") return null
+    val same = options.filter {
+        it["kind"] == "wifi" && isRegisteredWifiLink(it) && it["ssid"] == policySsid
+    }
+    return same.firstOrNull { it["network_handle"] == activeHandle } ?: same.singleOrNull()
 }
+
+/** The Wi-Fi network name without Android's quotes; null when Android withholds it. */
+internal fun cleanWifiSsid(raw: String?): String? =
+    raw?.removeSurrounding("\"")?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
 
 @TargetApi(36)
 internal object AndroidWifiTethering {
