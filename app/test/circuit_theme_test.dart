@@ -1,3 +1,4 @@
+import 'package:covey/features/appearance.dart' show mattePaperTheme;
 import 'package:covey/features/circuit_theme.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   circuitTransitionTests();
+  testWidgets('settings subtitles transition from Matte to Circuit', (
+    tester,
+  ) async {
+    Widget app(ThemeData theme) => MaterialApp(
+      theme: theme,
+      themeAnimationDuration: Duration.zero,
+      home: const Scaffold(
+        body: ListTile(title: Text('Theme'), subtitle: Text('Appearance')),
+      ),
+    );
+    await tester.pumpWidget(app(mattePaperTheme()));
+    await tester.pumpWidget(app(circuitTheme()));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+  });
+
   group('Circuit palette', () {
     const p = CircuitPalette.night;
     test('text and accents meet contrast targets on the void', () {

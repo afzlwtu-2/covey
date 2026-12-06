@@ -281,7 +281,8 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
     listTileTheme: ListTileThemeData(
       iconColor: p.accent,
       textColor: p.text,
-      subtitleTextStyle: text.bodySmall,
+      // Match the default ListTile subtitle's inheritance during theme changes.
+      subtitleTextStyle: text.bodySmall?.copyWith(inherit: false),
       shape: rounded(16),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
     ),
