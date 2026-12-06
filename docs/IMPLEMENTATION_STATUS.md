@@ -4,7 +4,7 @@
 
 - With the user's approval, `main` and tag `v0.1.2` were pushed at `06730ed` (version `0.1.2+2001002`, changelog and README). The release workflow builds and publishes the GitHub assets; it was not monitored.
 - Release gate: `scripts/check.sh` (format, vet, every Go test including `TestPairAndEnrollThroughRelay`, which passed this run), Flutter analysis and 227 Flutter tests (one opt-in skip) passed.
-- Local build (APK XXH64 `21841f61e4565e71`, verified signer, notices, arm64 contents and version) is installed on the laptop (agent active, previous build in `~/.local/share/covey/.release-0.1.2.rollback.TTtZ5K`) and on the Vivo over ADB TCP/IP. The laptop reaches the Vivo at app and core 0.1.2 over the relay and over direct LAN. The POCO was off USB, so it still runs 0.1.1 (it answers over the relay); install the APK on it when it is connected again.
+- Local build (APK XXH64 `21841f61e4565e71`, verified signer, notices, arm64 contents and version) is installed on the laptop (agent active, previous build in `~/.local/share/covey/.release-0.1.2.rollback.TTtZ5K`) and on the Vivo over ADB TCP/IP. The laptop reaches the Vivo at app and core 0.1.2 over the relay and over direct LAN. The POCO was installed over USB afterwards (2026-12-06T09:50:41Z) and answers over the relay at app and core 0.1.2.
 
 **2026-12-06T09:24:42Z — the Vivo hotspot host reaches the relay; POCO on mobile data reaches the Vivo (local, not pushed).**
 
