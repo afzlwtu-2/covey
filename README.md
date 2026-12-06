@@ -76,18 +76,30 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.1
+
+- Home quick terminals with each device's route, battery and power state, and shared agent activity.
+- Screens open instantly from their last state; Agents stays ready behind the other tabs.
+- Rejoining an approved Wi-Fi or hotspot keeps Direct TCP, and Automatic prefers a verified local route.
+- Resumable folder download moved into Files; a new icon that shows a covey of machines and fits round launcher icons.
+
+The full notes are in [app/assets/CHANGELOG.md](app/assets/CHANGELOG.md) and appear in the app after an update.
+
+---
+
 ## Features
 
 ### Devices, pairing and networks
+- **Home** opens your two most-used remote terminals and shows each paired device's verified route (Direct TCP, Wi-Fi hotspot, relay…), its battery with a bolt while charging or a plug while plugged in, and the coding agents it is running.
 - LAN discovery, QR/code pairing, Nearby pairing over Tailscale tags, saved SSH devices with one-tap agent install, reinstall and uninstall.
-- Per-device transport (Automatic, Direct, Tailscale, WireGuard, covey-relay, USB ADB) and link choice (Wi-Fi, Ethernet, Hotspot, Wi-Fi Direct) with live route recovery and speed test. All transports, including the relay, live together under **Networks → Transports**.
+- Per-device transport (Automatic, Direct, Tailscale, WireGuard, covey-relay, USB ADB) and link choice (Wi-Fi, Ethernet, Hotspot, Wi-Fi Direct) with live route recovery and speed test. A Wi-Fi you approve for Direct TCP stays approved when you rejoin it, such as a phone hotspot turned off and on. All transports, including the relay, live together under **Networks → Transports**.
 - **covey-relay (optional, self-hosted):** a small Rust relay you run on your own servers (WebSocket, works behind Caddy or any reverse proxy, several relays for high availability). It carries SSH, remote desktop and files for devices that cannot reach each other directly, e.g. a phone on mobile data and a laptop at home. Traffic stays end-to-end mTLS and is encrypted once (no TLS-in-TLS), devices still prefer direct LAN routes the relay helps them discover, and an owner-signed policy decides which devices may see each other. Off by default; Covey stays local-only until you add a relay.
 - **Versions and upgrades:** each device shows its app and Go binary build. A phone updates itself from a paired phone with a newer app (XXH64 + Android signature check), offers its newer app to another phone, or upgrades an older Linux agent over a saved SSH login.
 - **Stays online in the background:** the agent, SSH, Tailscale and WireGuard keep running after Covey leaves the screen or Recents, with a single "Covey is online" notification that lists what is running (Termux tabs, proxy, transfers) and a stop button for each.
 - Per-device access (what each paired device may use: files, remote desktop, terminal and commands, agents, sharing, sync, Termux, actions, links), plus tags and Tailscale-style ACL rules to set many devices at once.
 
 ### Files, sharing and sync
-- Two-pane file manager for local and paired-device storage: grid gallery, photo/video/audio/PDF viewers, multi-select, rename, ZIP/TAR create and extract, Recycle Bin, instant same-volume moves, drag and drop.
+- Two-pane file manager for local and paired-device storage: grid gallery, photo/video/audio/PDF viewers, multi-select, rename, ZIP/TAR create and extract, Recycle Bin, instant same-volume moves, drag and drop. Download a whole folder from a paired device from its menu, automatically or as TAR, resuming after a dropped connection.
 - **Quick Share** of text, files and folders between paired devices.
 - **HTTP & FTP sharing with unpaired devices:** read-only links with a short code you can type (`192.168.1.5:8780/k7m3pq`), QR code, optional password and expiry. Shared items are marked in Files, Home shows the running server, Stop is one tap, and the server stops completely when nothing is shared. **Share this app** serves the Covey APK to a nearby phone.
 - Registered folder sync with a private Syncthing engine (full or working-files mode, single-writer handoffs, Git-aware).
@@ -114,6 +126,7 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 ### Look and feel
 - Themes: System, Light, Dark, **AMOLED** (custom neon edges), **Matte Paper** (default; editable botanical canvas, and a Night jungle where only some flowers glow) and **Circuit** (a dark console look with cyan and violet accents, drifting light and a haptic tick on every tap; motion pauses whenever Covey is not on screen).
 - **An icon for every theme:** matte, matte night, light, dark, AMOLED, AMOLED green and red, and Circuit, as adaptive vector icons with Android 13 themed-icon support. Turn on Settings → Appearance → App icon follows the theme.
+- Screens open with what they last showed and refresh quietly; progress appears only for something you start, such as connecting, a transfer, a backup or a restore.
 - A built-in Wiki explains security, transports, privilege tiers and every feature.
 
 ---
