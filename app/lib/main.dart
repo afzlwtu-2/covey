@@ -498,7 +498,18 @@ class _BridgeHomeState extends State<BridgeHome> {
     if (tryDirectFirst) {
       if (await direct() case final reading?) return reading;
     }
-    final saved = await core.run(['resolve', id]) as Map;
+    final Map saved;
+    try {
+      saved = await core.run(['resolve', id]) as Map;
+    } catch (_) {
+      // The saved route is gone (for example Direct LAN after switching to mobile
+      // data). Where this device allows route fallback, check the relay too.
+      if (connection['transport'] == 'relay' ||
+          connection['fallback_approved'] != true) {
+        rethrow;
+      }
+      return await core.run(['--transport', 'relay', 'resolve', id]) as Map;
+    }
     final caps = saved['capabilities'];
     if (tryDirectFirst && caps is Map && caps['lan_endpoints'] is List) {
       // Overlay discovery can supply the peer's current LAN listener. The

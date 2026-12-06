@@ -1978,6 +1978,39 @@ void main() {
     expect(find.byTooltip('SSH settings'), findsOneWidget);
   });
 
+  testWidgets('Home checks the relay when the saved Direct route is gone', (
+    tester,
+  ) async {
+    final core = _MobileDataCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+    await tester.scrollUntilVisible(
+      phone,
+      140,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('home-dashboard')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.text('Covey relay')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.text('58%')),
+      findsOneWidget,
+    );
+    expect(
+      core.calls.where(
+        (args) => args.last == 'phone' && args.contains('relay'),
+      ),
+      isNotEmpty,
+    );
+  });
+
   testWidgets('Home ranks two SSH shortcuts and shows their device status', (
     tester,
   ) async {
@@ -2151,9 +2184,9 @@ void main() {
     'Files offers the resumable folder download that Device details used to list',
     (tester) async {
       final core = _RemoteFolderCore();
-      final peer = (await core.run(['peers']) as List)
-          .cast<Map>()
-          .firstWhere((p) => p['id'] == 'laptop');
+      final peer = (await core.run(['peers']) as List).cast<Map>().firstWhere(
+        (p) => p['id'] == 'laptop',
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: FileManager(
@@ -2452,6 +2485,42 @@ void main() {
   registerRelayOptionTests();
   registerRelayScreenTests();
   mainAdditionalTests();
+}
+
+/// Mobile data: no approved LAN, and the phone's saved route is Direct LAN with
+/// route fallback allowed, so only the relay can reach it.
+class _MobileDataCore extends _QuickTerminalCore {
+  @override
+  Map<String, dynamic>? get network => null;
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    final cmd = _cliCmd(arguments);
+    if (cmd == 'connection' && arguments.last == 'phone') {
+      return {
+        'transport': 'lan',
+        'preferred_transport': 'lan',
+        'fallback_approved': true,
+      };
+    }
+    if (cmd == 'resolve' && arguments.last == 'phone') {
+      calls.add(arguments);
+      if (_flagVal(arguments, '--transport') != 'relay') {
+        throw StateError(
+          'an explicit IPv4 LAN interface/address CIDR is required',
+        );
+      }
+      return {
+        'transport': 'relay',
+        'endpoint': 'relay.covey:443',
+        'capabilities': {
+          'os': 'android',
+          'battery': {'percent': 58, 'charging': false},
+        },
+      };
+    }
+    return super.run(arguments, input: input);
+  }
 }
 
 class _QuickTerminalCore extends FakeCore {
