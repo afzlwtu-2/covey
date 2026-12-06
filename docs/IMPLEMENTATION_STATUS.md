@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-06T06:13:26Z — Device batteries, quick terminals and local Covey 0.1.1.**
+
+- Home ranks two remote shortcuts by successful Covey terminal connections and uses the existing SSH flow. Paired-device status shows a verified route and reported battery, with active provider names and counts under the existing Agents sharing and ACL rules. Battery is visible for this device on Home and for reachable paired devices in Devices and Overview. Android uses its battery broadcast in all privilege tiers. Linux reads system batteries.
+- `go vet ./...`, the full Go race suite, Flutter analysis and 222 Flutter tests passed, with one opt-in test skipped. On two Standard-tier Waydroid instances, Home showed a peer at 61% over Direct TCP, opened its Agent SSH shell, and recorded the successful terminal use. The ACL and active agents label were verified in tests.
+- Installed the Linux 0.1.1 bundle and agent from `4c1a6e2`. The user service is active and its local battery reading was verified. Kept the previous app and agent in `~/.local/share/covey/.release-0.1.1.rollback.78b6eS`.
+- Verified the published signer, native notices, arm64 contents, and version of the local 0.1.1 APK (2001001, XXH64 `bc3dd170272704f2`). Installed it in place on USB POCO X6 Pro `JBKJF6JFAAIZUGP7` and confirmed the new package started. GitHub release approval is pending the user's test.
+
 **2026-12-06T05:45:47Z — Visible breathing key borders and a terminal icon.**
 
 - The shared Covey keyboard keeps 45% of the normal border opacity at the dimmest point. Brightness controls the pulse above that floor. A pixel test checks that the outline stays visible at minimum brightness and reaches the normal border color at full brightness.

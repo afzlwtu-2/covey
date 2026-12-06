@@ -38,7 +38,9 @@ def verify_apk(apk: Path, abis: set[str], version: str, code: str, tools: Path):
     if actual_abis != abis:
         raise ValueError(f"{apk.name} supports {sorted(actual_abis)}, expected {sorted(abis)}.")
     required = {f"lib/{abi}/{name}" for abi in abis for name in NATIVE}
-    required.update(f"assets/covey-notices/GO-{arch}.txt" for arch in ABIS.values())
+    # Every APK also carries Linux amd64 SSH binaries and either native or bundled Android arm64 binaries.
+    notice_arches = {ABIS[abi] for abi in abis} | {"amd64", "arm64"}
+    required.update(f"assets/covey-notices/GO-{arch}.txt" for arch in notice_arches)
     required.update(
         f"assets/covey-notices/{name}.txt"
         for name in ("syncthing-v2.1.7", "shizuku-api-v13.1.5")
