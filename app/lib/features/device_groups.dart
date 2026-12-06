@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Plain-words names for the access scopes a group (or a device) can hold.
 const accessLabels = <String, String>{
@@ -369,7 +370,7 @@ class DeviceGroupsScreen extends StatefulWidget {
 }
 
 class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
-  DeviceGroups? data;
+  late DeviceGroups? data = ScreenCache.read(widget.core, 'device-groups');
   String? error;
 
   @override
@@ -381,6 +382,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
   Future<void> _load() async {
     try {
       final d = await DeviceGroups.load(widget.core);
+      ScreenCache.write(widget.core, 'device-groups', d);
       if (mounted) setState(() => data = d);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -439,11 +441,7 @@ class _DeviceGroupsScreenState extends State<DeviceGroupsScreen> {
               label: const Text('New group'),
             ),
       body: d == null
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Text(error!),
-            )
+          ? Center(child: error == null ? null : Text(error!))
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Launches the interactive Android permission setup wizard and returns the updated status.
 Future<Map<String, dynamic>?> showPermissionWizard(
@@ -35,7 +36,6 @@ class PermissionWizardDialog extends StatefulWidget {
 class _PermissionWizardDialogState extends State<PermissionWizardDialog>
     with WidgetsBindingObserver {
   Map<String, dynamic> _status = const {};
-  bool _loading = true;
   bool _busy = false;
   String? _message;
   bool _isError = false;
@@ -44,9 +44,10 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.initialStatus != null) {
-      _status = Map<String, dynamic>.from(widget.initialStatus!);
-      _loading = false;
+    if (widget.initialStatus ??
+            ScreenCache.read<Map<String, dynamic>>(widget.core, 'permissions')
+        case final known?) {
+      _status = Map<String, dynamic>.from(known);
     }
     unawaited(_refresh(autoGrant: false));
   }
@@ -67,16 +68,11 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
   Future<void> _refresh({bool autoGrant = false}) async {
     try {
       final next = await widget.core.permissionsStatus(autoGrant: autoGrant);
-      if (mounted) {
-        setState(() {
-          _status = next;
-          _loading = false;
-        });
-      }
+      ScreenCache.write(widget.core, 'permissions', next);
+      if (mounted) setState(() => _status = next);
     } catch (e) {
       if (mounted) {
         setState(() {
-          _loading = false;
           _message = e is PlatformException ? e.message ?? e.code : '$e';
           _isError = true;
         });
@@ -256,7 +252,7 @@ class _PermissionWizardDialogState extends State<PermissionWizardDialog>
                   ],
                 ),
               ),
-              if (_loading || _busy) ...[
+              if (_busy) ...[
                 const SizedBox(height: 10),
                 const LinearProgressIndicator(),
               ],

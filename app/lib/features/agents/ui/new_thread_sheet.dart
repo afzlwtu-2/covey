@@ -22,6 +22,7 @@ Future<NewThreadResult?> showNewThreadSheet(
   required List<AgentHost> hosts,
   required AgentHost initialHost,
   required BackendForHost backendFor,
+  List<AgentProvider> initialProviders = const [],
 }) => showModalBottomSheet<NewThreadResult>(
   context: context,
   isScrollControlled: true,
@@ -31,6 +32,7 @@ Future<NewThreadResult?> showNewThreadSheet(
     hosts: hosts,
     initialHost: initialHost,
     backendFor: backendFor,
+    initialProviders: initialProviders,
   ),
 );
 
@@ -40,11 +42,16 @@ class NewThreadSheet extends StatefulWidget {
     required this.hosts,
     required this.initialHost,
     required this.backendFor,
+    this.initialProviders = const [],
   });
 
   final List<AgentHost> hosts;
   final AgentHost initialHost;
   final BackendForHost backendFor;
+
+  /// The initial host's agents as the tab last saw them, shown while the
+  /// sheet reads them again.
+  final List<AgentProvider> initialProviders;
 
   @override
   State<NewThreadSheet> createState() => _NewThreadSheetState();
@@ -71,7 +78,13 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
   void initState() {
     super.initState();
     _prompt.addListener(() => setState(() {}));
-    unawaited(_load());
+    final known = widget.initialProviders.where((p) => p.enabled).toList();
+    if (known.isNotEmpty) {
+      _providers = known;
+      _selectProvider(known.where((p) => p.ready).firstOrNull?.id);
+      _loading = false;
+    }
+    unawaited(_load(quiet: known.isNotEmpty));
   }
 
   @override
@@ -92,12 +105,14 @@ class _NewThreadSheetState extends State<NewThreadSheet> {
     return _provider?.efforts ?? const [];
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool quiet = false}) async {
     final token = ++_loadToken;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final backend = await widget.backendFor(_host);
       // Only agents switched on for this host (Manage agents) can start threads.

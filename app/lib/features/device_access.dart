@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'access_screen.dart';
 import 'device_groups.dart';
 import 'network_rules.dart';
@@ -49,6 +50,13 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   @override
   void initState() {
     super.initState();
+    final core = widget.core;
+    _groups = ScreenCache.read(core, 'device-groups');
+    _relayClass = ScreenCache.read(core, 'relay-class:${widget.peerId}');
+    _agentSshOff = ScreenCache.read<bool>(core, 'agent-ssh-off') ?? false;
+    if (ScreenCache.read<Map>(core, 'access:${widget.peerId}') case final c?) {
+      _read(c);
+    }
     unawaited(_loadGroups());
     unawaited(_loadRelay());
     unawaited(_loadAgentSsh());
@@ -58,7 +66,9 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   Future<void> _loadAgentSsh() async {
     try {
       final rules = await NetworkRules.load(widget.core);
-      if (mounted) setState(() => _agentSshOff = !rules.allows('agent_ssh'));
+      final off = !rules.allows('agent_ssh');
+      ScreenCache.write(widget.core, 'agent-ssh-off', off);
+      if (mounted) setState(() => _agentSshOff = off);
     } catch (_) {
       /* Older cores have no network policy. */
     }
@@ -75,12 +85,15 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
         for (final o in reply['owners'] as List? ?? const []) '$o',
       };
       final peers = settings['peers'] as Map? ?? const {};
-      if (!mounted) return;
-      setState(() {
-        _relayClass = owners.contains(widget.peerId)
-            ? 'owner'
-            : '${peers[widget.peerId] ?? 'off'}';
-      });
+      final relayClass = owners.contains(widget.peerId)
+          ? 'owner'
+          : '${peers[widget.peerId] ?? 'off'}';
+      ScreenCache.write(
+        widget.core,
+        'relay-class:${widget.peerId}',
+        relayClass,
+      );
+      if (mounted) setState(() => _relayClass = relayClass);
     } catch (_) {
       /* No relay set up, or an older core. */
     }
@@ -106,6 +119,7 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   Future<void> _loadGroups() async {
     try {
       final g = await DeviceGroups.load(widget.core);
+      ScreenCache.write(widget.core, 'device-groups', g);
       if (mounted) setState(() => _groups = g);
     } catch (_) {
       /* Older cores have no groups. */
@@ -141,19 +155,22 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
   }
 
   void _apply(Object? reply) {
-    if (reply is! Map || !mounted) return;
+    if (reply is! Map) return;
+    ScreenCache.write(widget.core, 'access:${widget.peerId}', reply);
+    if (mounted) setState(() => _read(reply));
+  }
+
+  void _read(Map reply) {
     final decisions = (reply['decisions'] as List? ?? const [])
         .whereType<Map>();
-    setState(() {
-      _loading = false;
-      _error = null;
-      _explicit = reply['explicit'] == true;
-      _allowed = {
-        for (final d in decisions)
-          if (d['allowed'] == true) '${d['resource']}',
-      };
-      _tags = [for (final t in reply['tags'] as List? ?? const []) '$t'];
-    });
+    _loading = false;
+    _error = null;
+    _explicit = reply['explicit'] == true;
+    _allowed = {
+      for (final d in decisions)
+        if (d['allowed'] == true) '${d['resource']}',
+    };
+    _tags = [for (final t in reply['tags'] as List? ?? const []) '$t'];
   }
 
   Future<void> _write(Set<String> next) async {
@@ -294,10 +311,7 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 ),
               ),
             if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const SizedBox.shrink()
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(16),

@@ -4118,8 +4118,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     required String effectiveTransport,
   }) {
     final action = widget.initialAction;
-    if (action == null || _initialActionDone || busy || !_preferencesReady)
+    if (action == null || _initialActionDone || busy || !_preferencesReady) {
       return;
+    }
     final features = peerCaps?['features'] as List? ?? const [];
     final Future<void> Function()? open = switch (action) {
       'files' when peerCaps != null || roots.isNotEmpty => _openDeviceFiles,
@@ -5018,9 +5019,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
     final linkPaths = reachablePaths.where(
       (path) => _manualPath(path) && path.transport == 'lan',
     );
-    final peerLink = peerCaps?['link'] is Map
-        ? peerCaps!['link'] as Map
-        : null;
+    final peerLink = peerCaps?['link'] is Map ? peerCaps!['link'] as Map : null;
     final peerLinkKind = '${peerLink?['kind'] ?? ''}';
     final peerLinkIface = '${peerLink?['interface'] ?? ''}';
     final peerHostingHotspot =

@@ -277,6 +277,9 @@ class _BridgeHomeState extends State<BridgeHome> {
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
+  // Once opened, Agents stays mounted so its hosts and threads are there on return.
+  bool _agentsVisited = false;
+  bool get _agentsShown => tab == 3 && !_terminalOpen;
   String? _terminalPeerName;
   TerminalKeyboardConfig _terminalConfig = const TerminalKeyboardConfig();
   TerminalSystemStats _terminalStats = const TerminalSystemStats();
@@ -739,6 +742,17 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool _isWaitingForApproval(String id) =>
       pairingDeadlines[id]?.isAfter(DateTime.now()) == true;
 
+  /// Reloads the device list behind the screen, as on returning from a page.
+  /// [task] is for work the user started.
+  Future<void> _refreshQuietly() async {
+    try {
+      await refreshPeers();
+    } catch (e) {
+      DebugTrace.logError('Home', 'Refresh failed', error: e);
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> task(Future<void> Function() action) async {
     if (mounted) {
       setState(() {
@@ -824,7 +838,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       ),
     );
     _inviteOpen = false;
-    if (mounted) await task(refreshPeers);
+    if (mounted) await _refreshQuietly();
   }
 
   Future<void> _pairNearby(String id, Map<String, dynamic> candidate) async {
@@ -1003,7 +1017,10 @@ class _BridgeHomeState extends State<BridgeHome> {
   void _selectTab(int v) {
     const names = ['Home', 'Devices', 'Share', 'Agents'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
-    setState(() => tab = v);
+    setState(() {
+      tab = v;
+      if (v == 3) _agentsVisited = true;
+    });
     if (v == 1) unawaited(_refreshLanCandidates());
     _watchPeerList(v == 1);
   }
@@ -1341,13 +1358,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
-                                3 => AgentsTab(
-                                  directory: _agentsDirectory,
-                                  localDeviceName: identity?['name'] as String?,
-                                  openAgentServices: Platform.isAndroid
-                                      ? _openConnections
-                                      : null,
-                                ),
+                                3 => const SizedBox.shrink(),
                                 _ => QuickShare(
                                   core: widget.core,
                                   peers: peers,
@@ -1360,6 +1371,22 @@ class _BridgeHomeState extends State<BridgeHome> {
                                   },
                                 ),
                               },
+                            if (_agentsVisited || _agentsShown)
+                              Offstage(
+                                offstage: !_agentsShown,
+                                child: TickerMode(
+                                  enabled: _agentsShown,
+                                  child: AgentsTab(
+                                    directory: _agentsDirectory,
+                                    localDeviceName:
+                                        identity?['name'] as String?,
+                                    openAgentServices: Platform.isAndroid
+                                        ? _openConnections
+                                        : null,
+                                    active: _agentsShown,
+                                  ),
+                                ),
+                              ),
                             if (_terminalVisited || _terminalOpen)
                               Offstage(
                                 offstage: !_terminalOpen,
@@ -1621,7 +1648,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           ),
         );
       case 'device' || 'files' || 'desktop' || 'terminal':
-        if (peers.isEmpty) await task(refreshPeers);
+        if (peers.isEmpty) await _refreshQuietly();
         if (!mounted) return;
         final peer = peers
             .whereType<Map>()
@@ -1668,7 +1695,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         ),
       ),
     );
-    if (mounted) await task(refreshPeers);
+    if (mounted) await _refreshQuietly();
   }
 
   String _shortFingerprint(String? id) {
@@ -2020,7 +2047,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                           builder: (_) => AccessScreen(core: widget.core),
                         ),
                       );
-                      if (mounted) await task(refreshPeers);
+                      if (mounted) await _refreshQuietly();
                     },
               icon: const Icon(Icons.security_outlined),
               label: const Text('Access'),

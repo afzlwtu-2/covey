@@ -96,6 +96,10 @@ class ConnectionsHub extends StatefulWidget {
   static final _runtimeCache = Expando<Map<String, dynamic>>();
   static final _snapshots = Expando<_ConnectionsSnapshot>();
 
+  /// The agent status last read by Home or Networks.
+  static Map<String, dynamic>? lastRuntime(CoreBridge core) =>
+      _runtimeCache[core];
+
   static void rememberRuntime(CoreBridge core, Map<String, dynamic> status) {
     if (status.isNotEmpty) _runtimeCache[core] = status;
   }

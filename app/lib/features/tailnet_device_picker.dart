@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 class TailnetDevicePicker extends StatefulWidget {
   const TailnetDevicePicker({
@@ -20,6 +21,10 @@ class TailnetDevicePicker extends StatefulWidget {
 
 class _TailnetDevicePickerState extends State<TailnetDevicePicker> {
   late final _devices = _loadDevices();
+  late final Map<String, String>? _known = ScreenCache.read(
+    widget.core,
+    'tailnet-devices',
+  );
 
   Future<Map<String, String>> _loadDevices() async {
     try {
@@ -33,6 +38,7 @@ class _TailnetDevicePickerState extends State<TailnetDevicePicker> {
           break;
         }
       }
+      ScreenCache.write(widget.core, 'tailnet-devices', devices);
       return devices;
     } catch (_) {
       return {};
@@ -42,11 +48,11 @@ class _TailnetDevicePickerState extends State<TailnetDevicePicker> {
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, String>>(
     future: _devices,
+    initialData: _known,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const LinearProgressIndicator();
-      }
-      final devices = snapshot.data ?? {};
+      // The address field below works before the device list arrives.
+      if (!snapshot.hasData) return const SizedBox.shrink();
+      final devices = snapshot.data!;
       if (devices.isEmpty) {
         return const Text(
           'No online Tailscale devices. Enter the address below.',

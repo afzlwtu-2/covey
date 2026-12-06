@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'settings_screen.dart';
 import 'settings_section.dart';
 import 'network_rules.dart';
@@ -60,13 +61,22 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
   bool _activeLink = false;
   bool _busy = false;
   bool _ready = false;
+  int _revision = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_refresh());
+    final known = ScreenCache.read<List>(widget.core, 'network-setup');
+    if (known != null) {
+      _rules = known[0] as NetworkRules;
+      _caps = known[1] as Map<String, dynamic>;
+      _settings = known[2] as Map<String, dynamic>;
+      _activeLink = known[3] as bool;
+      _ready = true;
+    }
+    unawaited(_refresh(quiet: true));
   }
 
   @override
@@ -79,24 +89,36 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         ModalRoute.of(context)?.isCurrent == true) {
-      unawaited(_refresh());
+      unawaited(_refresh(quiet: true));
     }
   }
 
-  Future<void> _refresh({String? key, bool? enabled, String? error}) async {
+  /// [quiet] reads behind what is already shown (on opening and on return).
+  /// A change made meanwhile supersedes it.
+  Future<void> _refresh({
+    String? key,
+    bool? enabled,
+    String? error,
+    bool quiet = false,
+  }) async {
     if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = error;
-    });
+    final revision = ++_revision;
+    if (!quiet) {
+      setState(() {
+        _busy = true;
+        _error = error;
+      });
+    }
     try {
-      _rules = await NetworkRules.load(widget.core);
-      _caps = await widget.core.platformCapabilities();
+      final rules = await NetworkRules.load(widget.core);
+      final caps = await widget.core.platformCapabilities();
       final (settings, session) = await (
         widget.core.appSettings(),
         widget.core.activeDirectLink(),
       ).wait;
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
+      _rules = rules;
+      _caps = caps;
 
       var updated = settings;
       final active = session['active'] == true;
@@ -114,20 +136,27 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
           updated = await widget.core.appSettings(update: {key: enabled});
         }
       }
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
+      ScreenCache.write(widget.core, 'network-setup', [
+        rules,
+        caps,
+        updated,
+        active,
+      ]);
       setState(() {
         _settings = updated;
         _activeLink = active;
         _ready = true;
       });
     } catch (error) {
-      if (!mounted) return;
+      // A quiet read that fails keeps the settings already shown.
+      if (!mounted || revision != _revision || (quiet && _ready)) return;
       setState(() {
         _ready = false;
         _error = 'Could not check or save network settings. $error';
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !quiet) setState(() => _busy = false);
     }
   }
 
@@ -136,7 +165,7 @@ class _NetworkSetupSettingsState extends State<NetworkSetupSettings>
       context,
       MaterialPageRoute(builder: (_) => SettingsScreen(core: widget.core)),
     );
-    if (mounted) await _refresh();
+    if (mounted) await _refresh(quiet: true);
   }
 
   Widget _toggle({

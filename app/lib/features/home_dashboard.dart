@@ -109,6 +109,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   void initState() {
     super.initState();
+    if (ConnectionsHub.lastRuntime(widget.core) case final known?) {
+      _runtime = known;
+      _loading = false;
+    }
     _lifecycleState = WidgetsBinding.instance.lifecycleState;
     WidgetsBinding.instance.addObserver(this);
     _transferSub = widget.core.transferProgress.listen((p) {
@@ -337,7 +341,6 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final localBattery = DeviceBattery.from(_runtime['battery']);
     final scheme = theme.colorScheme;
     final ssh = _map('ssh');
     final tailnet = _map('tailnet_status');
@@ -461,18 +464,13 @@ class _HomeDashboardState extends State<HomeDashboard>
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.identity?['name'] as String? ?? 'Starting Covey…',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (localBattery != null) DeviceBatteryLabel(localBattery),
-              ],
+            // This device's battery is in the system status bar; Home shows
+            // the batteries of the other devices.
+            child: Text(
+              widget.identity?['name'] as String? ?? 'Starting Covey…',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           Card(

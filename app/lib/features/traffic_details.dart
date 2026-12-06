@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'traffic_light.dart';
 
 class TrafficDetails extends StatefulWidget {
@@ -18,12 +19,15 @@ class _TrafficDetailsState extends State<TrafficDetails> {
   Map<String, dynamic> _snapshot = {};
   Map<String, dynamic> _diagnostics = {};
   Timer? _timer;
-  bool _loading = true;
   bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
+    if (ScreenCache.read<List>(widget.core, 'traffic') case final cached?) {
+      _snapshot = cached[0] as Map<String, dynamic>;
+      _diagnostics = cached[1] as Map<String, dynamic>;
+    }
     _refresh();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
   }
@@ -46,11 +50,14 @@ class _TrafficDetailsState extends State<TrafficDetails> {
         core.runtimeStatus().catchError((_) => <String, dynamic>{}),
         if (core is LocalCore) core.trafficConnections(),
       ]);
+      final diagnostics = results.length > 1
+          ? results.last
+          : <String, dynamic>{};
+      ScreenCache.write(core, 'traffic', [results.first, diagnostics]);
       if (!mounted) return;
       setState(() {
         _snapshot = results.first;
-        _diagnostics = results.length > 1 ? results.last : {};
-        _loading = false;
+        _diagnostics = diagnostics;
       });
     } finally {
       _refreshing = false;
@@ -135,7 +142,6 @@ class _TrafficDetailsState extends State<TrafficDetails> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(12),
           children: [
-            if (_loading) const LinearProgressIndicator(),
             _section('Covey app & agents', [
               ListTile(
                 title: Text(

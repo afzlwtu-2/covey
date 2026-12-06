@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Network settings and status panel for Tailscale (app-private tsnet or system tailscaled).
 class TailnetPanel extends StatefulWidget {
@@ -19,7 +20,10 @@ class _TailnetPanelState extends State<TailnetPanel>
   Map<String, dynamic> settingsValues = {};
   String? error;
   String? notice;
+  // The first read disables the controls without a progress bar; the bar is
+  // for Enable, Disconnect and Refresh.
   bool busy = true;
+  bool _opened = false;
   bool saving = false;
   Timer? retry;
   int retries = 0;
@@ -36,14 +40,20 @@ class _TailnetPanelState extends State<TailnetPanel>
         setState(() => liveMiB = (p['mib_per_second'] as num?)?.toDouble());
       }
     });
-    load();
+    if (ScreenCache.read<List>(widget.core, 'tailnet') case final cached?) {
+      status = cached[0] as Map?;
+      settingsValues = cached[1] as Map<String, dynamic>;
+      busy = false;
+      _opened = true;
+    }
+    load(silent: true);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       retries = 0;
-      load(pollUntilRunning: true);
+      load(pollUntilRunning: true, silent: true);
     }
   }
 
@@ -95,12 +105,16 @@ class _TailnetPanelState extends State<TailnetPanel>
     try {
       nextSettings = await widget.core.appSettings();
     } catch (_) {}
+    if (nextStatus != null) {
+      ScreenCache.write(widget.core, 'tailnet', [nextStatus, nextSettings]);
+    }
     if (mounted) {
       setState(() {
         status = nextStatus;
         error = nextError;
         settingsValues = nextSettings;
         busy = false;
+        _opened = true;
       });
       if (pollUntilRunning && status?['state'] != 'Running' && retries++ < 30) {
         retry?.cancel();
@@ -297,7 +311,7 @@ class _TailnetPanelState extends State<TailnetPanel>
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          if (busy || saving) const LinearProgressIndicator(),
+          if ((busy && _opened) || saving) const LinearProgressIndicator(),
           if (notice != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),

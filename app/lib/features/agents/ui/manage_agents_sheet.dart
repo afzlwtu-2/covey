@@ -59,12 +59,18 @@ class ManageAgentsSheet extends StatefulWidget {
 }
 
 class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
-  AgentSetup? _setup;
+  // What each host connection last reported, shown while it is read again.
+  static final _knownSetup = Expando<AgentSetup>();
+  static final _knownSharing = Expando<bool>();
+  late AgentSetup? _setup = _knownSetup[widget.api];
   Object? _error;
   bool _busy = false;
   String? _preparing;
   bool _changed = false;
-  bool? _shared;
+  late bool? _shared = switch (widget.sharing) {
+    final api? => _knownSharing[api],
+    null => null,
+  };
   final _expandedLogs = <String>{};
   Timer? _poll;
 
@@ -80,6 +86,7 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
     if (api == null) return;
     try {
       final on = await api.sharing();
+      _knownSharing[api] = on;
       if (mounted) setState(() => _shared = on);
     } catch (_) {}
   }
@@ -128,6 +135,7 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
   }
 
   void _apply(AgentSetup s) {
+    _knownSetup[widget.api] = s;
     if (!mounted) return;
     setState(() {
       _setup = s;
@@ -349,10 +357,7 @@ class _ManageAgentsSheetState extends State<ManageAgentsSheet> {
                   style: TextStyle(color: p.danger),
                 )
               else if (s == null)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const SizedBox(height: 72)
               else ...[
                 if (widget.sharing != null && _shared != null) ...[
                   AgentsCard(

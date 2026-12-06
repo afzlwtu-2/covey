@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Built-in architecture, permissions, battery/efficiency, and runtime binary guide.
 class WikiScreen extends StatefulWidget {
@@ -19,7 +20,6 @@ class _WikiScreenState extends State<WikiScreen> {
   Map<String, dynamic> settings = {};
   Map<String, dynamic> caps = {};
   Map<String, dynamic> goStatus = {};
-  bool loading = true;
 
   static const _topics = <(String id, String label)>[
     ('all', 'All'),
@@ -33,6 +33,11 @@ class _WikiScreenState extends State<WikiScreen> {
   @override
   void initState() {
     super.initState();
+    if (ScreenCache.read<List>(widget.core, 'wiki') case final cached?) {
+      settings = cached[0] as Map<String, dynamic>;
+      caps = cached[1] as Map<String, dynamic>;
+      goStatus = cached[2] as Map<String, dynamic>;
+    }
     _load();
   }
 
@@ -51,18 +56,16 @@ class _WikiScreenState extends State<WikiScreen> {
           g = await widget.core.goBinariesStatus();
         } catch (_) {}
       }
+      ScreenCache.write(widget.core, 'wiki', [s, c, g]);
       if (mounted) {
         setState(() {
           settings = s;
           caps = c;
           goStatus = g;
-          loading = false;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => loading = false);
-      }
+      // The guide stays readable with the last known device details.
     }
   }
 
@@ -265,7 +268,6 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                   ),
                 ),
-                if (loading) const LinearProgressIndicator(),
                 TextField(
                   onChanged: (v) => setState(() => query = v),
                   decoration: const InputDecoration(

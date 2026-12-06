@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'network_card.dart';
 
 const List<(String, String)> aclResourceChoices = [
@@ -61,6 +62,10 @@ class _AclScreenState extends State<AclScreen> {
   @override
   void initState() {
     super.initState();
+    if (ScreenCache.read<List>(widget.core, 'acl') case final cached?) {
+      _applySnapshot(cached[0], cached[1]);
+      _loading = false;
+    }
     unawaited(_load());
   }
 
@@ -102,6 +107,7 @@ class _AclScreenState extends State<AclScreen> {
         widget.core.run(['acl']),
         widget.core.run(['peers']),
       ]);
+      ScreenCache.write(widget.core, 'acl', results);
       if (!mounted) return;
       setState(() {
         _applySnapshot(results[0], results[1]);
@@ -109,12 +115,8 @@ class _AclScreenState extends State<AclScreen> {
         _error = null;
       });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = '$e';
-          _loading = false;
-        });
-      }
+      // A refresh that fails leaves the last known rules in place.
+      if (mounted && _loading) setState(() => _error = '$e');
     }
   }
 
@@ -436,7 +438,7 @@ class _AclScreenState extends State<AclScreen> {
               ],
             ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: _error == null ? null : SelectableText(_error!))
           : ListView(
               key: const ValueKey('acl-listview'),
               padding: const EdgeInsets.all(16),

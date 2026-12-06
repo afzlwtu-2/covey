@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'folder_pair_sync.dart';
 
 class SyncFolderSelection {
@@ -130,7 +131,14 @@ class _SyncScreenState extends State<SyncScreen> {
         if (mounted) unawaited(_fullPull());
       });
     } else {
-      unawaited(_readStatus());
+      final known = ScreenCache.read<List>(widget.core, 'sync-status');
+      if (known != null) {
+        _profile = known[0] as Map<String, dynamic>;
+        _running = known[1] as bool;
+        _pairs = known[2] as List<Map>;
+        _controllers = known[3] as List<Map>;
+      }
+      unawaited(_readStatus(quiet: true));
     }
   }
 
@@ -151,8 +159,9 @@ class _SyncScreenState extends State<SyncScreen> {
     return 'Non-git · untracked & ignored only';
   }
 
-  Future<void> _readStatus({bool prepare = false}) async {
-    setState(() => _busy = true);
+  /// [quiet] reads behind what is already on screen, as on opening.
+  Future<void> _readStatus({bool prepare = false, bool quiet = false}) async {
+    if (!quiet) setState(() => _busy = true);
     try {
       final result = await widget.core.run([
         'syncthing',
@@ -192,10 +201,18 @@ class _SyncScreenState extends State<SyncScreen> {
         });
       }
       if (mounted) setState(() => _controllers = controllers);
+      if (_profile case final profile?) {
+        ScreenCache.write(widget.core, 'sync-status', [
+          profile,
+          _running,
+          _pairs,
+          controllers,
+        ]);
+      }
     } catch (error) {
       if (mounted) setState(() => _message = error.toString());
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !quiet) setState(() => _busy = false);
     }
   }
 

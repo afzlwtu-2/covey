@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Optional Covey relay servers (docs/RELAY.md). Without a relay Covey stays local-only:
 /// direct LAN, Tailscale and WireGuard routes. Any device can add a relay by its domain
@@ -43,7 +44,29 @@ class _RelayScreenState extends State<RelayScreen> {
   @override
   void initState() {
     super.initState();
+    if (ScreenCache.read<List>(widget.core, 'relay') case final cached?) {
+      _applySettings(cached[0] as Map<String, dynamic>, cached[1] as List);
+    }
+    if (ScreenCache.read<Map>(widget.core, 'relay-status') case final live?) {
+      _applyStatus(live);
+    }
     unawaited(_load());
+  }
+
+  void _applySettings(Map<String, dynamic> res, List paired) {
+    final owner = res['owner'] == true;
+    _owner = owner;
+    _deviceId = '${res['device'] ?? ''}';
+    _owners = [for (final o in res['owners'] as List? ?? const []) '$o'];
+    _settings = Map<String, dynamic>.from(res['settings'] as Map? ?? {});
+    _peers = owner ? paired.cast<Map<String, dynamic>>() : const [];
+    _pairedNames = {for (final p in paired) '${p['id']}': '${p['name']}'};
+    _loading = false;
+  }
+
+  void _applyStatus(Map res) {
+    _agent = Map<String, dynamic>.from(res['agent'] as Map? ?? {});
+    _relayErrors = Map<String, dynamic>.from(res['relay_errors'] as Map? ?? {});
   }
 
   @override
@@ -58,21 +81,13 @@ class _RelayScreenState extends State<RelayScreen> {
       final res = Map<String, dynamic>.from(
         await widget.core.run(['relay', 'settings']) as Map,
       );
-      final owner = res['owner'] == true;
       final paired = [
         for (final p in await widget.core.run(['peers']) as List)
           if ((p as Map)['status'] == 'paired') Map<String, dynamic>.from(p),
       ];
+      ScreenCache.write(widget.core, 'relay', [res, paired]);
       if (!mounted) return;
-      setState(() {
-        _owner = owner;
-        _deviceId = '${res['device'] ?? ''}';
-        _owners = [for (final o in res['owners'] as List? ?? const []) '$o'];
-        _settings = Map<String, dynamic>.from(res['settings'] as Map? ?? {});
-        _peers = owner ? paired : const [];
-        _pairedNames = {for (final p in paired) '${p['id']}': '${p['name']}'};
-        _loading = false;
-      });
+      setState(() => _applySettings(res, paired));
       // Live state needs the network; load it without blocking the screen.
       unawaited(_loadStatus());
     } catch (e) {
@@ -90,13 +105,9 @@ class _RelayScreenState extends State<RelayScreen> {
       final res = Map<String, dynamic>.from(
         await widget.core.run(['relay', 'status']) as Map,
       );
+      ScreenCache.write(widget.core, 'relay-status', res);
       if (!mounted) return;
-      setState(() {
-        _agent = Map<String, dynamic>.from(res['agent'] as Map? ?? {});
-        _relayErrors = Map<String, dynamic>.from(
-          res['relay_errors'] as Map? ?? {},
-        );
-      });
+      setState(() => _applyStatus(res));
     } catch (_) {}
   }
 
@@ -171,7 +182,7 @@ class _RelayScreenState extends State<RelayScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SizedBox.shrink()
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [

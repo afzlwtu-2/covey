@@ -39,8 +39,11 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
   final _approvalKeys = <String, GlobalKey>{};
+  // The last few threads seen on each host connection reopen as they were
+  // while the stream catches up.
+  static final _recent = Expando<Map<String, AgentThreadState>>();
   StreamSubscription<AgentThreadState>? _sub;
-  AgentThreadState? _state;
+  late AgentThreadState? _state = _recent[widget.backend]?[widget.threadId];
   List<AgentProvider> _loadedProviders = const [];
   Object? _streamError;
   bool _follow = true;
@@ -65,7 +68,7 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.threadId != widget.threadId ||
         !identical(oldWidget.backend, widget.backend)) {
-      _state = null;
+      _state = _recent[widget.backend]?[widget.threadId];
       _loadedProviders = const [];
       _follow = true;
       _runningSince = null;
@@ -131,6 +134,11 @@ class _AgentThreadScreenState extends State<AgentThreadScreen> {
 
   void _onState(AgentThreadState s) {
     if (!mounted) return;
+    final recent = _recent[widget.backend] ??= {};
+    recent
+      ..remove(widget.threadId)
+      ..[widget.threadId] = s;
+    if (recent.length > 6) recent.remove(recent.keys.first);
     final running = s.summary.status == AgentThreadStatus.running;
     setState(() {
       _state = s;

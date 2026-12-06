@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 import 'folder_name_dialog.dart';
 import 'media_viewer.dart';
 
@@ -581,7 +582,10 @@ class VaultsScreen extends StatefulWidget {
 
 class _VaultsScreenState extends State<VaultsScreen> {
   late final api = VaultApi(widget.core);
-  List<Map<String, dynamic>>? vaults;
+  late List<Map<String, dynamic>>? vaults = ScreenCache.read(
+    widget.core,
+    'vaults',
+  );
   String? error;
 
   @override
@@ -604,6 +608,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
   Future<void> load() async {
     try {
       final list = await api.list();
+      ScreenCache.write(widget.core, 'vaults', list);
       if (mounted) {
         setState(() {
           vaults = list;
@@ -841,11 +846,7 @@ class _VaultsScreenState extends State<VaultsScreen> {
         label: const Text('New vault'),
       ),
       body: list == null
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Text(error!),
-            )
+          ? Center(child: error == null ? null : Text(error!))
           : ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
               children: [

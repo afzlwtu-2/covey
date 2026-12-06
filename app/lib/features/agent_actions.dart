@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 class AgentActionsScreen extends StatefulWidget {
   const AgentActionsScreen({super.key, required this.core, required this.peer});
@@ -35,19 +36,31 @@ class _AgentActionsScreenState extends State<AgentActionsScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_refresh());
+    final known = ScreenCache.read<List>(widget.core, 'agent-actions:$_peer');
+    if (known != null) {
+      _incoming = known[0] as List<Map>;
+      _presets = known[1] as List<Map>;
+    }
+    unawaited(_refresh(quiet: true));
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
+  /// [quiet] reads behind what is already on screen, as on opening.
+  Future<void> _refresh({bool quiet = false}) async {
+    if (!quiet) {
+      setState(() {
+        _busy = true;
+        _message = null;
+      });
+    }
     try {
       final inbox = await widget.core.run(['action-inbox', _peer]) as List;
       if (mounted) setState(() => _incoming = inbox.whereType<Map>().toList());
       try {
         final presets = await widget.core.run(['agent-actions', _peer]) as List;
+        ScreenCache.write(widget.core, 'agent-actions:$_peer', [
+          inbox.whereType<Map>().toList(),
+          presets.whereType<Map>().toList(),
+        ]);
         if (mounted) {
           setState(() => _presets = presets.whereType<Map>().toList());
         }
@@ -66,7 +79,7 @@ class _AgentActionsScreenState extends State<AgentActionsScreen> {
     } catch (error) {
       if (mounted) setState(() => _message = error.toString());
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !quiet) setState(() => _busy = false);
     }
   }
 

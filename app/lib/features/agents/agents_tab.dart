@@ -23,7 +23,12 @@ class AgentsTab extends StatefulWidget {
     this.localDeviceName,
     this.openAgentServices,
     this.clock,
+    this.active = true,
   });
+
+  /// False while another tab or the terminal covers this one. The tab stays
+  /// mounted with its hosts and threads; live streams pause until it returns.
+  final bool active;
 
   final AgentsDirectory directory;
   final String? localDeviceName;
@@ -45,6 +50,11 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   bool _loadingHosts = true;
 
   AgentHost? _host;
+
+  /// The user chose a host or asked for a refresh, so the wait shows progress.
+  /// Opening the tab connects quietly.
+  bool _asked = false;
+  bool _inFront = true;
   final _backends = <String, AgentsBackend>{};
   final _pending = <String, Future<AgentsBackend>>{};
 
@@ -109,6 +119,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     if (!identical(oldWidget.directory, widget.directory) && !_demo) {
       _switchDirectory(widget.directory);
     }
+    if (oldWidget.active != widget.active) _setStreams();
   }
 
   @override
@@ -125,11 +136,15 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // `inactive` is still on screen (split screen, a dialog over the app).
-    final active =
+    _inFront =
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
+    _setStreams();
+  }
+
+  void _setStreams() {
     for (final backend in _backends.values) {
-      backend.setActive(active);
+      backend.setActive(_inFront && widget.active);
     }
   }
 
@@ -202,6 +217,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       _threadsSub = null;
       _closeBackends();
       setState(() {
+        _asked = false;
         _hostsError = e;
         _hosts = null;
         _loadingHosts = false;
@@ -227,6 +243,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
           throw StateError('the agent host changed; try again');
         }
         _backends[host.key] = b;
+        if (!widget.active) b.setActive(false);
         return b;
       } catch (e) {
         if (b != null) unawaited(b.close().catchError((_) {}));
@@ -255,7 +272,10 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       _connecting = host.available;
       _external = null;
     });
-    if (!host.available) return;
+    if (!host.available) {
+      _asked = false;
+      return;
+    }
     try {
       final backend = await _backendFor(host);
       final providers = await backend.providers(refresh: refresh);
@@ -263,6 +283,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       setState(() {
         _providers = providers;
         _connecting = false;
+        _asked = false;
       });
       _listenThreads(backend, gen);
       unawaited(_loadExternal(backend, providers, gen));
@@ -270,6 +291,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       if (!mounted || gen != _gen) return;
       setState(() {
         _connecting = false;
+        _asked = false;
         _connectError = e;
       });
     }
@@ -414,7 +436,10 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _refresh() => _loadHosts(refresh: true);
+  Future<void> _refresh() {
+    _asked = true;
+    return _loadHosts(refresh: true);
+  }
 
   Future<void> _pickHost() async {
     final h = await showHostPicker(
@@ -424,7 +449,10 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     );
     if (h == null || !mounted) return;
     final current = _hostChoices.where((host) => host.key == h.key).firstOrNull;
-    if (current != null) await _selectHost(current);
+    if (current != null) {
+      _asked = true;
+      await _selectHost(current);
+    }
   }
 
   Future<void> _openThread(
@@ -479,6 +507,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       hosts: hosts,
       initialHost: host,
       backendFor: _backendFor,
+      initialProviders: _providers,
     );
     if (result == null || !mounted) return;
     if (result.host.key != _host?.key) {
@@ -628,6 +657,13 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
     ),
   );
 
+  List<Widget> get _waiting => _asked
+      ? const [
+          SizedBox(height: 120),
+          Center(child: CircularProgressIndicator()),
+        ]
+      : const [];
+
   List<Widget> _statusChildren(AgentsPalette p) {
     final hostsError = _hostsError;
     final host = _host;
@@ -649,7 +685,10 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
           actions: [
             OutlinedButton(
               key: const ValueKey('agents-retry'),
-              onPressed: _loadHosts,
+              onPressed: () {
+                _asked = true;
+                unawaited(_loadHosts());
+              },
               child: const Text('Retry'),
             ),
             if (widget.openAgentServices case final open?)
@@ -662,12 +701,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         ),
       ];
     }
-    if (_loadingHosts || host == null) {
-      return const [
-        SizedBox(height: 120),
-        Center(child: CircularProgressIndicator()),
-      ];
-    }
+    if (_loadingHosts || host == null) return _waiting;
     if (!host.available) {
       final detail = host.detail ?? '';
       final notShared = detail.contains('not shared');
@@ -696,12 +730,7 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
         ),
       ];
     }
-    if (_connecting) {
-      return const [
-        SizedBox(height: 120),
-        Center(child: CircularProgressIndicator()),
-      ];
-    }
+    if (_connecting) return _waiting;
     if (_connectError != null) {
       final mismatch = _connectError is AgentProtocolMismatch;
       return [
@@ -828,14 +857,8 @@ class _AgentsTabState extends State<AgentsTab> with WidgetsBindingObserver {
       ];
     }
     final threads = _threads;
-    if (threads == null) {
-      return const [
-        Padding(
-          padding: EdgeInsets.all(32),
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      ];
-    }
+    // The thread list follows the connection within a moment.
+    if (threads == null) return const [];
     final visible = threads.where(
       (t) => t.status != AgentThreadStatus.archived,
     );

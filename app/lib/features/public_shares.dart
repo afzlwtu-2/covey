@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 /// Read-only HTTP/FTP sharing of individual files and folders with devices
 /// that are not paired. The agent serves `public-share` configuration.
@@ -621,7 +622,10 @@ class PublicSharesScreen extends StatefulWidget {
 
 class _PublicSharesScreenState extends State<PublicSharesScreen> {
   late final api = PublicShareApi(widget.core);
-  Map<String, dynamic>? data;
+  late Map<String, dynamic>? data = ScreenCache.read(
+    widget.core,
+    'public-shares',
+  );
   String? error;
   Timer? refresh;
 
@@ -649,6 +653,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
         next = await api.list();
       }
       PublicShareState.data.value = next;
+      ScreenCache.write(widget.core, 'public-shares', next);
       if (mounted) {
         setState(() {
           data = next;
@@ -717,11 +722,7 @@ class _PublicSharesScreenState extends State<PublicSharesScreen> {
         ],
       ),
       body: data == null
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Text(error!),
-            )
+          ? Center(child: error == null ? null : Text(error!))
           : RefreshIndicator(
               onRefresh: load,
               child: ListView(

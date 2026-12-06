@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/screen_cache.dart';
 
 class QuickShare extends StatefulWidget {
   const QuickShare({
@@ -37,7 +38,7 @@ class _QuickShareState extends State<QuickShare> {
   double? _upload;
   String? _peerId, _messageId, _status;
   bool? _allowedText, _allowedFiles;
-  bool _loading = true,
+  bool _loaded = false,
       _sending = false,
       _permissionBusy = false,
       _fileMode = false,
@@ -54,6 +55,7 @@ class _QuickShareState extends State<QuickShare> {
     super.initState();
     _peerId = _paired.firstOrNull?['id'] as String?;
     _acceptDraft();
+    _showCachedInbox();
     unawaited(_refresh());
   }
 
@@ -108,11 +110,19 @@ class _QuickShareState extends State<QuickShare> {
     return message;
   }
 
+  void _showCachedInbox() {
+    final cached = ScreenCache.read<List>(widget.core, 'share-inbox');
+    if (cached == null) return;
+    _inbox = cached[0] as List;
+    _receivedFiles = cached[1] as List;
+    _loaded = true;
+  }
+
   Future<void> _refresh() async {
-    setState(() => _loading = true);
     try {
       final inbox = await widget.core.run(['share-inbox']) as List;
       final files = await widget.core.run(['share-files']) as List;
+      ScreenCache.write(widget.core, 'share-inbox', [inbox, files]);
       if (mounted) {
         setState(() {
           _inbox = inbox;
@@ -122,7 +132,7 @@ class _QuickShareState extends State<QuickShare> {
     } catch (error) {
       if (mounted) setState(() => _status = _friendly(error));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _loaded = true);
     }
     await _readAccess();
   }
@@ -297,7 +307,7 @@ class _QuickShareState extends State<QuickShare> {
   @override
   Widget build(BuildContext context) {
     final bytes = utf8.encode(_draft.text).length;
-    final busy = _sending || _permissionBusy || _loading || _picking || _saving;
+    final busy = _sending || _permissionBusy || _picking || _saving;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -462,8 +472,7 @@ class _QuickShareState extends State<QuickShare> {
             ),
           ],
         ),
-        if (_loading) const LinearProgressIndicator(),
-        if (_inbox.isEmpty && _receivedFiles.isEmpty && !_loading)
+        if (_inbox.isEmpty && _receivedFiles.isEmpty && _loaded)
           const Text('Nothing received.'),
         for (final file in _receivedFiles.whereType<Map>())
           Card(

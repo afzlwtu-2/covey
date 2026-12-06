@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:covey/main.dart';
 import 'package:covey/core/bridge.dart';
 import 'package:covey/core/debug_trace.dart';
+import 'package:covey/features/agents/agents_tab.dart';
 import 'package:covey/features/relay_screen.dart';
 import 'package:covey/features/ssh_bootstrap.dart';
 import 'package:covey/features/ssh_hosts.dart';
@@ -2031,7 +2032,9 @@ void main() {
       findsOneWidget,
     );
     expect(
-      core.calls.lastWhere((args) => args.last == 'laptop' && args.contains('--endpoint')),
+      core.calls.lastWhere(
+        (args) => args.last == 'laptop' && args.contains('--endpoint'),
+      ),
       [
         '--transport',
         'lan',
@@ -2054,13 +2057,13 @@ void main() {
     await tester.ensureVisible(phone);
     await tester.pumpAndSettle();
     final beforeOpening = core.calls
-          .where((args) => args.contains('resolve'))
+        .where((args) => args.contains('resolve'))
         .length;
     await tester.tap(phone);
     await tester.pumpAndSettle();
     expect(find.byType(LocalTerminalScreen), findsOneWidget);
     expect(
-        core.calls.where((args) => args.contains('resolve')),
+      core.calls.where((args) => args.contains('resolve')),
       hasLength(beforeOpening),
     );
   });
@@ -2675,24 +2678,12 @@ class _RoamedWifiCore extends FakeCore {
   bool approvedNewSubnet = false;
   @override
   Map<String, dynamic>? get network => approvedNewSubnet
-      ? {
-          'interface': 'wlan0',
-          'cidr': '10.100.102.55/24',
-          'kind': 'wifi',
-        }
-      : {
-          'interface': 'wlan0',
-          'cidr': '192.168.50.2/24',
-          'kind': 'wifi',
-        };
+      ? {'interface': 'wlan0', 'cidr': '10.100.102.55/24', 'kind': 'wifi'}
+      : {'interface': 'wlan0', 'cidr': '192.168.50.2/24', 'kind': 'wifi'};
 
   @override
   Future<List<Map<String, dynamic>>> networks() async => [
-    {
-      'interface': 'wlan0',
-      'cidr': '10.100.102.55/24',
-      'kind': 'wifi',
-    },
+    {'interface': 'wlan0', 'cidr': '10.100.102.55/24', 'kind': 'wifi'},
   ];
 
   @override
@@ -4672,7 +4663,9 @@ void registerMultiPathAndSshTests() {
         find.textContaining('Already connected on Vivo V50’s Wi-Fi hotspot'),
         findsOneWidget,
       );
-      final hotspotTile = find.byKey(const ValueKey('hotspot-already-connected'));
+      final hotspotTile = find.byKey(
+        const ValueKey('hotspot-already-connected'),
+      );
       expect(
         find.descendant(of: hotspotTile, matching: find.byType(FilledButton)),
         findsNothing,
@@ -5893,11 +5886,7 @@ class _DirectHubCore extends FakeCore {
   @override
   Map<String, dynamic>? get network =>
       selected ??
-      {
-        'interface': 'wlan0',
-        'cidr': '192.168.50.2/24',
-        'kind': 'wifi',
-      };
+      {'interface': 'wlan0', 'cidr': '192.168.50.2/24', 'kind': 'wifi'};
 
   @override
   Future<List<Map<String, dynamic>>> networks() async => [
@@ -6848,6 +6837,49 @@ class _RelayScreenCore extends _RelayOwnerCore {
 }
 
 void registerRelayScreenTests() {
+  testWidgets('Relays reopens with its last state and no loading indicator', (
+    tester,
+  ) async {
+    final core = _RelayScreenCore()..added = true;
+    await tester.pumpWidget(MaterialApp(home: RelayScreen(core: core)));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('dxb'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pumpWidget(MaterialApp(home: RelayScreen(core: core)));
+    // The first frame, before the refresh has answered.
+    expect(find.text('dxb'), findsOneWidget);
+    expect(
+      find.textContaining('relay-dxb.example.com · connected'),
+      findsOneWidget,
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Agents stays mounted behind the other tabs', (tester) async {
+    await tester.pumpWidget(CoveyApp(core: FakeCore()));
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentsTab, skipOffstage: false), findsNothing);
+    await tester.tap(find.text('Agents').last);
+    await tester.pumpAndSettle();
+    final agents = tester.state(find.byType(AgentsTab));
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentsTab), findsNothing);
+    expect(
+      tester
+          .widget<AgentsTab>(find.byType(AgentsTab, skipOffstage: false))
+          .active,
+      isFalse,
+    );
+    await tester.tap(find.text('Agents').last);
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(AgentsTab)), same(agents));
+    expect(tester.widget<AgentsTab>(find.byType(AgentsTab)).active, isTrue);
+  });
+
   testWidgets('Relays screen adds a relay by domain and approves a device', (
     tester,
   ) async {

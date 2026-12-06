@@ -136,8 +136,9 @@ class ChangelogScreen extends StatelessWidget {
     appBar: AppBar(title: const Text('What’s new')),
     body: FutureBuilder<List<ChangelogRelease>>(
       future: Changelog.bundled(),
+      // The notes are a bundled asset, ready within a frame.
       builder: (context, snapshot) => !snapshot.hasData
-          ? const Center(child: CircularProgressIndicator())
+          ? const SizedBox.shrink()
           : ChangelogView(releases: snapshot.data!),
     ),
   );
