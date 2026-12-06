@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
 
-The terminal prompt and cursor sit inside the Android adaptive icon safe zone.
-The same shapes are used in the branding SVG and small Android icons.
+A covey of three machines: a screen and a phone behind a terminal with a prompt.
+Every shape stays inside the 66dp circle that Android guarantees for any icon
+mask (round, squircle or teardrop). The branding SVG and the in-app mark use the
+same shapes; the small status icons keep the prompt alone.
 
   python3 scripts/gen_launcher_icons.py               # vectors and branding SVG
   python3 scripts/gen_launcher_icons.py --raster      # also refresh tracked PNGs (requires rsvg-convert)
@@ -12,6 +14,7 @@ The same shapes are used in the branding SVG and small Android icons.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import subprocess
 from dataclasses import dataclass
@@ -19,10 +22,33 @@ from dataclasses import dataclass
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "app", "android", "app", "src", "main", "res")
 
-FRAME = "M34,32 H74 Q83,32 83,41 V67 Q83,76 74,76 H34 Q25,76 25,67 V41 Q25,32 34,32 Z"
-PROMPT = "M38,45 L48,54 L38,63"
-CURSOR = "M56,63 H69"
-GLYPH_WIDTH = 5.8
+def rrect(x1: float, y1: float, x2: float, y2: float, r: float) -> str:
+    return (f"M{x1 + r:g},{y1:g} H{x2 - r:g} Q{x2:g},{y1:g} {x2:g},{y1 + r:g} V{y2 - r:g} "
+            f"Q{x2:g},{y2:g} {x2 - r:g},{y2:g} H{x1 + r:g} Q{x1:g},{y2:g} {x1:g},{y2 - r:g} "
+            f"V{y1 + r:g} Q{x1:g},{y1:g} {x1 + r:g},{y1:g} Z")
+
+
+# The covey, back to front, as (left, top, right, bottom, corner radius).
+# app/lib/features/covey_mark.dart draws the same shapes.
+MACHINES = {
+    "screen": (30, 30, 61, 54, 6),
+    "phone": (62, 37, 80, 71, 5.5),
+    "terminal": (29, 47, 68, 77, 7),
+}
+SCREEN, PHONE, TERMINAL = (rrect(*box) for box in MACHINES.values())
+# Android shows at least this circle of the 108dp layer under every launcher mask.
+SAFE_RADIUS = 33.0
+SCREEN_LINE = "M37,38.5 H48"
+PHONE_LINE = "M68,44.5 H74"
+PROMPT = "M38,56 L45.5,62 L38,68"
+CURSOR = "M51,68 H60"
+FRAME_WIDTH = 2.4
+DETAIL_WIDTH = 2.8
+GLYPH_WIDTH = 4.8
+# The prompt alone, for 16-24dp status and panel icons.
+STATUS_PROMPT = "M38,45 L48,54 L38,63"
+STATUS_CURSOR = "M56,63 H69"
+STATUS_WIDTH = 5.8
 WHITE = "#FFFFFFFF"
 
 
@@ -63,13 +89,36 @@ def argb(c: str) -> tuple[str, float]:
     return "#" + c[2:], int(c[:2], 16) / 255.0
 
 
+def check_safe_zone() -> None:
+    for name, (x1, y1, x2, y2, r) in MACHINES.items():
+        for cx in (x1 + r, x2 - r):
+            for cy in (y1 + r, y2 - r):
+                reach = math.hypot(cx - 54, cy - 54) + r + FRAME_WIDTH / 2
+                if reach > SAFE_RADIUS:
+                    raise SystemExit(f"{name} reaches {reach:.1f}dp from the center; a round mask would clip it")
+
+
+def mix(a: str, b: str, t: float) -> str:
+    """Blend two #AARRGGBB colors."""
+    x, y = int(a.lstrip("#"), 16), int(b.lstrip("#"), 16)
+    channels = [round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t) for s in (24, 16, 8, 0)]
+    return "#" + "".join(f"{c:02X}" for c in channels)
+
+
 def glyph(prompt: str, cursor: str) -> list[Shape]:
     return [Shape(PROMPT, stroke=prompt, stroke_width=GLYPH_WIDTH),
             Shape(CURSOR, stroke=cursor, stroke_width=GLYPH_WIDTH)]
 
 
 def mark(panel: str, frame: str, prompt: str, cursor: str) -> list[Shape]:
-    return [Shape(FRAME, panel, frame, 2.6), *glyph(prompt, cursor)]
+    behind = mix(panel, frame, 0.45)
+    detail = mix(frame, cursor, 0.55)
+    return [Shape(SCREEN, behind, frame, FRAME_WIDTH),
+            Shape(SCREEN_LINE, stroke=detail, stroke_width=DETAIL_WIDTH),
+            Shape(PHONE, behind, frame, FRAME_WIDTH),
+            Shape(PHONE_LINE, stroke=detail, stroke_width=DETAIL_WIDTH),
+            Shape(TERMINAL, panel, frame, FRAME_WIDTH),
+            *glyph(prompt, cursor)]
 
 
 def grid(color: str, step: float = 9.0, r: float = 0.55) -> Shape:
@@ -234,20 +283,28 @@ def main() -> None:
     ap.add_argument("--preview", help="directory for SVG/PNG previews")
     ap.add_argument("--raster", action="store_true", help="refresh tracked PNGs")
     args = ap.parse_args()
+    check_safe_zone()
     vs = variants()
     for v in vs:
         with open(os.path.join(RES, "drawable", f"covey_icon_bg_{v.name}.xml"), "w") as f:
             f.write(vector(v.background, f"Covey icon background, {v.label}."))
         with open(os.path.join(RES, "drawable", f"covey_icon_fg_{v.name}.xml"), "w") as f:
-            f.write(vector(v.foreground, f"Covey terminal mark, {v.label}."))
+            f.write(vector(v.foreground, f"Covey mark, {v.label}."))
         name = "ic_launcher" if v.name == "matte" else f"ic_launcher_{v.name}"
         with open(os.path.join(RES, "mipmap-anydpi-v26", f"{name}.xml"), "w") as f:
             f.write(adaptive(v.name))
-    mono = [Shape(FRAME, stroke=WHITE, stroke_width=3.4), *glyph(WHITE, WHITE)]
+    # One color has no fills to separate the machines, so the two behind stop
+    # short of the terminal instead of passing under it.
+    mono = [Shape("M30,44 V36 Q30,30 36,30 H55 Q61,30 61,36 V43", stroke=WHITE, stroke_width=3),
+            Shape("M71,71 H74.5 Q80,71 80,65.5 V42.5 Q80,37 74.5,37 H67.5 Q62,37 62,42.5 V43",
+                  stroke=WHITE, stroke_width=3),
+            Shape(TERMINAL, stroke=WHITE, stroke_width=3), *glyph(WHITE, WHITE)]
     with open(os.path.join(RES, "drawable", "covey_mark_monochrome.xml"), "w") as f:
         f.write(vector(mono, "Single-color layer for Android themed icons."))
+    status = [Shape(STATUS_PROMPT, stroke=WHITE, stroke_width=STATUS_WIDTH),
+              Shape(STATUS_CURSOR, stroke=WHITE, stroke_width=STATUS_WIDTH)]
     with open(os.path.join(RES, "drawable", "ic_stat_covey.xml"), "w") as f:
-        f.write(vector(glyph(WHITE, WHITE), "Covey status and notification icon.", status=True))
+        f.write(vector(status, "Covey status and notification icon.", status=True))
 
     matte = vs[0]
     branding = os.path.join(ROOT, "docs", "branding")

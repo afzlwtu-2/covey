@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 
-/// The terminal prompt used by the launcher, drawn at app-bar size.
+/// The launcher's covey of machines, drawn at app-bar size.
 class CoveyMark extends StatelessWidget {
   const CoveyMark({super.key, required this.appearance, this.size = 28});
   final String appearance;
@@ -35,11 +35,33 @@ class _CoveyPainter extends CustomPainter {
   _CoveyPainter(this.variant);
   final String variant;
 
-  // Match the launcher foregrounds in scripts/gen_launcher_icons.py.
+  // Match the launcher foregrounds in scripts/gen_launcher_icons.py: a screen
+  // and a phone behind a terminal with a prompt.
+  static final _screen = RRect.fromLTRBR(
+    30,
+    30,
+    61,
+    54,
+    const Radius.circular(6),
+  );
+  static final _phone = RRect.fromLTRBR(
+    62,
+    37,
+    80,
+    71,
+    const Radius.circular(5.5),
+  );
+  static final _terminal = RRect.fromLTRBR(
+    29,
+    47,
+    68,
+    77,
+    const Radius.circular(7),
+  );
   static final _prompt = Path()
-    ..moveTo(38, 45)
-    ..lineTo(48, 54)
-    ..lineTo(38, 63);
+    ..moveTo(38, 56)
+    ..lineTo(45.5, 62)
+    ..lineTo(38, 68);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -53,27 +75,46 @@ class _CoveyPainter extends CustomPainter {
       'circuit' => (0xff0e1726, 0xff587ba2, 0xff63f4df, 0xffad9bff),
       _ => (0xff232b19, 0xff546438, 0xfff5f2d9, 0xffcbe87a),
     };
-    canvas.scale(size.width / 64, size.height / 64);
-    canvas.translate(-22, -22);
-    final window = RRect.fromLTRBR(25, 32, 83, 76, const Radius.circular(9));
-    final paint = Paint()..color = Color(panel);
-    canvas.drawRRect(window, paint);
-    paint
-      ..color = Color(frame)
+    final behind = Color.lerp(Color(panel), Color(frame), 0.45)!;
+    final detail = Color.lerp(Color(frame), Color(cursor), 0.55)!;
+    canvas.scale(size.width / 56, size.height / 56);
+    canvas.translate(-26.5, -25.5);
+    final fill = Paint();
+    final line = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6;
-    canvas.drawRRect(window, paint);
-    paint
-      ..color = Color(prompt)
-      ..strokeWidth = 5.8
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(_prompt, paint);
-    canvas.drawLine(
-      const Offset(56, 63),
-      const Offset(69, 63),
-      paint..color = Color(cursor),
+    void machine(RRect shape, Color color) {
+      canvas.drawRRect(shape, fill..color = color);
+      canvas.drawRRect(
+        shape,
+        line
+          ..color = Color(frame)
+          ..strokeWidth = 2.4,
+      );
+    }
+
+    void stroke(Offset from, Offset to, Color color, double width) =>
+        canvas.drawLine(
+          from,
+          to,
+          line
+            ..color = color
+            ..strokeWidth = width,
+        );
+
+    machine(_screen, behind);
+    stroke(const Offset(37, 38.5), const Offset(48, 38.5), detail, 2.8);
+    machine(_phone, behind);
+    stroke(const Offset(68, 44.5), const Offset(74, 44.5), detail, 2.8);
+    machine(_terminal, Color(panel));
+    canvas.drawPath(
+      _prompt,
+      line
+        ..color = Color(prompt)
+        ..strokeWidth = 4.8,
     );
+    stroke(const Offset(51, 68), const Offset(60, 68), Color(cursor), 4.8);
   }
 
   @override
