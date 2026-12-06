@@ -4482,47 +4482,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               ],
             ),
           ),
-        // Files above is the file manager; this one row keeps the bulk pull (automatic or TAR,
-        // resumable) without a card per folder.
-        if (roots.isNotEmpty &&
-            widget.registry.available(['remote-files-v1']).isNotEmpty)
-          Card(
-            child: ExpansionTile(
-              key: const ValueKey('device-bulk-download'),
-              leading: const Icon(Icons.download_for_offline_outlined),
-              title: const Text('Bulk download'),
-              subtitle: const Text(
-                'Pull a whole folder · automatic or TAR · resumes after a drop',
-              ),
-              shape: const Border(),
-              children: [
-                for (final root in roots)
-                  ListTile(
-                    dense: true,
-                    title: Text('${root['name']}'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: busy
-                        ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => FileBrowser(
-                                  core: widget.core,
-                                  peer: widget.peer,
-                                  registry: widget.registry,
-                                  candidates: widget.candidates,
-                                  root: root['id'] as String,
-                                  path: '.',
-                                ),
-                              ),
-                            );
-                            if (mounted) await load();
-                          },
-                  ),
-              ],
-            ),
-          ),
         const SizedBox(height: 12),
         if (const {
               'preparing',

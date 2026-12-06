@@ -592,6 +592,30 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     if (mounted && pane.device == id) await load(pane, roots: true);
   }
 
+  /// The resumable bulk pull (automatic or TAR, waits for the route after a
+  /// drop) for one remote folder, in the existing remote folder screen.
+  Future<void> _openResumableDownload(
+    _Pane pane,
+    Map<String, dynamic> entry,
+  ) async {
+    final id = pane.device;
+    final peer = _peerForPane(id);
+    if (peer == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FileBrowser(
+          core: widget.core,
+          peer: Map<String, dynamic>.from(peer),
+          registry: FeatureRegistry()..register(RemoteFilesFeature()),
+          candidates: widget.candidates,
+          root: pane.root,
+          path: '${entry['path']}',
+        ),
+      ),
+    );
+  }
+
   bool supportsFolderSync(_Pane pane) {
     if (pane.root.isEmpty || isRecycleBin(pane)) return false;
     if (pane.device != 'local') return true;
@@ -1507,6 +1531,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               if (publicShare != null) {
                 manageSharedItem(context, widget.core, publicShare);
               }
+            case 'bulk':
+              _openResumableDownload(pane, entry);
             case 'copy':
               transfer(index, entry, move: false);
             case 'move':
@@ -1561,6 +1587,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   const PopupMenuItem(
                     value: 'move',
                     child: Text('Move to other pane'),
+                  ),
+                if (isDir && pane.device != 'local')
+                  const PopupMenuItem(
+                    value: 'bulk',
+                    child: Text('Download (resumable, TAR)…'),
                   ),
                 if (entry['kind'] == 'file')
                   const PopupMenuItem(

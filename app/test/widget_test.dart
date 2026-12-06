@@ -1218,20 +1218,8 @@ void main() {
     expect(find.text('Saved addresses'), findsNothing);
     await tester.tap(find.widgetWithText(Tab, 'Overview'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('device-bulk-download')),
-      -200,
-      scrollable: overviewScroll,
-    );
-    await tester.tap(find.byKey(const ValueKey('device-bulk-download')));
-    await tester.pumpAndSettle();
-    await Scrollable.ensureVisible(
-      tester.element(find.text('Approved')),
-      alignment: .35,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Approved'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('device-bulk-download')), findsNothing);
+    await _openRemoteFolder(tester, core);
     expect(find.text('hello.txt'), findsOneWidget);
     expect(find.text('.secret-dotfile'), findsNothing);
     expect(find.text('Termux Storage'), findsNothing);
@@ -2141,6 +2129,42 @@ void main() {
   });
 
   testWidgets(
+    'Files offers the resumable folder download that Device details used to list',
+    (tester) async {
+      final core = _RemoteFolderCore();
+      final peer = (await core.run(['peers']) as List)
+          .cast<Map>()
+          .firstWhere((p) => p['id'] == 'laptop');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FileManager(
+            core: core,
+            remotePeer: Map<String, dynamic>.from(peer),
+            remoteRoot: 'approved',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final folderMenu = find.descendant(
+        of: find.ancestor(
+          of: find.text('Photos'),
+          matching: find.byType(ListTile),
+        ),
+        matching: find.byType(PopupMenuButton<String>),
+      );
+      await tester.tap(folderMenu.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download (resumable, TAR)…'));
+      await tester.pumpAndSettle();
+      final browser = tester.widget<FileBrowser>(find.byType(FileBrowser));
+      expect(browser.peer['id'], 'laptop');
+      expect(browser.root, 'approved');
+      expect(browser.path, 'Photos');
+      expect(find.text('Force TAR'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'File manager side-by-side panes, method switch, and interrupted connection resume',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -2155,16 +2179,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Laptop'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('device-bulk-download')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('device-bulk-download')));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Approved'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Approved'));
-      await tester.pumpAndSettle();
+      await _openRemoteFolder(tester, core);
 
       // Side-by-side Source and Target panes share vertical row even in 390dp portrait
       final srcBox = tester.getRect(find.textContaining('Source · Laptop'));
@@ -2476,6 +2491,44 @@ class _QuickTerminalCore extends FakeCore {
             },
         },
         if (peer == 'phone') 'active_agents': {'Codex': 2},
+      };
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+/// Opens the resumable folder download screen for the fake laptop's
+/// approved root, as Files does from a remote folder's menu.
+Future<void> _openRemoteFolder(WidgetTester tester, FakeCore core) async {
+  final peer = (await core.run(['peers']) as List).cast<Map>().firstWhere(
+    (p) => p['id'] == 'laptop',
+  );
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+  unawaited(
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => FileBrowser(
+          core: core,
+          peer: Map<String, dynamic>.from(peer),
+          registry: FeatureRegistry()..register(RemoteFilesFeature()),
+          root: 'approved',
+          path: '.',
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+class _RemoteFolderCore extends FakeCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.first == 'list') {
+      calls.add(arguments);
+      return {
+        'entries': [
+          {'name': 'Photos', 'path': 'Photos', 'kind': 'directory', 'size': 0},
+        ],
       };
     }
     return super.run(arguments, input: input);
