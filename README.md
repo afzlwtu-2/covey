@@ -76,6 +76,12 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.2
+
+- A phone hosting a hotspot stays reachable through the Covey relay while it uses mobile data.
+- The relay owner gives its relays to every device it approves, including devices paired by code, Nearby or an introduction.
+- Home falls back to the relay when a device's saved direct route is gone, such as after switching to mobile data.
+
 ## What's new in 0.1.1
 
 - Home quick terminals with each device's route, battery and power state, and shared agent activity.
