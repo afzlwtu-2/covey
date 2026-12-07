@@ -93,14 +93,32 @@ func kmsCheck() error {
 	if _, err := kmsHelperPath(); err != nil {
 		return err
 	}
-	if os.Geteuid() != 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if err := exec.CommandContext(ctx, "sudo", "-n", "true").Run(); err != nil {
-			return errors.New("root capture needs passwordless sudo for this user")
-		}
+	if os.Geteuid() != 0 && !passwordlessSudo() {
+		return errors.New("root capture needs passwordless sudo for this user")
 	}
 	return nil
+}
+
+var sudoCheck struct {
+	sync.Mutex
+	at time.Time
+	ok bool
+}
+
+// passwordlessSudo reports whether `sudo -n` works. Every paired device that
+// checks this computer's capabilities reaches here, and each sudo call writes
+// a PAM session to the system journal, so the answer is kept for ten minutes.
+func passwordlessSudo() bool {
+	sudoCheck.Lock()
+	defer sudoCheck.Unlock()
+	if !sudoCheck.at.IsZero() && time.Since(sudoCheck.at) < 10*time.Minute {
+		return sudoCheck.ok
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sudoCheck.ok = exec.CommandContext(ctx, "sudo", "-n", "true").Run() == nil
+	sudoCheck.at = time.Now()
+	return sudoCheck.ok
 }
 
 // kmsHelperNames are the Covey core binaries that implement the helper
