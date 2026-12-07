@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-07T21:20:00Z — USB tether direct route, background agent on mobile data (local commits `579b446`, `8450210`, not pushed).**
+
+- Android: the agent listens on a USB/NCM/Ethernet tether the phone hosts when no approved Wi-Fi is up (`hostedUsbTether` in `AndroidWifiTethering.kt`, `LanCoordinator.kt`); the loopback agent keeps running for the relay without ADB/Tailscale/WireGuard; an agent that exits by itself restarts with a 3–60 s backoff; orphan recovery accepts hot-swapped `core_<gen>.bin`. Home labels USB tethering and Not reachable. Linux: the KMS capture check caches `sudo -n true` for 10 minutes.
+- Checks: Kotlin `AndroidWifiTetheringTest` 8/8, Flutter analysis clean, 228 Flutter tests (one opt-in skip), `go vet ./...`, `go test ./internal/remotedesk`. Full `scripts/check.sh` not rerun.
+- Physical phone evidence (local signed APK XXH64 `5813da54810bab06`, signer verified, installed over USB on both phones; laptop bundle and agent installed, rollback `~/.local/share/covey/.release-0.1.2.rollback.B8zOi6`): the POCO on mobile data and USB tethering runs its agent on `rndis0`; the laptop reaches it with `direct-lan-v1` at `172.22.215.30` (link `usb_net`, ~11 ms); the POCO's Home shows probook-450-g9 as USB tethering and the Vivo as Covey relay. On the POCO with Covey in the background, a killed agent (root `kill -9`) came back on `rndis0` within 8 s. The Vivo on mobile data stayed on the relay with Covey in the background (ADB on). Not reproduced: the original Vivo drop with ADB off, a vendor task-killer stop.
+- Known gap: a phone that hosts both a USB tether and its own system hotspot serves only one of them (the USB tether); POCO ↔ Vivo on the POCO's hotspot `afzl-x6-pro` goes through the relay. A system hotspot not started by Covey still needs Use for Direct TCP.
+
 **2026-12-06T09:45:43Z — Covey 0.1.2 tagged and pushed.**
 
 - With the user's approval, `main` and tag `v0.1.2` were pushed at `06730ed` (version `0.1.2+2001002`, changelog and README). The release workflow builds and publishes the GitHub assets; it was not monitored.
