@@ -2011,6 +2011,34 @@ void main() {
     );
   });
 
+  testWidgets('Home names a USB tether route and an unreachable device', (
+    tester,
+  ) async {
+    final core = _UsbTetherCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    final scrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('home-dashboard')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+    await tester.scrollUntilVisible(laptop, 140, scrollable: scrollable);
+    // The relay is saved, but the direct route over this phone's USB tether is
+    // tried first and wins.
+    expect(
+      find.descendant(of: phone, matching: find.text('USB tethering')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: laptop, matching: find.text('Not reachable')),
+      findsOneWidget,
+    );
+    expect(find.text('Route unverified'), findsNothing);
+  });
+
   testWidgets('Home ranks two SSH shortcuts and shows their device status', (
     tester,
   ) async {
@@ -2489,6 +2517,48 @@ void main() {
 
 /// Mobile data: no approved LAN, and the phone's saved route is Direct LAN with
 /// route fallback allowed, so only the relay can reach it.
+class _UsbTetherCore extends _QuickTerminalCore {
+  @override
+  Map<String, dynamic>? get network => {
+    'interface': 'rndis0',
+    'cidr': '172.22.215.30/24',
+    'kind': 'usb_net',
+  };
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    final cmd = _cliCmd(arguments);
+    if (cmd == 'connection' && arguments.last == 'phone') {
+      return {
+        'transport': 'relay',
+        'preferred_transport': 'auto',
+        'fallback_approved': true,
+      };
+    }
+    if (cmd == 'connection' && arguments.last == 'laptop') {
+      return {
+        'transport': 'lan',
+        'preferred_transport': 'lan',
+        'fallback_approved': false,
+      };
+    }
+    if (cmd == 'resolve' && arguments.last == 'phone') {
+      calls.add(arguments);
+      final lan = _flagVal(arguments, '--transport') == 'lan';
+      return {
+        'transport': lan ? 'lan' : 'relay',
+        'endpoint': lan ? '172.22.215.104:8731' : 'relay.covey:443',
+        'capabilities': {'os': 'linux'},
+      };
+    }
+    if (cmd == 'resolve' && arguments.last == 'laptop') {
+      calls.add(arguments);
+      throw StateError('peer is not reachable');
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
 class _MobileDataCore extends _QuickTerminalCore {
   @override
   Map<String, dynamic>? get network => null;
@@ -3034,7 +3104,7 @@ void mainAdditionalTests() {
         find.text(
           'Direct Link Channels, Width (80 vs 160 MHz) & Regulatory Domains',
         ),
-        200,
+        400,
         scrollable: wikiScroll,
       );
       expect(

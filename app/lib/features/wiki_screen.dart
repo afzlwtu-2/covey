@@ -566,6 +566,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'A phone that hosts the hotspot keeps its relay, Tailscale and WireGuard on mobile data. Android 16 marks the phone’s own hotspot as a local-only network with no internet, so Covey does not tie its agent to that network, and Android still sends hotspot traffic to the hotspot. Other approved Wi-Fi networks and joined Wi-Fi Direct groups stay tied to their network. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
                       ),
                       (
+                        'USB tethering to a computer',
+                        'When this phone shares its connection with a computer over USB tethering and no approved Wi-Fi is up, the agent listens on the USB link by itself, as it does on the phone’s own hotspot. The cable reaches only that computer, and it still needs pairing and mutual TLS. Home then shows USB tethering for the computer. A USB network the phone joins, such as a USB Ethernet adapter or Waydroid’s eth0, still needs Use for Direct TCP in Links. Android 16 and later identify USB tethering from Android’s reports; earlier versions recognize rndis, ncm and usb interface names. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
+                      ),
+                      (
                         'Rejoining an approved Wi-Fi',
                         'Android gives a Wi-Fi a new network handle, and often a new address, each time you rejoin it, for example after a phone hotspot is turned off and on. Covey keeps a Use for Direct TCP approval for the same Wi-Fi name, so Direct TCP returns without approving the link again; a Wi-Fi with another name still needs approval, or Recover on Wi-Fi. Android reports the name only while Covey has location access, which works the same on Standard, Shizuku and Root; without it, only the exact network you approved is used.',
                       ),
@@ -1096,6 +1100,13 @@ class _WikiScreenState extends State<WikiScreen> {
                             'restarts and after Covey is updated, so the phone is reachable without opening Covey. '
                             'Go offline in the notification, or turn '
                             'the setting off, to stop it. Without it, Covey goes offline shortly after it leaves the screen.',
+                      ),
+                      (
+                        'On mobile data',
+                        'With no approved Wi-Fi, the agent keeps running for your Covey relay, Tailscale and WireGuard, '
+                            'so paired devices still reach the phone through the relay. If the agent stops on its own, '
+                            'for example when the phone’s power manager ends it, Covey starts it again after a few seconds, '
+                            'waiting up to a minute between attempts. This works the same on Standard, Shizuku and Root.',
                       ),
                       (
                         'Battery',

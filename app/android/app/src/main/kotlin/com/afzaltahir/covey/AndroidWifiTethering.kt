@@ -15,6 +15,26 @@ internal fun androidLanKind(iface: String, tetheredWifi: Set<String>, registered
         else -> null
     }
 
+/** Android's own USB (RNDIS) and NCM tether interfaces: `rndis0`, `ncm0`, `usb0`. */
+internal fun isUsbTetherInterface(iface: String): Boolean =
+    Regex("^(rndis|ncm|usb)\\d+$").matches(iface)
+
+/**
+ * The USB tether this phone hosts for a computer, when no approved Wi-Fi is up.
+ * The cable reaches only that computer, as this phone's own hotspot reaches only
+ * its clients, so the agent listens there without a separate approval; peers
+ * still need pairing and mutual TLS. A USB network this phone joins (Waydroid's
+ * `eth0`, a USB Ethernet adapter) is a registered Android network with a handle
+ * and still needs **Use for Direct TCP**.
+ */
+internal fun hostedUsbTether(options: List<Map<String, Any?>>, tetheredUsb: Set<String>): Map<String, Any?>? =
+    options.firstOrNull { link ->
+        val iface = link["interface"] as? String ?: ""
+        link["kind"] == "usb_net" &&
+            (link["network_handle"] as? String).isNullOrEmpty() &&
+            (iface in tetheredUsb || isUsbTetherInterface(iface))
+    }
+
 // A tether can be registered as a Wi-Fi network. Keep its existing binding policy
 // when the tethering callback identifies its physical role.
 internal fun isRegisteredWifiLink(link: Map<String, Any?>): Boolean =
@@ -82,14 +102,21 @@ internal fun cleanWifiSsid(raw: String?): String? =
 
 @TargetApi(36)
 internal object AndroidWifiTethering {
-    fun watch(context: Context, onChanged: (Set<String>) -> Unit): AutoCloseable? {
+    // TetheringManager.TETHERING_USB, TETHERING_NCM and TETHERING_ETHERNET are
+    // system APIs; their values are fixed in AOSP.
+    private val USB_TETHER_TYPES = setOf(1, 4, 5)
+
+    /** Reports the Wi-Fi tether interfaces and the USB/NCM/Ethernet tether interfaces. */
+    fun watch(context: Context, onChanged: (Set<String>, Set<String>) -> Unit): AutoCloseable? {
         val manager = context.getSystemService(TetheringManager::class.java) ?: return null
         var listening = true
         val callback = object : TetheringManager.TetheringEventCallback {
             override fun onTetheredInterfacesChanged(interfaces: MutableSet<TetheringInterface>) {
                 if (!listening) return
-                onChanged(interfaces.filter { it.type == TetheringManager.TETHERING_WIFI }
-                    .map { it.`interface` }.toSet())
+                onChanged(
+                    interfaces.filter { it.type == TetheringManager.TETHERING_WIFI }.map { it.`interface` }.toSet(),
+                    interfaces.filter { it.type in USB_TETHER_TYPES }.map { it.`interface` }.toSet(),
+                )
             }
         }
         return try {

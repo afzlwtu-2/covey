@@ -10,7 +10,6 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import org.json.JSONObject
 import java.io.File
 import java.net.Inet4Address
@@ -38,6 +37,9 @@ class LanCoordinator(
     private var watching = false
     private var tetheringWatcher: AutoCloseable? = null
     @Volatile private var tetheredWifi = emptySet<String>()
+    @Volatile private var tetheredUsb = emptySet<String>()
+    private var tetherReceiver: android.content.BroadcastReceiver? = null
+    private var restartDelayMs = RESTART_MIN_MS
     private var signature = ""
     @Volatile private var generation = 0
     @Volatile private var child: Process? = null
@@ -371,18 +373,33 @@ class LanCoordinator(
             cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
             watching = true
             if (Build.VERSION.SDK_INT >= 36) {
-                tetheringWatcher = AndroidWifiTethering.watch(context) { interfaces ->
-                    if (interfaces != tetheredWifi) {
-                        tetheredWifi = interfaces
+                tetheringWatcher = AndroidWifiTethering.watch(context) { wifiIfaces, usbIfaces ->
+                    if (wifiIfaces != tetheredWifi || usbIfaces != tetheredUsb) {
+                        tetheredWifi = wifiIfaces
+                        tetheredUsb = usbIfaces
                         refresh(tetheringChanged = true)
                     }
+                }
+            }
+            if (tetheringWatcher == null) {
+                // Older Android has no public tethering callback; its sticky tether
+                // broadcast still reports USB tethering turning on and off.
+                tetherReceiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context?, intent: android.content.Intent?) { main.post { refresh() } }
+                }.also {
+                    try {
+                        context.registerReceiver(it, android.content.IntentFilter("android.net.conn.TETHER_STATE_CHANGED"))
+                    } catch (_: Exception) {}
                 }
             }
         } else if (!needed && watching) {
             cm.unregisterNetworkCallback(callback)
             tetheringWatcher?.close()
             tetheringWatcher = null
+            tetherReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
+            tetherReceiver = null
             tetheredWifi = emptySet()
+            tetheredUsb = emptySet()
             watching = false
         }
         refresh()
@@ -468,7 +485,7 @@ class LanCoordinator(
         val proc = File("/proc/$pid")
         val args = try { File(proc, "cmdline").readText().split('\u0000').filter { it.isNotEmpty() } } catch (_: Exception) { return }
         val index = args.indexOf("--state")
-        if (index < 0 || args.getOrNull(index + 1) != state.path || File(args.firstOrNull() ?: "").name.let { it != "libcovey_core.so" && it != "libbridge_agent.so" && !it.startsWith("agent_") }) return
+        if (index < 0 || args.getOrNull(index + 1) != state.path || !isCoveyCoreBinaryName(File(args.firstOrNull() ?: "").name)) return
         val uid = try { File(proc, "status").readLines().firstOrNull { it.startsWith("Uid:") }?.trim()?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull() } catch (_: Exception) { null }
         if (uid != android.os.Process.myUid()) return
         android.os.Process.sendSignal(pid, 15)
@@ -478,6 +495,21 @@ class LanCoordinator(
             Thread.sleep(25)
         }
         error("Previous Covey agent is still stopping")
+    }
+
+    /**
+     * An agent that exits on its own (a crash, a vendor task killer, an
+     * interface that vanished) used to stay down until the next network change,
+     * leaving the phone unreachable in the background. Start it again with a
+     * growing delay; one that ran for a while restarts quickly.
+     */
+    private fun restartAfterExit(startedAt: Long) {
+        val ran = android.os.SystemClock.elapsedRealtime() - startedAt
+        if (ran > RESTART_MAX_MS) restartDelayMs = RESTART_MIN_MS
+        val delay = restartDelayMs
+        restartDelayMs = nextRestartDelay(restartDelayMs)
+        val expected = generation
+        main.postDelayed({ if (expected == generation && signature.isEmpty()) refresh() }, delay)
     }
 
     private fun refresh(tetheringChanged: Boolean = false) {
@@ -510,16 +542,17 @@ class LanCoordinator(
         }
         if (selected == null && policy == null) selected = defaultWifi(options)
         rememberApprovedSsid(policy, selected)
+        // Without an approved Wi-Fi, a USB tether this phone hosts is the direct
+        // link to the computer on the cable (see hostedUsbTether).
+        if (selected == null) selected = hostedUsbTether(options, tetheredUsb)
         if (selected == null) {
             CoreRuntime.networkChanged()
             val offlineOrUnselected = if (options.isEmpty()) "offline" else "approval_required"
             emitState(offlineOrUnselected, mapOf("state" to offlineOrUnselected, "network" to null))
-            val adbOn = try { Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 } catch (_: Exception) { false }
-            // The foreground Agents tab uses the local gateway even without an approved link.
-            if (!visible && !adbOn && !overlayEnabled()) {
-                stopReceiver()
-                return
-            }
+            // Without an approved link the agent still serves the app's own screens,
+            // ADB, Tailscale, WireGuard and the owner's Covey relay. On mobile data
+            // the relay is the only way paired devices reach this phone, so the
+            // agent keeps running while the app or the background service needs it.
             val next = "app-loopback"
             if (next == signature) return
             stopReceiver(); signature = next; val owner = ++generation
@@ -537,6 +570,7 @@ class LanCoordinator(
                     builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
                     stopOrphanedMainAgent()
                     val process = builder.start(); child = process
+                    val startedAt = android.os.SystemClock.elapsedRealtime()
                     Thread {
                         try { process.inputStream.bufferedReader().use { r -> while (r.readLine() != null) {} } } catch (_: Exception) {}
                     }.start()
@@ -552,6 +586,7 @@ class LanCoordinator(
                             if (stopped > 0) refresh()
                             else if (stale) emitState("stale_agent", mapOf("state" to "stale_agent",
                                 "error" to "An agent from an uninstalled Covey or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                            else restartAfterExit(startedAt)
                         }
                     }.start()
                 } catch (_: Exception) { main.post { if (owner == generation) signature = "" } }
@@ -595,6 +630,7 @@ class LanCoordinator(
                 }
                 stopOrphanedMainAgent()
                 val process = builder.start(); child = process
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 Thread {
                     try {
                         process.inputStream.bufferedReader().use { reader ->
@@ -631,9 +667,20 @@ class LanCoordinator(
                         }
                         return@Thread
                     }
-                    main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to "Listener stopped ($code). ${error.takeLast(1024)}")) } }
+                    main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to "Listener stopped ($code). ${error.takeLast(1024)}")); restartAfterExit(startedAt) } }
                 }.start()
             } catch (e: Exception) { main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to e.message)) } } }
         }
+    }
+
+    companion object {
+        const val RESTART_MIN_MS = 3_000L
+        const val RESTART_MAX_MS = 60_000L
+        fun nextRestartDelay(current: Long): Long = (current * 2).coerceAtMost(RESTART_MAX_MS)
+
+        /** The bundled core, an older install's name, or a hot-swapped core (`core_<gen>.bin`). */
+        fun isCoveyCoreBinaryName(name: String): Boolean =
+            name == "libcovey_core.so" || name == "libbridge_agent.so" || name.startsWith("agent_") ||
+                (name.startsWith("core_") && name.endsWith(".bin"))
     }
 }

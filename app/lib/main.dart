@@ -466,6 +466,8 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   List<Map<String, dynamic>> sshHosts = [];
   Map<String, Map> _deviceReadings = {};
+  // Paired devices the last check could reach on no route at all.
+  Set<String> _unreachableDevices = {};
   Map _terminalUsage = {};
   Set<String> _lastProbedDevices = {};
   DateTime? _lastDeviceProbe;
@@ -553,6 +555,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     _lastProbedDevices = ids;
     final core = widget.core;
     final readings = <String, Map>{};
+    final unreachable = <String>{};
     final usage = core
         .run(['terminal-usage'])
         .then<Map?>(
@@ -569,6 +572,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               if (result != null) readings[id] = result;
             } catch (_) {
               // A sleeping or older peer does not prevent the other cards from updating.
+              unreachable.add(id);
             }
           }),
         );
@@ -581,6 +585,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       setState(() {
         _lastDeviceNetwork = network;
         _deviceReadings = readings;
+        _unreachableDevices = unreachable;
         if (history != null) _terminalUsage = history;
       });
     } finally {
@@ -1793,7 +1798,12 @@ class _BridgeHomeState extends State<BridgeHome> {
           id: item.target['id'] as String,
           name: '${item.target['name']}',
           connection: item.isPeer
-              ? _pairedConnectionLabel(item.reading)
+              ? _pairedConnectionLabel(
+                  item.reading,
+                  unreachable:
+                      _lastDeviceNetwork == _deviceNetwork &&
+                      _unreachableDevices.contains(item.target['id']),
+                )
               : switch (item.target['transport']) {
                   'tailnet' => 'Tailscale SSH',
                   'wireguard' => 'WireGuard SSH',
@@ -1822,8 +1832,10 @@ class _BridgeHomeState extends State<BridgeHome> {
     return DeviceBattery.from(caps is Map ? caps['battery'] : null);
   }
 
-  String _pairedConnectionLabel(Map? reading) {
-    if (reading == null) return 'Route unverified';
+  String _pairedConnectionLabel(Map? reading, {bool unreachable = false}) {
+    if (reading == null) {
+      return unreachable ? 'Not reachable' : 'Route unverified';
+    }
     final caps = reading['capabilities'];
     final link = caps is Map ? caps['link'] : null;
     final kinds = {widget.core.network?['kind'], if (link is Map) link['kind']};
@@ -1832,6 +1844,8 @@ class _BridgeHomeState extends State<BridgeHome> {
       'direct-lan-v1' when kinds.contains('hotspot') => 'Wi-Fi hotspot',
       'lan' ||
       'direct-lan-v1' when kinds.contains('wifi_direct') => 'Wi-Fi Direct',
+      'lan' ||
+      'direct-lan-v1' when kinds.contains('usb_net') => 'USB tethering',
       'lan' || 'direct-lan-v1' => 'Direct TCP',
       'tailnet' || 'tailscaled-v1' || 'tsnet-v1' => 'Tailscale',
       'wireguard' || 'wireguard-v1' => 'WireGuard',

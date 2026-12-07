@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A phone that shares its connection with a computer over USB tethering talks to that computer directly over the cable, and Home shows USB tethering instead of Covey relay.
+- A phone on mobile data stays reachable through the relay while Covey is in the background, and Covey restarts its agent if the phone stops it. Home shows Not reachable when no route answers.
+
 ## 0.1.2
 
 - A phone hosting the hotspot stays on the Covey relay, Tailscale and WireGuard over mobile data. Before, its agent was tied to the hotspot, which has no internet, so devices on mobile data saw it as Route unverified.

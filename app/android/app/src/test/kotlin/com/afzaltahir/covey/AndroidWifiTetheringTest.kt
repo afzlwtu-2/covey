@@ -2,6 +2,8 @@ package com.afzaltahir.covey
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AndroidWifiTetheringTest {
@@ -95,5 +97,37 @@ class AndroidWifiTetheringTest {
         assertEquals(true, bindsProcessToNetwork(hasInternet = false, localOnly = false))
         assertNull(processNetworkHandle(null, ""))
         assertEquals("42", processNetworkHandle(null, "42"))
+    }
+
+    @Test
+    fun hostedUsbTetherIsTheFallbackLinkButAJoinedUsbNetworkIsNot() {
+        val tether = mapOf("interface" to "rndis0", "cidr" to "172.22.215.30/24", "network_handle" to "", "kind" to "usb_net")
+        val ncm = mapOf("interface" to "usb0", "cidr" to "192.168.42.1/24", "network_handle" to "", "kind" to "usb_net")
+        val waydroidEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "512", "kind" to "usb_net")
+        val unregisteredEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "", "kind" to "usb_net")
+        val hotspot = mapOf("interface" to "ap0", "cidr" to "10.0.0.1/24", "network_handle" to "", "kind" to "hotspot")
+        assertEquals(tether, hostedUsbTether(listOf(hotspot, tether), emptySet()))
+        assertEquals(ncm, hostedUsbTether(listOf(ncm), emptySet()))
+        assertNull(hostedUsbTether(listOf(waydroidEth, hotspot), emptySet()))
+        assertNull(hostedUsbTether(listOf(unregisteredEth), emptySet()))
+        // Android 16's tethering callback names an Ethernet tether this phone hosts.
+        assertEquals(unregisteredEth, hostedUsbTether(listOf(unregisteredEth), setOf("eth0")))
+        assertNull(hostedUsbTether(listOf(waydroidEth), setOf("eth0")))
+    }
+
+    @Test
+    fun agentRestartBackoffGrowsToOneMinute() {
+        var delay = LanCoordinator.RESTART_MIN_MS
+        val seen = mutableListOf<Long>()
+        repeat(7) { seen += delay; delay = LanCoordinator.nextRestartDelay(delay) }
+        assertEquals(listOf(3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 60_000L, 60_000L), seen)
+    }
+
+    @Test
+    fun orphanRecoveryRecognisesHotSwappedCores() {
+        assertTrue(LanCoordinator.isCoveyCoreBinaryName("libcovey_core.so"))
+        assertTrue(LanCoordinator.isCoveyCoreBinaryName("core_1796677738890.bin"))
+        assertFalse(LanCoordinator.isCoveyCoreBinaryName("sync_1796677738890.bin"))
+        assertFalse(LanCoordinator.isCoveyCoreBinaryName("sh"))
     }
 }
