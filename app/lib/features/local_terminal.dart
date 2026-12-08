@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
@@ -755,7 +756,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   final Map<int, Offset> _touchPointers = <int, Offset>{};
   double? _pinchBaseDistance;
   double? _pinchBaseFontSize;
-  bool _keyboardVisible = true;
+  late bool _keyboardVisible = defaultTargetPlatform != TargetPlatform.linux;
   VoidCallback? _removeBackCloser;
 
   /// Back hides the terminal keyboard first when this terminal is the screen in front; the next
@@ -3038,8 +3039,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                             height: 1.18,
                           ),
                           autofocus: true,
-                          hardwareKeyboardOnly:
-                              _keyboardVisible && !_config.useSystemKeyboard,
+                          hardwareKeyboardOnly: !_config.useSystemKeyboard,
                           readOnly: false,
                         ),
                       ),

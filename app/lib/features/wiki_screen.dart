@@ -1362,14 +1362,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Covey keyboard and device keyboard',
-                        'With Settings → Use device keyboard off, Covey’s own keyboard opens in every text box '
-                            '(Agents, Settings, dialogs and pairing) and in Termux. Both use the same Unexpected '
-                            'keycaps and flicks. Turn the setting on to use your phone keyboard; in Termux a mic button '
-                            'then opens the same voice box, because Enter ↑ needs the built-in keyboard. When a physical '
-                            'keyboard is attached Covey’s keyboard stays closed and you type on the hardware keyboard; '
-                            'it returns when the keyboard is removed. Back (the button or the edge swipe) closes an '
-                            'open keyboard first, Covey’s or the terminal’s; the next Back leaves the screen. The '
-                            'keyboard is the same in Standard, Shizuku and Root.',
+                        'On Android, Covey’s own keyboard opens in text boxes and in Termux. A physical keyboard '
+                            'hides the Covey keyboard in text boxes. Turn on Use device keyboard to use your Android '
+                            'keyboard in Termux too. Back closes Covey’s keyboard first. The Linux Terminal opens with '
+                            'hardware input. Tap the keyboard button to show Covey’s keys. The keyboard is the '
+                            'same in Standard, Shizuku and Root.',
                       ),
                       (
                         'Keyboard decoration',
@@ -1601,6 +1598,15 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Covey GoBinaryManager & Hot Iteration',
                         'GoBinaryManager (Settings -> Go core libraries) tracks loaded versions & XXH64, replaces and deletes old binaries cleanly on Flutter Hot Restart or Reload, and falls back safely to bundled libcovey_*.so if needed. Keep flutter run -d <serial> -v attached for ~1s Dart UI Hot Reload.',
+                      ),
+                      (
+                        'Termux bootstrap and packages',
+                        'Covey downloads and verifies the Termux base, which includes Bash, the package manager '
+                            'and termux-tools. On startup, Covey refreshes the paths and shell configuration of an '
+                            'existing environment for the active app package and Go core. Setup installs Fish, tmux '
+                            'and other shell tools separately. In a Covey '
+                            'Termux shell, use pkg install termux-tools to update the package. Termux loads libraries '
+                            'from its own prefix first. The same setup runs as the app user in Standard, Shizuku and Root.',
                       ),
                     ],
                   ),

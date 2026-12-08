@@ -169,8 +169,66 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmuxCfg := string(tmuxRaw)
-	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V8") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, termuxSystemLibDir()+":") {
+	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V8") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, filepath.Join(prefix, "lib")+":"+termuxSystemLibDir()) {
 		t.Fatalf("unexpected tmux config: %s", tmuxCfg)
+	}
+}
+
+func TestConfigureTermuxPrefixRefreshesAnExistingEnvironment(t *testing.T) {
+	files := t.TempDir()
+	state := filepath.Join(files, "covey")
+	terminal := filepath.Join(files, "terminal")
+	prefix := filepath.Join(terminal, "files", "usr")
+	home := filepath.Join(terminal, "files", "home")
+	cache := filepath.Join(terminal, "cache")
+	t.Setenv("COVEY_APP_PACKAGE", "com.afzaltahir.covey")
+	prepare := func(core string) {
+		t.Helper()
+		if err := configureTermuxPrefix(state, core, terminal, prefix, home, cache); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare("/old/libcovey_core.so")
+	marker := filepath.Join(prefix, termuxConfiguredMarker)
+	if err := os.Rename(marker, filepath.Join(prefix, ".covey-configured-v4")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".bashrc", ".config/fish/config.fish", ".tmux.conf"} {
+		path := filepath.Join(home, name)
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		libraryPrefix := "$PREFIX"
+		if name == ".tmux.conf" {
+			libraryPrefix = prefix
+		}
+		old := termuxSystemLibDir() + ":" + filepath.Join(libraryPrefix, "lib")
+		legacy := strings.ReplaceAll(string(contents), termuxLDLibraryPath(libraryPrefix), old)
+		if err := os.WriteFile(path, []byte(legacy+"\n# user customization\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const activeCore = "/new/libcovey_core.so"
+	prepare(activeCore)
+	_, _, _, pkg, cli, ok := parseConfiguredSentinel(marker)
+	if !ok || pkg != "com.afzaltahir.covey" || cli != activeCore {
+		t.Fatalf("configuration marker did not record the active app and core: %q %q", pkg, cli)
+	}
+	for _, name := range []string{".bashrc", ".config/fish/config.fish", ".tmux.conf"} {
+		contents, err := os.ReadFile(filepath.Join(home, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		libraryPrefix := "$PREFIX"
+		if name == ".tmux.conf" {
+			libraryPrefix = prefix
+		}
+		if !strings.Contains(string(contents), termuxLDLibraryPath(libraryPrefix)) ||
+			!strings.Contains(string(contents), "# user customization") {
+			t.Errorf("%s did not refresh the library order and preserve user configuration", name)
+		}
 	}
 }
 

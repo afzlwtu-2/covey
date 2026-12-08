@@ -30,6 +30,26 @@ class _TestTerminalCore extends LocalCore {
 
 void main() {
   testWidgets(
+    'Linux Termux opens with hardware input and can show Covey keys',
+    (tester) async {
+      final core = _TestTerminalCore();
+      addTearDown(() => core.frames.close());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: LocalTerminalScreen(core: core)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ctrl'), findsNothing);
+      await tester.tap(find.byTooltip('Show Unexpected Keyboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ctrl'), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
     'LocalTerminalScreen shows live setup progress banner and clears it when shell is ready',
     (tester) async {
       final core = _TestTerminalCore();

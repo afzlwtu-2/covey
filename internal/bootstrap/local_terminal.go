@@ -273,6 +273,11 @@ end
 func refreshTermuxFishConfig(path string, existing []byte, adapter string) error {
 	original := string(existing)
 	updated := strings.ReplaceAll(original, `set -gx APT_CONFIG "$PREFIX/etc/apt/apt.conf"`, `set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"`)
+	if strings.HasPrefix(updated, "# Covey integrated Terminal") {
+		updated = strings.ReplaceAll(updated,
+			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxSystemLibDir()+":$PREFIX/lib"),
+			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxLDLibraryPath("$PREFIX")))
+	}
 	if strings.HasPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
 		lines := strings.SplitAfter(updated, "\n")
 		for i, line := range lines {
@@ -312,6 +317,9 @@ func refreshTmuxAdapter(config, adapter string) string {
 	return config
 }
 
+// Keep the marker version in sync with TermuxBootstrap on Android.
+const termuxConfiguredMarker = ".covey-configured-v5"
+
 func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir string) error {
 	_ = os.MkdirAll(filepath.Join(home, ".config", "fish", "conf.d"), 0o755)
 	_ = os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755)
@@ -323,9 +331,12 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "run"), 0o755)
 
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-	sentinel := filepath.Join(prefix, ".covey-configured-v4")
-	prevPrefix, prevHome, prevCache, prevPkg, prevCLI, hasSentinel := parseConfiguredSentinel(sentinel)
-	pathChanged := !hasSentinel || prevPrefix != prefix || prevHome != home || prevCache != cacheDir || (ctx.AppPkg != "" && prevPkg != "" && prevPkg != ctx.AppPkg)
+	sentinel := filepath.Join(prefix, termuxConfiguredMarker)
+	prevPrefix, prevHome, prevCache, prevPkg, prevCLI, current := parseConfiguredSentinel(sentinel)
+	if !current {
+		prevPrefix, prevHome, prevCache, prevPkg, prevCLI, _ = parseConfiguredSentinel(filepath.Join(prefix, ".covey-configured-v4"))
+	}
+	pathChanged := prevPrefix != prefix || prevHome != home || prevCache != cacheDir || (ctx.AppPkg != "" && prevPkg != ctx.AppPkg)
 
 	tailnetSock := filepath.Join(stateDir, "tailnet", "control.sock")
 
@@ -386,7 +397,9 @@ esac
 	installTermuxRootWrappers(ctx)
 
 	// Configure shared OpenSSH client/server; only run Termux sshd on 127.0.0.1:8022 when explicitly enabled.
-	configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin, pathChanged || prevCLI != cliBin)
+	if err := configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin, pathChanged || prevCLI != cliBin); err != nil {
+		return err
+	}
 
 	// Configure ~/.tmux.conf ported from laptop ~/.tmux.conf for Android touchscreen ergonomics.
 	tmuxCfgPath := filepath.Join(home, ".tmux.conf")
@@ -533,6 +546,9 @@ setw -g monitor-bell on
 		newLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", termuxAPTConfig(prefix))
 		updated := strings.ReplaceAll(string(existingTmux), oldLine, newLine)
 		if strings.HasPrefix(updated, "# COVEY_TMUX_V8") {
+			updated = strings.ReplaceAll(updated,
+				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxSystemLibDir()+":"+filepath.Join(prefix, "lib")),
+				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxLDLibraryPath(prefix)))
 			updated = refreshTmuxAdapter(updated, ctx.AdaptSo)
 		}
 		if updated != string(existingTmux) {
@@ -638,7 +654,7 @@ end
 	if err := configureTermuxAPT(stateDir, cliBin, ctx); err != nil {
 		return err
 	}
-	if !pathChanged && prevCLI == cliBin {
+	if current && !pathChanged && prevCLI == cliBin {
 		return nil
 	}
 	if pathChanged {
@@ -758,7 +774,7 @@ append_quoted() {
 
 INNER="export"
 append_quoted "PREFIX=$REAL_PREFIX" "HOME=$REAL_HOME" "TMPDIR=$REAL_TMP" "TMUX_TMPDIR=$REAL_TMP" \
-  "TERMINFO=$REAL_PREFIX/share/terminfo" "TERM=$REAL_TERM" "LD_LIBRARY_PATH=`+termuxSystemLibDir()+`:$REAL_PREFIX/lib" \
+  "TERMINFO=$REAL_PREFIX/share/terminfo" "TERM=$REAL_TERM" "LD_LIBRARY_PATH=`+termuxLDLibraryPath("$REAL_PREFIX")+`" \
   "TERMUX_CACHE_DIR=$REAL_CACHE" "TERMUX__CACHE_DIR=$REAL_CACHE" "TERMUX__PREFIX=$REAL_PREFIX" \
   "TERMUX__HOME=$TERMINAL_HOME" "TERMUX__ROOTFS=${REAL_PREFIX%%/*}" \
   TERMUX_APP__DATA_DIR=%s TERMUX_APP__PACKAGE_NAME=%s \
@@ -1083,16 +1099,12 @@ func EnsureTermuxAdapted(stateDir, cliBin string) error {
 		return nil
 	}
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-	sentinel := filepath.Join(prefix, ".covey-configured-v4")
-	prevPrefix, prevHome, prevCache, _, prevCLI, _ := parseConfiguredSentinel(sentinel)
-	installTermuxRootWrappers(ctx)
-	adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
-	if cliBin != "" {
-		tsnetBin := filepath.Join(prefix, "bin", "tsnet")
-		configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin, (prevPrefix != "" && prevPrefix != prefix) || prevCLI != cliBin)
+	prevPrefix, prevHome, prevCache, _, _, ok := parseConfiguredSentinel(filepath.Join(prefix, termuxConfiguredMarker))
+	if !ok {
+		prevPrefix, prevHome, prevCache, _, _, _ = parseConfiguredSentinel(filepath.Join(prefix, ".covey-configured-v4"))
 	}
-	sentinelContent := fmt.Sprintf("prefix=%s\nhome=%s\ncache=%s\npkg=%s\ncli=%s\n", prefix, home, cacheDir, ctx.AppPkg, cliBin)
-	return writeTermuxConfig(sentinel, []byte(sentinelContent), 0o644)
+	adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
+	return configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 }
 
 func patchFixedCString(filePath, oldStr, newStr string) {
@@ -1111,7 +1123,7 @@ func patchFixedCString(filePath, oldStr, newStr string) {
 	}
 }
 
-func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin string, forceRewrite bool) {
+func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin string, forceRewrite bool) error {
 	tailnetSock := filepath.Join(stateDir, "tailnet", "control.sock")
 	cacheDir := filepath.Join(termRoot, "cache")
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
@@ -1232,7 +1244,9 @@ exec "$SHELL" -l
 		cacheDir, cacheDir, prefix, home, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg,
 		termuxAPTConfig(prefix), prefix, prefix, prefix, prefix, prefix, home, home, cacheDir,
 		stateDir, cliBin, tailnetSock, home, prefix, prefix)
-	_ = os.WriteFile(coveyShellPath, []byte(coveyShell), 0o755)
+	if err := writeTermuxConfig(coveyShellPath, []byte(coveyShell), 0o755); err != nil {
+		return err
+	}
 
 	sshdCfgPath := filepath.Join(prefix, "etc", "ssh", "sshd_config")
 
@@ -1303,6 +1317,7 @@ exec "$REAL_SSH" "$@"
 			patchFixedCString(bin, rep[0], rep[1])
 		}
 	}
+	return nil
 }
 
 func isOpenSSHEnabled(stateDir string) bool {

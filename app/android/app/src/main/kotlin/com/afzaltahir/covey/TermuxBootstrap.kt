@@ -22,6 +22,8 @@ internal object TermuxBootstrap {
     private val TAG_PATTERN = Regex("""/termux/termux-packages/releases/tag/([^"/?#]+)""")
     private const val RELEASES_LATEST = "https://github.com/termux/termux-packages/releases/latest"
     private const val MAX_BOOTSTRAP_BYTES = 128L * 1024L * 1024L
+    // Keep in sync with termuxConfiguredMarker in the Go core.
+    private const val CONFIGURED_MARKER = ".covey-configured-v5"
 
     private fun termuxArch(): String {
         val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
@@ -39,9 +41,20 @@ internal object TermuxBootstrap {
     private fun hasBase(context: Context) = File(prefix(context), "bin/bash").canExecute() &&
         File(prefix(context), "bin/apt-get").canExecute()
 
-    fun isReady(context: Context) = hasBase(context) &&
-        File(prefix(context), "bin/covey-ssh-shell").canExecute() &&
-        File(prefix(context), ".covey-configured-v4").isFile
+    fun isReady(context: Context): Boolean {
+        if (!hasBase(context) || !File(prefix(context), "bin/covey-ssh-shell").canExecute()) return false
+        val marker = File(prefix(context), CONFIGURED_MARKER)
+        val cli = GoBinaryManager.resolve(context, "core").path
+        return runCatching {
+            val lines = marker.readLines()
+            "prefix=${prefix(context).path}" in lines &&
+                "pkg=${context.packageName}" in lines && "cli=$cli" in lines
+        }.getOrDefault(false)
+    }
+
+    fun refreshInstalled(context: Context, active: () -> Boolean) {
+        if (hasBase(context)) ensureReady(context, {}, mode = "base", active = active)
+    }
 
     fun hasTools(context: Context) = isReady(context) && hasOpenSsh(context) &&
         listOf("fish", "tmux", "ssh", "starship", "fastfetch", "zoxide").all {
@@ -59,7 +72,11 @@ internal object TermuxBootstrap {
         mode: String = "tools",
         active: () -> Boolean = { true },
     ) {
-        fun ready() = if (mode == "openssh") hasOpenSsh(context) else hasTools(context)
+        fun ready() = when (mode) {
+            "base" -> isReady(context)
+            "openssh" -> hasOpenSsh(context)
+            else -> hasTools(context)
+        }
         if (ready()) return
         synchronized(setupLock) {
             if (ready()) return

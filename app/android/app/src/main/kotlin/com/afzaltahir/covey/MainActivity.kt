@@ -876,6 +876,11 @@ class MainActivity : FlutterActivity() {
             try {
                 directLink.resumeOrphanedIfPresent()
             } catch (_: Exception) {}
+            try {
+                TermuxBootstrap.refreshInstalled(applicationContext) { !isDestroyed }
+            } catch (error: Exception) {
+                android.util.Log.w("Covey.Termux", "Terminal environment refresh failed", error)
+            }
             reconcileTermuxOpenSsh()
         }
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/network").setStreamHandler(object : EventChannel.StreamHandler {

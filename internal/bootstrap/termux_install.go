@@ -35,7 +35,8 @@ func termuxSystemLibDir() string {
 }
 
 func termuxLDLibraryPath(prefix string) string {
-	return termuxSystemLibDir() + ":" + filepath.Join(prefix, "lib")
+	// Termux and Android can ship different versions of the same library.
+	return filepath.Join(prefix, "lib") + ":" + termuxSystemLibDir()
 }
 
 func termuxStarshipConfig() string {
@@ -256,7 +257,16 @@ func configureTermuxShellExperience(prefix, home string) error {
 
 	if prefix != "" {
 		bashrcPath := filepath.Join(home, ".bashrc")
-		if existing, err := os.ReadFile(bashrcPath); os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_BASH_V") {
+		existing, err := os.ReadFile(bashrcPath)
+		if strings.HasPrefix(string(existing), termuxBashSentinel+"\n") {
+			old := fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxSystemLibDir()+":$PREFIX/lib")
+			updated := strings.ReplaceAll(string(existing), old, fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxLDLibraryPath("$PREFIX")))
+			if updated != string(existing) {
+				if err := writeTermuxConfig(bashrcPath, []byte(updated), 0o644); err != nil {
+					return err
+				}
+			}
+		} else if os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_BASH_V") {
 			bashrc := fmt.Sprintf(`%s
 export PREFIX=%q
 export LD_LIBRARY_PATH=%q
