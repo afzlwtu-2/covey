@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.4
+
+- A phone sharing its connection over its hotspot serves that hotspot directly: devices on it connect over Wi-Fi hotspot instead of the Covey relay, whichever phone is the hotspot and whatever its subnet. Covey asks Android which links it is tethering instead of guessing interface names.
+
 ## 0.1.3
 
 - A phone that shares its connection with a computer over USB tethering talks to that computer directly over the cable, and Home shows USB tethering instead of Covey relay.

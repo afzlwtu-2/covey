@@ -76,6 +76,10 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.4
+
+- A phone's own hotspot, USB or other tethering is served directly, so devices on it no longer fall back to the Covey relay. Links are found from Android's tethering reports, not interface names, on whatever subnet they use.
+
 ## What's new in 0.1.3
 
 - A phone that shares its connection over USB tethering talks to the computer directly over the cable, and Home shows USB tethering.
