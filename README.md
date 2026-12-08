@@ -76,6 +76,12 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.3
+
+- A phone that shares its connection over USB tethering talks to the computer directly over the cable, and Home shows USB tethering.
+- A phone on mobile data stays reachable through the relay while Covey is in the background, and Covey restarts its agent if the phone stops it.
+- Home shows Not reachable when no route to a device answers.
+
 ## What's new in 0.1.2
 
 - A phone hosting a hotspot stays reachable through the Covey relay while it uses mobile data.

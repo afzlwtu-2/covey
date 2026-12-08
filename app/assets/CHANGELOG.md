@@ -3,10 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.3
 
 - A phone that shares its connection with a computer over USB tethering talks to that computer directly over the cable, and Home shows USB tethering instead of Covey relay.
 - A phone on mobile data stays reachable through the relay while Covey is in the background, and Covey restarts its agent if the phone stops it. Home shows Not reachable when no route answers.
+- A Linux computer no longer writes a sudo entry to its system log each time a paired device checks it.
 
 ## 0.1.2
 
