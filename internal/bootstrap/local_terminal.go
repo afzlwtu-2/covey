@@ -279,6 +279,8 @@ func refreshTermuxFishConfig(path string, existing []byte, adapter string) error
 		updated = strings.ReplaceAll(updated,
 			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxSystemLibDir()+":$PREFIX/lib"),
 			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxLDLibraryPath("$PREFIX")))
+		updated = strings.ReplaceAll(updated, "if command -q fastfetch", `if test -x "$PREFIX/bin/fastfetch"`)
+		updated = refreshFastfetchCommand(updated, "            ")
 	}
 	if strings.HasPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
 		lines := strings.SplitAfter(updated, "\n")
@@ -320,7 +322,17 @@ func refreshTmuxAdapter(config, adapter string) string {
 }
 
 // Keep the marker version in sync with TermuxBootstrap on Android.
-const termuxConfiguredMarker = ".covey-configured-v5"
+const termuxConfiguredMarker = ".covey-configured-v6"
+
+func previousTermuxConfiguration(prefix string) (oldPrefix, home, cacheDir, pkg, cli string, ok bool) {
+	for _, marker := range []string{".covey-configured-v5", ".covey-configured-v4"} {
+		oldPrefix, home, cacheDir, pkg, cli, ok = parseConfiguredSentinel(filepath.Join(prefix, marker))
+		if ok {
+			break
+		}
+	}
+	return
+}
 
 func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir string) error {
 	_ = os.MkdirAll(filepath.Join(home, ".config", "fish", "conf.d"), 0o755)
@@ -336,7 +348,7 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	sentinel := filepath.Join(prefix, termuxConfiguredMarker)
 	prevPrefix, prevHome, prevCache, prevPkg, prevCLI, current := parseConfiguredSentinel(sentinel)
 	if !current {
-		prevPrefix, prevHome, prevCache, prevPkg, prevCLI, _ = parseConfiguredSentinel(filepath.Join(prefix, ".covey-configured-v4"))
+		prevPrefix, prevHome, prevCache, prevPkg, prevCLI, _ = previousTermuxConfiguration(prefix)
 	}
 	pathChanged := prevPrefix != prefix || prevHome != home || prevCache != cacheDir || (ctx.AppPkg != "" && prevPkg != ctx.AppPkg)
 
@@ -560,6 +572,9 @@ setw -g monitor-bell on
 		}
 	}
 
+	if err := installTermuxFastfetchLauncher(prefix, home); err != nil {
+		return fmt.Errorf("configure fastfetch launcher: %w", err)
+	}
 	if err := configureTermuxShellExperience(prefix, home); err != nil {
 		return err
 	}
@@ -615,11 +630,11 @@ if status is-interactive
     alias la "ls -lha"
     alias cls "clear"
 
-    if command -q fastfetch
+    if test -x "$PREFIX/bin/fastfetch"
         if test -f "$HOME/.config/fastfetch/config.jsonc"
-            fastfetch --config "$HOME/.config/fastfetch/config.jsonc"
+            "$PREFIX/bin/covey-fastfetch" --config "$HOME/.config/fastfetch/config.jsonc"
         else
-            fastfetch
+            "$PREFIX/bin/covey-fastfetch"
         end
     end
     if command -q starship
@@ -1103,7 +1118,7 @@ func EnsureTermuxAdapted(stateDir, cliBin string) error {
 	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 	prevPrefix, prevHome, prevCache, _, _, ok := parseConfiguredSentinel(filepath.Join(prefix, termuxConfiguredMarker))
 	if !ok {
-		prevPrefix, prevHome, prevCache, _, _, _ = parseConfiguredSentinel(filepath.Join(prefix, ".covey-configured-v4"))
+		prevPrefix, prevHome, prevCache, _, _, _ = previousTermuxConfiguration(prefix)
 	}
 	adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
 	return configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir)

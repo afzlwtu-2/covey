@@ -10,6 +10,9 @@ these notes after an update and when a newer release is offered.
 - Android: a browser pane above the terminal, hidden, split or large, which agents in Covey's Termux can drive over Chrome DevTools Protocol when you allow it.
 - Android: Open Files beside Termux to browse the active tmux directory and jump to other pane folders. Open in Termux takes you back from a local or shared remote folder. Remote workspaces use Agent SSH and require browse and terminal access on the peer.
 - Set independent RGB wave and shine directions in Keyboard decoration, including left to right, vertical and diagonal sweeps.
+- Android: terminal and folder icons share one toolbar with Back and the terminal controls. The Files view uses the same row for its actions.
+- Android: first launch after an update refreshes the existing Termux setup. Fastfetch uses Android's compatible media libraries so its startup banner loads.
+- Android: the terminal browser uses Covey keys for page inputs, offers scaled resolution presets, and can fill the screen in portrait or landscape.
 
 ## 0.1.4
 

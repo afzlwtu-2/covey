@@ -47,7 +47,7 @@ object GoBinaryManager {
     fun bundled(context: Context, role: String): File =
         File(context.applicationInfo.nativeLibraryDir, specFor(role).bundledSoName)
 
-    private fun packageStamp(context: Context): Long =
+    internal fun packageStamp(context: Context): Long =
         context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
 
     @Synchronized

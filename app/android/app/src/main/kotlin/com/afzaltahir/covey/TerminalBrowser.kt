@@ -14,6 +14,10 @@ import android.os.Message
 import android.os.Process
 import android.util.Log
 import android.view.View
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -73,6 +77,14 @@ object TerminalBrowser {
                 "forward" -> { if (web?.canGoForward() == true) web.goForward(); result.success(null) }
                 "reload" -> { web?.reload(); result.success(null) }
                 "stop" -> { web?.stopLoading(); result.success(null) }
+                "input" -> {
+                    view?.input(call.argument<String>("key").orEmpty(), call.argument<String>("text"))
+                    result.success(null)
+                }
+                "keyboard" -> {
+                    view?.useCoveyKeyboard(call.argument<Boolean>("covey") == true)
+                    result.success(null)
+                }
                 "state" -> result.success(view?.state() ?: emptyMap<String, Any?>())
                 "desktop" -> {
                     view?.setDesktop(call.argument<Boolean>("enabled") != false)
@@ -159,10 +171,66 @@ object TerminalBrowser {
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserPlatformView(context: Context, params: Map<String, Any?>) : PlatformView {
     val context: Context = context
-    val web = WebView(context)
+    private var coveyKeyboard = params["covey_keyboard"] != false
+    private var inputConnection: InputConnection? = null
+    private var editing = false
+    val web: WebView = object : WebView(context) {
+        override fun onCreateInputConnection(attrs: EditorInfo): InputConnection? {
+            val connection = super.onCreateInputConnection(attrs)
+            if (!coveyKeyboard) return connection
+            inputConnection = connection
+            updateEditing(connection != null)
+            return null
+        }
+
+        override fun onFocusChanged(focused: Boolean, direction: Int, rect: android.graphics.Rect?) {
+            super.onFocusChanged(focused, direction, rect)
+            if (!focused) updateEditing(false)
+        }
+    }
     private var mobileAgent: String = ""
     private var desktop = true
     private var progress = 100
+
+    private fun updateEditing(value: Boolean) {
+        if (editing == value) return
+        editing = value
+        if (!value) inputConnection = null
+        TerminalBrowser.emit(state())
+    }
+
+    fun useCoveyKeyboard(value: Boolean) {
+        if (coveyKeyboard == value) return
+        coveyKeyboard = value
+        updateEditing(false)
+        val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (value) ime.hideSoftInputFromWindow(web.windowToken, 0)
+        ime.restartInput(web)
+    }
+
+    fun input(key: String, text: String?) {
+        val connection = inputConnection ?: return
+        if (text != null) {
+            connection.commitText(text, 1)
+            return
+        }
+        val code = when (key) {
+            "ctrl-a" -> { connection.performContextMenuAction(android.R.id.selectAll); return }
+            "ctrl-c" -> { connection.performContextMenuAction(android.R.id.copy); return }
+            "ctrl-x" -> { connection.performContextMenuAction(android.R.id.cut); return }
+            "enter" -> KeyEvent.KEYCODE_ENTER
+            "backspace" -> KeyEvent.KEYCODE_DEL
+            "delete" -> KeyEvent.KEYCODE_FORWARD_DEL
+            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "tab" -> KeyEvent.KEYCODE_TAB
+            else -> return
+        }
+        connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
 
     init {
         web.setBackgroundColor(android.graphics.Color.WHITE)
@@ -199,6 +267,7 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                updateEditing(false)
                 TerminalBrowser.emit(state())
             }
 
@@ -259,6 +328,7 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
         "can_go_forward" to web.canGoForward(),
         "progress" to progress,
         "desktop" to desktop,
+        "editing" to editing,
     )
 
     override fun getView(): View = web

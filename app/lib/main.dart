@@ -282,8 +282,7 @@ class _HomeSnapshot {
   List<dynamic> candidates = [];
 }
 
-class _BridgeHomeState extends State<BridgeHome>
-    with SingleTickerProviderStateMixin {
+class _BridgeHomeState extends State<BridgeHome> {
   static final Expando<_HomeSnapshot> _homeCache = Expando<_HomeSnapshot>(
     'homeCache',
   );
@@ -292,7 +291,7 @@ class _BridgeHomeState extends State<BridgeHome>
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
-  late final TabController _terminalTabs;
+  bool _browserFullscreen = false;
   Future<TerminalDirectories>? _terminalDirectories;
   Map<String, dynamic>? _terminalFilesTarget;
   bool get _terminalFilesVisible =>
@@ -328,7 +327,6 @@ class _BridgeHomeState extends State<BridgeHome>
   @override
   void initState() {
     super.initState();
-    _terminalTabs = TabController(length: 2, vsync: this);
     final cached = _homeCache[widget.core];
     if (cached != null) {
       identity = cached.identity;
@@ -478,7 +476,6 @@ class _BridgeHomeState extends State<BridgeHome>
 
   @override
   void dispose() {
-    _terminalTabs.dispose();
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
     unawaited(_linuxPages?.cancel());
@@ -1202,6 +1199,166 @@ class _BridgeHomeState extends State<BridgeHome>
     }
   }
 
+  AppBar _terminalToolbar({List<Widget>? fileActions}) {
+    final width = MediaQuery.sizeOf(context).width;
+    final colors = Theme.of(context).colorScheme;
+    final stats = [
+      if (_terminalConfig.showCpuUsage && _terminalStats.cpuAvailable)
+        (
+          label: 'CPU',
+          percent: _terminalStats.cpuPercent,
+          color: colors.primary,
+        ),
+      if (_terminalConfig.showRamUsage && _terminalStats.ramAvailable)
+        (
+          label: 'RAM',
+          percent: _terminalStats.ramPercent,
+          color: colors.secondary,
+        ),
+      if (_terminalConfig.showGpuUsage && _terminalStats.gpuAvailable)
+        (
+          label: 'GPU',
+          percent: _terminalStats.gpuPercent,
+          color: colors.tertiary,
+        ),
+    ];
+    final peer = _terminalPeerName;
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Back',
+        icon: const Icon(Icons.arrow_back),
+        onPressed: _terminalBack,
+      ),
+      titleSpacing: _hasTerminalFiles ? 0 : null,
+      centerTitle: _hasTerminalFiles ? false : null,
+      title: _hasTerminalFiles
+          ? Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('terminal-shell-tab'),
+                  tooltip: peer == null ? 'Termux' : 'Termux · $peer',
+                  isSelected: !_terminalFilesVisible,
+                  icon: const Icon(Icons.terminal_outlined),
+                  selectedIcon: const Icon(Icons.terminal_rounded),
+                  style: !_terminalFilesVisible
+                      ? IconButton.styleFrom(
+                          backgroundColor: colors.secondaryContainer,
+                          foregroundColor: colors.onSecondaryContainer,
+                        )
+                      : null,
+                  onPressed: () => _selectTerminalTab(0),
+                ),
+                IconButton(
+                  key: const ValueKey('terminal-files-tab'),
+                  tooltip: 'Files',
+                  isSelected: _terminalFilesVisible,
+                  icon: const Icon(Icons.folder_outlined),
+                  selectedIcon: const Icon(Icons.folder_rounded),
+                  style: _terminalFilesVisible
+                      ? IconButton.styleFrom(
+                          backgroundColor: colors.secondaryContainer,
+                          foregroundColor: colors.onSecondaryContainer,
+                        )
+                      : null,
+                  onPressed: () => _selectTerminalTab(1),
+                ),
+                if (peer != null && width >= 525)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(peer, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+              ],
+            )
+          : InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _terminalKey.currentState?.openTerminalSettings(),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.terminal_outlined),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      peer ?? localTerminalName,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      actions:
+          fileActions ??
+          [
+            if (Platform.isAndroid && widget.core is LocalCore)
+              IconButton(
+                key: const ValueKey('terminal-browser-toggle'),
+                tooltip: 'Browser pane',
+                icon: const Icon(Icons.travel_explore),
+                onPressed: () async {
+                  await _terminalKey.currentState?.toggleBrowserPane();
+                  if (mounted) setState(() {});
+                },
+              ),
+            Tooltip(
+              message: 'Font size preset (long-press to choose)',
+              child: InkWell(
+                key: const ValueKey('terminal-font-preset'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _terminalKey.currentState?.cycleFontPreset(),
+                onLongPress: () =>
+                    _terminalKey.currentState?.chooseFontPreset(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    'Aa ${_terminalConfig.fontSize.toStringAsFixed(_terminalConfig.fontSize % 1 == 0 ? 0 : 1)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (stats.length > 1 && _hasTerminalFiles && width < 525)
+              IconButton(
+                tooltip: stats
+                    .map((stat) => '${stat.label} ${stat.percent}%')
+                    .join(' · '),
+                icon: const Icon(Icons.monitor_heart_outlined),
+                onPressed: () =>
+                    _terminalKey.currentState?.openTerminalSettings(),
+              )
+            else if (stats.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () =>
+                      _terminalKey.currentState?.openTerminalSettings(),
+                  child: Row(
+                    spacing: 5,
+                    children: [
+                      for (final stat in stats)
+                        _buildStatBadge(
+                          context,
+                          stat.label,
+                          '${stat.percent}%',
+                          stat.color,
+                          icon: Icons.memory,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_terminalOpen,
@@ -1211,39 +1368,12 @@ class _BridgeHomeState extends State<BridgeHome>
       }
     },
     child: Scaffold(
-      appBar: AppBar(
-        leading: _terminalOpen
-            ? IconButton(
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _terminalBack,
-              )
-            : null,
-        title: _terminalOpen
-            ? _hasTerminalFiles && _terminalPeerName == null
-                  ? null
-                  : InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          _terminalKey.currentState?.openTerminalSettings(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.terminal_outlined),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                _terminalPeerName ?? localTerminalName,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-            : Row(
+      appBar: _terminalOpen
+          ? (_terminalFilesVisible || _browserFullscreen
+                ? null
+                : _terminalToolbar())
+          : AppBar(
+              title: Row(
                 children: [
                   CoveyMark(appearance: widget.appearance),
                   const SizedBox(width: 12),
@@ -1255,109 +1385,7 @@ class _BridgeHomeState extends State<BridgeHome>
                   ),
                 ],
               ),
-        bottom: _terminalOpen && _hasTerminalFiles
-            ? TabBar(
-                controller: _terminalTabs,
-                onTap: _selectTerminalTab,
-                tabs: [
-                  Tab(text: localTerminalName),
-                  const Tab(key: ValueKey('terminal-files-tab'), text: 'Files'),
-                ],
-              )
-            : null,
-        actions: _terminalFilesVisible
-            ? null
-            : _terminalOpen
-            ? [
-                if (Platform.isAndroid && widget.core is LocalCore)
-                  IconButton(
-                    key: const ValueKey('terminal-browser-toggle'),
-                    tooltip: 'Browser pane',
-                    icon: const Icon(Icons.travel_explore),
-                    onPressed: () async {
-                      await _terminalKey.currentState?.toggleBrowserPane();
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                Tooltip(
-                  message: 'Font size preset (long-press to choose)',
-                  child: InkWell(
-                    key: const ValueKey('terminal-font-preset'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _terminalKey.currentState?.cycleFontPreset(),
-                    onLongPress: () =>
-                        _terminalKey.currentState?.chooseFontPreset(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        'Aa ${_terminalConfig.fontSize.toStringAsFixed(_terminalConfig.fontSize % 1 == 0 ? 0 : 1)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if ((_terminalConfig.showCpuUsage &&
-                        _terminalStats.cpuAvailable) ||
-                    (_terminalConfig.showRamUsage &&
-                        _terminalStats.ramAvailable) ||
-                    (_terminalConfig.showGpuUsage &&
-                        _terminalStats.gpuAvailable))
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          _terminalKey.currentState?.openTerminalSettings(),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_terminalConfig.showCpuUsage &&
-                              _terminalStats.cpuAvailable)
-                            _buildStatBadge(
-                              context,
-                              'CPU',
-                              '${_terminalStats.cpuPercent}%',
-                              Theme.of(context).colorScheme.primary,
-                              icon: Icons.memory,
-                            ),
-                          if (_terminalConfig.showRamUsage &&
-                              _terminalStats.ramAvailable) ...[
-                            if (_terminalConfig.showCpuUsage &&
-                                _terminalStats.cpuAvailable)
-                              const SizedBox(width: 5),
-                            _buildStatBadge(
-                              context,
-                              'RAM',
-                              '${_terminalStats.ramPercent}%',
-                              Theme.of(context).colorScheme.secondary,
-                            ),
-                          ],
-                          if (_terminalConfig.showGpuUsage &&
-                              _terminalStats.gpuAvailable) ...[
-                            if ((_terminalConfig.showCpuUsage &&
-                                    _terminalStats.cpuAvailable) ||
-                                (_terminalConfig.showRamUsage &&
-                                    _terminalStats.ramAvailable))
-                              const SizedBox(width: 5),
-                            _buildStatBadge(
-                              context,
-                              'GPU',
-                              '${_terminalStats.gpuPercent}%',
-                              Theme.of(context).colorScheme.tertiary,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-              ]
-            : [
+              actions: [
                 IconButton(
                   key: const ValueKey('top-settings-button'),
                   tooltip: 'Settings',
@@ -1387,7 +1415,7 @@ class _BridgeHomeState extends State<BridgeHome>
                   tooltip: 'Networks',
                 ),
               ],
-      ),
+            ),
       body: Row(
         children: [
           if (_wideLayout && !_terminalOpen) ...[
@@ -1400,7 +1428,9 @@ class _BridgeHomeState extends State<BridgeHome>
               bottom: _terminalOpen,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
+                  constraints: BoxConstraints(
+                    maxWidth: _terminalFilesVisible ? double.infinity : 1000,
+                  ),
                   child: Column(
                     children: [
                       if (busy) const LinearProgressIndicator(),
@@ -1476,6 +1506,14 @@ class _BridgeHomeState extends State<BridgeHome>
                                         );
                                       }
                                     },
+                                    onBrowserFullscreenChanged: (value) {
+                                      if (mounted &&
+                                          _browserFullscreen != value) {
+                                        setState(
+                                          () => _browserFullscreen = value,
+                                        );
+                                      }
+                                    },
                                     onConfigChanged: (cfg) {
                                       if (mounted) {
                                         setState(() => _terminalConfig = cfg);
@@ -1519,6 +1557,8 @@ class _BridgeHomeState extends State<BridgeHome>
                                 embedded: true,
                                 terminalDirectories: _terminalDirectories,
                                 terminalPeer: _terminalFilesTarget,
+                                appBarBuilder: (actions) =>
+                                    _terminalToolbar(fileActions: actions),
                               ),
                           ],
                         ),
@@ -1750,12 +1790,11 @@ class _BridgeHomeState extends State<BridgeHome>
       _terminalVisited = true;
       _terminalOpen = true;
     });
-    _terminalTabs.index = 0;
   }
 
   void _terminalBack() {
+    if (_terminalKey.currentState?.leaveBrowserFullscreen() == true) return;
     if (_terminalFilesVisible) {
-      _terminalTabs.index = 0;
       _selectTerminalTab(0);
     } else {
       setState(() => _terminalOpen = false);
@@ -1826,7 +1865,6 @@ class _BridgeHomeState extends State<BridgeHome>
       _terminalVisited = true;
       _terminalPeerName = target['name'] as String?;
     });
-    _terminalTabs.index = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final terminal = _terminalKey.currentState;

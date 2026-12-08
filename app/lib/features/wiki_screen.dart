@@ -1625,11 +1625,12 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Termux bootstrap and packages',
                         'Covey downloads and verifies the Termux base, which includes Bash, the package manager '
-                            'and termux-tools. On startup, Covey refreshes the paths and shell configuration of an '
-                            'existing environment for the active app package and Go core. Setup installs Fish, tmux '
+                            'and termux-tools. On first launch after each APK update, Covey migrates the existing '
+                            'environment for the installed app and Go core. Setup installs Fish, tmux '
                             'and other shell tools separately. In a Covey '
-                            'Termux shell, use pkg install termux-tools to update the package. Termux loads libraries '
-                            'from its own prefix first. The same setup runs as the app user in Standard, Shizuku and Root.',
+                            'Termux shell, use pkg install termux-tools to update the package. Package tools load '
+                            'Termux libraries first. The Fastfetch launcher prioritizes Android libraries for its '
+                            'media and unwind dependencies. The same setup runs as the app user in Standard, Shizuku and Root.',
                       ),
                     ],
                   ),

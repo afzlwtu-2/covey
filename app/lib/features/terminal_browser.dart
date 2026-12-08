@@ -30,6 +30,10 @@ class TerminalBrowserController extends ChangeNotifier {
   CoreBridge? core;
   bool open = false;
   bool hidden = false;
+  bool fullscreen = false;
+  bool editing = false;
+  bool coveyKeyboard = true;
+  Size? viewport;
   double fraction = splitFraction;
   String startUrl = '';
   bool desktop = true;
@@ -40,6 +44,7 @@ class TerminalBrowserController extends ChangeNotifier {
   bool cdpEnabled = false;
   bool cdpRunning = false;
   String? cdpError;
+  String _savedUrl = '';
 
   void _apply(Map<String, dynamic> state) {
     url = '${state['url'] ?? ''}';
@@ -47,7 +52,12 @@ class TerminalBrowserController extends ChangeNotifier {
     canGoBack = state['can_go_back'] == true;
     progress = (state['progress'] as num?)?.toInt() ?? progress;
     desktop = state['desktop'] != false;
-    if (url.isNotEmpty && url != 'about:blank' && progress >= 100) {
+    editing = state['editing'] == true && !hidden;
+    if (url.isNotEmpty &&
+        url != 'about:blank' &&
+        progress >= 100 &&
+        url != _savedUrl) {
+      _savedUrl = url;
       unawaited(_save({urlKey: url}));
     }
     notifyListeners();
@@ -79,22 +89,70 @@ class TerminalBrowserController extends ChangeNotifier {
   Future<void> attached() => setCdp(cdpEnabled, persist: false);
 
   void setFraction(double value) {
+    leaveFullscreen();
     hidden = false;
     fraction = value.clamp(0.12, 0.9);
     notifyListeners();
   }
 
   void hide() {
+    leaveFullscreen();
+    editing = false;
     hidden = true;
     notifyListeners();
   }
 
   void close() {
+    leaveFullscreen();
+    editing = false;
     open = false;
     hidden = false;
     cdpRunning = false;
     notifyListeners();
   }
+
+  void setViewport(Size? size) {
+    viewport = size;
+    notifyListeners();
+  }
+
+  void enterFullscreen(List<DeviceOrientation> orientations) {
+    hidden = false;
+    fullscreen = true;
+    unawaited(SystemChrome.setPreferredOrientations(orientations));
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
+    notifyListeners();
+  }
+
+  bool leaveFullscreen() {
+    if (!fullscreen) return false;
+    fullscreen = false;
+    unawaited(SystemChrome.setPreferredOrientations(const []));
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    notifyListeners();
+    return true;
+  }
+
+  bool dismissKeyboard() {
+    if (!editing) return false;
+    editing = false;
+    notifyListeners();
+    return true;
+  }
+
+  void useCoveyKeyboard(bool value) {
+    if (coveyKeyboard == value) return;
+    coveyKeyboard = value;
+    if (!value) dismissKeyboard();
+    if (open) {
+      unawaited(_channel.invokeMethod<void>('keyboard', {'covey': value}));
+    }
+  }
+
+  Future<void> input(String key, {String? text}) =>
+      _channel.invokeMethod<void>('input', {'key': key, 'text': text});
 
   Future<void> load(String address) async {
     await _channel.invokeMethod<String>('load', {'url': address});
@@ -164,7 +222,12 @@ class TerminalBrowserSplit extends StatelessWidget {
             final h = constraints.maxHeight;
             final webHeight = controller.hidden
                 ? (h - barHeight).clamp(1.0, double.infinity)
-                : (controller.fraction * h).clamp(1.0, h - barHeight - 40);
+                : controller.fullscreen
+                ? (h - barHeight).clamp(1.0, double.infinity)
+                : (controller.fraction * h).clamp(
+                    1.0,
+                    (h - barHeight - 40).clamp(1.0, double.infinity),
+                  );
             final barTop = controller.hidden ? 0.0 : webHeight;
             return Stack(
               clipBehavior: Clip.hardEdge,
@@ -179,11 +242,14 @@ class TerminalBrowserSplit extends StatelessWidget {
                   child: _BrowserView(controller: controller),
                 ),
                 Positioned(
-                  top: barTop + barHeight,
+                  top: controller.fullscreen ? 0 : barTop + barHeight,
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: child,
+                  child: Offstage(
+                    offstage: controller.fullscreen,
+                    child: child,
+                  ),
                 ),
                 Positioned(
                   top: barTop,
@@ -213,6 +279,7 @@ class _BrowserViewState extends State<_BrowserView> {
   late final Map<String, dynamic> _params = {
     'url': widget.controller.startUrl,
     'desktop': widget.controller.desktop,
+    'covey_keyboard': widget.controller.coveyKeyboard,
   };
 
   @override
@@ -220,7 +287,7 @@ class _BrowserViewState extends State<_BrowserView> {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return const ColoredBox(color: Colors.black12);
     }
-    return AndroidView(
+    final view = AndroidView(
       viewType: 'dev.covey/terminal_browser',
       creationParams: _params,
       creationParamsCodec: const StandardMessageCodec(),
@@ -229,6 +296,15 @@ class _BrowserViewState extends State<_BrowserView> {
         Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
       },
       onPlatformViewCreated: (_) => unawaited(widget.controller.attached()),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = widget.controller.viewport ?? constraints.biggest;
+        return FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(width: size.width, height: size.height, child: view),
+        );
+      },
     );
   }
 }
@@ -459,6 +535,46 @@ class _BrowserBar extends StatelessWidget {
                       }
                     case 'desktop':
                       await controller.setDesktop(!controller.desktop);
+                    case 'viewport':
+                      final size = await showDialog<Size>(
+                        context: context,
+                        builder: (dialog) => SimpleDialog(
+                          title: const Text('Browser resolution'),
+                          children: [
+                            SimpleDialogOption(
+                              onPressed: () => Navigator.pop(dialog, Size.zero),
+                              child: const Text('Fit pane'),
+                            ),
+                            for (final size in const [
+                              Size(1280, 720),
+                              Size(1920, 1080),
+                              Size(1080, 1920),
+                            ])
+                              SimpleDialogOption(
+                                onPressed: () => Navigator.pop(dialog, size),
+                                child: Text(
+                                  '${size.width.toInt()} × ${size.height.toInt()}',
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                      if (size != null) {
+                        controller.setViewport(size == Size.zero ? null : size);
+                      }
+                    case 'fullscreen':
+                      controller.fullscreen
+                          ? controller.leaveFullscreen()
+                          : controller.enterFullscreen(const []);
+                    case 'portrait':
+                      controller.enterFullscreen(const [
+                        DeviceOrientation.portraitUp,
+                      ]);
+                    case 'landscape':
+                      controller.enterFullscreen(const [
+                        DeviceOrientation.landscapeLeft,
+                        DeviceOrientation.landscapeRight,
+                      ]);
                     case 'cdp':
                       if (context.mounted) await _toggleCdp(context);
                     case 'close':
@@ -479,6 +595,24 @@ class _BrowserBar extends StatelessWidget {
                     value: 'desktop',
                     checked: controller.desktop,
                     child: const Text('Desktop site'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'viewport',
+                    child: Text('Browser resolution…'),
+                  ),
+                  PopupMenuItem(
+                    value: 'fullscreen',
+                    child: Text(
+                      controller.fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'portrait',
+                    child: Text('Fullscreen portrait'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'landscape',
+                    child: Text('Fullscreen landscape'),
                   ),
                   CheckedPopupMenuItem(
                     value: 'cdp',

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ const (
 	termuxStarshipSentinel  = "# COVEY_STARSHIP_V2"
 	termuxFastfetchSentinel = "// COVEY_FASTFETCH_V2"
 	termuxBashSentinel      = "# COVEY_BASH_V2"
+	termuxFastfetchWrapper  = "# COVEY_FASTFETCH_LAUNCHER"
 )
 
 func termuxSystemLibDir() string {
@@ -37,6 +39,41 @@ func termuxSystemLibDir() string {
 func termuxLDLibraryPath(prefix string) string {
 	// Termux and Android can ship different versions of the same library.
 	return filepath.Join(prefix, "lib") + ":" + termuxSystemLibDir()
+}
+
+// fastfetch loads Android media libraries. Their libunwindstack needs Android's
+// liblzma, which exports symbols the Termux liblzma of the same name lacks.
+func installTermuxFastfetchLauncher(prefix, home string) error {
+	launcher := filepath.Join(prefix, "bin", "covey-fastfetch")
+	script := "#!/system/bin/sh\n" + termuxFastfetchWrapper + "\n" +
+		"export LD_LIBRARY_PATH=" + shellSingleQuote(termuxSystemLibDir()+":"+filepath.Join(prefix, "lib")) + "\n" +
+		"exec " + shellSingleQuote(filepath.Join(prefix, "bin", "fastfetch")) + " \"$@\"\n"
+	if err := writeTermuxConfig(launcher, []byte(script), 0o755); err != nil {
+		return err
+	}
+	shortcut := filepath.Join(home, ".local", "bin", "fastfetch")
+	info, err := os.Lstat(shortcut)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		existing, err := os.ReadFile(shortcut)
+		if err != nil || !bytes.HasPrefix(existing, []byte("#!/system/bin/sh\n"+termuxFastfetchWrapper+"\n")) {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	script = "#!/system/bin/sh\n" + termuxFastfetchWrapper + "\nexec " + shellSingleQuote(launcher) + " \"$@\"\n"
+	return writeTermuxConfig(shortcut, []byte(script), 0o755)
+}
+
+func refreshFastfetchCommand(config, indent string) string {
+	for _, args := range []string{"", ` --config "$HOME/.config/fastfetch/config.jsonc"`} {
+		config = strings.ReplaceAll(config, "\n"+indent+"fastfetch"+args+"\n",
+			"\n"+indent+`"$PREFIX/bin/covey-fastfetch"`+args+"\n")
+	}
+	return config
 }
 
 func termuxStarshipConfig() string {
@@ -261,6 +298,8 @@ func configureTermuxShellExperience(prefix, home string) error {
 		if strings.HasPrefix(string(existing), termuxBashSentinel+"\n") {
 			old := fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxSystemLibDir()+":$PREFIX/lib")
 			updated := strings.ReplaceAll(string(existing), old, fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxLDLibraryPath("$PREFIX")))
+			updated = strings.ReplaceAll(updated, "if command -v fastfetch >/dev/null 2>&1; then", `if [ -x "$PREFIX/bin/fastfetch" ]; then`)
+			updated = refreshFastfetchCommand(updated, "        ")
 			if updated != string(existing) {
 				if err := writeTermuxConfig(bashrcPath, []byte(updated), 0o644); err != nil {
 					return err
@@ -284,11 +323,11 @@ case $- in
     alias ll='ls -lh'
     alias la='ls -lha'
     alias cls='clear'
-    if command -v fastfetch >/dev/null 2>&1; then
+    if [ -x "$PREFIX/bin/fastfetch" ]; then
       if [ -f "$HOME/.config/fastfetch/config.jsonc" ]; then
-        fastfetch --config "$HOME/.config/fastfetch/config.jsonc"
+        "$PREFIX/bin/covey-fastfetch" --config "$HOME/.config/fastfetch/config.jsonc"
       else
-        fastfetch
+        "$PREFIX/bin/covey-fastfetch"
       fi
     fi
     if command -v starship >/dev/null 2>&1; then

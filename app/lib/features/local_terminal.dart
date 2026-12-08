@@ -739,6 +739,7 @@ class LocalTerminalScreen extends StatefulWidget {
     this.onOpenAppSettings,
     this.onTerminalExited,
     this.onSessionChanged,
+    this.onBrowserFullscreenChanged,
   });
 
   final CoreBridge core;
@@ -750,6 +751,7 @@ class LocalTerminalScreen extends StatefulWidget {
   final VoidCallback? onOpenAppSettings;
   final VoidCallback? onTerminalExited;
   final ValueChanged<String?>? onSessionChanged;
+  final ValueChanged<bool>? onBrowserFullscreenChanged;
 
   @override
   State<LocalTerminalScreen> createState() => LocalTerminalScreenState();
@@ -775,7 +777,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   /// Back hides the terminal keyboard first when this terminal is the screen in front; the next
   /// Back leaves the terminal.
   bool _closeKeyboardOnBack() {
-    if (!mounted || !_inFront || _config.useSystemKeyboard) return false;
+    if (!mounted || !_inFront) return false;
+    if (_workspace.browser.dismissKeyboard()) return true;
+    if (_config.useSystemKeyboard || _workspace.browser.fullscreen) {
+      return false;
+    }
     if (_clipboardPanelOpen) {
       setState(() => _clipboardPanelOpen = false);
       return true;
@@ -818,6 +824,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     _workspace =
         _workspaces[widget.core] ??
         (_workspaces[widget.core] = _TerminalWorkspaceCache());
+    _workspace.browser.addListener(_browserChanged);
     if (!_workspace.configLoaded) {
       unawaited(_loadSavedConfig());
     }
@@ -843,6 +850,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   void didUpdateWidget(covariant LocalTerminalScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isActive != widget.isActive) {
+      if (!widget.isActive) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.isActive) _workspace.browser.leaveFullscreen();
+        });
+      }
       _syncInFront();
       if (widget.isActive && _workspace.sessions.isEmpty) {
         unawaited(_restoreOrCreateSession());
@@ -858,7 +870,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   void _ensureTerminalFocus() {
-    if (!mounted || !widget.isActive || _workspace.sessions.isEmpty) return;
+    if (!mounted ||
+        !widget.isActive ||
+        _workspace.sessions.isEmpty ||
+        _workspace.browser.editing ||
+        _workspace.browser.fullscreen) {
+      return;
+    }
     widget.onSessionChanged?.call(_currentSession.remote?['name'] as String?);
     final node = _currentSession.focusNode;
     // Never take focus from a text field in a dialog or sheet: that closes
@@ -879,6 +897,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   @override
   void dispose() {
+    _workspace.browser.removeListener(_browserChanged);
+    _workspace.browser.leaveFullscreen();
     WidgetsBinding.instance.removeObserver(this);
     _removeBackCloser?.call();
     for (final s in _workspace.sessions) {
@@ -1074,6 +1094,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     final prev = _workspace.config;
     setState(() => _workspace.config = updated);
     CoveyKeyboardService.instance.configure(updated);
+    _workspace.browser.useCoveyKeyboard(!updated.useSystemKeyboard);
     widget.onConfigChanged?.call(updated);
     if (prev.statsIntervalMs != updated.statsIntervalMs ||
         prev.showCpuUsage != updated.showCpuUsage ||
@@ -1268,9 +1289,18 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   bool get browserOpen => _workspace.browser.open;
 
+  bool leaveBrowserFullscreen() => _workspace.browser.leaveFullscreen();
+
+  void _browserChanged() {
+    if (!mounted) return;
+    setState(() {});
+    widget.onBrowserFullscreenChanged?.call(_workspace.browser.fullscreen);
+  }
+
   Future<void> toggleBrowserPane() async {
     if (!browserSupported) return;
     final browser = _workspace.browser;
+    browser.useCoveyKeyboard(!_config.useSystemKeyboard);
     if (!browser.open) {
       await browser.show(widget.core);
     } else if (browser.hidden) {
@@ -1815,10 +1845,65 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       );
   }
 
+  Future<void> _browserKey(String token) async {
+    final browser = _workspace.browser;
+    final key = switch (token) {
+      'cursor_left' => 'left',
+      'cursor_right' => 'right',
+      _ => token,
+    };
+    if (key == 'paste' || (_ctrl && key.toLowerCase() == 'v')) {
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (browser.editing && text != null) {
+        await browser.input('text', text: text);
+      }
+    } else if (_ctrl && const {'a', 'c', 'x'}.contains(key.toLowerCase())) {
+      await browser.input('ctrl-${key.toLowerCase()}');
+    } else if (key == 'space' || key.runes.length == 1) {
+      await browser.input(
+        'text',
+        text: key == 'space'
+            ? ' '
+            : (_shift || _capsLock ? key.toUpperCase() : key),
+      );
+    } else if (const {
+      'enter',
+      'backspace',
+      'delete',
+      'left',
+      'right',
+      'up',
+      'down',
+      'tab',
+    }.contains(key)) {
+      await browser.input(key);
+    }
+    if (mounted && (_shift || _ctrl)) {
+      setState(() {
+        _shift = false;
+        _ctrl = false;
+      });
+    }
+  }
+
   void _handleUnexpectedKey(String token, {bool isRepeat = false}) {
     if (token.isEmpty || token == 'noop') return;
     if (isRepeat) {
       _triggerKeyFeedback(token, isRepeat: true);
+    }
+    if (_workspace.browser.editing &&
+        !const {
+          'shift',
+          'capslock',
+          'ctrl',
+          'alt',
+          'fn',
+          'switch_numeric',
+          'switch_text',
+          'switch_greekmath',
+        }.contains(token)) {
+      unawaited(_browserKey(token));
+      return;
     }
 
     if (token == 'config') {
@@ -3133,6 +3218,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           AmoledStyleConfig.defaults(red: widget.appearance == 'amoled-red'),
     );
     final current = _currentSession;
+    final browser = _workspace.browser;
 
     return Stack(
       key: _stackRootKey,
@@ -3179,7 +3265,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                               fontSize: _config.fontSize,
                               height: 1.18,
                             ),
-                            autofocus: true,
+                            autofocus: !browser.fullscreen && !browser.editing,
                             hardwareKeyboardOnly: !_config.useSystemKeyboard,
                             readOnly: false,
                           ),
@@ -3190,11 +3276,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                 ),
               ),
             ),
-            if (_clipboardPanelOpen)
+            if (_clipboardPanelOpen && !browser.editing && !browser.fullscreen)
               _buildClipboardPanel(palette)
-            else if (_keyboardVisible && !_config.useSystemKeyboard)
+            else if ((browser.editing ||
+                    (_keyboardVisible && !browser.fullscreen)) &&
+                !_config.useSystemKeyboard)
               KeyboardDecorFrame(
-                terminalKeyboard: true,
+                terminalKeyboard: !browser.editing,
                 appearance: widget.appearance,
                 child: _UnexpectedKeyboardWidget(
                   palette: palette,
@@ -3210,6 +3298,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   onFeedback: _triggerKeyFeedback,
                   stackRootKey: _stackRootKey,
                   popupController: _popupController,
+                  textField: browser.editing,
                 ),
               ),
           ],
@@ -3223,7 +3312,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
               ),
             ),
           ),
-        if (_config.useSystemKeyboard)
+        if (_config.useSystemKeyboard && !browser.fullscreen)
           Positioned(
             right: 12,
             bottom: 12,

@@ -27,6 +27,7 @@ class FileManager extends StatefulWidget {
     this.embedded = false,
     this.terminalDirectories,
     this.terminalPeer,
+    this.appBarBuilder,
   });
   final CoreBridge core;
   final Map<String, dynamic>? remotePeer;
@@ -35,6 +36,7 @@ class FileManager extends StatefulWidget {
   final bool embedded;
   final Future<TerminalDirectories>? terminalDirectories;
   final Map<String, dynamic>? terminalPeer;
+  final PreferredSizeWidget Function(List<Widget>)? appBarBuilder;
   @override
   State<FileManager> createState() => _FileManagerState();
 }
@@ -2461,32 +2463,41 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
-        title: const Text('File manager'),
-        actions: [
-          IconButton(
-            key: const ValueKey('open-synced-folders'),
-            tooltip: 'Synced folders',
-            onPressed: transferring ? null : manageSync,
-            icon: const Icon(Icons.sync),
-          ),
-          IconButton(
-            tooltip: showHidden ? 'Hide hidden files' : 'Show hidden files',
-            icon: Icon(
-              showHidden ? Icons.visibility : Icons.visibility_off_outlined,
-            ),
-            onPressed: () async {
-              setState(() => showHidden = !showHidden);
-              await widget.core.appSettings(
-                update: {'show_hidden': showHidden},
-              );
-            },
-          ),
-        ],
+    final actions = <Widget>[
+      IconButton(
+        key: const ValueKey('open-synced-folders'),
+        tooltip: 'Synced folders',
+        onPressed: transferring ? null : manageSync,
+        icon: const Icon(Icons.sync),
       ),
-      body: _content(),
+      IconButton(
+        tooltip: showHidden ? 'Hide hidden files' : 'Show hidden files',
+        icon: Icon(
+          showHidden ? Icons.visibility : Icons.visibility_off_outlined,
+        ),
+        onPressed: () async {
+          setState(() => showHidden = !showHidden);
+          await widget.core.appSettings(update: {'show_hidden': showHidden});
+        },
+      ),
+    ];
+    final appBarBuilder = widget.appBarBuilder;
+    return Scaffold(
+      appBar:
+          appBarBuilder?.call(actions) ??
+          AppBar(
+            automaticallyImplyLeading: !widget.embedded,
+            title: const Text('File manager'),
+            actions: actions,
+          ),
+      body: appBarBuilder == null
+          ? _content()
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1000),
+                child: _content(),
+              ),
+            ),
     );
   }
 }

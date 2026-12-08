@@ -2,6 +2,7 @@ package com.afzaltahir.covey
 
 import android.content.Context
 import android.os.Build
+import android.util.AtomicFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -23,7 +24,7 @@ internal object TermuxBootstrap {
     private const val RELEASES_LATEST = "https://github.com/termux/termux-packages/releases/latest"
     private const val MAX_BOOTSTRAP_BYTES = 128L * 1024L * 1024L
     // Keep in sync with termuxConfiguredMarker in the Go core.
-    private const val CONFIGURED_MARKER = ".covey-configured-v5"
+    private const val CONFIGURED_MARKER = ".covey-configured-v6"
 
     private fun termuxArch(): String {
         val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
@@ -41,8 +42,11 @@ internal object TermuxBootstrap {
     private fun hasBase(context: Context) = File(prefix(context), "bin/bash").canExecute() &&
         File(prefix(context), "bin/apt-get").canExecute()
 
-    fun isReady(context: Context): Boolean {
-        if (!hasBase(context) || !File(prefix(context), "bin/covey-ssh-shell").canExecute()) return false
+    private fun installedMigration(context: Context) = AtomicFile(File(prefix(context), "$CONFIGURED_MARKER.apk"))
+
+    private fun configured(context: Context): Boolean {
+        if (!hasBase(context) || !File(prefix(context), "bin/covey-ssh-shell").canExecute() ||
+            !File(prefix(context), "bin/covey-fastfetch").canExecute()) return false
         val marker = File(prefix(context), CONFIGURED_MARKER)
         val cli = GoBinaryManager.resolve(context, "core").path
         return runCatching {
@@ -51,6 +55,10 @@ internal object TermuxBootstrap {
                 "pkg=${context.packageName}" in lines && "cli=$cli" in lines
         }.getOrDefault(false)
     }
+
+    fun isReady(context: Context): Boolean = configured(context) && runCatching {
+        installedMigration(context).readFully().toString(Charsets.UTF_8) == GoBinaryManager.packageStamp(context).toString()
+    }.getOrDefault(false)
 
     fun refreshInstalled(context: Context, active: () -> Boolean) {
         if (hasBase(context)) ensureReady(context, {}, mode = "base", active = active)
@@ -95,6 +103,7 @@ internal object TermuxBootstrap {
                 checkActive()
                 onProgress("configure", "Configuring Terminal...", null, null)
                 val executable = GoBinaryManager.resolve(context, "core")
+                val apkStamp = GoBinaryManager.packageStamp(context).toString()
                 val state = File(context.filesDir, "covey").path
                 val command = mutableListOf(executable.path, "--state", state, "termux-setup", "--mode", mode)
                 if (archive != null) {
@@ -129,6 +138,16 @@ internal object TermuxBootstrap {
                     check(proc.waitFor(5, TimeUnit.SECONDS)) { "Terminal setup did not exit." }
                     checkActive()
                     check(proc.exitValue() == 0) { "Terminal setup exited with code ${proc.exitValue()}." }
+                    check(configured(context)) { "Terminal configuration is incomplete." }
+                    val marker = installedMigration(context)
+                    val output = marker.startWrite()
+                    try {
+                        output.write(apkStamp.toByteArray(Charsets.UTF_8))
+                        marker.finishWrite(output)
+                    } catch (error: Exception) {
+                        marker.failWrite(output)
+                        throw error
+                    }
                     check(ready()) { "Terminal tool setup is incomplete." }
                 } finally {
                     if (proc.isAlive) proc.destroyForcibly()

@@ -1153,7 +1153,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'File manager'), findsOneWidget);
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-synced-folders')), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byKey(const ValueKey('file-pane-0-device')), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
@@ -5466,26 +5467,38 @@ void _syncModeTests() {
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.byTooltip('Connections'), findsNothing);
       expect(find.byTooltip('Settings'), findsNothing);
-      expect(find.text(localTerminalName), findsOneWidget);
+      final shell = find.byKey(const ValueKey('terminal-shell-tab'));
+      final files = find.byKey(const ValueKey('terminal-files-tab'));
+      final font = find.byKey(const ValueKey('terminal-font-preset'));
+      expect(find.text(localTerminalName), findsNothing);
+      expect(find.text('Files'), findsNothing);
+      expect(find.byType(TabBar), findsNothing);
+      expect(
+        tester.getCenter(shell).dy,
+        closeTo(tester.getCenter(files).dy, 1),
+      );
+      expect(tester.getCenter(shell).dy, closeTo(tester.getCenter(font).dy, 1));
       expect(find.textContaining('Ghostty'), findsNothing);
       expect(find.text('Ctrl'), findsOneWidget);
       expect(find.text('Alt'), findsOneWidget);
       expect(find.text('123+'), findsOneWidget);
       expect(find.text('Esc'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
+      await tester.tap(files);
       await tester.pumpAndSettle();
       expect(find.byType(FileManager), findsOneWidget);
       expect(find.text('Ctrl'), findsNothing);
       expect(find.byKey(const ValueKey('file-pane-0-storage')), findsOneWidget);
       expect(find.byKey(const ValueKey('file-pane-1-storage')), findsOneWidget);
-      await tester.tap(find.text(localTerminalName));
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(tester.widget<IconButton>(files).isSelected, isTrue);
+      await tester.tap(shell);
       await tester.pumpAndSettle();
       expect(find.byType(FileManager), findsNothing);
       expect(find.text('Ctrl'), findsOneWidget);
 
-      // Opening Termux & Keyboard Settings via Termux title reveals system monitor toggles & tmux controls
-      await tester.tap(find.text(localTerminalName));
+      // Selecting the active terminal button opens its settings.
+      await tester.tap(shell);
       await tester.pumpAndSettle();
       expect(find.text('Termux & Keyboard Settings'), findsOneWidget);
       expect(find.text('tmux Tabs & Workspace'), findsOneWidget);
@@ -5532,7 +5545,7 @@ void _syncModeTests() {
       await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text(localTerminalName), findsOneWidget);
+      expect(shell, findsOneWidget);
       expect(find.text('Ctrl'), findsOneWidget);
 
       // Verify theme adaptation under Matte paper theme

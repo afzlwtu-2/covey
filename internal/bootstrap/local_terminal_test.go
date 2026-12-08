@@ -550,3 +550,61 @@ func TestTermuxManagedConfigRefreshesAfterAPKReplacement(t *testing.T) {
 		t.Fatalf("system SSH config should include the managed user rules once: %v", err)
 	}
 }
+
+func TestTermuxFastfetchMigrationKeepsUserLauncher(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, "covey")
+	terminal := filepath.Join(root, "terminal")
+	prefix := filepath.Join(terminal, "files", "usr")
+	home := filepath.Join(terminal, "files", "home")
+	cache := filepath.Join(terminal, "cache")
+	configure := func() {
+		t.Helper()
+		if err := configureTermuxPrefix(state, "/app/libcovey_core.so", terminal, prefix, home, cache); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configure()
+	marker := filepath.Join(prefix, termuxConfiguredMarker)
+	if err := os.Rename(marker, filepath.Join(prefix, ".covey-configured-v5")); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	launcher := filepath.Join(prefix, "bin", "covey-fastfetch")
+	if err := os.Remove(launcher); err != nil {
+		t.Fatal(err)
+	}
+	configs := []string{filepath.Join(home, ".bashrc"), filepath.Join(home, ".config", "fish", "config.fish")}
+	for _, path := range configs {
+		data := strings.ReplaceAll(read(path), `"$PREFIX/bin/covey-fastfetch"`, "fastfetch")
+		if err := os.WriteFile(path, []byte(data+"\n# custom setting\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shortcut := filepath.Join(home, ".local", "bin", "fastfetch")
+	const userLauncher = "#!/system/bin/sh\n# custom fastfetch\n"
+	if err := os.WriteFile(shortcut, []byte(userLauncher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configure()
+	if !isExecutableFile(launcher) || !strings.Contains(read(launcher), termuxSystemLibDir()+":"+filepath.Join(prefix, "lib")) {
+		t.Fatal("migration did not install the Android-first launcher")
+	}
+	if read(shortcut) != userLauncher {
+		t.Fatal("migration overwrote the user's launcher")
+	}
+	for _, path := range configs {
+		data := read(path)
+		if strings.Count(data, `"$PREFIX/bin/covey-fastfetch"`) != 2 ||
+			!strings.Contains(data, "# custom setting") || !strings.Contains(data, termuxLDLibraryPath("$PREFIX")) {
+			t.Fatalf("migration did not preserve %s while updating the startup banner", path)
+		}
+	}
+}
