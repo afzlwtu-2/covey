@@ -14,10 +14,10 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/filesproviders"
-	"covey/protocol"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
+	"covey/protocol"
 )
 
 func TestAlertDelivery(t *testing.T) {

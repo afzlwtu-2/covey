@@ -139,6 +139,8 @@ type serverMsg struct {
 	Peers       json.RawMessage `json:"peers,omitempty"`
 	Owners      []string        `json:"owners,omitempty"`
 	Devices     json.RawMessage `json:"devices,omitempty"`
+	// Push is the Firebase client options a relay with a push gateway announces in "ready".
+	Push json.RawMessage `json:"push,omitempty"`
 }
 
 // ServerError is a relay refusal such as "unreachable" or "auth".
@@ -163,6 +165,9 @@ type Client struct {
 	Resolve func(context.Context, string) ([]net.IPAddr, error)
 	// Keepalive overrides (zero means the default), mainly for tests.
 	PingEvery, PingTimeout, IdlePingEvery time.Duration
+	// PushToken is this device's push (FCM) token. A listening device registers it with
+	// every relay that can wake devices, or clears it there when empty.
+	PushToken string
 
 	preferFallback sync.Map // relay name -> time.Time
 }
@@ -733,7 +738,16 @@ type Listener struct {
 	status  map[string]string
 	epochs  map[string]int64
 	owners  []string
+	push    json.RawMessage
 	closeMu sync.Once
+}
+
+// PushConfig returns the Firebase client options a relay announced, or nil when none of
+// the connected relays can wake devices.
+func (l *Listener) PushConfig() json.RawMessage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.push)
 }
 
 // StatusNotApproved is reported while the owner has not approved this device on a relay.
@@ -849,7 +863,17 @@ func (l *Listener) control(ep Endpoint) {
 		l.status[ep.Name] = "connected"
 		l.epochs[ep.Name] = ready.PolicyEpoch
 		l.owners = ready.Owners
+		if len(ready.Push) > 0 {
+			l.push = slices.Clone(ready.Push)
+		}
 		l.mu.Unlock()
+		if len(ready.Push) > 0 {
+			// Only relays that can wake devices understand push_register.
+			msg, _ := json.Marshal(map[string]string{"t": "push_register", "token": l.client.PushToken})
+			wctx, wc := context.WithTimeout(l.ctx, 10*time.Second)
+			_ = ws.Write(wctx, websocket.MessageText, msg)
+			wc()
+		}
 		ctx, cancel := context.WithCancel(l.ctx)
 		go func() {
 			t := time.NewTicker(l.client.idlePingEvery())

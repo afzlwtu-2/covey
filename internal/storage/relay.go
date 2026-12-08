@@ -57,6 +57,12 @@ type RelaySettings struct {
 	// Invites (owner) maps an invitation token hash to the class its device receives once
 	// it pairs; entries expire with the invitation.
 	Invites map[string]RelayInvite `json:"invites,omitempty"`
+	// Doze (wake on demand) drops this device's relay connections after DozeIdle seconds
+	// without use (default 120). A relay with a push gateway wakes it when a paired device
+	// dials; it only takes effect once this device has a push token and a relay that can
+	// send pushes.
+	Doze     bool `json:"doze,omitempty"`
+	DozeIdle int  `json:"doze_idle,omitempty"`
 }
 
 type RelayInvite struct {
@@ -74,6 +80,9 @@ func validateRelaySettings(in RelaySettings) (RelaySettings, error) {
 		} else {
 			in.Fleet = id
 		}
+	}
+	if in.DozeIdle != 0 && (in.DozeIdle < 30 || in.DozeIdle > 24*3600) {
+		return in, errors.New("doze idle time must be 30 s to 24 h")
 	}
 	if in.Enabled && (in.Fleet == "" || len(in.Relays) == 0) {
 		return in, errors.New("relay needs a fleet and at least one relay")

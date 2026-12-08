@@ -1,6 +1,7 @@
 //! Connection handling: authentication, presence, parked connections and stream splicing.
 
 use crate::proto::{self, Hello, Policy, Role};
+use crate::push::{self, Push};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -78,12 +79,16 @@ struct Inner {
     nonces: HashMap<String, i64>,
     fails: HashMap<IpAddr, (Instant, u32)>,
     seq: u64,
+    /// Push tokens by fleet, then device ID, so a dozing device can be woken.
+    tokens: HashMap<String, HashMap<String, String>>,
+    wake_limits: push::Limits,
 }
 
 pub struct Relay {
     pub name: String,
     fleets: HashSet<String>,
     state_dir: Option<PathBuf>,
+    push: Option<Push>,
     inner: Mutex<Inner>,
 }
 
@@ -112,15 +117,162 @@ struct SavedPolicy {
 }
 
 impl Relay {
-    pub fn new(name: String, fleets: HashSet<String>, state_dir: Option<PathBuf>) -> Arc<Self> {
+    pub fn new(
+        name: String,
+        fleets: HashSet<String>,
+        state_dir: Option<PathBuf>,
+        push: Option<Push>,
+    ) -> Arc<Self> {
         let relay = Relay {
             name,
             fleets,
             state_dir,
+            push,
             inner: Mutex::new(Inner::default()),
         };
         relay.load_policies();
+        relay.load_tokens();
         Arc::new(relay)
+    }
+
+    fn tokens_path(&self, fleet: &str) -> Option<PathBuf> {
+        self.state_dir
+            .as_ref()
+            .map(|d| d.join(format!("push-{fleet}.json")))
+    }
+
+    fn load_tokens(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        for fleet in &self.fleets {
+            let Some(raw) = self.tokens_path(fleet).and_then(|p| std::fs::read(p).ok()) else {
+                continue;
+            };
+            let Ok(saved) = serde_json::from_slice::<HashMap<String, String>>(&raw) else {
+                continue;
+            };
+            let policy = inner.policies.get(fleet).cloned();
+            let kept: HashMap<_, _> = saved
+                .into_iter()
+                .filter(|(id, t)| {
+                    proto::is_device_id(id)
+                        && push::valid_token(t)
+                        && policy.as_ref().is_some_and(|p| p.member(id))
+                })
+                .collect();
+            inner.tokens.insert(fleet.clone(), kept);
+        }
+    }
+
+    /// Writes one fleet's tokens (0600; they let the gateway wake a device, nothing more).
+    fn save_tokens(&self, fleet: &str, tokens: &HashMap<String, String>) {
+        let Some(path) = self.tokens_path(fleet) else {
+            return;
+        };
+        let tmp = path.with_extension("tmp");
+        let data = serde_json::to_vec(tokens).unwrap();
+        let write = || -> std::io::Result<()> {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            f.write_all(&data)?;
+            std::fs::rename(&tmp, &path)
+        };
+        if let Err(e) = write() {
+            tracing::warn!(error = %e, "could not persist push tokens");
+        }
+    }
+
+    /// Records (or with an empty token, forgets) a device's push token.
+    fn set_token(&self, fleet: &str, id: &str, token: &str) {
+        let snapshot = {
+            let mut inner = self.inner.lock().unwrap();
+            let map = inner.tokens.entry(fleet.into()).or_default();
+            let changed = if token.is_empty() {
+                map.remove(id).is_some()
+            } else {
+                map.insert(id.into(), token.into()).as_deref() != Some(token)
+            };
+            if !changed {
+                return;
+            }
+            map.clone()
+        };
+        self.save_tokens(fleet, &snapshot);
+    }
+
+    fn token_of(&self, fleet: &str, id: &str) -> Option<String> {
+        let inner = self.inner.lock().unwrap();
+        inner.tokens.get(fleet)?.get(id).cloned()
+    }
+
+    /// True when the device has a control or fresh parked connection here.
+    fn reachable(&self, fleet: &str, id: &str) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .devices
+            .get(&(fleet.to_string(), id.to_string()))
+            .is_some_and(|d| {
+                d.control.is_some()
+                    || d.parked.iter().any(|p| {
+                        !p.give.is_closed() && p.seen.lock().unwrap().elapsed() < PARK_FRESH
+                    })
+            })
+    }
+
+    /// Wakes a device that has no connection here through its push token, then waits for it
+    /// to connect. Returns true once it is reachable.
+    async fn wake_and_wait(self: &Arc<Self>, fleet: &str, from: &str, to: &str) -> bool {
+        let Some(push) = &self.push else {
+            return false;
+        };
+        let Some(token) = self.token_of(fleet, to) else {
+            return false;
+        };
+        let decision =
+            self.inner
+                .lock()
+                .unwrap()
+                .wake_limits
+                .decide(fleet, from, to, Instant::now());
+        match decision {
+            push::Decision::Limited => {
+                tracing::info!(to = &to[..12], "wake refused: daily limit");
+                return false;
+            }
+            push::Decision::Recent => {}
+            push::Decision::Send => match push::send_wake(&push.gateway, &token, &random_hex16())
+                .await
+            {
+                push::Sent::Ok => tracing::info!(from = &from[..12], to = &to[..12], "wake sent"),
+                push::Sent::Unregistered => {
+                    tracing::info!(to = &to[..12], "push token unregistered; forgotten");
+                    self.set_token(fleet, to, "");
+                    return false;
+                }
+                push::Sent::Failed => {
+                    tracing::warn!(to = &to[..12], "wake failed at the push gateway");
+                    return false;
+                }
+            },
+        }
+        let started = Instant::now();
+        while started.elapsed() < push::WAKE_WAIT {
+            if self.reachable(fleet, to) {
+                tracing::info!(
+                    to = &to[..12],
+                    ms = started.elapsed().as_millis() as u64,
+                    "woken device connected"
+                );
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        false
     }
 
     fn policy_path(&self, fleet: &str) -> Option<PathBuf> {
@@ -330,6 +482,7 @@ impl Relay {
     ) -> Result<u64, &'static str> {
         let p = proto::verify_policy(doc, sig, key, fleet)?;
         let epoch = p.epoch;
+        let mut forgot = None;
         {
             let mut inner = self.inner.lock().unwrap();
             let current = inner.policies.get(fleet).cloned();
@@ -358,12 +511,23 @@ impl Relay {
                     dev.parked.clear();
                 }
             }
+            // Removed devices can no longer be woken either.
+            if let Some(map) = inner.tokens.get_mut(fleet) {
+                let before = map.len();
+                map.retain(|id, _| p.member(id));
+                if map.len() != before {
+                    forgot = Some(map.clone());
+                }
+            }
             inner.policies.insert(fleet.into(), Arc::new(p));
             inner
                 .owner_keys
                 .entry(fleet.into())
                 .or_default()
                 .insert(proto::device_id(key), *key);
+        }
+        if let Some(map) = forgot {
+            self.save_tokens(fleet, &map);
         }
         if let Some(path) = self.policy_path(fleet) {
             let saved = SavedPolicy {
@@ -562,13 +726,7 @@ async fn run_control(
         0
     };
     let epoch = relay.policy(&fleet).epoch;
-    if send_json(
-        &mut ws,
-        json!({"t": "ready", "relay": relay.name, "policy_epoch": epoch,
-            "owners": owners_of(&relay.policy(&fleet))}),
-    )
-    .await
-    {
+    if send_json(&mut ws, ready_message(&relay, &fleet, epoch)).await {
         let mut ping = interval(ping_every());
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last = Instant::now();
@@ -598,6 +756,17 @@ async fn run_control(
     if listen {
         relay.clear_control(&fleet, &id, conn);
     }
+}
+
+/// The control greeting. A relay with a push gateway also hands out the Firebase client
+/// options, so the app needs no build-time Firebase configuration.
+fn ready_message(relay: &Relay, fleet: &str, epoch: u64) -> serde_json::Value {
+    let mut ready = json!({"t": "ready", "relay": relay.name, "policy_epoch": epoch,
+        "owners": owners_of(&relay.policy(fleet))});
+    if let Some(push) = &relay.push {
+        ready["push"] = push.client.clone();
+    }
+    ready
 }
 
 /// The owners a policy names, or just the fleet's first owner for older policies.
@@ -652,6 +821,16 @@ fn control_message(
                 }
                 Err(code) => Some(json!({"t": "error", "code": code})),
             }
+        }
+        Some("push_register") => {
+            // A device registers (or with "" clears) the token that can wake it. Only the
+            // device itself can, since the connection is signed by its key.
+            let token = v.get("token").and_then(|t| t.as_str()).unwrap_or_default();
+            if !token.is_empty() && !push::valid_token(token) {
+                return Some(json!({"t": "error", "code": "bad_request"}));
+            }
+            relay.set_token(fleet, id, token);
+            Some(json!({"t": "push_ok", "wake": relay.push.is_some() && !token.is_empty()}))
         }
         Some("ping") => Some(json!({"t": "pong"})),
         _ => Some(json!({"t": "error", "code": "bad_request"})),
@@ -715,34 +894,42 @@ async fn run_dial(
     };
     let stream = random_hex16();
     let incoming = json!({"t": "incoming", "stream": stream, "from": id});
-    while let Some(give) = relay.pop_parked(&fleet, &to) {
-        let (back, got) = oneshot::channel();
-        if give.send(back).is_err() {
-            continue;
+    let mut woken = false;
+    let control = loop {
+        while let Some(give) = relay.pop_parked(&fleet, &to) {
+            let (back, got) = oneshot::channel();
+            if give.send(back).is_err() {
+                continue;
+            }
+            let Ok(Ok(mut target)) = timeout(PARK_HANDOVER, got).await else {
+                continue;
+            };
+            if !send_json(&mut target, incoming.clone()).await {
+                continue;
+            }
+            if !send_json(
+                &mut ws,
+                json!({"t": "connected", "stream": stream, "via": "park"}),
+            )
+            .await
+            {
+                return;
+            }
+            tracing::debug!(
+                from = &id[..12],
+                to = &to[..12],
+                "stream via parked connection"
+            );
+            return splice(ws, target, guard).await;
         }
-        let Ok(Ok(mut target)) = timeout(PARK_HANDOVER, got).await else {
-            continue;
-        };
-        if !send_json(&mut target, incoming.clone()).await {
-            continue;
+        if let Some(control) = relay.control_of(&fleet, &to) {
+            break control;
         }
-        if !send_json(
-            &mut ws,
-            json!({"t": "connected", "stream": stream, "via": "park"}),
-        )
-        .await
-        {
-            return;
+        // Nothing here: a dozing device with a push token is woken, once per dial.
+        if woken || guest || !relay.wake_and_wait(&fleet, &id, &to).await {
+            return reject(ws, "unreachable").await;
         }
-        tracing::debug!(
-            from = &id[..12],
-            to = &to[..12],
-            "stream via parked connection"
-        );
-        return splice(ws, target, guard).await;
-    }
-    let Some(control) = relay.control_of(&fleet, &to) else {
-        return reject(ws, "unreachable").await;
+        woken = true;
     };
     let (tx, rx) = oneshot::channel();
     relay.inner.lock().unwrap().pending.insert(

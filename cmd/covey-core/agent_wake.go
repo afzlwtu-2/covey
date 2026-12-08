@@ -12,6 +12,8 @@ const (
 	agentWakeUI = "ui"
 	// agentWakeRelay is touched by CLI commands that change relay, pairing or access settings.
 	agentWakeRelay = "relay"
+	// agentWakePush is touched by the Android app when a push wake arrives.
+	agentWakePush = "push"
 )
 
 const (

@@ -170,6 +170,19 @@ Each runs as a user systemd service bound to `127.0.0.1:4317` with state in
 hostnames (for example `relay-dxb.` / `relay-sin.`) can replace the shared ones later; clients
 only store URLs.
 
+### Push wakes (wake on demand)
+
+A relay started with `--push-gateway 127.0.0.1:4318 --push-client FILE` wakes dozing devices.
+`FILE` holds the Firebase client options (`project_id`, `sender_id`, `app_id`, `api_key`),
+which the relay announces in `ready` so the app configures Firebase at runtime. The sender is
+`covey-core push-gateway --key SERVICE_ACCOUNT.json` (loopback only; the key file must be
+0600) as a second user service on the same host. Devices register their FCM token with
+`{"t":"push_register","token":…}` on their control connection; the relay keeps tokens in
+`push-FLEET.json` (0600) and drops them when a device leaves the policy or FCM reports the
+token unregistered. A dial to a device with no connection but a token triggers one push (per
+dialer and target per 30 s, 200 per target per day) and waits up to 20 s for the device to
+connect. The push carries only `{"w":"1","n":nonce}`.
+
 ## Adding relays and enrolling devices
 
 - **By host or IP.** `covey-core relay add relay-dxb.example.com` (also an IP, `host:port` or a `ws://` URL).

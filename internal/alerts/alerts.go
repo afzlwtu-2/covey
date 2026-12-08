@@ -117,7 +117,7 @@ func OutboxDir(state string) string { return filepath.Join(Dir(state), "outbox")
 // InboxDir holds received alerts until the app shows them (Android watches it).
 func InboxDir(state string) string { return filepath.Join(Dir(state), "inbox") }
 
-func historyPath(state string) string { return filepath.Join(Dir(state), "received.json") }
+func historyPath(state string) string  { return filepath.Join(Dir(state), "received.json") }
 func settingsPath(state string) string { return filepath.Join(Dir(state), "settings.json") }
 
 // SentPath records the last delivery result, for `notify status`.

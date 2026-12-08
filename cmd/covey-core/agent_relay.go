@@ -21,8 +21,9 @@ const relayStatusFile = "relay-status.json"
 const relaySettingsPoll = time.Minute
 
 // runRelayListener serves the agent API on covey-relay streams while relay settings are
-// enabled. Settings are re-read every few seconds, so enabling, disabling or changing
-// relays needs no agent restart.
+// enabled. Settings are re-read when the CLI changes them (and every minute), so enabling,
+// disabling or changing relays needs no agent restart. In wake-on-demand mode the listener
+// runs only while it is used (see relay_doze.go).
 func runRelayListener(ctx context.Context, stateDir string, s *storage.Store, id *auth.Identity, newSrv func() *server.Server) {
 	runRelayListenerEvery(ctx, stateDir, s, id, newSrv, relaySettingsPoll)
 }
@@ -34,7 +35,25 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		ln      *relay.Listener
 		pushed  = "\x00" // digest of the last pushed owner policy; forces one push at start
 		pushErr string
+		// Wake on demand: the push options a relay announced, when the device may doze next,
+		// and whether it is dozing now.
+		pushCfg    json.RawMessage
+		awakeUntil time.Time
+		dozing     bool
+		wantDoze   bool
+		activity   = &relayActivity{}
+		dozeTimer  = time.NewTimer(time.Hour)
 	)
+	dozeTimer.Stop()
+	defer dozeTimer.Stop()
+	stayAwake := func(cfg storage.RelaySettings) {
+		if until := time.Now().Add(dozeIdle(cfg)); until.After(awakeUntil) {
+			awakeUntil = until
+		}
+	}
+	if cfg, err := s.RelaySettings(ctx); err == nil {
+		stayAwake(cfg) // a device that just started stays reachable for a while
+	}
 	// syncPolicy (owner only) pushes the signed policy when approvals, pairings or
 	// revocations change, or when a relay reconnects holding an older policy.
 	syncPolicy := func(cfg storage.RelaySettings) {
@@ -90,6 +109,12 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		if ln != nil {
 			st["relays"] = ln.Status()
 		}
+		if len(pushCfg) > 0 {
+			st["push"] = pushCfg
+		}
+		st["push_registered"] = readPushToken(stateDir) != ""
+		st["wake_on_demand"] = wantDoze
+		st["dozing"] = dozing
 		if pushErr != "" {
 			st["policy_error"] = pushErr
 		}
@@ -101,10 +126,27 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 	}
 	check := func() {
 		key := ""
+		token := readPushToken(stateDir)
 		cfg, cfgErr := s.RelaySettings(ctx)
-		if err := cfgErr; err == nil && cfg.Enabled {
+		if ln != nil {
+			if p := ln.PushConfig(); len(p) > 0 {
+				pushCfg = p
+			}
+		}
+		// Doze only when a relay can wake this device and it has a token to be woken with.
+		wantDoze = cfgErr == nil && cfg.Enabled && cfg.Doze && token != "" && len(pushCfg) > 0
+		wasDozing := dozing
+		dozing = false
+		if wantDoze {
+			if busy := activity.busyUntil(dozeIdle(cfg)); busy.After(awakeUntil) {
+				awakeUntil = busy
+			}
+			dozing = !time.Now().Before(awakeUntil)
+		}
+		if err := cfgErr; err == nil && cfg.Enabled && !dozing {
 			if policy, perr := s.NetworkPolicy(ctx, nil); perr == nil && networkAllowsTransport(policy, relay.ID) {
-				b, _ := json.Marshal([]any{cfg.Fleet, cfg.Relays})
+				// The token is part of the key: a new token reconnects, which registers it.
+				b, _ := json.Marshal([]any{cfg.Fleet, cfg.Relays, token})
 				key = string(b)
 			}
 		}
@@ -116,24 +158,43 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 			current = key
 			if key != "" {
 				if c, _, err := relayClient(s, id); err == nil {
+					c.PushToken = token
 					lctx, cancel := context.WithCancel(ctx)
 					stop, ln = cancel, c.Listen(lctx)
 					l := ln
-					go func() { _ = newSrv().Serve(lctx, l) }()
+					go func() { _ = newSrv().Serve(lctx, activityListener{Listener: l, a: activity}) }()
 					fmt.Fprintf(os.Stderr, "{\"relay_listening\":%d}\n", len(c.Relays))
 				} else {
 					current = ""
 				}
 			}
 		}
+		if dozing && !wasDozing {
+			fmt.Fprintln(os.Stderr, `{"relay_dozing":true}`)
+		}
 		if cfgErr == nil {
 			syncPolicy(cfg)
 		}
 		writeStatus()
+		dozeTimer.Stop()
+		if wantDoze && !dozing {
+			dozeTimer.Reset(time.Until(awakeUntil) + 100*time.Millisecond)
+		}
 	}
 	check()
 	// Settings changed through the CLI wake the listener at once; the poll is a fallback.
 	wake := watchDir(ctx, agentWakeDir(stateDir, agentWakeRelay))
+	// A push wake or the app on screen keeps the relay connected for the idle time.
+	pushWake := watchDir(ctx, agentWakeDir(stateDir, agentWakePush))
+	uiWake := watchDir(ctx, agentWakeDir(stateDir, agentWakeUI))
+	awaken := func() {
+		if cfg, err := s.RelaySettings(ctx); err == nil {
+			stayAwake(cfg)
+		}
+		if dozing {
+			check()
+		}
+	}
 	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
@@ -149,6 +210,21 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 				continue
 			}
 			time.Sleep(300 * time.Millisecond) // let the command finish its writes
+			check()
+		case _, ok := <-pushWake:
+			if !ok {
+				pushWake = nil
+				continue
+			}
+			fmt.Fprintln(os.Stderr, `{"relay_woken":"push"}`)
+			awaken()
+		case _, ok := <-uiWake:
+			if !ok {
+				uiWake = nil
+				continue
+			}
+			awaken()
+		case <-dozeTimer.C:
 			check()
 		case <-t.C:
 			check()

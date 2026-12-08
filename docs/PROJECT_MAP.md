@@ -45,6 +45,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
 | Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
+| Wake on demand (push wakes) | `relay_screen.dart` (switch) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (runtime Firebase, `CoveyPushService`) |
 | Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
 
@@ -279,8 +280,10 @@ first comment does not describe it yet; adding one improves this map.
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
 - `pull.go` — (no header) · pullRoutes
 - `pull_policy.go` — guard checks policy while an overlay stream is active so network changes cancel the stream cleanly. · pullPolicy
+- `push_gateway.go` — `covey-core push-gateway`: the loopback FCM sender that covey-relay calls to wake a dozing phone. · pushGatewayMain, runPushGateway
 - `relay_bench.go` — relayBench measures each relay from the owner: ping round trips to the relay and echo round trips through it (owner → relay → throwaway echo identity on this machine → r… · latencyStats, summarize, relayBench
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +10
+- `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, activityListener, activityConn
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `share_folder.go` — (no header) · sendSharedFolder
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
@@ -297,7 +300,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -486,6 +489,14 @@ Package publicshare serves individually selected files and folders to unpaired d
 - `watch.go` — configWatch wakes an idle server when the share configuration changes. · configWatch, newConfigWatch, configStamp
 - tests: `publicshare_test.go`
 
+### `internal/push/`
+
+Package push sends Firebase Cloud Messaging (HTTP v1) wake messages with a service account key, using only the standard library: an RS256 JWT buys an OAuth token, which…
+
+- `fcm.go` — ServiceAccount is the part of a Google service-account key file the sender needs. · ServiceAccount, FCM, LoadServiceAccount, New
+- `gateway.go` — The push gateway is a loopback-only HTTP service next to covey-relay: the relay asks it to wake a device, and only this process holds the Firebase service-account key. · Sender, Handler, ValidToken, Listen
+- tests: `push_test.go`
+
 ### `internal/remotedesk/`
 
 Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
@@ -632,7 +643,7 @@ Package relay is the covey-relay transport: authenticated byte streams joined by
 
 - `conn.go` — wsConn is a net.Conn over binary WebSocket messages with ordinary deadline semantics: an expired read deadline interrupts Read but keeps the stream open. · wsConn, newWSConn, deadline, makeDeadline, isClosed
 - `relay.go` — Endpoint is one relay. · Endpoint, Signer, NewSigner, SignGrant, ServerError, Client, Info, FetchInfo, ResolveHost, Prober +9
-- tests: `relay_test.go`, `reliability_test.go`
+- tests: `relay_test.go`, `reliability_test.go`, `wake_test.go`
 
 ### `internal/transport/tailnet/`
 
@@ -685,6 +696,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 
 - `main.rs` — covey-relay: joins authenticated Covey device streams over WebSocket (docs/RELAY.md).
 - `proto.rs` — Wire format, device identity and signed fleet policy (docs/RELAY.md). · device_id, is_device_id, Role, Hello, verify_grant, signed_bytes, Verified, verify_hello, is_stream_id, DevicePolicy +2
+- `push.rs` — Wake on demand: device push tokens, wake rate limits and the loopback push gateway (`covey-core push-gateway`), which alone holds the Firebase sender key. · Push, load_client, valid_token, Decision, Limits, Sent
 - `relay.rs` — Connection handling: authentication, presence, parked connections and stream splicing. · ping_every, idle_limit, Relay, now_ms, ws_config
 
 ### `scripts/`
@@ -735,4 +747,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_518 files indexed, 101 without a descriptive header._
+_526 files indexed, 101 without a descriptive header._

@@ -84,6 +84,13 @@ the per-listener 1 s link-lease poll, now event-driven.
 
 ## Phase C: wake on demand
 
+Status 2026-12-08: the relay-side wake is built (see IMPLEMENTATION_STATUS). Firebase is the
+`gymfi-app` project for now (DECISSIONS.md 17:05Z). Built: token registration over the control
+connection, the push gateway, wake on dial (the relay holds the dial up to 20 s), agent dozing
+(relay connections only) with a 2 min idle time, the Android receiver and the Relays switch.
+Not built yet: the "Only while open" mode, stopping the foreground service while dozing, quiet
+hours and per-device "may wake" toggles, signed presence publishing, and default-on.
+
 **Modes** (Settings → Background, all three Android tiers):
 
 - **Always online.** Today's behaviour, and the fallback without Google Play services.

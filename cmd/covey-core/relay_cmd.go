@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,9 @@ relay owner add DEVICE_ID | remove DEVICE_ID   (owner; owners never pair with ea
 relay invite-class limited|trusted|off     (owner; class for devices paired by new invitations)
 relay push                                 (owner)
 relay enable | relay disable
+relay doze on|off [IDLE_SECONDS]           wake on demand: drop relay connections when idle
+                                           (default 120 s); relays wake the device by push
+relay push-token TOKEN | --clear           the push token relays wake this device with (app)
 relay ping PEER                            (round trips over the relay, inside mTLS)
 relay bench [--samples N]                  (owner; latency, overhead and throughput per relay)`
 
@@ -601,6 +605,38 @@ func relayCommand(s *storage.Store, id *auth.Identity, stateDir string, a []stri
 			return fmt.Errorf("%w (%v)", err, res)
 		}
 		return output(map[string]any{"policy": res})
+	case "doze":
+		// relay doze on|off [IDLE_SECONDS]: wake on demand (relay_doze.go).
+		if len(a) < 3 || len(a) > 4 || (a[2] != "on" && a[2] != "off") {
+			return errors.New("relay doze on|off [IDLE_SECONDS]")
+		}
+		cfg, err := s.RelaySettings(ctx)
+		if err != nil {
+			return err
+		}
+		cfg.Doze = a[2] == "on"
+		if len(a) == 4 {
+			if cfg.DozeIdle, err = strconv.Atoi(a[3]); err != nil {
+				return errors.New("IDLE_SECONDS must be a number")
+			}
+		}
+		if cfg, err = s.SaveRelaySettings(ctx, cfg); err != nil {
+			return err
+		}
+		return output(map[string]any{"doze": cfg.Doze, "idle_seconds": int(dozeIdle(cfg).Seconds()), "push_registered": readPushToken(stateDir) != ""})
+	case "push-token":
+		// relay push-token TOKEN | --clear: the token relays use to wake this device.
+		if len(a) != 3 {
+			return errors.New("relay push-token TOKEN|--clear")
+		}
+		token := a[2]
+		if token == "--clear" {
+			token = ""
+		}
+		if err := writePushToken(stateDir, token); err != nil {
+			return err
+		}
+		return output(map[string]any{"push_registered": token != ""})
 	case "enable", "disable":
 		cfg, err := s.RelaySettings(ctx)
 		if err != nil {

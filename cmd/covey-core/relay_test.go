@@ -20,7 +20,7 @@ import (
 	"covey/protocol"
 )
 
-func startTestRelay(t *testing.T, fleet string) storage.RelayEndpoint {
+func startTestRelay(t *testing.T, fleet string, extra ...string) storage.RelayEndpoint {
 	t.Helper()
 	bin := os.Getenv("COVEY_RELAY_BIN")
 	if bin == "" {
@@ -35,7 +35,7 @@ func startTestRelay(t *testing.T, fleet string) storage.RelayEndpoint {
 	}
 	addr := ln.Addr().String()
 	_ = ln.Close()
-	cmd := exec.Command(bin, "--name", "test", "--fleet", fleet, "--listen", addr)
+	cmd := exec.Command(bin, append([]string{"--name", "test", "--fleet", fleet, "--listen", addr}, extra...)...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

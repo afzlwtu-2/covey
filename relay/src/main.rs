@@ -1,6 +1,7 @@
 //! covey-relay: joins authenticated Covey device streams over WebSocket (docs/RELAY.md).
 
 mod proto;
+mod push;
 mod relay;
 
 use std::collections::HashSet;
@@ -16,12 +17,15 @@ struct Args {
     name: String,
     fleets: HashSet<String>,
     state: Option<PathBuf>,
+    push_gateway: Option<String>,
+    push_client: Option<PathBuf>,
 }
 
 fn usage() -> ! {
     eprintln!(
         "usage: covey-relay --name NAME --fleet OWNER_DEVICE_ID [--fleet ...] \
-         [--listen 127.0.0.1:4317] [--state DIR]\n       covey-relay --version"
+         [--listen 127.0.0.1:4317] [--state DIR] \
+         [--push-gateway 127.0.0.1:4318 --push-client FIREBASE_CLIENT.json]\n       covey-relay --version"
     );
     std::process::exit(2)
 }
@@ -32,6 +36,8 @@ fn parse_args() -> Args {
         name: String::new(),
         fleets: HashSet::new(),
         state: None,
+        push_gateway: None,
+        push_client: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -48,6 +54,8 @@ fn parse_args() -> Args {
                 args.fleets.insert(f);
             }
             "--state" => args.state = Some(PathBuf::from(val())),
+            "--push-gateway" => args.push_gateway = Some(val()),
+            "--push-client" => args.push_client = Some(PathBuf::from(val())),
             "--version" => {
                 println!("covey-relay {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -55,7 +63,11 @@ fn parse_args() -> Args {
             _ => usage(),
         }
     }
-    if args.name.is_empty() || args.name.len() > 32 || args.fleets.is_empty() {
+    if args.name.is_empty()
+        || args.name.len() > 32
+        || args.fleets.is_empty()
+        || args.push_gateway.is_some() != args.push_client.is_some()
+    {
         usage();
     }
     args
@@ -78,7 +90,20 @@ async fn main() {
         eprintln!("state directory: {e}");
         std::process::exit(1);
     }
-    let relay = relay::Relay::new(args.name.clone(), args.fleets, args.state);
+    let push = match (&args.push_gateway, &args.push_client) {
+        (Some(gateway), Some(path)) => match push::load_client(path) {
+            Ok(client) => Some(push::Push {
+                gateway: gateway.clone(),
+                client,
+            }),
+            Err(e) => {
+                eprintln!("--push-client {}: {e}", path.display());
+                std::process::exit(2);
+            }
+        },
+        _ => None,
+    };
+    let relay = relay::Relay::new(args.name.clone(), args.fleets, args.state, push);
     let listener = match TcpListener::bind(&args.listen).await {
         Ok(l) => l,
         Err(e) => {
