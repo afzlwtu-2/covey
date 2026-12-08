@@ -31,21 +31,20 @@ through the allowlist in `DeviceSettings.kt`.
 
 | Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
 | --- | --- | --- | --- |
-| App shell, navigation, home | `../main.dart`, `home_dashboard.dart` | — | `MainActivity.kt` |
+| App shell, navigation (Home, Devices, Share), Home's Workspace button | `../main.dart`, `home_dashboard.dart` | — | `MainActivity.kt`, `CoreRuntime.kt` (core runner, private `files/covey` state dir) |
 | Pairing, invitations, introduce | `pair_dialog.dart`, `incoming_pair.dart`, `device_introduce.dart` | `cmd/covey-core/pairing.go`, `introduce.go`, `protocol/invitation.go`, `internal/server` | — |
 | Devices, access, ACL, groups | `remote_files.dart` (DeviceDetail), `device_access.dart`, `access_screen.dart`, `acl_screen.dart`, `device_groups.dart` | `internal/storage/acl.go`, `device_groups.go`, `cmd/covey-core/acl.go`, `groups.go` | — |
 | File transfer and file manager | `phone_files.dart`, `remote_files.dart`, `quick_share.dart`, `media_viewer.dart` | `internal/transfer`, `internal/files`, `internal/filesproviders`, `cmd/covey-core/pull.go`, `local_files.go` | `LocalFiles.kt`, `TransferService.kt`, `DocumentsGateway.kt` |
 | Networks and transports | `connections_hub.dart`, `network_card.dart`, `network_rules.dart`, `tailnet_panel.dart` | `internal/transport/{direct,relay,tailnet,tailscaled,wireguard}`, `internal/discovery`, `internal/linkctl` | `LanCoordinator.kt`, `TailnetCoordinator.kt`, `WireguardCoordinator.kt`, `DirectLinkController.kt` |
 | Relay | `relay_screen.dart` | `cmd/covey-core/relay_cmd.go`, `agent_relay.go`, `internal/transport/relay`, `relay/src` | — |
 | Terminal (Termux, tmux, SSH) | `local_terminal.dart`, `ssh_hosts.dart`, `ssh_names.dart`, `ssh_bootstrap.dart` | `internal/bootstrap` (terminal, SSH, Termux install), `internal/sshserver`, `internal/pty`, `cmd/covey-core/agent_ssh.go` | `LocalTerminal.kt`, `TermuxBootstrap.kt`, `TerminalService.kt`, `DetachedTerminal.kt` |
-| Terminal browser pane | `terminal_browser.dart` | — | `TerminalBrowser.kt` (WebView, Covey-keyboard input, CDP bridge) |
+| Terminal browser pane (local tabs only) | `terminal_browser.dart` | — | `TerminalBrowser.kt` (WebView page that outlives the pane, Covey-keyboard input, CDP bridge that starts the page headless) |
 | Covey keyboard | `covey_keyboard.dart`, `local_terminal.dart` (UnexpectedKeyboardLayer), `keyboard_decoration.dart`, `terminal_voice.dart` | — | `SpeechTyping.kt`, `ParakeetSpeech.kt`, `RomanUrdu.kt` |
 | Remote desktop | `remote_desktop.dart` | `internal/remotedesk`, `cmd/covey-core/desktop*.go` | `Desktop*.kt`, `InputServer.kt`, `OpusPlayer.kt` |
-| Agents tab (ACP, T3 Code) | `agents/` | `internal/agents`, `internal/server/agents.go`, `t3.go`, `cmd/covey-core/agents_cmd.go`, `t3_*.go` | `AgentAlerts.kt` |
 | Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
 | Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
 | Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
-| Background, notifications | — | `cmd/covey-core/notify_*.go` | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
+| Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Updates, migrations | `app_updates.dart`, `changelog.dart` | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
 
