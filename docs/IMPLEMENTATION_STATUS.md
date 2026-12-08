@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-08T08:33:48Z — Fastfetch migration, one-row terminal toolbar and terminal browser input, resolution and fullscreen.**
+
+- Codex commit `9e5676b` (interrupted by its usage limit before installation; Claude took over): first launch after an update refreshes Termux and runs `fastfetch` with Android's library path first, fixing `CANNOT LINK EXECUTABLE "fastfetch"` (`Xzs_Construct` in `libunwindstack.so`) on the Vivo. Terminal and folder icons share the top toolbar row. The terminal browser routes page text fields to Covey keys, offers 1280×720, 1920×1080 and 1080×1920 scaled viewports, and fullscreen (free, portrait or landscape). Claude commit `a3a89a9` restarts the WebView input session on focus gain: before it, a page field that kept DOM focus after a terminal tap, the browser menu or Go to dialog ignored the next tap and Covey keys went to the terminal.
+- Flutter 233 tests passed at `9e5676b` (one opt-in skip); analysis clean. Codex ran `go test -race ./internal/bootstrap ./internal/sshserver`.
+- Standard Waydroid x86_64 debug (fresh bootstrap): toolbar row, `fastfetch` banner in the new Termux, Covey keys typing and Backspace into a page input with Android's IME hidden (`mInputShown=false`), refocus after a terminal tap, menu and dialog (after `a3a89a9`), 1920×1080 viewport reported by the page and taps landing correctly while scaled, fullscreen with the Covey keyboard, Back hides the keyboard then leaves fullscreen. Waydroid cannot rotate its display, so landscape fullscreen showed only Android's letterboxed window; rotation needs the phone. Profile released and deleted.
+- Vivo V50 (Wi-Fi ADB): installed the `9e5676b` signed APK (XXH64 `a98905fb45afbf38`, matches the installed bytes). The `.covey-configured-v6.apk` marker matched the install time and `fastfetch` 2.72.0 printed its banner over `ssh termux@termux-vivo` with no linker error.
+- Signed arm64 APK at `a3a89a9`: `artifacts/android-arm64/covey-a3a89a9-arm64-v8a.apk` (0.1.4+2001004, XXH64 `e7bd2ed356c83e82`) passed `verify_release_apks.py`. Not installed: the Vivo left Wi-Fi ADB (no route) before installation.
+
 **2026-12-08T07:37:42Z — Keyboard light directions and paired terminal folders.**
 
 - Keyboard decoration saves independent RGB wave and shine directions. Eight spatial directions use each key's position on the shared deck. The existing key-order sweep remains the default for earlier settings. Android Home opens Files through Termux. Desktop keeps its Files shortcut for external terminal setups.
