@@ -7,14 +7,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 
-/// The browser pane above the Android terminal. The WebView is created only when the pane
-/// opens and lives until it is closed; hiding it keeps the page running (behind the terminal,
-/// at full size) so agents driving it over CDP keep working.
+/// The browser pane above the Android terminal's local tabs. The page lives until the pane is
+/// closed; hiding it, or switching to another device's tab, keeps it running (out of sight, at
+/// full size) so agents driving it over CDP keep working. With agent control on, an agent can
+/// start the page with no pane at all, and opening the pane shows it.
 class TerminalBrowserController extends ChangeNotifier {
   TerminalBrowserController() {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'state' && call.arguments is Map) {
-        _apply(Map<String, dynamic>.from(call.arguments as Map));
+        final state = Map<String, dynamic>.from(call.arguments as Map);
+        if (state['closed'] == true) {
+          backgroundPage = false;
+          notifyListeners();
+        } else {
+          _apply(state);
+        }
       }
       return null;
     });
@@ -34,6 +41,13 @@ class TerminalBrowserController extends ChangeNotifier {
   CoreBridge? core;
   bool open = false;
   bool hidden = false;
+
+  /// The terminal shows a local tab. The pane belongs to local tabs only: on another
+  /// device's tab it steps aside (the page keeps running) and comes back on a local one.
+  bool localSession = true;
+
+  /// A page is running with no pane showing it (an agent started or kept it).
+  bool backgroundPage = false;
   bool fullscreen = false;
   bool barAutoHide = false;
   bool barRevealed = false;
@@ -63,7 +77,8 @@ class TerminalBrowserController extends ChangeNotifier {
     canGoBack = state['can_go_back'] == true;
     progress = (state['progress'] as num?)?.toInt() ?? progress;
     desktop = state['desktop'] != false;
-    editing = state['editing'] == true && !hidden;
+    editing = state['editing'] == true && !hidden && localSession;
+    backgroundPage = state['attached'] == false;
     if (url.isNotEmpty &&
         url != 'about:blank' &&
         progress >= 100 &&
@@ -119,9 +134,29 @@ class TerminalBrowserController extends ChangeNotifier {
     editing = false;
     open = false;
     hidden = false;
-    cdpRunning = false;
+    backgroundPage = false;
+    notifyListeners();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(
+        _channel.invokeMethod<void>('close').catchError((Object _) => null),
+      );
+    }
+  }
+
+  /// The terminal switched tabs: [local] is false on another device's tab.
+  void setLocalSession(bool local) {
+    if (localSession == local) return;
+    localSession = local;
+    if (!local) {
+      leaveFullscreen();
+      editing = false;
+      _hideBar();
+    }
     notifyListeners();
   }
+
+  /// The pane is open but out of the way on another device's tab.
+  bool get parked => open && !localSession;
 
   void setViewport(Size? size) {
     viewport = size;
@@ -153,7 +188,7 @@ class TerminalBrowserController extends ChangeNotifier {
   /// With auto-hide, the page reaches the terminal (or the screen edge in
   /// fullscreen) and the bar floats over its bottom edge while revealed. A
   /// hidden page keeps its bar, the only way back to it.
-  bool get barOverlays => barAutoHide && open && !hidden;
+  bool get barOverlays => barAutoHide && open && !hidden && localSession;
 
   Future<void> setBarAutoHide(bool value) async {
     barAutoHide = value;
@@ -281,7 +316,8 @@ class TerminalBrowserSplit extends StatelessWidget {
             final h = constraints.maxHeight;
             final overlays = controller.barOverlays;
             final barSpace = overlays ? 0.0 : barHeight;
-            final webHeight = controller.hidden
+            final parked = controller.parked;
+            final webHeight = controller.hidden || parked
                 ? (h - barHeight).clamp(1.0, double.infinity)
                 : controller.fullscreen
                 ? (h - barSpace).clamp(1.0, double.infinity)
@@ -298,16 +334,17 @@ class TerminalBrowserSplit extends StatelessWidget {
               clipBehavior: Clip.hardEdge,
               children: [
                 Positioned(
-                  // Hidden: parked just below the pane, clipped out of sight but still
-                  // attached at full size, so the page keeps running for agents.
-                  top: controller.hidden ? h : 0,
+                  // Hidden, or on another device's tab: parked just below the pane,
+                  // clipped out of sight but still attached at full size, so the page
+                  // keeps running for agents.
+                  top: controller.hidden || parked ? h : 0,
                   left: 0,
                   right: 0,
                   height: webHeight,
                   child: _BrowserView(controller: controller),
                 ),
                 Positioned(
-                  top: controller.fullscreen
+                  top: controller.fullscreen || parked
                       ? 0
                       : overlays
                       ? webHeight
@@ -320,7 +357,7 @@ class TerminalBrowserSplit extends StatelessWidget {
                     child: child,
                   ),
                 ),
-                if (!controller.barCollapsed)
+                if (!controller.barCollapsed && !parked)
                   Positioned(
                     top: barTop,
                     left: 0,
@@ -332,7 +369,7 @@ class TerminalBrowserSplit extends StatelessWidget {
                       child: _BrowserBar(controller: controller, paneHeight: h),
                     ),
                   ),
-                if (controller.barCollapsed)
+                if (controller.barCollapsed && !parked)
                   _RevealEye(
                     controller: controller,
                     paneSize: Size(constraints.maxWidth, h),
@@ -519,8 +556,9 @@ class _BrowserBar extends StatelessWidget {
         builder: (context) => AlertDialog(
           title: const Text('Let agents control this browser?'),
           content: const Text(
-            'Opens Chrome DevTools Protocol on 127.0.0.1:9222 while the browser pane '
-            'is open, for Playwright, Puppeteer or MCP tools in this Termux. Anything '
+            'Opens Chrome DevTools Protocol on 127.0.0.1:9222 while Covey runs, for '
+            'Playwright, Puppeteer or MCP tools in this Termux. An agent can start '
+            'the browser even with the pane closed; open the pane to watch it. Anything '
             'with this access can read and act on the pages you are signed in to. '
             'Covey accepts only its own Termux and refuses other apps on the phone.',
           ),

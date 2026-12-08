@@ -6695,6 +6695,17 @@ void registerNetworkRefactorTests() {
       await tester.tap(leftStorage);
       await tester.pumpAndSettle();
       expect(find.text('~/docs'), findsOneWidget);
+      // tmux tab folders form their own group under the storage roots.
+      final group = find.byKey(const ValueKey('file-pane-0-tmux-group'));
+      expect(group, findsOneWidget);
+      expect(tester.widget<DropdownMenuItem<String>>(group).enabled, isFalse);
+      final binTop = tester.getTopLeft(find.text('Recycle Bin').last).dy;
+      final groupTop = tester.getTopLeft(group).dy;
+      expect(groupTop, greaterThan(binTop));
+      expect(
+        tester.getTopLeft(find.text('~/docs').last).dy,
+        greaterThan(groupTop),
+      );
       final system = tester.widget<DropdownMenuItem<String>>(
         find
             .ancestor(

@@ -795,7 +795,8 @@ class _HomeDashboardState extends State<HomeDashboard>
 
 /// Running HTTP/FTP servers and what they share, with links and Stop.
 /// What the local terminal is called on this platform.
-String get localTerminalName => Platform.isAndroid ? 'Termux' : 'Terminal';
+/// Android opens the Workspace (terminal tabs, Files and the browser pane); Linux a terminal.
+String get localTerminalName => Platform.isAndroid ? 'Workspace' : 'Terminal';
 
 class _PublicSharesCard extends StatelessWidget {
   const _PublicSharesCard({required this.core});

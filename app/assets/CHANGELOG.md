@@ -14,6 +14,9 @@ these notes after an update and when a newer release is offered.
 - Android: first launch after an update refreshes the existing Termux setup. Fastfetch uses Android's compatible media libraries so its startup banner loads.
 - Android: the terminal browser uses Covey keys for page inputs without raising Android's keyboard, offers scaled resolution presets, and can fill the screen in portrait or landscape at the screen's own resolution with the status bar kept. The eye button auto-hides the browser bar in the split pane and in fullscreen.
 - The Agents tab is gone, with its agent host, T3 Code gateway and agent alerts. The update deletes what it left on each device (Covey's own agent tools, often hundreds of MB). Coding agents still run in Covey's Termux.
+- Android: the Home Termux button is now Workspace: terminal tabs, Files and the browser in one place.
+- Android: the browser pane belongs to this phone's terminal and shows on local tabs only. On another device's tab it steps aside and the page keeps running. With agent control on, an agent can start the browser with no pane open; a dot on the browser button says a page is running, and opening the pane shows it.
+- Android: in Files, the folders of your tmux tabs sit in their own group below Internal storage, Termux Home and Recycle Bin.
 
 ## 0.1.4
 

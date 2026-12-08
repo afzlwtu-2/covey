@@ -100,7 +100,75 @@ void main() {
     expect(controller.open, isFalse);
     expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
     expect(find.text('terminal'), findsOneWidget);
+    // Closing the pane ends the page on the Android side too.
+    expect(calls, contains('close'));
   });
+
+  testWidgets('the browser pane steps aside on another device\'s tab', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dev.covey/terminal_browser'),
+          (call) async => call.method == 'cdp' ? {'running': false} : null,
+        );
+    final controller = TerminalBrowserController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TerminalBrowserSplit(
+            controller: controller,
+            child: const Text('terminal'),
+          ),
+        ),
+      ),
+    );
+    await controller.show(_Core());
+    await tester.pumpAndSettle();
+    final splitTop = tester.getTopLeft(find.text('terminal')).dy;
+    expect(splitTop, greaterThan(100));
+
+    // A remote tab: no bar, the terminal takes the whole pane, the page stays.
+    controller.setLocalSession(false);
+    await tester.pump();
+    expect(controller.parked, isTrue);
+    expect(controller.open, isTrue, reason: 'the page keeps running');
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+    expect(tester.getTopLeft(find.text('terminal')).dy, 0);
+
+    // Back on a local tab, the pane returns as it was.
+    controller.setLocalSession(true);
+    await tester.pump();
+    expect(controller.parked, isFalse);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+    expect(tester.getTopLeft(find.text('terminal')).dy, splitTop);
+  });
+
+  test(
+    'a page an agent started with no pane is reported, and closing clears it',
+    () async {
+      final controller = TerminalBrowserController();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      Future<void> send(Map<String, Object?> state) =>
+          messenger.handlePlatformMessage(
+            'dev.covey/terminal_browser',
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall('state', state),
+            ),
+            (_) {},
+          );
+      await send({
+        'url': 'https://example.com/',
+        'progress': 100,
+        'attached': false,
+      });
+      expect(controller.backgroundPage, isTrue);
+      expect(controller.url, 'https://example.com/');
+      await send({'closed': true});
+      expect(controller.backgroundPage, isFalse);
+    },
+  );
 
   testWidgets(
     'the browser bar auto-hides in the split pane and in fullscreen',

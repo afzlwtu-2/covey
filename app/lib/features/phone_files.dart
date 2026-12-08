@@ -2107,6 +2107,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     required List<DropdownMenuItem<String>> items,
     required ValueChanged<String?> onChanged,
     String? hint,
+    DropdownButtonBuilder? selectedItemBuilder,
   }) => Semantics(
     label: label,
     child: SizedBox(
@@ -2128,6 +2129,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                 iconSize: 18,
                 borderRadius: BorderRadius.circular(12),
                 style: Theme.of(context).textTheme.bodyMedium,
+                selectedItemBuilder: selectedItemBuilder,
                 items: items,
                 onChanged: transferring ? null : onChanged,
               ),
@@ -2174,54 +2176,124 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             load(pane, roots: true);
           },
         ),
-        _locationPicker(
-          key: ValueKey('file-pane-$index-storage'),
-          label: index == 0 ? 'Left storage' : 'Right storage',
-          icon: Icons.storage_outlined,
-          value: pane.roots.any((root) => root['id'] == pane.root)
-              ? pane.root
-              : null,
-          hint: 'Select storage',
-          items: [
-            for (final root in pane.roots)
-              DropdownMenuItem(
-                value: '${root['id']}',
-                child: Text(
-                  '${root['name'] ?? root['id']}${root['available'] == false ? ' · grant access' : ''}',
-                  overflow: TextOverflow.ellipsis,
-                ),
+        _storagePicker(index, pane),
+      ],
+    ),
+  );
+
+  static const _tmuxHeader = 'tmux-header';
+
+  /// Storage roots, then the folders of the terminal's tmux tabs as their own
+  /// group below a heading, set apart by a rule and an accent edge.
+  Widget _storagePicker(int index, _Pane pane) {
+    final colors = Theme.of(context).colorScheme;
+    final tmux = [
+      if (pane.device == (widget.terminalPeer?['peer'] ?? 'local'))
+        for (final entry in _terminalShortcuts.entries)
+          if (pane.device == 'local' ||
+              pane.roots.any((root) => root['id'] == entry.value.root))
+            entry,
+    ];
+    String rootLabel(Map root) =>
+        '${root['name'] ?? root['id']}${root['available'] == false ? ' · grant access' : ''}';
+    final labels = <String>[
+      for (final root in pane.roots) rootLabel(root),
+      if (tmux.isNotEmpty) 'tmux tabs',
+      for (final entry in tmux) entry.value.label,
+    ];
+    return _locationPicker(
+      key: ValueKey('file-pane-$index-storage'),
+      label: index == 0 ? 'Left storage' : 'Right storage',
+      icon: Icons.storage_outlined,
+      value: pane.roots.any((root) => root['id'] == pane.root)
+          ? pane.root
+          : null,
+      hint: 'Select storage',
+      // The closed button shows plain names; the group styling is for the menu.
+      selectedItemBuilder: (context) => [
+        for (final label in labels)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(label, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      items: [
+        for (final root in pane.roots)
+          DropdownMenuItem(
+            value: '${root['id']}',
+            child: Text(rootLabel(root), overflow: TextOverflow.ellipsis),
+          ),
+        if (tmux.isNotEmpty)
+          DropdownMenuItem(
+            key: ValueKey('file-pane-$index-tmux-group'),
+            value: _tmuxHeader,
+            enabled: false,
+            child: Container(
+              height: kMinInteractiveDimension,
+              padding: const EdgeInsets.only(top: 8),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
               ),
-            if (pane.device == (widget.terminalPeer?['peer'] ?? 'local'))
-              for (final entry in _terminalShortcuts.entries)
-                if (pane.device == 'local' ||
-                    pane.roots.any((root) => root['id'] == entry.value.root))
-                  DropdownMenuItem(
-                    value: 'tmux:${entry.key}',
-                    enabled: entry.value.root != null,
-                    child: Tooltip(
-                      message: entry.key,
+              child: Row(
+                children: [
+                  Icon(Icons.terminal, size: 14, color: colors.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'tmux tabs',
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: colors.primary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        for (final entry in tmux)
+          DropdownMenuItem(
+            value: 'tmux:${entry.key}',
+            enabled: entry.value.root != null,
+            child: Tooltip(
+              message: entry.key,
+              child: Container(
+                height: kMinInteractiveDimension,
+                padding: const EdgeInsets.only(left: 10),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: colors.primary, width: 2),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.folder_open_outlined,
+                      size: 16,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
                         entry.value.label,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
-          ],
-          onChanged: (value) {
-            if (value == null) return;
-            if (value.startsWith('tmux:')) {
-              final shortcut = _terminalShortcuts[value.substring(5)];
-              if (shortcut?.root case final String root) {
-                chooseRoot(pane, root, path: shortcut!.path);
-              }
-            } else {
-              chooseRoot(pane, value);
-            }
-          },
-        ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
-    ),
-  );
+      onChanged: (value) {
+        if (value == null) return;
+        if (value.startsWith('tmux:')) {
+          final shortcut = _terminalShortcuts[value.substring(5)];
+          if (shortcut?.root case final String root) {
+            chooseRoot(pane, root, path: shortcut!.path);
+          }
+        } else if (value != _tmuxHeader) {
+          chooseRoot(pane, value);
+        }
+      },
+    );
+  }
 
   Widget _paneToolbar(
     int index,

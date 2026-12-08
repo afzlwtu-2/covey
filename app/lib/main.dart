@@ -295,6 +295,12 @@ class _BridgeHomeState extends State<BridgeHome> {
       _terminalOpen && _terminalDirectories != null;
   bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
   String? _terminalPeerName;
+
+  /// The terminal's current tab can show the browser pane (local tabs only).
+  bool _terminalBrowserAvailable = true;
+
+  /// An agent's browser page runs with no pane showing it.
+  bool _terminalBrowserInBackground = false;
   TerminalKeyboardConfig _terminalConfig = const TerminalKeyboardConfig();
   TerminalSystemStats _terminalStats = const TerminalSystemStats();
   final GlobalKey<LocalTerminalScreenState> _terminalKey =
@@ -1281,11 +1287,20 @@ class _BridgeHomeState extends State<BridgeHome> {
       actions:
           fileActions ??
           [
-            if (Platform.isAndroid && widget.core is LocalCore)
+            // The browser belongs to this device's terminal, on its local tabs.
+            if (Platform.isAndroid &&
+                widget.core is LocalCore &&
+                _terminalBrowserAvailable)
               IconButton(
                 key: const ValueKey('terminal-browser-toggle'),
-                tooltip: 'Browser pane',
-                icon: const Icon(Icons.travel_explore),
+                tooltip: _terminalBrowserInBackground
+                    ? 'Browser pane (an agent is using the page)'
+                    : 'Browser pane',
+                icon: Badge(
+                  isLabelVisible: _terminalBrowserInBackground,
+                  smallSize: 7,
+                  child: const Icon(Icons.travel_explore),
+                ),
                 onPressed: () async {
                   await _terminalKey.currentState?.toggleBrowserPane();
                   if (mounted) setState(() {});
@@ -1477,6 +1492,24 @@ class _BridgeHomeState extends State<BridgeHome> {
                                         setState(
                                           () => _terminalPeerName = name,
                                         );
+                                      }
+                                    },
+                                    onBrowserAvailableChanged: (available) {
+                                      final background =
+                                          _terminalKey
+                                              .currentState
+                                              ?.browserInBackground ??
+                                          false;
+                                      if (mounted &&
+                                          (available !=
+                                                  _terminalBrowserAvailable ||
+                                              background !=
+                                                  _terminalBrowserInBackground)) {
+                                        setState(() {
+                                          _terminalBrowserAvailable = available;
+                                          _terminalBrowserInBackground =
+                                              background;
+                                        });
                                       }
                                     },
                                     onBrowserFullscreenChanged: (value) {

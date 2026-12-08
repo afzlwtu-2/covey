@@ -127,6 +127,7 @@ The full notes are in [app/assets/CHANGELOG.md](app/assets/CHANGELOG.md) and app
 ### Remote desktop, terminal and voice
 - Remote desktop for Linux (Wayland portal or root KMS capture, VA-API) and Android (MediaProjection) with touch, trackpad or view-only control, adaptive bitrate, Opus sound, shared clipboard and the real host cursor.
 - Built-in terminal with app-private Termux, tmux workspaces that survive the app, three SSH entry points (Agent SSH over mTLS, Tailscale SSH, LAN OpenSSH), and voice typing by swiping up on Enter (on-device speech, Urdu speech → Roman Urdu).
+- **Workspace** on Android: terminal tabs, Files (with each tmux tab's folder one tap away) and a browser pane for local tabs that CLI agents in Covey's Termux can drive over the Chrome DevTools Protocol, even with the pane closed.
 
 ### Backup and moving
 - **Back up Covey data:** one encrypted file (scrypt + AES-256-GCM, XXH64-checked) with identity, pairings, settings, vaults and network state. Restore verifies everything first, keeps the replaced data aside and restarts Covey, so a reinstall keeps every pairing.

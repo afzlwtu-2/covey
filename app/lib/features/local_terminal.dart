@@ -739,6 +739,7 @@ class LocalTerminalScreen extends StatefulWidget {
     this.onOpenAppSettings,
     this.onTerminalExited,
     this.onSessionChanged,
+    this.onBrowserAvailableChanged,
     this.onBrowserFullscreenChanged,
   });
 
@@ -751,6 +752,9 @@ class LocalTerminalScreen extends StatefulWidget {
   final VoidCallback? onOpenAppSettings;
   final VoidCallback? onTerminalExited;
   final ValueChanged<String?>? onSessionChanged;
+
+  /// Whether the browser pane can open on the current tab (local tabs only).
+  final ValueChanged<bool>? onBrowserAvailableChanged;
   final ValueChanged<bool>? onBrowserFullscreenChanged;
 
   @override
@@ -1295,10 +1299,19 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     if (!mounted) return;
     setState(() {});
     widget.onBrowserFullscreenChanged?.call(_workspace.browser.fullscreen);
+    widget.onBrowserAvailableChanged?.call(browserAvailable);
   }
 
+  /// The pane can open here: Android, this device's terminal, on a local tab.
+  bool get browserAvailable =>
+      browserSupported && _workspace.browser.localSession;
+
+  /// The browser page is running with no pane showing it (an agent is using it).
+  bool get browserInBackground =>
+      _workspace.browser.backgroundPage && !_workspace.browser.open;
+
   Future<void> toggleBrowserPane() async {
-    if (!browserSupported) return;
+    if (!browserAvailable) return;
     final browser = _workspace.browser;
     browser.useCoveyKeyboard(!_config.useSystemKeyboard);
     if (!browser.open) {
@@ -2159,7 +2172,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       isScrollControlled: true,
       builder: (ctx) {
         final actions = <(IconData, String, String, VoidCallback)>[
-          if (browserSupported)
+          if (browserAvailable)
             (
               Icons.travel_explore,
               'Browser pane',
@@ -3219,6 +3232,14 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     );
     final current = _currentSession;
     final browser = _workspace.browser;
+    // The browser pane belongs to local tabs; another device's tab moves it aside.
+    if (browser.localSession != (current.remote == null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _workspace.sessions.isNotEmpty) {
+          browser.setLocalSession(_currentSession.remote == null);
+        }
+      });
+    }
 
     return Stack(
       key: _stackRootKey,

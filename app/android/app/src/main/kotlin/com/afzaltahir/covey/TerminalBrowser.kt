@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
@@ -14,6 +15,7 @@ import android.os.Message
 import android.os.Process
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
@@ -40,33 +42,49 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
- * The terminal's browser pane: one WebView beside the Termux terminal that the user can watch,
- * hide or use, and that CLI agents in Covey's Termux can drive over the Chrome DevTools
- * Protocol through [CdpBridge]. It exists only while the pane is open.
+ * The terminal's browser: one WebView page that the user can watch, hide or use in the pane
+ * above a local terminal tab, and that CLI agents in Covey's Termux can drive over the Chrome
+ * DevTools Protocol through [CdpBridge].
+ *
+ * Without agent control the page lives only while the pane is open. With agent control on, the
+ * bridge listens whenever Covey runs, an agent's first connection starts the page with no pane
+ * (headless, at screen size), and the page outlives the pane until the user closes it, so
+ * opening the pane shows what the agent is doing.
  */
 object TerminalBrowser {
     const val VIEW_TYPE = "dev.covey/terminal_browser"
     private const val TAG = "CoveyBrowser"
+    private const val PREFS = "covey-settings"
 
     private var channel: MethodChannel? = null
-    private var view: BrowserPlatformView? = null
-    private var cdpWanted = false
+    private var appContext: Context? = null
+
+    /** The page, in the pane or running without it. */
+    @Volatile private var view: BrowserPlatformView? = null
+
+    /** The page while the pane shows it. */
+    private var attached: BrowserPlatformView? = null
+    @Volatile private var cdpWanted = false
     private var bridge: CdpBridge? = null
 
-    fun register(messenger: BinaryMessenger, registry: io.flutter.plugin.platform.PlatformViewRegistry) {
+    fun register(context: Context, messenger: BinaryMessenger, registry: io.flutter.plugin.platform.PlatformViewRegistry) {
+        appContext = context.applicationContext
+        cdpWanted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("terminal_browser_cdp", false)
         val methods = MethodChannel(messenger, "dev.covey/terminal_browser")
         channel = methods
         registry.registerViewFactory(VIEW_TYPE, object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
             override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
                 @Suppress("UNCHECKED_CAST")
                 val params = args as? Map<String, Any?> ?: emptyMap()
-                view?.dispose()
-                return BrowserPlatformView(context, params).also {
-                    view = it
-                    syncBridge()
-                }
+                val page = view?.also { it.attach(context, params) }
+                    ?: BrowserPlatformView(MutableContextWrapper(context), params).also { view = it }
+                attached = page
+                emit(page.state())
+                return BrowserPane(page)
             }
         })
         methods.setMethodCallHandler { call, result ->
@@ -96,12 +114,21 @@ object TerminalBrowser {
                 }
                 "openExternal" -> result.success(openExternal(call.argument<String>("url").orEmpty()))
                 "cdp" -> {
-                    call.argument<Boolean>("enabled")?.let { cdpWanted = it; syncBridge() }
+                    call.argument<Boolean>("enabled")?.let {
+                        cdpWanted = it
+                        syncBridge()
+                        // Agent control off: a page no pane shows has no one left to use it.
+                        if (!it && attached == null) destroyPage()
+                    }
                     result.success(cdpStatus())
                 }
+                // The user closed the pane: the page ends even if an agent was using it.
+                "close" -> { destroyPage(); result.success(null) }
                 else -> result.notImplemented()
             }
         }
+        syncBridge()
+        view?.let { emit(it.state()) }
     }
 
     fun normalizeUrl(raw: String): String? {
@@ -140,17 +167,63 @@ object TerminalBrowser {
         Handler(Looper.getMainLooper()).post { channel?.invokeMethod("state", state) }
     }
 
-    internal fun closed(closing: BrowserPlatformView) {
-        if (view === closing) {
-            view = null
-            syncBridge()
+    internal fun isAttached(page: BrowserPlatformView) = attached === page
+
+    /** The pane let go of [page]: it keeps running for agents, or ends without agent control. */
+    internal fun detached(page: BrowserPlatformView) {
+        if (attached === page) attached = null
+        if (view !== page) return
+        if (!cdpWanted) {
+            destroyPage()
+            return
         }
+        page.park(appContext ?: page.context)
+        emit(page.state())
     }
 
-    /** Devtools and the bridge run only while the pane exists and the user turned CDP on. */
+    private fun destroyPage() {
+        val page = view ?: return
+        view = null
+        if (attached === page) attached = null
+        page.destroy()
+        emit(mapOf("closed" to true))
+    }
+
+    /**
+     * Makes sure a page exists for an agent's CDP connection, starting one with no pane if
+     * needed. Called on a bridge thread; true once a page exists.
+     */
+    internal fun ensurePage(): Boolean {
+        if (view != null) return true
+        val context = appContext ?: return false
+        val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                if (view == null && cdpWanted) {
+                    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    val page = BrowserPlatformView(MutableContextWrapper(context), mapOf(
+                        "url" to prefs.getString("terminal_browser_url", ""),
+                        "desktop" to prefs.getBoolean("terminal_browser_desktop", true),
+                    ))
+                    page.park(context)
+                    view = page
+                    log("Page started without the pane for an agent")
+                    emit(page.state())
+                }
+            } catch (e: Exception) {
+                log("Could not start the page for an agent: ${e.message}")
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(5, TimeUnit.SECONDS)
+        return view != null
+    }
+
+    /** Devtools and the bridge run while the user has agent control on, with or without a page. */
     @Synchronized
     private fun syncBridge() {
-        val want = cdpWanted && view != null
+        val want = cdpWanted
         WebView.setWebContentsDebuggingEnabled(want)
         if (want && bridge == null) {
             bridge = CdpBridge(CDP_PORT).also { it.start() }
@@ -172,9 +245,23 @@ object TerminalBrowser {
     internal fun log(message: String) = Log.i(TAG, message)
 }
 
+/** The pane's hold on the page: disposing the pane hands the page back to [TerminalBrowser]. */
+private class BrowserPane(private val page: BrowserPlatformView) : PlatformView {
+    init {
+        (page.web.parent as? ViewGroup)?.removeView(page.web)
+    }
+
+    override fun getView(): View = page.web
+
+    override fun dispose() {
+        (page.web.parent as? ViewGroup)?.removeView(page.web)
+        TerminalBrowser.detached(page)
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
-class BrowserPlatformView(context: Context, params: Map<String, Any?>) : PlatformView {
-    val context: Context = context
+class BrowserPlatformView(context: MutableContextWrapper, params: Map<String, Any?>) {
+    val context: MutableContextWrapper = context
     @Volatile private var coveyKeyboard = params["covey_keyboard"] != false
     private var inputConnection: InputConnection? = null
     private var editing = false
@@ -472,15 +559,37 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
         "progress" to progress,
         "desktop" to desktop,
         "editing" to editing,
+        "attached" to TerminalBrowser.isAttached(this),
     )
 
-    override fun getView(): View = web
+    /** Shows the page in a pane again, with the pane's keyboard and agent choices. */
+    fun attach(activity: Context, params: Map<String, Any?>) {
+        context.baseContext = activity
+        useCoveyKeyboard(params["covey_keyboard"] != false)
+        val wantDesktop = params["desktop"] != false
+        if (wantDesktop != desktop) setDesktop(wantDesktop)
+    }
 
-    override fun dispose() {
+    /**
+     * Keeps the page running with no pane: it lets go of the activity and keeps a screen-sized
+     * layout, so pages see a normal viewport while an agent drives them.
+     */
+    fun park(app: Context) {
+        context.baseContext = app.applicationContext
+        updateEditing(false)
+        val metrics = app.resources.displayMetrics
+        val exactly = View.MeasureSpec.EXACTLY
+        web.measure(
+            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, exactly),
+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, exactly),
+        )
+        web.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    fun destroy() {
         CookieManager.getInstance().flush()
         web.stopLoading()
         web.destroy()
-        TerminalBrowser.closed(this)
     }
 }
 
@@ -542,13 +651,30 @@ class CdpBridge(private val port: Int) {
             try { client.close() } catch (_: Exception) {}
             return
         }
-        val devtools = LocalSocket()
-        try {
-            devtools.connect(LocalSocketAddress("webview_devtools_remote_${Process.myPid()}", LocalSocketAddress.Namespace.ABSTRACT))
-        } catch (e: Exception) {
-            TerminalBrowser.log("WebView devtools socket unavailable: ${e.message}")
+        // An agent may connect before anyone opened the pane: start the page for it.
+        if (!TerminalBrowser.ensurePage()) {
+            TerminalBrowser.log("CDP connection closed: no page could be started")
             try { client.close() } catch (_: Exception) {}
-            try { devtools.close() } catch (_: Exception) {}
+            return
+        }
+        // A new page's devtools socket appears shortly after the WebView is created.
+        var found: LocalSocket? = null
+        var lastError: Exception? = null
+        for (attempt in 0 until 15) {
+            val socket = LocalSocket()
+            try {
+                socket.connect(LocalSocketAddress("webview_devtools_remote_${Process.myPid()}", LocalSocketAddress.Namespace.ABSTRACT))
+                found = socket
+                break
+            } catch (e: Exception) {
+                lastError = e
+                try { socket.close() } catch (_: Exception) {}
+                Thread.sleep(200)
+            }
+        }
+        val devtools = found ?: run {
+            TerminalBrowser.log("WebView devtools socket unavailable: ${lastError?.message}")
+            try { client.close() } catch (_: Exception) {}
             return
         }
         open.add(client)
