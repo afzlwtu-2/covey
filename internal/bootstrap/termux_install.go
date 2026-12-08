@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -427,8 +429,9 @@ func isExecutableFile(path string) bool {
 	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
 }
 
-// SetupTermuxEnvironment extracts a staged Termux bootstrap archive if needed,
-// installs missing default terminal tools (fish, tmux, openssh, starship, fastfetch, zoxide),
+// SetupTermuxEnvironment extracts a staged Termux bootstrap archive if needed, keeps the
+// fastest few package mirrors, upgrades a fresh bootstrap's packages, installs missing default
+// terminal tools (fish, tmux, openssh, starship, fastfetch, zoxide),
 // adapts paths to the app package, and writes fish/starship/fastfetch/bash configs.
 func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archivePath, archiveDigest string, progress func(string)) error {
 	if runtime.GOOS != "android" {
@@ -460,11 +463,13 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 	}
 	defer guard.Close()
 
+	freshBase := false
 	if !termuxBasePresent(prefix) {
 		emit("Extracting Termux base environment...")
 		if err := installTermuxBase(ctx, archivePath, archiveDigest, prefix); err != nil {
 			return err
 		}
+		freshBase = true
 	}
 	if err := os.MkdirAll(tmpDir, 0700); err != nil {
 		return err
@@ -473,6 +478,8 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 	if err := configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir); err != nil {
 		return fmt.Errorf("configure Termux prefix: %w", err)
 	}
+	// Keep only the fastest few mirrors (checked once; later runs just prune again).
+	selectTermuxMirrors(ctx, prefix, &http.Client{Timeout: 10 * time.Second}, emit)
 
 	// Ensure default shells and prompt/diagnostic packages are installed via APT.
 	requiredBins := []struct {
@@ -503,7 +510,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 	}
 
 	aptGet := filepath.Join(prefix, "bin", "apt-get")
-	if len(missingPkgs) > 0 && isExecutableFile(aptGet) {
+	if (len(missingPkgs) > 0 || freshBase) && isExecutableFile(aptGet) {
 		adaptCtx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 		aptEnv := []string{
 			"HOME=" + home,
@@ -578,10 +585,24 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 		if err := runAPT("Updating Termux package repositories...", "update"); err != nil {
 			return fmt.Errorf("apt-get update: %w", err)
 		}
-		installArgs := append([]string{"install", "-y", "--no-install-recommends", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}, missingPkgs...)
-		if err := runAPT("Installing "+strings.Join(missingPkgs, ", ")+"...", installArgs...); err != nil {
-			return fmt.Errorf("apt-get install: %w", err)
+		keepConfig := []string{"-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+		// A new bootstrap is a snapshot: bring every package up to date before adding tools.
+		if freshBase {
+			if err := runAPT("Upgrading Termux packages...", append([]string{"full-upgrade"}, keepConfig...)...); err != nil {
+				return fmt.Errorf("apt-get full-upgrade: %w", err)
+			}
 		}
+		if len(missingPkgs) > 0 {
+			installArgs := append(append([]string{"install", "--no-install-recommends"}, keepConfig...), missingPkgs...)
+			if err := runAPT("Installing "+strings.Join(missingPkgs, ", ")+"...", installArgs...); err != nil {
+				return fmt.Errorf("apt-get install: %w", err)
+			}
+		}
+	}
+
+	// An upgraded termux-tools can bring the full mirror list back.
+	if c, ok := readTermuxMirrorChoice(prefix); ok {
+		pruneTermuxMirrors(prefix, c.Chosen)
 	}
 
 	sshKeygen := filepath.Join(prefix, "bin", "ssh-keygen")

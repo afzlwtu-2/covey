@@ -95,7 +95,8 @@ internal object TermuxBootstrap {
         if (ready()) return
         synchronized(setupLock) {
             if (ready()) return
-            val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(10)
+            // A fresh bootstrap also upgrades every package, which can take a while on mobile data.
+            val deadline = android.os.SystemClock.elapsedRealtime() + TimeUnit.MINUTES.toMillis(20)
             fun inTime() = active() && android.os.SystemClock.elapsedRealtime() < deadline
             fun checkActive() = check(inTime()) { if (active()) "Terminal setup timed out." else "Terminal setup cancelled." }
             checkActive()
@@ -135,7 +136,7 @@ internal object TermuxBootstrap {
                                 val phase = when {
                                     line.startsWith("Extracting ") -> "extract"
                                     line.startsWith("Updating ") -> "apt_update"
-                                    line.startsWith("Installing ") -> "apt_install"
+                                    line.startsWith("Installing ") || line.startsWith("Upgrading ") -> "apt_install"
                                     else -> "setup"
                                 }
                                 onProgress(phase, line.trim(), null, null)

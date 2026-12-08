@@ -374,10 +374,11 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `termux.go` — Termux denies unprivileged netlink on recent Android versions. · termuxLAN, termuxCompanionState, termuxStartCommand
 - `termux_backup.go` — TermuxBackupOptions controls which relative paths under Termux Home are archived and which folder/file patterns are excluded. · TermuxBackupInfo, TermuxBackupReport, TermuxBackupOptions, TermuxBackupEntry, ListTermuxBackupEntries, WriteTermuxBackup, WriteTermuxBackupWithOptions, RestoreTermuxBackup
 - `termux_install.go` — fastfetch loads Android media libraries. · SetupTermuxEnvironment
+- `termux_mirrors.go` — Picks the two or three fastest up-to-date Termux package mirrors for this network, points APT and pkg at them and removes the other mirror definitions, so updates never… · termuxMirror, termuxMirrorChoice, termuxMirrorScore, termuxMirrorsDir, termuxChosenMirrors, termuxMirrorChoicePath, parseTermuxMirror, termuxMirrorFiles, listTermuxMirrors, termuxPackageArch +7
 - `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
 - `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
 - `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
-- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
+- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
 
 ### `internal/client/`
 
@@ -748,4 +749,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_527 files indexed, 101 without a descriptive header._
+_529 files indexed, 101 without a descriptive header._
