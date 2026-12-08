@@ -1,13 +1,13 @@
 # Implementation status
 
-**2026-12-08T04:30:00Z — Covey 0.1.4 tagged and pushed: hosted links served directly.**
+**2026-12-08T03:58:29Z — Covey 0.1.4 tagged and pushed: hosted links served directly.**
 
 - `d667e00`: the Android agent serves the interfaces Android reports as tethered (Android 16 tethering callback plus the tether-state broadcast on all versions), on their live address and subnet, without Use for Direct TCP: the first hosted link (hotspots first) when no approved Wi-Fi is up, a second one through the direct listener. Name-based USB tether detection from `579b446` is gone. `2356bf5` bumps to `0.1.4+2001004`; `main` and `v0.1.4` pushed, workflow not monitored.
 - Gate: `scripts/check.sh`, Flutter analysis, 228 Flutter tests (one skip), Kotlin unit tests 10/10.
 - Physical evidence: APK XXH64 `6173895462d29fef` (verified with `verify_release_apks.py`) on the POCO over USB and the Vivo over wireless ADB; laptop bundle and agent (rollback `.release-0.1.4.rollback.lhfpPe`). With the POCO hosting its system hotspot `afzl-x6-pro` (`ap0`, `10.83.179.0/24`) and the laptop and Vivo joined, the POCO agent runs on `ap0`, all three announce `_covey._tcp` there, the laptop reaches both phones with `direct-lan-v1` at app and core 0.1.4, the POCO's Home shows both as Wi-Fi hotspot and the Vivo's Home shows the POCO as Wi-Fi hotspot and the laptop as Direct TCP.
 - Not exercised on hardware this round: the Vivo as hotspot host with 0.1.4 (unit-tested with its `wlan2` report), the POCO hosting hotspot and USB together, Android before 16.
 
-**2026-12-08T03:45:00Z — Covey 0.1.3 tagged and pushed.**
+**2026-12-08T03:39:20Z — Covey 0.1.3 tagged and pushed.**
 
 - With the user's approval, `main` and tag `v0.1.3` were pushed at `c1f5ea6` (version `0.1.3+2001003`, changelog and README). The release workflow was not monitored.
 - Release gate: `scripts/check.sh` passed in full, Flutter analysis clean, 228 Flutter tests (one opt-in skip).
