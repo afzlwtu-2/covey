@@ -439,6 +439,7 @@ func runAgent() error {
 		srv.TermuxFiles = *termuxFiles
 		srv.StateDir = *state
 		srv.DisableAgentSSH = *disableAgentSSH
+		srv.Alerts = receiveAlert(*state)
 		srv.SharedFiles = sharedFiles
 		if apk := os.Getenv("COVEY_APP_PACKAGE"); runtime.GOOS == "android" && filepath.IsAbs(apk) {
 			srv.UpdatePackage = apk
@@ -493,6 +494,14 @@ func runAgent() error {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	go runRelayListener(ctx, *state, s, id, newSrv)
+	go runAlertOutbox(ctx, *state, s, id, func() (string, string) {
+		primaryMu.Lock()
+		defer primaryMu.Unlock()
+		if currentPrimaryP == nil {
+			return activeIface, activeCIDR
+		}
+		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
+	})
 	refreshRoutes()
 	lbPort := *loopbackPort
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {

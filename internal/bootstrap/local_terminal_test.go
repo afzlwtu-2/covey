@@ -122,6 +122,14 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatalf("unexpected tsnet wrapper: %s", string(tsnetRaw))
 	}
 
+	coveyRaw, err := os.ReadFile(filepath.Join(prefix, "bin", "covey"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(coveyRaw), `exec "$CLI" --state "$STATE" "$@"`) || !strings.Contains(string(coveyRaw), "/app/cli.bin") {
+		t.Fatalf("unexpected covey wrapper: %s", coveyRaw)
+	}
+
 	sshWrapperRaw, err := os.ReadFile(filepath.Join(home, ".local", "bin", "ssh"))
 	if err != nil {
 		t.Fatal(err)

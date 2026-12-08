@@ -62,6 +62,7 @@ class HomeDashboard extends StatefulWidget {
     this.onOpenPermissions,
     this.quickTerminals = const [],
     this.refreshDevices,
+    this.onOpenAgentAlert,
   });
 
   final CoreBridge core;
@@ -77,6 +78,9 @@ class HomeDashboard extends StatefulWidget {
   final List<QuickTerminal> quickTerminals;
   final Future<void> Function({bool force})? refreshDevices;
 
+  /// Opens a terminal to the device that sent an agent alert.
+  final ValueChanged<Map<String, dynamic>>? onOpenAgentAlert;
+
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
 }
@@ -87,6 +91,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   bool _loading = true;
   bool _refreshing = false;
   int _shareInboxCount = 0;
+  List<Map<String, dynamic>> _agentAlerts = const [];
   List<Map> _updateOffers = const [];
 
   int? _prevRx;
@@ -220,6 +225,90 @@ class _HomeDashboardState extends State<HomeDashboard>
     super.dispose();
   }
 
+  /// Alerts paired devices sent when a program needed input or finished (`covey notify`).
+  Future<void> _readAgentAlerts() async {
+    try {
+      final r = await widget.core.run(['notify', 'inbox']);
+      final list = r is Map && r['alerts'] is List
+          ? (r['alerts'] as List)
+                .whereType<Map>()
+                .map((a) => Map<String, dynamic>.from(a))
+                .toList()
+          : <Map<String, dynamic>>[];
+      if (mounted) setState(() => _agentAlerts = list);
+    } catch (_) {}
+  }
+
+  Future<void> _dismissAgentAlerts([String? id]) async {
+    setState(
+      () => _agentAlerts = id == null
+          ? const []
+          : _agentAlerts.where((a) => a['id'] != id).toList(),
+    );
+    try {
+      await widget.core.run(['notify', 'dismiss', id ?? '--all']);
+    } catch (_) {}
+  }
+
+  Widget _agentAlertsCard(ThemeData theme) {
+    final shown = _agentAlerts.take(4).toList();
+    return Card(
+      key: const ValueKey('home-agent-alerts'),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Agent alerts',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('home-agent-alerts-clear'),
+                  onPressed: () => unawaited(_dismissAgentAlerts()),
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
+          ),
+          for (final alert in shown)
+            ListTile(
+              key: ValueKey('home-agent-alert-${alert['id']}'),
+              leading: Icon(switch ('${alert['kind']}') {
+                'approval' => Icons.front_hand_outlined,
+                'question' => Icons.help_outline,
+                'done' => Icons.check_circle_outline,
+                'failed' => Icons.error_outline,
+                _ => Icons.notifications_none,
+              }),
+              title: Text('${alert['title'] ?? 'Agent alert'}'),
+              subtitle: Text(
+                [
+                  if ('${alert['body'] ?? ''}'.isNotEmpty) '${alert['body']}',
+                  [
+                    if ('${alert['from'] ?? ''}'.isNotEmpty) '${alert['from']}',
+                    agentAlertAge(alert['at']),
+                  ].join(' · '),
+                ].join('\n'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              isThreeLine: '${alert['body'] ?? ''}'.isNotEmpty,
+              onTap: widget.onOpenAgentAlert == null
+                  ? null
+                  : () {
+                      unawaited(_dismissAgentAlerts('${alert['id']}'));
+                      widget.onOpenAgentAlert!(alert);
+                    },
+            ),
+        ],
+      ),
+    );
+  }
+
   /// Newer app versions that paired phones offered, still newer than ours.
   Future<void> _readUpdateOffers() async {
     try {
@@ -250,6 +339,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _inboxCheckedAt = now;
         unawaited(PublicShareState.refresh(widget.core));
         unawaited(_readUpdateOffers());
+        unawaited(_readAgentAlerts());
       }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
@@ -716,6 +806,7 @@ class _HomeDashboardState extends State<HomeDashboard>
               ],
             ),
           ),
+          if (_agentAlerts.isNotEmpty) _agentAlertsCard(theme),
           if (widget.quickTerminals.isNotEmpty)
             Card(
               child: Column(
@@ -1112,4 +1203,17 @@ class _TrafficStatBox extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "now", "5 min ago", "3 h ago" or "2 d ago" for an alert's Unix-millisecond time.
+String agentAlertAge(Object? at, {DateTime? now}) {
+  final ms = at is num ? at.toInt() : 0;
+  if (ms <= 0) return '';
+  final age = (now ?? DateTime.now()).difference(
+    DateTime.fromMillisecondsSinceEpoch(ms),
+  );
+  if (age.inMinutes < 1) return 'now';
+  if (age.inHours < 1) return '${age.inMinutes} min ago';
+  if (age.inDays < 1) return '${age.inHours} h ago';
+  return '${age.inDays} d ago';
 }

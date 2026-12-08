@@ -407,6 +407,20 @@ esac
 	tailscaleBin := filepath.Join(prefix, "bin", "tailscale")
 	_ = os.WriteFile(tailscaleBin, []byte(tsnetScript), 0o755)
 
+	// `covey …` runs Covey's CLI on this app's state, for example `covey notify` from an agent hook.
+	coveyScript := fmt.Sprintf(`#!/system/bin/sh
+# covey-cli-wrapper (managed by Covey)
+unset LD_LIBRARY_PATH LD_PRELOAD
+STATE=${COVEY_STATE:-%q}
+FALLBACK_CLI=%q
+CLI=${COVEY_CLI:-$FALLBACK_CLI}
+if [ ! -x "$CLI" ]; then
+  CLI="$FALLBACK_CLI"
+fi
+exec "$CLI" --state "$STATE" "$@"
+`, stateDir, cliBin)
+	_ = os.WriteFile(filepath.Join(prefix, "bin", "covey"), []byte(coveyScript), 0o755)
+
 	// Install package-adaptive sudo and tsu wrappers that preserve the current app's $PREFIX, $HOME, and LD_PRELOAD across Android su.
 	installTermuxRootWrappers(ctx)
 

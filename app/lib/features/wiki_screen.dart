@@ -1197,6 +1197,55 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Prompt box and agent alerts',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('No polling', true),
+                    ],
+                    summary:
+                        'For Claude Code, Codex or any program in a terminal pane. The prompt box (the note icon '
+                        'in the terminal bar) is a multi-line box to type or dictate into; Send pastes it into the '
+                        'pane as one paste and presses Enter, Insert only pastes. Agent alerts tell your other '
+                        'devices when a program needs input or finished.',
+                    rows: const [
+                      (
+                        'Prompt box',
+                        'Typed with the Covey keyboard; Dictate adds speech to what is already there. Programs '
+                            'that turn on bracketed paste (Claude Code, Codex, fish, bash) receive a multi-line prompt '
+                            'as one message instead of one line at a time. Closing the box keeps the draft for that '
+                            'tab. It works on local and remote tabs, and can be put on a keyboard gesture as Prompt Box.',
+                      ),
+                      (
+                        'Sending alerts',
+                        'covey notify install claude adds a Notification and Stop hook to ~/.claude/settings.json; '
+                            'covey notify install codex sets notify in ~/.codex/config.toml (both keep a .covey-backup '
+                            'copy). covey notify --title … --body … sends your own. Inside tmux an alert is sent only '
+                            'while you are away from that session: nobody is attached, or nobody has typed in it for '
+                            '90 s; --always sends regardless. The covey command is on PATH in Covey\'s Termux too.',
+                      ),
+                      (
+                        'Delivery',
+                        'The Covey agent sends each alert to every paired device over mTLS, direct routes first and '
+                            'covey-relay after them. A device that cannot be reached is retried after 20 s, doubling up '
+                            'to 5 minutes, for an hour. The agent waits on a file watch, so it wakes only when an alert '
+                            'is queued.',
+                      ),
+                      (
+                        'Receiving',
+                        'Android posts alerts to the Agent alerts notification channel; tapping one opens a terminal '
+                            'to the device that sent it. Linux shows a desktop notification. Home lists recent alerts. '
+                            'A device accepts alerts from devices allowed to send it text; covey notify receive off '
+                            'turns them off on that device.',
+                      ),
+                      (
+                        'Tiers',
+                        'Identical in Standard, Shizuku and Root: app-private files, a FileObserver and ordinary '
+                            'notifications. Root and Shizuku add no speed or battery advantage here.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Remote desktop (see and control screens)',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

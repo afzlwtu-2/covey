@@ -78,6 +78,7 @@ class BackgroundService : Service() {
             return START_NOT_STICKY
         }
         CoreRuntime.stateDir(this)
+        AgentAlerts.start(this)
         DesktopHost.startIfEnabled(applicationContext)
         try {
             CoveyStatus.enter(this, CoveyStatus.ONLINE, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)

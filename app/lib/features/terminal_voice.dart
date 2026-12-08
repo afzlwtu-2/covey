@@ -27,6 +27,30 @@ Future<VoiceTypingResult?> showCoveyVoiceTyping(
   );
 }
 
+/// Prompt box for the agent running in the current pane: typed with the Covey keyboard,
+/// with Dictate for speech. The draft is reported through [onDraft] so closing the
+/// box keeps it for next time.
+Future<VoiceTypingResult?> showCoveyPromptBox(
+  BuildContext context,
+  CoreBridge core,
+  TerminalKeyboardConfig config, {
+  String draft = '',
+  ValueChanged<String>? onDraft,
+}) {
+  final roman = config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
+  return VoiceTypingSheet.show(
+    context,
+    core,
+    language: roman ? 'ur-PK' : config.voiceLanguage,
+    preferOffline: config.voicePreferOffline,
+    engine: roman ? 'system' : config.voiceEngine,
+    romanUrdu: roman,
+    prompt: true,
+    draft: draft,
+    onDraft: onDraft,
+  );
+}
+
 /// Text from the dictation panel and whether to press Enter after it.
 class VoiceTypingResult {
   const VoiceTypingResult(this.text, {required this.run});
@@ -46,8 +70,17 @@ class VoiceTypingSheet extends StatefulWidget {
     this.autoRun = false,
     this.engine = 'system',
     this.romanUrdu = false,
+    this.prompt = false,
+    this.draft = '',
+    this.onDraft,
   });
   final CoreBridge core;
+
+  /// Prompt box mode: starts with the text box focused instead of listening, and
+  /// Dictate adds speech to what is already typed.
+  final bool prompt;
+  final String draft;
+  final ValueChanged<String>? onDraft;
 
   /// Shows Urdu recognition results as Roman Urdu.
   final bool romanUrdu;
@@ -64,6 +97,9 @@ class VoiceTypingSheet extends StatefulWidget {
     bool autoRun = false,
     String engine = 'system',
     bool romanUrdu = false,
+    bool prompt = false,
+    String draft = '',
+    ValueChanged<String>? onDraft,
   }) => showModalBottomSheet<VoiceTypingResult>(
     context: context,
     isScrollControlled: true,
@@ -76,6 +112,9 @@ class VoiceTypingSheet extends StatefulWidget {
         autoRun: autoRun,
         engine: engine,
         romanUrdu: romanUrdu,
+        prompt: prompt,
+        draft: draft,
+        onDraft: onDraft,
       ),
     ),
   );
@@ -95,9 +134,23 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
   bool edited = false, onDevice = false;
   String? message;
 
+  /// Text typed before dictation started; speech is added after it.
+  String base = '';
+
   @override
   void initState() {
     super.initState();
+    if (widget.prompt) {
+      phase = _Phase.done;
+      _setText(widget.draft);
+      text.addListener(() => widget.onDraft?.call(text.text));
+      if (Platform.isAndroid) {
+        events = VoiceTypingSheet.events.receiveBroadcastStream().listen(
+          _onEvent,
+        );
+      }
+      return;
+    }
     if (Platform.isAndroid) {
       events = VoiceTypingSheet.events.receiveBroadcastStream().listen(
         _onEvent,
@@ -122,6 +175,8 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
   }
 
   Future<void> _listen() async {
+    final typed = widget.prompt ? text.text : '';
+    base = typed.isEmpty || RegExp(r'\s$').hasMatch(typed) ? typed : '$typed ';
     setState(() {
       phase = _Phase.starting;
       message = null;
@@ -198,7 +253,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
     _arm(const Duration(seconds: 6), () {
       if (phase != _Phase.processing) return;
       unawaited(LocalCore.channel.invokeMethod('speechStop', {'cancel': true}));
-      if (text.text.trim().isNotEmpty) {
+      if (text.text.trim().length > base.trim().length) {
         setState(() {
           phase = _Phase.done;
           level = 0;
@@ -238,17 +293,17 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         final db = (raw['level'] as num?)?.toDouble() ?? 0;
         setState(() => level = ((db + 2) / 12).clamp(0.0, 1.0));
       case 'partial':
-        if (!edited) _setText('${raw['text'] ?? ''}');
+        if (!edited) _setText('$base${raw['text'] ?? ''}');
       case 'processing':
         setState(() => phase = _Phase.processing);
       case 'final':
         watchdog?.cancel();
         final heard = '${raw['text'] ?? ''}';
-        if (!edited) _setText(heard);
+        if (!edited) _setText('$base$heard');
         setState(() {
           phase = _Phase.done;
           level = 0;
-          if (heard.isEmpty && text.text.isEmpty) {
+          if (heard.isEmpty && text.text.trim().isEmpty) {
             message = 'Nothing was heard. Tap Listen again.';
           }
         });
@@ -279,6 +334,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.prompt) return _buildPrompt(context);
     final cs = Theme.of(context).colorScheme;
     final listening = phase == _Phase.listening || phase == _Phase.starting;
     final status = switch (phase) {
@@ -399,6 +455,114 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
                     child: const Text('Insert'),
                   ),
                 ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Prompt box: a multi-line box focused for typing, Dictate to add speech, and
+  /// Send (paste and Enter) or Insert (paste only).
+  Widget _buildPrompt(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final listening = phase == _Phase.listening || phase == _Phase.starting;
+    final status = switch (phase) {
+      _Phase.starting => 'Starting…',
+      _Phase.listening => 'Listening${onDevice ? ' · on device' : ''}',
+      _Phase.processing => 'Recognizing…',
+      _Phase.needsModel => 'Download the on-device model',
+      _ => 'Prompt',
+    };
+    final canSend = text.text.trim().isNotEmpty && !listening;
+    return SafeArea(
+      child: Padding(
+        key: const ValueKey('prompt-box-sheet'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  listening ? Icons.mic : Icons.edit_note,
+                  color: listening ? cs.primary : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    status,
+                    key: const ValueKey('prompt-box-status'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (listening)
+                  TextButton(
+                    key: const ValueKey('prompt-box-stop'),
+                    onPressed: phase == _Phase.listening ? _done : null,
+                    child: const Text('Done'),
+                  )
+                else if (Platform.isAndroid)
+                  TextButton.icon(
+                    key: const ValueKey('prompt-box-dictate'),
+                    onPressed: phase == _Phase.processing
+                        ? null
+                        : () {
+                            edited = false;
+                            unawaited(_listen());
+                          },
+                    icon: const Icon(Icons.mic_none, size: 18),
+                    label: const Text('Dictate'),
+                  ),
+              ],
+            ),
+            if (phase == _Phase.needsModel) ...[
+              const SizedBox(height: 8),
+              const ParakeetModelTile(),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('prompt-box-text'),
+              controller: text,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 10,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() => edited = true),
+              decoration: const InputDecoration(
+                hintText: 'Write to the program in this pane',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(message!, style: TextStyle(color: cs.error)),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  key: const ValueKey('prompt-box-insert'),
+                  onPressed: canSend ? () => _finish(false) : null,
+                  child: const Text('Insert'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const ValueKey('prompt-box-send'),
+                  onPressed: canSend ? () => _finish(true) : null,
+                  icon: const Icon(Icons.send, size: 18),
+                  label: const Text('Send'),
+                ),
               ],
             ),
           ],

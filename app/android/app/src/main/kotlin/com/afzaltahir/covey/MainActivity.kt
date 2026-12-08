@@ -80,6 +80,8 @@ class MainActivity : FlutterActivity() {
     private var sharedDraftSink: EventChannel.EventSink? = null
     private var sharedDraft: Map<String, Any?>? = null
     private var sharedDraftVersion = 0
+    private var openedAlert: String? = null
+    private var openedAlertSink: EventChannel.EventSink? = null
     private val shareFiles by lazy { ShareFiles(applicationContext) }
     private var localTerminalSink: EventChannel.EventSink? = null
     private val termuxBackup by lazy { TermuxBackup(this, worker, ::bundledChecksum) }
@@ -168,6 +170,8 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         ensureBellSoundPool()
         receiveShareIntent(intent)
+        receiveAlertIntent(intent)
+        AgentAlerts.start(this)
     }
 
     private fun ensureBellSoundPool() {
@@ -613,6 +617,16 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receiveShareIntent(intent)
+        receiveAlertIntent(intent)
+    }
+
+    /** A tapped agent alert: Flutter opens a terminal to the device that sent it. */
+    private fun receiveAlertIntent(intent: Intent?) {
+        if (intent?.action != AgentAlerts.ACTION_OPEN) return
+        val alert = intent.getStringExtra(AgentAlerts.EXTRA_ALERT) ?: return
+        intent.removeExtra(AgentAlerts.EXTRA_ALERT)
+        openedAlert = alert
+        openedAlertSink?.success(true)
     }
 
     private fun receiveShareIntent(intent: Intent?) {
@@ -921,6 +935,13 @@ class MainActivity : FlutterActivity() {
             }
             override fun onCancel(arguments: Any?) { sharedDraftSink = null }
         })
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/alert_open").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                openedAlertSink = events
+                if (openedAlert != null) events.success(true)
+            }
+            override fun onCancel(arguments: Any?) { openedAlertSink = null }
+        })
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/local_terminal").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { localTerminalSink = events }
             override fun onCancel(arguments: Any?) { localTerminalSink = null }
@@ -1123,6 +1144,11 @@ class MainActivity : FlutterActivity() {
                         val stats = sampleRootSystemStats(needCpu, needRam, needGpu)
                         runOnUiThread { result.success(stats) }
                     }
+                }
+                "takeOpenedAlert" -> {
+                    val alert = openedAlert
+                    openedAlert = null
+                    result.success(alert)
                 }
                 "takeSharedDraft" -> {
                     val received = sharedDraft

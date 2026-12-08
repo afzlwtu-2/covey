@@ -105,6 +105,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/main/kotlin/com/afzaltahir/covey/`
 
+- `AgentAlerts.kt` — Shows alerts that paired devices send when a program needs input or finished (covey notify). · AgentAlerts
 - `AndroidAgent.kt` — The agent and its network adapters outlive the activity while a holder needs them. · AndroidAgent
 - `AndroidWifiTethering.kt` — (no header) · AndroidWifiTethering
 - `AppBackup.kt` — Backs up and restores Covey's own data (identity, pairings, settings, vaults, shares, sync and private network state) with the Go core's encrypted `app-backup` format, s… · AppBackup
@@ -240,7 +241,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -250,6 +251,9 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
+- `alert_desktop_linux.go` — Shows an alert from a paired device as a Linux desktop notification. · desktopAlert
+- `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts from the app (AgentAlerts.kt). · desktopAlert
+- `alerts_agent.go` — Agent side of alerts: sends queued alerts to paired devices over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here. · alertPeerDialer, newAlertDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, receiveAlert, trimInbox, alertText +1
 - `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
@@ -268,6 +272,7 @@ first comment does not describe it yet; adding one improves this map.
 - `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
+- `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, tmuxContext, notifyHookCommand, shellJoin, installNotifyHook, addClaudeHooks, addCodexNotify
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -288,11 +293,14 @@ first comment does not describe it yet; adding one improves this map.
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
+- `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
+- `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
+- `ALERTS_AND_BATTERY_PLAN.md` — Agent alerts, prompt box and wake-on-demand plan
 - `ARCHITECTURE.md` — Covey implementation
 - `CONNECTION_STRATEGY.md` — Device connection workflow
 - `GUEST_ACCESS.md` — Remote actions and guest access
@@ -312,6 +320,14 @@ first comment does not describe it yet; adding one improves this map.
 Package actions implements finite, typed diagnostics for an approved peer.
 
 - `presets.go` — (no header) · Preset, Presets, Known, Run
+
+### `internal/alerts/`
+
+Package alerts carries "an agent needs you" alerts between paired devices: the alert format, the private outbox and inbox, the received-alert history and hook parsers.
+
+- `alerts.go` — Alert is one "needs you" or "finished" message from a program on a paired device. · Alert, NewID, Dir, OutboxDir, InboxDir, SentPath, WritePrivate, Queue, Settings, LoadSettings +4
+- `hooks.go` — Turns Claude Code hook events and Codex notify events into alerts. · ParseClaudeHook, ParseCodexEvent
+- tests: `alerts_test.go`
 
 ### `internal/appbackup/`
 
@@ -496,6 +512,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 ### `internal/server/`
 
 - `actions.go` — (no header) · agentActions
+- `alerts.go` — Receives "an agent needs you" alerts from paired devices (POST /v1/alerts).
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback.
@@ -510,7 +527,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `terminal_files.go` — (no header)
 - `termux_files.go` — (no header) · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `link_lease_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `alerts_test.go`, `link_lease_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -717,4 +734,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_501 files indexed, 101 without a descriptive header._
+_516 files indexed, 101 without a descriptive header._

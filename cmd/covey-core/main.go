@@ -532,6 +532,10 @@ func run() error {
 		return bootstrap.OpenAndroidTerminalDirectory(ctx, *state, a[2], client)
 	}
 
+	if a[0] == "notify" {
+		// Hooks run this on every agent turn; it only touches files under STATE/alerts.
+		return notifyCommand(*state, a)
+	}
 	if a[0] == "app-backup" {
 		// Runs before the store opens, so a restore never replaces a
 		// database this process holds.

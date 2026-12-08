@@ -5,6 +5,8 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- A prompt box in the terminal bar: type or dictate a multi-line prompt, then Send pastes it into the pane as one message and presses Enter. The draft stays until you send it.
+- Agent alerts: covey notify install claude (or codex) makes Claude Code and Codex tell your other devices when they need input or finish, while you are away from that tmux session. Phones show a notification that opens a terminal to that device; Linux shows a desktop notification; Home lists recent alerts.
 - Tapping a device under Quick terminals opens its terminal straight away. The device page opens only when the device cannot be reached or offers no SSH, to find a route or say what is missing.
 
 ## 0.1.5

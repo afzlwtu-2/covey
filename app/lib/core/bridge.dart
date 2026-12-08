@@ -262,6 +262,7 @@ class LocalCore implements CoreBridge {
   static const networkChannel = EventChannel('dev.covey/network');
   static const transferChannel = EventChannel('dev.covey/transfer');
   static const _sharedDraftChannel = EventChannel('dev.covey/shared_draft');
+  static const _alertOpenChannel = EventChannel('dev.covey/alert_open');
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final _progress = StreamController<Map<String, dynamic>>.broadcast();
   StreamSubscription<dynamic>? _nativeEvents;
@@ -274,6 +275,23 @@ class LocalCore implements CoreBridge {
   Stream<void> get sharedDraftEvents => Platform.isAndroid
       ? _sharedDraftChannel.receiveBroadcastStream().map<void>((_) {})
       : const Stream.empty();
+
+  /// Fires when the user taps an agent alert notification.
+  Stream<void> get openedAlertEvents => Platform.isAndroid
+      ? _alertOpenChannel.receiveBroadcastStream().map<void>((_) {})
+      : const Stream.empty();
+
+  Future<Map<String, dynamic>?> takeOpenedAlert() async {
+    if (!Platform.isAndroid) return null;
+    final raw = await channel.invokeMethod<String>('takeOpenedAlert');
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<Map<String, dynamic>?> takeSharedDraft() async {
     if (!Platform.isAndroid) return null;

@@ -651,6 +651,9 @@ class _TerminalSessionEntry {
   VoidCallback? onBell;
   bool resourcesDisposed = false;
 
+  /// Unsent text in this tab's prompt box.
+  String promptDraft = '';
+
   void disposeResources() {
     if (resourcesDisposed) return;
     resourcesDisposed = true;
@@ -1656,7 +1659,14 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     );
   }
 
-  void _sendRawText(String text, {_TerminalSessionEntry? session}) {
+  void _sendRawText(String text, {_TerminalSessionEntry? session}) =>
+      unawaited(_writeRawText(text, session: session));
+
+  /// Sends [text] to the session in 8 KiB frames and completes once all are sent.
+  Future<void> _writeRawText(
+    String text, {
+    _TerminalSessionEntry? session,
+  }) async {
     if (text.isEmpty) return;
     final target = session ?? _currentSession;
     if (widget.core is! LocalCore) {
@@ -1665,19 +1675,39 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     }
     if (!target.ready) return;
     final bytes = utf8.encode(text);
-    unawaited(() async {
-      const frameBytes = 8 * 1024;
-      for (
-        var index = 0;
-        index < bytes.length && mounted && target.ready;
-        index += frameBytes
-      ) {
-        final end = (index + frameBytes).clamp(0, bytes.length);
-        await _sendFrame({
-          'data': base64Encode(bytes.sublist(index, end)),
-        }, session: target);
-      }
-    }());
+    const frameBytes = 8 * 1024;
+    for (
+      var index = 0;
+      index < bytes.length && mounted && target.ready;
+      index += frameBytes
+    ) {
+      final end = (index + frameBytes).clamp(0, bytes.length);
+      await _sendFrame({
+        'data': base64Encode(bytes.sublist(index, end)),
+      }, session: target);
+    }
+  }
+
+  /// Types a prompt into the pane as one paste, then presses Enter when [submit].
+  ///
+  /// Programs that enable bracketed paste (Claude Code, Codex, shells) receive a
+  /// multi-line prompt as one message instead of one submission per line.
+  Future<void> _sendPrompt(
+    String text, {
+    required bool submit,
+    _TerminalSessionEntry? session,
+  }) async {
+    final target = session ?? _currentSession;
+    final payload = promptPastePayload(
+      text,
+      bracketed: target.terminal.bracketedPasteMode,
+    );
+    if (payload.isEmpty) return;
+    await _writeRawText(payload, session: target);
+    if (!submit) return;
+    // TUIs that time keystrokes to detect pastes would fold an immediate Enter into it.
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (mounted) await _writeRawText('\r', session: target);
   }
 
   Future<void> _sendFrame(
@@ -1790,10 +1820,30 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       case 'voice_typing':
         unawaited(openVoiceTyping());
         return;
+      case 'prompt_box':
+        unawaited(openPromptBox());
+        return;
       case 'font_preset':
         cycleFontPreset();
         return;
     }
+  }
+
+  /// Opens the prompt box for the current tab and sends its text into the pane.
+  Future<void> openPromptBox() async {
+    final session = _currentSession;
+    final result = await showCoveyPromptBox(
+      context,
+      widget.core,
+      _config,
+      draft: session.promptDraft,
+      onDraft: (value) => session.promptDraft = value,
+    );
+    if (result == null || !mounted) return;
+    session.promptDraft = '';
+    await _sendPrompt(result.text, submit: result.run, session: session);
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
   }
 
   /// Opens the dictation panel and types its text into the current session.
@@ -2337,6 +2387,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
             'ctrl_c': 'Send Ctrl+C',
             'app_settings': 'Covey App Settings',
             'voice_typing': 'Voice Typing (speech to text)',
+            'prompt_box': 'Prompt Box (type or dictate, then send)',
             'font_preset': 'Cycle Font Size Preset',
           };
 
@@ -3380,6 +3431,20 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       ],
     );
   }
+}
+
+/// What the prompt box writes to the pane: control characters other than
+/// newline and tab removed (they could end a bracketed paste early or change
+/// terminal state), wrapped in bracketed-paste markers when the program asked for
+/// them, otherwise with newlines sent as carriage returns like a typed paste.
+String promptPastePayload(String text, {required bool bracketed}) {
+  final clean = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll(RegExp(r'[\x00-\x08\x0b-\x1f\x7f]'), '')
+      .replaceAll(RegExp(r'\n+$'), '');
+  if (clean.trim().isEmpty) return '';
+  return bracketed ? '\x1b[200~$clean\x1b[201~' : clean.replaceAll('\n', '\r');
 }
 
 void triggerCoveyKeyFeedback(

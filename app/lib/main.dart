@@ -320,6 +320,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   Map<String, dynamic>? identity, capabilities;
   StreamSubscription<Map<String, dynamic>>? networkEvents;
   StreamSubscription<void>? _sharedDraftEvents;
+  StreamSubscription<void>? _openedAlertEvents;
   StreamSubscription<String>? _linuxPages;
   Map<String, dynamic>? _sharedDraft;
   String? listenerState;
@@ -380,6 +381,10 @@ class _BridgeHomeState extends State<BridgeHome> {
           await LinuxShell.ensureTray(local);
         }());
       }
+      _openedAlertEvents = local.openedAlertEvents.listen((_) async {
+        final alert = await local.takeOpenedAlert();
+        if (mounted && alert != null) await _openAgentAlert(alert);
+      });
       _sharedDraftEvents = local.sharedDraftEvents.listen(
         (_) async {
           final draft = await local.takeSharedDraft();
@@ -486,6 +491,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   void dispose() {
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
+    unawaited(_openedAlertEvents?.cancel());
     unawaited(_linuxPages?.cancel());
     networkRefresh?.cancel();
     _peerListPoll?.cancel();
@@ -1314,6 +1320,13 @@ class _BridgeHomeState extends State<BridgeHome> {
                   if (mounted) setState(() {});
                 },
               ),
+            IconButton(
+              key: const ValueKey('terminal-prompt-box'),
+              tooltip: 'Prompt box: type or dictate, then send to this pane',
+              icon: const Icon(Icons.edit_note),
+              onPressed: () =>
+                  unawaited(_terminalKey.currentState?.openPromptBox()),
+            ),
             Tooltip(
               message: 'Font size preset (long-press to choose)',
               child: InkWell(
@@ -1987,6 +2000,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     onGoToTab: _selectTab,
     quickTerminals: _quickTerminals(),
     refreshDevices: _refreshDeviceReadings,
+    onOpenAgentAlert: (alert) => unawaited(_openAgentAlert(alert)),
     permissionsStatus: _permissionsStatus,
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
@@ -2066,6 +2080,28 @@ class _BridgeHomeState extends State<BridgeHome> {
   /// A quick terminal opens the terminal itself, the way the device page's Terminal button
   /// does, without showing that page. Only a paired device that cannot be reached, or that
   /// offers no SSH, opens its page, which finds a route and says what is missing.
+  /// Opens a terminal to the paired device an agent alert came from.
+  Future<void> _openAgentAlert(Map<String, dynamic> alert) async {
+    final from = '${alert['from_id'] ?? ''}';
+    if (peers.isEmpty) await _refreshQuietly();
+    if (!mounted) return;
+    final peer = peers
+        .whereType<Map>()
+        .where((p) => p['id'] == from)
+        .firstOrNull;
+    if (peer == null || peer['status'] != 'paired') {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${alert['from'] ?? 'That device'} is no longer paired with this one.',
+          ),
+        ),
+      );
+      return;
+    }
+    await _openQuickTerminal(Map<String, dynamic>.from(peer), isPeer: true);
+  }
+
   Future<void> _openQuickTerminal(
     Map<String, dynamic> target, {
     required bool isPeer,

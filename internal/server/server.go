@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"covey/internal/actions"
+	"covey/internal/alerts"
 	"covey/internal/auth"
 	"covey/internal/features"
 	"covey/internal/files"
@@ -117,6 +118,8 @@ type Server struct {
 	Stats           *AgentStats
 	// UpdatePackage is the installed APK that paired phones may update from.
 	UpdatePackage string
+	// Alerts stores an alert from a paired device; it reports false for a repeat.
+	Alerts func(context.Context, alerts.Alert) (bool, error)
 	slots         chan struct{}
 }
 
@@ -153,6 +156,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
 	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
 	mux.HandleFunc("POST "+protocol.RelayOfferPath, s.relayOffer)
+	mux.HandleFunc("POST "+alerts.Path, s.receiveAlert)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -338,6 +342,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.PrepareLink != nil && s.RestoreLink != nil {
 		available = append(available, "network-link-lease-v1")
+	}
+	if s.Alerts != nil {
+		available = append(available, alerts.Feature)
 	}
 	if s.TermuxFiles {
 		available = append(available, protocol.TermuxFilesFeature)
