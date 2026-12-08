@@ -25,19 +25,51 @@ import (
 // Send credentials once over a private socket. Only the socket path reaches
 // tmux's process arguments, and the request is never written to disk.
 func savedTerminalCommand(ctx context.Context, state, home string, env []string, target RemoteTerminalTarget) (string, []string, error) {
-	cli, err := os.Executable()
+	cli, args, delivered, cleanup, err := prepareSavedTerminal(state, target)
 	if err != nil {
 		return "", nil, err
 	}
+	if runtime.GOOS != "android" {
+		if _, err := exec.LookPath("tmux"); err != nil {
+			return cli, args, nil
+		}
+	}
+	program, tmuxArgs, err := tmuxRemoteWindow(ctx, home, env, target.Name, cli, args)
+	if err == nil && program != cli {
+		err = waitSavedTerminal(ctx, delivered)
+	}
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("start SSH tab: %w", err)
+	}
+	return program, tmuxArgs, nil
+}
+
+func waitSavedTerminal(ctx context.Context, delivered <-chan error) error {
+	select {
+	case err := <-delivered:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// prepareSavedTerminal starts the one-shot credential socket and returns the ssh-tab command
+// that reads it. The socket closes after one delivery or 15 seconds.
+func prepareSavedTerminal(state string, target RemoteTerminalTarget) (string, []string, <-chan error, func(), error) {
+	cli, err := os.Executable()
+	if err != nil {
+		return "", nil, nil, nil, err
+	}
 	dir, err := os.MkdirTemp(state, "ssh-")
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, nil, err
 	}
 	socket := filepath.Join(dir, "in")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 	if err != nil {
 		_ = os.Remove(dir)
-		return "", nil, err
+		return "", nil, nil, nil, err
 	}
 	cleanup := func() {
 		_ = listener.Close()
@@ -62,24 +94,7 @@ func savedTerminalCommand(ctx context.Context, state, home string, env []string,
 		args = append([]string{"-c", androidNativeShellCommand, "covey", cli}, args...)
 		cli = "/system/bin/sh"
 	}
-	if runtime.GOOS != "android" {
-		if _, err := exec.LookPath("tmux"); err != nil {
-			return cli, args, nil
-		}
-	}
-	program, tmuxArgs, err := tmuxRemoteWindow(ctx, home, env, target.Name, cli, args)
-	if err == nil && program != cli {
-		select {
-		case err = <-delivered:
-		case <-ctx.Done():
-			err = ctx.Err()
-		}
-	}
-	if err != nil {
-		cleanup()
-		return "", nil, fmt.Errorf("start SSH tab: %w", err)
-	}
-	return program, tmuxArgs, nil
+	return cli, args, delivered, cleanup, nil
 }
 
 // RunSSHTab runs inside a tmux pane, with its own PTY and no Flutter dependency.

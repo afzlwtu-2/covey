@@ -396,7 +396,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		s.agentsACLAllows(r.Context(), peerID(r)) {
 		activeAgents = s.ActiveAgents()
 	}
-	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name,
+	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name, SSHName: s.Store.SelfSSHName(),
 		Features: available, Capabilities: caps, Software: &software,
 		DesktopUnavailable: desktopReason, ActiveAgents: activeAgents})
 }

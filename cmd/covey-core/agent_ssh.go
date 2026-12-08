@@ -41,41 +41,97 @@ func slugifyPeerName(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-func matchAgentSSHPeer(store *storage.Store, query string) (storage.Peer, bool) {
+// sshPeerNames is how `ssh NAME` reaches one paired device. The name the device sets for
+// itself wins; a name set on this device stands in until the device has one of its own.
+type sshPeerNames struct {
+	Peer       storage.Peer
+	SSHName    string   // effective explicit name, or ""
+	Source     string   // "device", "local" or ""
+	Advertised string   // the name the device set for itself
+	Local      string   // the name set on this device
+	Automatic  []string // names derived from the device name and alias
+}
+
+func peerSSHNames(store *storage.Store, p storage.Peer) sshPeerNames {
+	n := sshPeerNames{Peer: p}
+	n.Advertised, n.Local = store.PeerSSHNames(p.ID)
+	switch {
+	case n.Advertised != "":
+		n.SSHName, n.Source = n.Advertised, "device"
+	case n.Local != "":
+		n.SSHName, n.Source = n.Local, "local"
+	}
+	seen := map[string]bool{"": true, n.SSHName: true}
+	for _, raw := range []string{p.Alias, protocol.DeviceDisplayName(p.Name), p.Name} {
+		if slug := storage.NormalizeSSHName(slugifyPeerName(raw)); !seen[slug] {
+			seen[slug] = true
+			n.Automatic = append(n.Automatic, slug)
+		}
+	}
+	return n
+}
+
+func pairedSSHNames(store *storage.Store) ([]sshPeerNames, error) {
+	peers, err := store.Peers()
+	if err != nil {
+		return nil, err
+	}
+	out := []sshPeerNames{}
+	for _, p := range peers {
+		if p.Status == "paired" {
+			out = append(out, peerSSHNames(store, p))
+		}
+	}
+	return out, nil
+}
+
+// trimCoveyHost strips the forms that always mean "through Covey": db.NAME and NAME.covey.
+func trimCoveyHost(query string) string {
 	q := strings.TrimSpace(query)
+	if i := strings.LastIndexByte(q, '@'); i >= 0 {
+		q = q[i+1:]
+	}
+	q = strings.TrimPrefix(q, "db.")
+	q = strings.TrimSuffix(strings.TrimSuffix(q, "."), ".covey")
+	return q
+}
+
+func matchAgentSSHPeer(store *storage.Store, query string) (storage.Peer, bool) {
+	q := trimCoveyHost(query)
 	if q == "" {
 		return storage.Peer{}, false
 	}
-	q = strings.TrimPrefix(q, "db.")
 	qLower := strings.ToLower(q)
-	peers, err := store.Peers()
+	all, err := pairedSSHNames(store)
 	if err != nil {
 		return storage.Peer{}, false
 	}
-	var exact []storage.Peer
-	var slugs []storage.Peer
-	for _, p := range peers {
-		if p.Status != "paired" {
-			continue
-		}
+	var exact, named, slugs []storage.Peer
+	for _, n := range all {
+		p := n.Peer
 		if p.ID == qLower || (len(qLower) >= 8 && strings.HasPrefix(p.ID, qLower)) {
 			exact = append(exact, p)
 			continue
 		}
-		disp := protocol.DeviceDisplayName(p.Name)
-		if strings.EqualFold(p.Name, q) || strings.EqualFold(disp, q) ||
-			(p.Alias != "" && (strings.EqualFold(p.Alias, q) || slugifyPeerName(p.Alias) == qLower)) {
-			slugs = append(slugs, p)
+		if n.SSHName != "" && n.SSHName == qLower {
+			named = append(named, p)
 			continue
 		}
-		if slugifyPeerName(disp) == qLower || slugifyPeerName(p.Name) == qLower {
+		disp := protocol.DeviceDisplayName(p.Name)
+		if strings.EqualFold(p.Name, q) || strings.EqualFold(disp, q) ||
+			(p.Alias != "" && (strings.EqualFold(p.Alias, q) || slugifyPeerName(p.Alias) == qLower)) ||
+			slugifyPeerName(disp) == qLower || slugifyPeerName(p.Name) == qLower {
 			slugs = append(slugs, p)
 		}
 	}
-	if len(exact) == 1 {
+	switch {
+	case len(exact) == 1:
 		return exact[0], true
-	}
-	if len(exact) == 0 && len(slugs) == 1 {
+	case len(exact) > 1:
+		return storage.Peer{}, false
+	case len(named) == 1:
+		return named[0], true
+	case len(named) == 0 && len(slugs) == 1:
 		return slugs[0], true
 	}
 	return storage.Peer{}, false

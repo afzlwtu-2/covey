@@ -504,6 +504,23 @@ func run() error {
 	if a[0] == "linux-integrate" {
 		return linuxIntegrateCommand(*state, a[1:])
 	}
+	if a[0] == "terminal-open" {
+		// terminal-open - : {"remote": {...}, "emulator": "alacritty -e"} on stdin.
+		var request bootstrap.ExternalTerminalRequest
+		if len(a) != 2 || a[1] != "-" {
+			return errors.New("terminal-open - (reads a JSON request from stdin)")
+		}
+		if err := json.NewDecoder(io.LimitReader(os.Stdin, 64<<10)).Decode(&request); err != nil {
+			return errors.New("invalid terminal-open request")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		result, err := bootstrap.OpenExternalTerminal(ctx, *state, request)
+		if err != nil {
+			return err
+		}
+		return output(result)
+	}
 
 	if a[0] == "app-backup" {
 		// Runs before the store opens, so a restore never replaces a
@@ -542,6 +559,20 @@ func run() error {
 		return err
 	}
 	switch a[0] {
+	case "ssh-names", "ssh-name":
+		return sshNameCommand(s, *state, id, a)
+	case "ssh-config":
+		return sshConfigCommand(s, *state, id, a)
+	case "ssh":
+		return coveySSHExec(s, *state, a)
+	case "ssh-name-unresolved":
+		if len(a) != 2 {
+			return errors.New("ssh-name-unresolved HOST")
+		}
+		if sshNameUnresolved(a[1]) {
+			return nil
+		}
+		os.Exit(1)
 	case "agent-ssh-match":
 		if len(a) != 2 {
 			return errors.New("agent-ssh-match HOST")
@@ -563,6 +594,18 @@ func run() error {
 		}
 		if !ok {
 			return errors.New("paired peer not found for Covey agent SSH")
+		}
+		// From ssh_config (ssh NAME) no route flags are passed: race every allowed route
+		// (direct LAN on the approved network, then covey-relay) instead of the CLI's LAN default.
+		explicit := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		if !explicit["transport"] {
+			*transportID = ""
+		}
+		if !explicit["interface"] && !explicit["lan-cidr"] {
+			if approvedIface, approvedCIDR := approvedLANContext(*state); approvedIface != "" {
+				*iface, *cidr = approvedIface, approvedCIDR
+			}
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -2008,6 +2051,9 @@ func run() error {
 	case "resolve":
 		handshake := time.Now().UTC()
 		s.RecordHandshake(peer.ID, handshake)
+		if c.verifiedDevice.ID == peer.ID {
+			_ = s.RecordPeerSSHName(peer.ID, c.verifiedDevice.SSHName)
+		}
 		switch *transportID {
 		case "lan":
 			if !*manualLANContext && !isManualLAN(candidate.Interface) {

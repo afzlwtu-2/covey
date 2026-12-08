@@ -38,6 +38,11 @@ func linuxIntegrateCommand(state string, args []string) error {
 	} else {
 		report["launcher_updated"] = changed
 	}
+	if changed, err := writeCLIWrapper(state, *appPath); err != nil {
+		problems = append(problems, "covey command: "+err.Error())
+	} else {
+		report["cli_updated"] = changed
+	}
 	if data, err := os.ReadFile(trayAutostartPath()); err == nil {
 		want := "Exec=" + strings.Join([]string{desktopQuote(self), "--state", desktopQuote(state), "tray", "--app", desktopQuote(*appPath)}, " ")
 		if !bytes.Contains(data, []byte(want+"\n")) || !bytes.Contains(data, []byte("\nIcon=covey\n")) {
@@ -98,30 +103,28 @@ func writeLauncher(app string) (bool, error) {
 	return changed, nil
 }
 
-func writeIfChanged(path string, data []byte, mode os.FileMode) (bool, error) {
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+const cliWrapperMarker = "# covey-cli-wrapper (managed by Covey)"
+
+// writeCLIWrapper installs ~/.local/bin/covey: with no arguments it opens the app, otherwise
+// it runs the agent's covey-core on this state (for example `covey ssh NAME`). A covey command
+// that Covey did not write is left alone.
+func writeCLIWrapper(state, app string) (bool, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false, err
+	}
+	path := filepath.Join(home, ".local", "bin", "covey")
+	if old, err := os.ReadFile(path); err == nil && !bytes.Contains(old, []byte(cliWrapperMarker)) {
 		return false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
+	cli := filepath.Join(state, "bin", "covey-core")
+	if st, err := os.Stat(cli); err != nil || st.Mode()&0o111 == 0 {
+		if self, err := os.Executable(); err == nil {
+			cli = self
+		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".covey-")
-	if err != nil {
-		return false, err
-	}
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), mode)
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return false, err
-	}
-	return true, nil
+	script := "#!/bin/sh\n" + cliWrapperMarker + "\n" +
+		"[ \"$#\" -eq 0 ] && exec " + shellWord(app) + "\n" +
+		"exec " + shellWord(cli) + " --state " + shellWord(state) + " \"$@\"\n"
+	return writeIfChanged(path, []byte(script), 0o755)
 }

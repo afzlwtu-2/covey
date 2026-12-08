@@ -109,9 +109,11 @@ type ConnectionPrepareResult struct {
 }
 
 type Device struct {
-	Version      int                 `json:"version"`
-	ID           string              `json:"id"`
-	Name         string              `json:"name"`
+	Version int    `json:"version"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	// SSHName is the name this device asks paired devices to use for `ssh NAME`.
+	SSHName      string              `json:"ssh_name,omitempty"`
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 	Software     *Software           `json:"software,omitempty"`

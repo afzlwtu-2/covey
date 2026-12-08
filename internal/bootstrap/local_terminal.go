@@ -1693,6 +1693,16 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if target.SSHHost != "" || target.GuestSession != "" {
 		return savedTerminalCommand(ctx, stateDir, home, env, target)
 	}
+	sshBin, sshArgs, err := agentSSHCommand(stateDir, home, target)
+	if err != nil {
+		return "", nil, err
+	}
+	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs)
+}
+
+// agentSSHCommand is the OpenSSH invocation for a paired device's Agent SSH, through
+// covey-core agent-ssh-proxy; host keys go under db.<id> in the Covey terminal's known_hosts.
+func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string, []string, error) {
 	if len(target.Peer) != 64 || strings.IndexFunc(target.Peer, func(r rune) bool {
 		return !strings.ContainsRune("0123456789abcdef", r)
 	}) >= 0 {
@@ -1727,14 +1737,31 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if st, err := os.Stat(sshBin); err != nil || st.Mode()&0o111 == 0 {
 		return "", nil, errors.New("OpenSSH is unavailable in the local terminal")
 	}
-	sshArgs := []string{"-tt", "-F", "/dev/null",
+	return sshBin, []string{"-tt", "-F", "/dev/null",
 		"-o", "ProxyCommand=" + strings.Join(proxy, " "),
 		"-o", "UserKnownHostsFile=" + strconv.Quote(filepath.Join(home, ".ssh", "known_hosts")),
 		"-o", "HostKeyAlias=db." + target.Peer, "-o", "StrictHostKeyChecking=accept-new",
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "db." + target.Peer,
-	}
-	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs)
+	}, nil
 }
+
+// tmuxWindowName keeps a device name usable as a tmux window name.
+func tmuxWindowName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || r == ';' {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" {
+		name = "SSH"
+	}
+	return name
+}
+
+// runSSHInPane keeps a failed connection's diagnostic visible instead of silently switching
+// the attached workspace back to its previous window.
+const runSSHInPane = `SHELL=$1; export SHELL; shift; "$@"; code=$?; if [ "$code" -ne 0 ]; then printf '\nSSH exited (%s). Press Enter to close this window.\n' "$code"; read -r reply; fi; exit "$code"`
 
 func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, executable string, commandArgs []string) (string, []string, error) {
 	tmuxBin, _ := exec.LookPath("tmux")
@@ -1760,22 +1787,11 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 			return "", nil, fmt.Errorf("start terminal workspace: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	}
-	name = strings.Map(func(r rune) rune {
-		if r < 32 || r == 127 || r == ';' {
-			return -1
-		}
-		return r
-	}, name)
-	if name == "" {
-		name = "SSH"
-	}
+	name = tmuxWindowName(name)
 	shell := "/bin/sh"
 	if runtime.GOOS == "android" {
 		shell = "/system/bin/sh"
 	}
-	// Keep a failed connection's diagnostic visible instead of silently switching
-	// the attached workspace back to its previous (local) window.
-	const runSSH = `SHELL=$1; export SHELL; shift; "$@"; code=$?; if [ "$code" -ne 0 ]; then printf '\nSSH exited (%s). Press Enter to close this window.\n' "$code"; read -r reply; fi; exit "$code"`
 	var paneEnv []string
 	if runtime.GOOS == "android" {
 		// A tmux server can outlive an APK update and retain the old native library path.
@@ -1784,7 +1800,7 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 		}
 	}
 	args := append([]string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=main:", "-n", name}, paneEnv...)
-	args = append(args, "--", shell, "-c", runSSH, "covey", shell, executable)
+	args = append(args, "--", shell, "-c", runSSHInPane, "covey", shell, executable)
 	args = append(args, commandArgs...)
 	output, err := tmux(args...).CombinedOutput()
 	if err != nil {
