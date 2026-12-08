@@ -4,7 +4,8 @@
 
 - The Files tab opens the active tmux client's directory on the left. Both storage pickers offer shortcuts to the distinct paths of panes in Covey's tmux workspace. Shortcuts use Termux Home or the existing Internal storage grant. Paths outside those providers are visible as unavailable. Open in Termux in the current folder's menu or a directory entry's menu starts a tmux window and shows the local terminal.
 - Standard Waydroid x86_64, offline debug build: verified left-pane contents with markers in two Termux directories and shared storage, verified both tmux shortcuts, and used Open in Termux from the tab and the standalone file manager. `tmux display-message` confirmed the expected directory and an attached session other than `main`. Hot reload succeeded. Bootstrapped Termux hit the pre-existing `fastfetch` linker error and reached the Fish prompt. Root, Shizuku and physical phones were outside this check. The profile was released, deleted and disconnected.
-- Flutter analysis clean, 232 tests passed with one opt-in skip, Go vet and focused terminal tests passed. The broader Go race suite was started separately.
+- Flutter analysis clean, 232 tests passed with one opt-in skip, Go vet and focused terminal tests passed. The Go race gate and its isolated retry both hit the existing timeout in `TestPairAndEnrollThroughRelay` after pairing approval.
+- Local signed arm64 APK built at `6c719ce` (0.1.4+2001004) with a rebuilt native core and Tailscale sidecar. The signer, APK contents and version passed `verify_release_apks.py`. `artifacts/android-arm64/covey-android-arm64-v8a.apk` has XXH64 `4f247674e4f09b4b`. No physical device was connected over ADB at the install check.
 
 **2026-12-08T06:45:49Z — SSH names and covey ssh, Linux terminals in tmux, Android terminal browser pane with CDP.**
 
