@@ -30,6 +30,14 @@ class LanCoordinator(
     private val prefs = context.getSharedPreferences("covey-lan", Context.MODE_PRIVATE)
     private val wifi = context.getSystemService(WifiManager::class.java)
     private val lock = wifi.createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
+
+    /** Wake on demand: the main agent reports {"relay_dozing":true|false} on stderr. */
+    @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
+
+    private fun agentLine(line: String) {
+        if (!line.startsWith("{\"relay_dozing\":")) return
+        dozingChanged?.invoke(line.contains("true"))
+    }
     private var visible = false
     private var terminalActive = false
     @Volatile private var staleRetries = 0
@@ -611,8 +619,9 @@ class LanCoordinator(
                     }.start()
                     Thread {
                         val error = StringBuilder()
-                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
+                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { agentLine(it); if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
                         try { process.waitFor() } catch (_: Exception) {}
+                        dozingChanged?.invoke(false)
                         val stale = StaleAgents.portInUse(error.toString())
                         val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
                         main.post {
@@ -686,10 +695,11 @@ class LanCoordinator(
                 Thread {
                     val error = try {
                         process.errorStream.bufferedReader().use { reader ->
-                            val tail = StringBuilder(); reader.forEachLine { tail.append(it.take(1024)); if (tail.length > 4096) tail.delete(0, tail.length - 4096) }; tail.toString()
+                            val tail = StringBuilder(); reader.forEachLine { agentLine(it); tail.append(it.take(1024)); if (tail.length > 4096) tail.delete(0, tail.length - 4096) }; tail.toString()
                         }
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }
+                    dozingChanged?.invoke(false)
                     if (StaleAgents.portInUse(error)) {
                         // An agent left behind by an uninstalled install holds the port.
                         val stopped = if (staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0

@@ -59,6 +59,23 @@ internal class AndroidAgent private constructor(context: Context) {
     }
 
     private val holders = mutableSetOf<String>()
+    private var dozing = false
+    private var overlaysHeld: Boolean? = null
+
+    init {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        lan.dozingChanged = { value ->
+            // Reported from the agent's stderr reader; the coordinators run on the main thread.
+            main.post {
+                synchronized(this) {
+                    if (dozing != value) {
+                        dozing = value
+                        applyHolders()
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Keeps the agent and its network adapters running without a visible
@@ -69,10 +86,20 @@ internal class AndroidAgent private constructor(context: Context) {
     fun keepAlive(holder: String, value: Boolean) {
         val before = holders.isNotEmpty()
         if (value) holders.add(holder) else holders.remove(holder)
-        val after = holders.isNotEmpty()
-        if (before == after) return
-        lan.terminalActive(after)
-        tailnet.terminalActive(after)
-        wireguard.terminalActive(after)
+        if (before != holders.isNotEmpty()) lan.terminalActive(holders.isNotEmpty())
+        applyHolders()
+    }
+
+    /**
+     * App Tailscale (tsnet) and WireGuard send keepalives that wake the radio. While wake on
+     * demand has the agent dozing (no session open on any transport), only an open terminal
+     * tab keeps them up; LAN discovery stays on and a push wake brings them back.
+     */
+    private fun applyHolders() {
+        val overlays = "terminal" in holders || (holders.isNotEmpty() && !dozing)
+        if (overlaysHeld == overlays) return
+        overlaysHeld = overlays
+        tailnet.terminalActive(overlays)
+        wireguard.terminalActive(overlays)
     }
 }

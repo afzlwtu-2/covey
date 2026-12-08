@@ -169,8 +169,9 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 				}
 			}
 		}
-		if dozing && !wasDozing {
-			fmt.Fprintln(os.Stderr, `{"relay_dozing":true}`)
+		// The Android app pauses app Tailscale and WireGuard while the agent dozes.
+		if dozing != wasDozing {
+			fmt.Fprintf(os.Stderr, "{\"relay_dozing\":%t}\n", dozing)
 		}
 		if cfgErr == nil {
 			syncPolicy(cfg)

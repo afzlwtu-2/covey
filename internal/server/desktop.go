@@ -111,6 +111,7 @@ func (s *Server) desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	defer HoldSession()()
 	_ = conn.SetDeadline(time.Time{})
 	if _, err := io.WriteString(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+remotedesk.Upgrade+"\r\nX-Covey-Version: 1\r\n\r\n"); err != nil {
 		return

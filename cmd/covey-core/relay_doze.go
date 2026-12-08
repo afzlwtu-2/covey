@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"covey/internal/push"
+	"covey/internal/server"
 	"covey/internal/storage"
 )
 
@@ -78,14 +79,23 @@ type relayActivity struct {
 func (a *relayActivity) touch() { a.last.Store(time.Now().UnixNano()) }
 
 // busyUntil is when the device may doze, given idle time after the last stream.
+// Agent SSH and remote desktop sessions over any transport (tsnet, WireGuard, LAN) count too:
+// dozing pauses those transports on Android.
 func (a *relayActivity) busyUntil(idle time.Duration) time.Time {
-	if a.open.Load() > 0 {
+	if a.open.Load() > 0 || server.LiveSessions() > 0 {
 		return time.Now().Add(idle)
 	}
+	last := time.Time{}
 	if n := a.last.Load(); n != 0 {
-		return time.Unix(0, n).Add(idle)
+		last = time.Unix(0, n)
 	}
-	return time.Time{}
+	if ended := server.LastSessionEnded(); ended.After(last) {
+		last = ended
+	}
+	if last.IsZero() {
+		return last
+	}
+	return last.Add(idle)
 }
 
 type activityListener struct {

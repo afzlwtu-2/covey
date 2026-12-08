@@ -122,3 +122,20 @@ func TestAgentDozesUntilAPushWakesIt(t *testing.T) {
 		t.Fatalf("dozed without wake on demand: %v", st)
 	}
 }
+
+// An Agent SSH or desktop session over tsnet, WireGuard or the LAN keeps the device awake, and
+// the idle time counts from when it closes.
+func TestLiveSessionsKeepTheDeviceAwake(t *testing.T) {
+	a := &relayActivity{}
+	idle := time.Minute
+	release := server.HoldSession()
+	if until := a.busyUntil(idle); time.Until(until) < idle-time.Second {
+		release()
+		t.Fatalf("open session: busy until %v, want about a minute from now", until)
+	}
+	release()
+	ended := server.LastSessionEnded()
+	if until := a.busyUntil(idle); !until.Equal(ended.Add(idle)) {
+		t.Fatalf("closed session: busy until %v, want %v", until, ended.Add(idle))
+	}
+}

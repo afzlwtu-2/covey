@@ -95,6 +95,7 @@ func (s *Server) agentSSH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	defer HoldSession()()
 	// Hijacked sessions are outside http.Server shutdown. Recheck both policy and
 	// pairing so disabling SSH or revoking a peer terminates existing sessions
 	// within a second, without a database query per session every 500 ms.

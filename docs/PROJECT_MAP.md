@@ -533,6 +533,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
+- `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
 - `share_text.go` — (no header) · shareText
 - `ssh.go` — agentSSHOffFeature tells a paired device that the owner switched Agent SSH off here, so its Terminal button can say where to turn it on instead of only being greyed out. · hijackedSSHConn
@@ -750,4 +751,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_531 files indexed, 101 without a descriptive header._
+_532 files indexed, 101 without a descriptive header._
