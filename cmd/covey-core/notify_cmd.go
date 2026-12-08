@@ -21,6 +21,7 @@ import (
 const notifyUsage = `notify [--title T] [--body B] [--kind approval|question|done|failed|info] [--source S] [--always]
 notify --hook claude            read a Claude Code Notification/Stop hook event from stdin
 notify --codex EVENT_JSON       a Codex notify event (Codex passes it as the last argument)
+notify --bell                   accepted and ignored (terminal bells are not forwarded)
 notify install claude|codex     add the hook to ~/.claude/settings.json or ~/.codex/config.toml
 notify receive on|off           show alerts from paired devices on this device (default on)
 notify status | inbox | dismiss ID|--all
@@ -103,6 +104,10 @@ func notifyCommand(state string, a []string) error {
 			al.Kind = val()
 		case "--always":
 			always = true
+		case "--bell":
+			// A bare terminal bell says nothing about what is wanted; the agent's own hook
+			// sends the specific alert. Accepted so existing helpers keep working.
+			return output(map[string]string{"status": "ignored"})
 		case "--hook":
 			if val() != "claude" {
 				return errors.New(notifyUsage)

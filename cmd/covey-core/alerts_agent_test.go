@@ -162,3 +162,13 @@ func TestAddCodexNotify(t *testing.T) {
 		t.Fatal("replaced someone else's notify")
 	}
 }
+
+func TestNotifyBellIsAcceptedAndIgnored(t *testing.T) {
+	state := t.TempDir()
+	if err := notifyCommand(state, []string{"notify", "--bell"}); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(alerts.OutboxDir(state)); len(entries) != 0 {
+		t.Fatal("a bell was queued")
+	}
+}
