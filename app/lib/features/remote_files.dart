@@ -28,6 +28,15 @@ import 'device_software.dart';
 import 'remote_desktop.dart';
 import 'ssh_names.dart';
 
+/// The client transport (`--transport`) for a route a `resolve` reading reports.
+String? routeTransport(Object? transport) => switch (transport) {
+  'direct-lan-v1' => 'lan',
+  'tsnet-v1' || 'tailscaled-v1' => 'tailnet',
+  'wireguard-v1' => 'wireguard',
+  final String transport => transport,
+  _ => null,
+};
+
 class DeviceDetail extends StatefulWidget {
   const DeviceDetail({
     super.key,
@@ -269,13 +278,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
   }
 
-  String? get _connectedTransport => switch (route?['transport']) {
-    'direct-lan-v1' => 'lan',
-    'tsnet-v1' || 'tailscaled-v1' => 'tailnet',
-    'wireguard-v1' => 'wireguard',
-    final String transport => transport,
-    _ => null,
-  };
+  String? get _connectedTransport => routeTransport(route?['transport']);
 
   bool get _directLinkOpen =>
       _resumedDirect?['active'] == true ||

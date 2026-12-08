@@ -216,7 +216,7 @@ first comment does not describe it yet; adding one improves this map.
 - `registry.dart` — (no header) · DeviceFeature, RemoteFilesFeature, FeatureRegistry
 - `relay_screen.dart` — Optional Covey relay servers (docs/RELAY.md). · RelayScreen
 - `remote_desktop.dart` — Feature advertised by hosts that can share their screen. · DesktopViewSettings, RemoteDesktopScreen, DesktopHostSettings
-- `remote_files.dart` — (no header) · DeviceDetail, FileBrowser
+- `remote_files.dart` — The client transport (`--transport`) for a route a `resolve` reading reports. · DeviceDetail, FileBrowser
 - `settings_screen.dart` — (no header) · SettingsScreen
 - `settings_section.dart` — A titled group of settings: an icon chip and heading above one rounded card. · SettingsSection
 - `ssh_bootstrap.dart` — (no header) · SshAgentMaintenance, SshBootstrapDialog
@@ -717,4 +717,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_501 files indexed, 102 without a descriptive header._
+_501 files indexed, 101 without a descriptive header._

@@ -2057,11 +2057,68 @@ class _BridgeHomeState extends State<BridgeHome> {
                   _ => 'SSH',
                 },
           battery: _peerBattery(item.target['id']),
-          onOpen: item.isPeer
-              ? () => _openPeerDetails(item.target, initialAction: 'terminal')
-              : () => _openSshHost(item.target),
+          onOpen: () =>
+              unawaited(_openQuickTerminal(item.target, isPeer: item.isPeer)),
         ),
     ];
+  }
+
+  /// A quick terminal opens the terminal itself, the way the device page's Terminal button
+  /// does, without showing that page. Only a paired device that cannot be reached, or that
+  /// offers no SSH, opens its page, which finds a route and says what is missing.
+  Future<void> _openQuickTerminal(
+    Map<String, dynamic> target, {
+    required bool isPeer,
+  }) async {
+    void openHost(Map host) =>
+        _openRemoteTerminal({'ssh_host': host['id'], 'name': host['name']});
+    if (!isPeer) return openHost(target);
+    final id = target['id'] as String;
+    var method = 'auto';
+    try {
+      final saved = await widget.core.run(['peer-ssh-method', id]);
+      if (saved is Map) method = '${saved['method'] ?? 'auto'}';
+    } catch (_) {}
+    final hosts = [
+      for (final host in sshHosts)
+        if (host['agent_peer_id'] == id) host,
+    ];
+    if (method.startsWith('ssh:')) {
+      final host = hosts.where((h) => 'ssh:${h['id']}' == method).firstOrNull;
+      if (host != null) return openHost(host);
+    }
+    var reading = _lastDeviceNetwork == _deviceNetwork
+        ? _deviceReadings[id]
+        : null;
+    if (reading == null) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Connecting to ${target['name']}…')),
+      );
+      try {
+        reading = await _probeDeviceReading(id);
+      } catch (_) {}
+      messenger?.hideCurrentSnackBar();
+    }
+    if (!mounted) return;
+    final features = reading?['features'];
+    if (reading != null &&
+        features is List &&
+        features.contains('agent-ssh-v1')) {
+      final network = widget.core.network;
+      _openRemoteTerminal({
+        'peer': id,
+        'name': '${target['name']}',
+        'endpoint': reading['endpoint'],
+        'transport': routeTransport(reading['transport']) ?? 'lan',
+        'interface': network?['interface'],
+        'cidr': network?['cidr'],
+      });
+      return;
+    }
+    if (method == 'auto' && hosts.length == 1) return openHost(hosts.single);
+    await _openPeerDetails(target, initialAction: 'terminal');
   }
 
   DeviceBattery? _peerBattery(Object? id) {

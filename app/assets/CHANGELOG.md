@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Tapping a device under Quick terminals opens its terminal straight away. The device page opens only when the device cannot be reached or offers no SSH, to find a route or say what is missing.
+
 ## 0.1.5
 
 - On Linux, terminals open in your own tmux: a new window in the session you are using, or a terminal window attached to it when none is open. Settings → Desktop turns this off or picks the terminal program.

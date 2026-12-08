@@ -2040,6 +2040,36 @@ void main() {
     expect(find.text('Route unverified'), findsNothing);
   });
 
+  testWidgets('A quick terminal opens the terminal, not the device page', (
+    tester,
+  ) async {
+    final core = _QuickTerminalCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+    await tester.scrollUntilVisible(
+      phone,
+      140,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('home-dashboard')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    // Home's start-up dialogs cover the card in this fixture; the tile's own handler runs.
+    tester.widget<ListTile>(phone).onTap!();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(DeviceDetail), findsNothing);
+    expect(find.byType(LocalTerminalScreen), findsOneWidget);
+    expect(
+      core.calls.where((args) => args.first == 'peer-ssh-method'),
+      isNotEmpty,
+    );
+  });
+
   testWidgets('Home ranks two SSH shortcuts and shows their device status', (
     tester,
   ) async {
@@ -2614,6 +2644,10 @@ class _QuickTerminalCore extends FakeCore {
     }
     if (cmd == 'connection' && arguments.last == 'laptop') {
       return {'transport': 'relay', 'preferred_transport': 'auto'};
+    }
+    if (cmd == 'peer-ssh-method') {
+      calls.add(['peer-ssh-method', arguments.last]);
+      return {'method': 'auto'};
     }
     if (cmd == 'resolve' || cmd == 'peer-caps') {
       calls.add(arguments);
