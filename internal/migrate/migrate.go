@@ -149,6 +149,39 @@ func save(s *storage.Store, rec Record) error {
 
 // Run applies every step not yet done, then records the running version. It is safe to call
 // on every start, from the daemon and from the app at once.
+// PendingStep is a step this device has not completed: never run, or failed last time.
+type PendingStep struct {
+	ID     string `json:"id"`
+	Since  string `json:"since"`
+	Info   string `json:"info"`
+	Failed string `json:"failed,omitempty"`
+}
+
+// Pending lists, in order, the steps Run would run now, without running them, and whether
+// nothing was ever recorded (a fresh install, where they run against empty state). The app uses
+// it to show an update in the foreground before it opens.
+func Pending(s *storage.Store) ([]PendingStep, bool, error) {
+	return pending(s, Steps())
+}
+
+func pending(s *storage.Store, steps []Step) ([]PendingStep, bool, error) {
+	if s == nil {
+		return nil, false, errors.New("migrate: no store")
+	}
+	rec, existed, err := load(s)
+	if err != nil {
+		return nil, false, err
+	}
+	out := []PendingStep{}
+	for _, st := range steps {
+		if slices.Contains(rec.Done, st.ID) {
+			continue
+		}
+		out = append(out, PendingStep{ID: st.ID, Since: st.Since, Info: st.Info, Failed: rec.Failed[st.ID]})
+	}
+	return out, !existed, nil
+}
+
 func Run(ctx context.Context, env *Env) (Report, error) {
 	return run(ctx, env, Steps())
 }

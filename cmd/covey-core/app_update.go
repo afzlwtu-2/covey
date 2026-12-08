@@ -492,6 +492,17 @@ func refreshAgentBinaries(state, bundle string) ([]string, error) {
 		}
 		updated = append(updated, name)
 	}
+	if len(updated) > 0 {
+		// The user is updating from the app: migrate with the new binary now, in the foreground,
+		// so the restarted service finds nothing left to do.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		out, err := exec.CommandContext(ctx, filepath.Join(bin, "covey-core"), "--state", state, "migrate").CombinedOutput()
+		cancel()
+		if err != nil {
+			// The restarted service retries any step left over.
+			fmt.Fprintf(os.Stderr, "migrate with the new agent: %v: %s\n", err, strings.TrimSpace(string(out)))
+		}
+	}
 	if len(updated) > 0 && unitActive() {
 		if err := exec.Command("systemctl", "--user", "try-restart", agentUnit).Run(); err != nil {
 			return updated, fmt.Errorf("restart %s: %w", agentUnit, err)

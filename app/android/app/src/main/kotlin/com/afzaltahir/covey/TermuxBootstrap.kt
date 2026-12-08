@@ -60,8 +60,15 @@ internal object TermuxBootstrap {
         installedMigration(context).readFully().toString(Charsets.UTF_8) == GoBinaryManager.packageStamp(context).toString()
     }.getOrDefault(false)
 
-    fun refreshInstalled(context: Context, active: () -> Boolean) {
-        if (hasBase(context)) ensureReady(context, {}, mode = "base", active = active)
+    /** An installed Termux that was not yet carried forward to this APK. */
+    fun needsRefresh(context: Context) = hasBase(context) && !isReady(context)
+
+    fun refreshInstalled(
+        context: Context,
+        active: () -> Boolean,
+        onProgress: (phase: String, message: String, bytes: Long?, total: Long?) -> Unit = { _, _, _, _ -> },
+    ) {
+        if (hasBase(context)) ensureReady(context, {}, onProgress, mode = "base", active = active)
     }
 
     fun hasTools(context: Context) = isReady(context) && hasOpenSsh(context) &&

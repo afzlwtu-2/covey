@@ -314,7 +314,7 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "startDirectListener ${binary.path} iface=$iface cidr=$cidr port=$port")
                 }
-                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
+                val args = listOf(binary.path, "agent", "--defer-migrations", "--state", File(context.filesDir, "covey").path,
                     "--interface", iface, "--lan-cidr", cidr, "--port", port.toString(), "--loopback-port", "-1")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())
@@ -598,7 +598,7 @@ class LanCoordinator(
                     if (owner != generation) return@execute
                     val binary = GoBinaryManager.resolve(context, "core")
                     if (!binary.canExecute()) return@execute
-                    val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
+                    val args = listOf(binary.path, "agent", "--defer-migrations", "--state", File(context.filesDir, "covey").path,
                         "--interface", "lo", "--lan-cidr", "127.0.0.1/8", "--port", "8731", "--no-discovery")
                     val builder = ProcessBuilder(args).redirectErrorStream(false)
                     builder.environment().putAll(documentsEnvironment())
@@ -650,7 +650,7 @@ class LanCoordinator(
                 if (GoBinaryManager.verboseEnabled(context)) {
                     android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
                 }
-                val args = listOf(binary.path, "agent", "--state", File(context.filesDir, "covey").path,
+                val args = listOf(binary.path, "agent", "--defer-migrations", "--state", File(context.filesDir, "covey").path,
                     "--interface", selected["interface"] as String, "--lan-cidr", selected["cidr"] as String, "--port", "0", "--loopback-port", "8731")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())

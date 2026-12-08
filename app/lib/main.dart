@@ -38,6 +38,7 @@ import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
 import 'features/ssh_names.dart';
+import 'features/update_migrations.dart';
 
 void main() {
   if (kDebugMode) {
@@ -155,6 +156,11 @@ class _CoveyAppState extends State<CoveyApp> {
     );
   }
 
+  /// The real app finishes an update on screen before it opens; test fakes open directly.
+  Widget _gated(Widget home) => widget.core is LocalCore
+      ? UpdateGate.platform(core: widget.core, child: home)
+      : home;
+
   @override
   Widget build(BuildContext context) {
     if (!_appearanceReady) return const SizedBox.shrink();
@@ -208,38 +214,40 @@ class _CoveyAppState extends State<CoveyApp> {
           : appearance == 'light' || appearance == 'matte'
           ? ThemeMode.light
           : ThemeMode.dark,
-      home: BridgeHome(
-        key: _homeKey,
-        core: widget.core,
-        appearance: appearance,
-        matteItems: matteItems,
-        matteNight: matteNight,
-        amoledConfig: amoledConfig,
-        circuitConfig: circuitConfig,
-        onCircuitConfig: (cfg) {
-          if (mounted) setState(() => circuitConfig = cfg);
-        },
-        onAppearance: (value) {
-          if (mounted) {
-            setState(() => appearance = value);
-          }
-        },
-        onMatteItems: (items, night) {
-          if (appearance == 'matte') {
-            unawaited(LauncherIcon.apply(appearance, matteNight: night));
-          }
-          if (mounted) {
-            setState(() {
-              matteItems = items;
-              matteNight = night;
-            });
-          }
-        },
-        onAmoledConfig: (cfg) {
-          if (mounted) {
-            setState(() => amoledConfig = cfg);
-          }
-        },
+      home: _gated(
+        BridgeHome(
+          key: _homeKey,
+          core: widget.core,
+          appearance: appearance,
+          matteItems: matteItems,
+          matteNight: matteNight,
+          amoledConfig: amoledConfig,
+          circuitConfig: circuitConfig,
+          onCircuitConfig: (cfg) {
+            if (mounted) setState(() => circuitConfig = cfg);
+          },
+          onAppearance: (value) {
+            if (mounted) {
+              setState(() => appearance = value);
+            }
+          },
+          onMatteItems: (items, night) {
+            if (appearance == 'matte') {
+              unawaited(LauncherIcon.apply(appearance, matteNight: night));
+            }
+            if (mounted) {
+              setState(() {
+                matteItems = items;
+                matteNight = night;
+              });
+            }
+          },
+          onAmoledConfig: (cfg) {
+            if (mounted) {
+              setState(() => amoledConfig = cfg);
+            }
+          },
+        ),
       ),
     );
   }

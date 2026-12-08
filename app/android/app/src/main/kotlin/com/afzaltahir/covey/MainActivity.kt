@@ -879,12 +879,9 @@ class MainActivity : FlutterActivity() {
             try {
                 directLink.resumeOrphanedIfPresent()
             } catch (_: Exception) {}
-            try {
-                TermuxBootstrap.refreshInstalled(applicationContext) { !isDestroyed }
-            } catch (error: Exception) {
-                android.util.Log.w("Covey.Termux", "Terminal environment refresh failed", error)
-            }
-            reconcileTermuxOpenSsh()
+            // After an update the app's foreground update screen refreshes Termux first
+            // ("dev.covey/update"); until then OpenSSH waits for it.
+            if (!terminalRefreshNeeded()) reconcileTermuxOpenSsh()
         }
         EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/network").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { networkSink = events; networkStatus?.let { events.success(it) } }
@@ -944,8 +941,13 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) = termuxBackup.observeProgress(events)
             override fun onCancel(arguments: Any?) = termuxBackup.observeProgress(null)
         })
+        EventChannel(engine.dartExecutor.binaryMessenger, "dev.covey/update").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) = refreshTerminalForUpdate(events)
+            override fun onCancel(arguments: Any?) {}
+        })
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/core").setMethodCallHandler { call, result ->
             when (call.method) {
+                "updateTerminalRefreshNeeded" -> result.success(terminalRefreshNeeded())
                 "appVersion" -> result.success(appUpdates.version())
                 "appPackage" -> result.success(appUpdates.packageFile())
                 "updateCacheDir" -> result.success(appUpdates.updateCacheDir())
@@ -1931,6 +1933,41 @@ class MainActivity : FlutterActivity() {
             ?: return null
         if (current["kind"] !in setOf("wifi", "wifi_direct", "hotspot", "usb_net")) return null
         return iface to cidr
+    }
+
+    /**
+     * Whether this install's Termux still has to be carried forward to the installed APK. A
+     * refresh that already failed for this APK is not repeated at launch: opening the terminal
+     * retries it.
+     */
+    private fun terminalRefreshNeeded(): Boolean {
+        if (termuxBackup.restoring || !TermuxBootstrap.needsRefresh(applicationContext)) return false
+        val failed = getSharedPreferences("covey-update", MODE_PRIVATE).getLong("terminal_refresh_failed", 0L)
+        return failed != GoBinaryManager.packageStamp(applicationContext)
+    }
+
+    /** Refreshes Termux for the foreground update screen, streaming each step, then ends. */
+    private fun refreshTerminalForUpdate(events: EventChannel.EventSink) {
+        fun send(event: Map<String, Any?>) = runOnUiThread { events.success(event) }
+        worker.execute {
+            try {
+                // Runs even after a failure for this APK: the user asked to retry.
+                if (!termuxBackup.restoring && TermuxBootstrap.needsRefresh(applicationContext)) {
+                    TermuxBootstrap.refreshInstalled(applicationContext, { !isDestroyed }) { _, message, _, _ ->
+                        send(mapOf("message" to message))
+                    }
+                }
+                getSharedPreferences("covey-update", MODE_PRIVATE).edit().remove("terminal_refresh_failed").apply()
+                send(mapOf("done" to true))
+            } catch (error: Exception) {
+                android.util.Log.w("Covey.Termux", "Terminal environment refresh failed", error)
+                getSharedPreferences("covey-update", MODE_PRIVATE).edit()
+                    .putLong("terminal_refresh_failed", GoBinaryManager.packageStamp(applicationContext)).apply()
+                send(mapOf("error" to (error.message ?: error.toString())))
+            }
+            reconcileTermuxOpenSsh()
+            runOnUiThread { events.endOfStream() }
+        }
     }
 
     private fun reconcileTermuxOpenSsh() {

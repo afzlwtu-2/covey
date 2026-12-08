@@ -6,6 +6,7 @@ import (
 	"covey/internal/discovery"
 	"covey/internal/filesproviders"
 	"covey/internal/linkctl"
+	"covey/internal/migrate"
 	"covey/internal/platform"
 	"covey/internal/publicshare"
 	"covey/internal/server"
@@ -96,6 +97,7 @@ func runAgent() error {
 	disableActions := flag.Bool("no-remote-actions", false, "disable approved agent diagnostics")
 	disableAgentSSH := flag.Bool("no-agent-ssh", false, "disable mTLS agent SSH stream endpoint")
 	disablePublicShares := flag.Bool("no-public-shares", false, "do not serve owner-selected HTTP/FTP public shares")
+	deferMigrations := flag.Bool("defer-migrations", false, "leave update migrations to the app, which runs them in the foreground (Android)")
 	flag.Parse()
 	if *showVersion {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -135,7 +137,14 @@ func runAgent() error {
 		return err
 	}
 	defer s.Close()
-	runMigrations(context.Background(), s, *state)
+	if *deferMigrations {
+		if steps, _, err := migrate.Pending(s); err == nil && len(steps) > 0 {
+			b, _ := json.Marshal(map[string]any{"migrations_deferred": len(steps)})
+			fmt.Fprintln(os.Stderr, string(b))
+		}
+	} else {
+		runMigrations(context.Background(), s, *state)
+	}
 	id, err := auth.Load(s, *name)
 	if err != nil {
 		return err

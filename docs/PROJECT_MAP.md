@@ -45,7 +45,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
 | Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
-| Updates, migrations | `app_updates.dart`, `changelog.dart` | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
+| Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
 
 User-facing release notes go in `app/assets/CHANGELOG.md` (Unreleased). Tier, permission
@@ -234,12 +234,13 @@ first comment does not describe it yet; adding one improves this map.
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
 - `traffic_details.dart` — (no header) · TrafficDetails
 - `traffic_light.dart` — (no header) · TrafficLightLevel, TrafficLightDot, TrafficLightPill
+- `update_migrations.dart` — Finishes an app update in the foreground before Covey opens: the state migrations and, on Android, carrying the installed Termux forward to the new APK. · UpdateGate
 - `vaults.dart` — Unlocked vault keys stay in this process only and are dropped after [idleLock] without vault activity, on Lock, or when the app exits. · VaultSession, VaultApi, LocalPathPicker, VaultsScreen, VaultBrowser
 - `wiki_screen.dart` — Built-in architecture, permissions, battery/efficiency, and runtime binary guide. · WikiScreen
 
 ### `app/test/`
 
-- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -423,7 +424,7 @@ Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Pl
 
 Package migrate carries a device's Covey state forward across releases.
 
-- `migrate.go` — Env is what a step may touch. · Env, Step, Record, HistoryEntry, Report, Steps, Run, UpgradeUnitText
+- `migrate.go` — Env is what a step may touch. · Env, Step, Record, HistoryEntry, Report, Steps, PendingStep, Pending, Run, UpgradeUnitText
 - tests: `migrate_test.go`
 
 ### `internal/platform/`
@@ -516,7 +517,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
 - `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root. · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
-- `workspace.go` — (no header) · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
+- `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
 - tests: `sshserver_test.go`
 
 ### `internal/storage/`
@@ -716,4 +717,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_498 files indexed, 103 without a descriptive header._
+_500 files indexed, 102 without a descriptive header._

@@ -9,6 +9,7 @@ import (
 	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/linkctl"
+	"covey/internal/migrate"
 	"covey/internal/platform"
 	"covey/internal/remotedesk"
 	"covey/internal/server"
@@ -915,7 +916,18 @@ func run() error {
 		}
 		return output(map[string]string{"name": strings.TrimSpace(a[2])})
 	case "migrate":
-		return output(runMigrations(context.Background(), s, *state))
+		switch {
+		case len(a) == 1:
+			return output(runMigrations(context.Background(), s, *state))
+		case len(a) == 2 && a[1] == "--pending":
+			steps, fresh, err := migrate.Pending(s)
+			if err != nil {
+				return err
+			}
+			return output(map[string]any{"version": protocol.AppVersion, "fresh": fresh, "pending": steps})
+		default:
+			return errors.New("migrate [--pending]")
+		}
 	case "firewall":
 		return firewallCommand(s, a[1:])
 	case "terminal-usage":

@@ -602,7 +602,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'The daemon is the boss; upgrades',
-                        'On a Linux computer the Covey agent service (covey-agent) is what other devices connect to: it restarts after any exit, starts at login and survives logout, and migrates its own state when it starts, so closing the app or the tray icon changes nothing. Opening the app only starts the service if it is installed but stopped. After any upgrade, even from 0.0.9 straight to a much newer version, every pending migration step runs once, in order, from the daemon or the app, whichever starts first; a fresh install runs them on empty state.',
+                        'On a Linux computer the Covey agent service (covey-agent) is what other devices connect to: it restarts after any exit, starts at login and survives logout, and migrates its own state when it starts, so closing the app or the tray icon changes nothing. Opening the app only starts the service if it is installed but stopped. After any upgrade, even from 0.0.9 straight to a much newer version, every pending migration step runs once, in order. They run in the foreground: when the app opens after an update it shows Finishing the update with each step and opens once they are done (a failed step can be retried, or skipped until the next launch), and an in-app Linux update migrates with the new agent before it restarts the service. On Android the agent always leaves them to the app. A Linux agent with no app opened (a headless install) still migrates when it starts. A fresh install runs them on empty state.',
                       ),
                       (
                         'Keeping Covey running in the background (Android)',
@@ -1561,7 +1561,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Termux bootstrap and packages',
                         'Covey downloads and verifies the Termux base, which includes Bash, the package manager '
                             'and termux-tools. On first launch after each APK update, Covey migrates the existing '
-                            'environment for the installed app and Go core. Setup installs Fish, tmux '
+                            'environment for the installed app and Go core on the Finishing the update screen, '
+                            'before the app opens. Setup installs Fish, tmux '
                             'and other shell tools separately. In a Covey '
                             'Termux shell, use pkg install termux-tools to update the package. Package tools load '
                             'Termux libraries first. The Fastfetch launcher prioritizes Android libraries for its '

@@ -16,9 +16,10 @@ import (
 	"covey/protocol"
 )
 
-// runMigrations carries this device's state forward to the running version. The daemon calls
-// it on every start, so an upgrade needs no app to be opened; `covey-core migrate` and the
-// app call it too, and it is safe to run in any order, at any time.
+// runMigrations carries this device's state forward to the running version. The app runs it
+// in the foreground after an update (`covey-core migrate`, before it opens); a Linux daemon also
+// calls it on every start for headless installs, while the Android agent defers to the app
+// (`agent --defer-migrations`). It is safe to run in any order, at any time.
 func runMigrations(ctx context.Context, s *storage.Store, state string) migrate.Report {
 	env := &migrate.Env{Store: s, State: state, Version: protocol.AppVersion}
 	if runtime.GOOS == "linux" {

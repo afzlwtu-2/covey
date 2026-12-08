@@ -16,6 +16,7 @@ these notes after an update and when a newer release is offered.
 - The Agents tab is gone, with its agent host, T3 Code gateway and agent alerts. The update deletes what it left on each device (Covey's own agent tools, often hundreds of MB). Coding agents still run in Covey's Termux.
 - Android: the Home Termux button is now Workspace: terminal tabs, Files and the browser in one place.
 - Android: the browser pane belongs to this phone's terminal and shows on local tabs only. On another device's tab it steps aside and the page keeps running. With agent control on, an agent can start the browser with no pane open; a dot on the browser button says a page is running, and opening the pane shows it.
+- After an update, Covey finishes it on screen before it opens: Finishing the update lists each step, including carrying Termux forward on Android, and a failed step can be retried or skipped until the next launch. Nothing from an update runs unseen in the background any more, except on a Linux computer where no app is ever opened.
 - Android: in Files, the folders of your tmux tabs sit in their own group below Internal storage, Termux Home and Recycle Bin.
 
 ## 0.1.4

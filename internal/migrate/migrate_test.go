@@ -161,3 +161,22 @@ func TestAgentsTabStateIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPendingListsWhatRunWouldDoAndNothingAfter(t *testing.T) {
+	s := openStore(t)
+	steps := []Step{
+		{ID: "a", Since: "1", Info: "first", Run: func(context.Context, *Env) error { return nil }},
+		{ID: "b", Since: "2", Info: "second", Run: func(context.Context, *Env) error { return errors.New("busy") }},
+	}
+	got, fresh, err := pending(s, steps)
+	if err != nil || !fresh || len(got) != 2 || got[0].ID != "a" || got[1].Info != "second" || got[0].Failed != "" {
+		t.Fatalf("before: %+v %v %v", got, fresh, err)
+	}
+	if _, err := run(context.Background(), &Env{Store: s, Version: "2"}, steps); err != nil {
+		t.Fatal(err)
+	}
+	got, fresh, err = pending(s, steps)
+	if err != nil || fresh || len(got) != 1 || got[0].ID != "b" || got[0].Failed != "busy" {
+		t.Fatalf("after: %+v %v %v", got, fresh, err)
+	}
+}
