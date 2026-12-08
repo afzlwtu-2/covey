@@ -76,6 +76,14 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.5
+
+- Android Home's Workspace opens terminal tabs, Files and a browser pane in one place. Agents in Covey's Termux can drive the browser over Chrome DevTools Protocol when you allow it, even with the pane closed.
+- `ssh NAME` reaches a paired device through Covey without Tailscale; on Linux, terminals open in your own tmux.
+- A terminal opened on a paired device joins the tmux already running there instead of a separate session.
+- After an update, Covey finishes it on screen (state migrations, and Termux on Android) before it opens.
+- The Agents tab is removed, and the update deletes what it left on each device.
+
 ## What's new in 0.1.4
 
 - A phone's own hotspot, USB or other tethering is served directly, so devices on it no longer fall back to the Covey relay. Links are found from Android's tethering reports, not interface names, on whatever subnet they use.
