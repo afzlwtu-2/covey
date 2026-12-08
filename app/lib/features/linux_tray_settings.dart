@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
+import 'ssh_names.dart';
 
 /// Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE
 /// Plasma or GNOME (AppIndicator extension) panel, now and at login.
@@ -162,6 +163,118 @@ class _LinuxWindowSettingsState extends State<LinuxWindowSettings> {
                 child: const Text('Choose automatically at start'),
               ),
             ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Linux: open terminals in the user's own tmux (an attached client, or a new terminal
+/// window attached to their session) instead of inside the Covey window.
+class LinuxTerminalSettings extends StatefulWidget {
+  const LinuxTerminalSettings({super.key, required this.core});
+  final CoreBridge core;
+
+  @override
+  State<LinuxTerminalSettings> createState() => _LinuxTerminalSettingsState();
+}
+
+class _LinuxTerminalSettingsState extends State<LinuxTerminalSettings> {
+  bool external = true;
+  String emulator = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final settings = await widget.core.appSettings();
+      if (!mounted) return;
+      setState(() {
+        external = settings[ExternalTerminal.enabledKey] != false;
+        emulator = '${settings[ExternalTerminal.emulatorKey] ?? ''}';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _editEmulator() async {
+    var draft = emulator;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Terminal program'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              key: const ValueKey('settings-linux-terminal-emulator-input'),
+              initialValue: emulator,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'alacritty -e'),
+              onChanged: (value) => draft = value,
+              onFieldSubmitted: (value) => Navigator.pop(context, value.trim()),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Used when no tmux client is open. Covey adds the tmux attach command after it. '
+              'Leave empty to use \$TERMINAL, xdg-terminal-exec or the first terminal found.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, draft.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || result == emulator) return;
+    await widget.core.appSettings(
+      update: {ExternalTerminal.emulatorKey: result},
+    );
+    if (mounted) setState(() => emulator = result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SwitchListTile(
+          key: const ValueKey('settings-linux-external-terminal'),
+          secondary: const Icon(Icons.terminal),
+          title: const Text('Open terminals in tmux'),
+          subtitle: Text(
+            external
+                ? 'A new window in the tmux session you are using, or a terminal window '
+                      'attached to it when none is open. Without tmux, terminals open here.'
+                : 'Terminals open inside Covey',
+          ),
+          value: external,
+          onChanged: (value) async {
+            setState(() => external = value);
+            await widget.core.appSettings(
+              update: {ExternalTerminal.enabledKey: value},
+            );
+          },
+        ),
+        if (external)
+          ListTile(
+            key: const ValueKey('settings-linux-terminal-emulator'),
+            leading: const Icon(Icons.open_in_new),
+            title: const Text('Terminal program'),
+            subtitle: Text(emulator.isEmpty ? 'Automatic' : emulator),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: _editEmulator,
           ),
       ],
     );

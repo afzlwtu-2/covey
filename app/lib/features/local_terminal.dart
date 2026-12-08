@@ -14,6 +14,7 @@ import 'package:xterm3/xterm.dart';
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
 import 'folder_name_dialog.dart';
+import 'terminal_browser.dart';
 import 'terminal_voice.dart';
 import 'terminal_bell_scanner.dart';
 import 'appearance.dart';
@@ -701,6 +702,7 @@ class _TerminalWorkspaceCache {
   bool configLoaded = false;
   TerminalSystemStats stats = const TerminalSystemStats();
   final List<String> clipboardHistory = [];
+  final TerminalBrowserController browser = TerminalBrowserController();
 }
 
 /// Voice typing language choices; the key is passed to the recognizer.
@@ -1165,6 +1167,24 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   Future<void> openRemote(Map<String, dynamic> target) =>
       _createNewSession(remote: target);
+
+  /// Android: a browser pane above the terminal that CLI agents can drive over CDP.
+  bool get browserSupported => Platform.isAndroid && widget.core is LocalCore;
+
+  bool get browserOpen => _workspace.browser.open;
+
+  Future<void> toggleBrowserPane() async {
+    if (!browserSupported) return;
+    final browser = _workspace.browser;
+    if (!browser.open) {
+      await browser.show(widget.core);
+    } else if (browser.hidden) {
+      browser.setFraction(TerminalBrowserController.splitFraction);
+    } else {
+      browser.hide();
+    }
+    if (mounted) setState(() {});
+  }
 
   Future<void> _createNewSession({
     String? existingId,
@@ -1945,6 +1965,16 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       isScrollControlled: true,
       builder: (ctx) {
         final actions = <(IconData, String, String, VoidCallback)>[
+          if (browserSupported)
+            (
+              Icons.travel_explore,
+              'Browser pane',
+              'Show or hide a web page above the terminal (agents can drive it over CDP)',
+              () {
+                Navigator.pop(ctx);
+                unawaited(toggleBrowserPane());
+              },
+            ),
           (
             Icons.add_box_outlined,
             'New tmux tab (^B c)',
@@ -3002,48 +3032,51 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: _handleTerminalPointerDown,
-                onPointerMove: _handleTerminalPointerMove,
-                onPointerUp: _handleTerminalPointerEnd,
-                onPointerCancel: _handleTerminalPointerEnd,
-                child: Container(
-                  margin: palette.terminalCardMargin,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.terminalCardColor,
-                    borderRadius: palette.terminalCardRadius,
-                    border: palette.terminalCardBorder,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!current.ready && current.setupMessage != null)
-                        _buildSetupBanner(context, current),
-                      if (current.stalled)
-                        _buildStalledBanner(context, current),
-                      Expanded(
-                        child: TerminalView(
-                          key: current.viewKey,
-                          current.terminal,
-                          focusNode: current.focusNode,
-                          theme: palette.terminalTheme,
-                          backgroundOpacity: palette.backgroundOpacity,
-                          textStyle: TerminalStyle(
-                            fontFamily: 'MesloLGS NF',
-                            fontSize: _config.fontSize,
-                            height: 1.18,
+              child: TerminalBrowserSplit(
+                controller: _workspace.browser,
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _handleTerminalPointerDown,
+                  onPointerMove: _handleTerminalPointerMove,
+                  onPointerUp: _handleTerminalPointerEnd,
+                  onPointerCancel: _handleTerminalPointerEnd,
+                  child: Container(
+                    margin: palette.terminalCardMargin,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.terminalCardColor,
+                      borderRadius: palette.terminalCardRadius,
+                      border: palette.terminalCardBorder,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!current.ready && current.setupMessage != null)
+                          _buildSetupBanner(context, current),
+                        if (current.stalled)
+                          _buildStalledBanner(context, current),
+                        Expanded(
+                          child: TerminalView(
+                            key: current.viewKey,
+                            current.terminal,
+                            focusNode: current.focusNode,
+                            theme: palette.terminalTheme,
+                            backgroundOpacity: palette.backgroundOpacity,
+                            textStyle: TerminalStyle(
+                              fontFamily: 'MesloLGS NF',
+                              fontSize: _config.fontSize,
+                              height: 1.18,
+                            ),
+                            autofocus: true,
+                            hardwareKeyboardOnly: !_config.useSystemKeyboard,
+                            readOnly: false,
                           ),
-                          autofocus: true,
-                          hardwareKeyboardOnly: !_config.useSystemKeyboard,
-                          readOnly: false,
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

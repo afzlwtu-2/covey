@@ -1325,6 +1325,9 @@ class LocalCore implements CoreBridge {
           // Updates and the tray indicator never touch the peer database.
           'app-update',
           'tray',
+          // Opening a tmux window and reading SSH names never wait for a peer.
+          'terminal-open',
+          'ssh-names',
         }.contains(op) ||
         localSyncControl ||
         (input == null &&

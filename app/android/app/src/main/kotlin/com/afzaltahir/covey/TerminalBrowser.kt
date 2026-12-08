@@ -1,0 +1,392 @@
+package com.afzaltahir.covey
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.os.Process
+import android.util.Log
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Collections
+
+/**
+ * The terminal's browser pane: one WebView beside the Termux terminal that the user can watch,
+ * hide or use, and that CLI agents in Covey's Termux can drive over the Chrome DevTools
+ * Protocol through [CdpBridge]. It exists only while the pane is open.
+ */
+object TerminalBrowser {
+    const val VIEW_TYPE = "dev.covey/terminal_browser"
+    private const val TAG = "CoveyBrowser"
+
+    private var channel: MethodChannel? = null
+    private var view: BrowserPlatformView? = null
+    private var cdpWanted = false
+    private var bridge: CdpBridge? = null
+
+    fun register(messenger: BinaryMessenger, registry: io.flutter.plugin.platform.PlatformViewRegistry) {
+        val methods = MethodChannel(messenger, "dev.covey/terminal_browser")
+        channel = methods
+        registry.registerViewFactory(VIEW_TYPE, object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+            override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+                @Suppress("UNCHECKED_CAST")
+                val params = args as? Map<String, Any?> ?: emptyMap()
+                view?.dispose()
+                return BrowserPlatformView(context, params).also {
+                    view = it
+                    syncBridge()
+                }
+            }
+        })
+        methods.setMethodCallHandler { call, result ->
+            val web = view?.web
+            when (call.method) {
+                "load" -> {
+                    val url = normalizeUrl(call.argument<String>("url").orEmpty())
+                    if (web == null || url == null) result.error("browser", "Enter a web address", null)
+                    else { web.loadUrl(url); result.success(url) }
+                }
+                "back" -> { if (web?.canGoBack() == true) web.goBack(); result.success(null) }
+                "forward" -> { if (web?.canGoForward() == true) web.goForward(); result.success(null) }
+                "reload" -> { web?.reload(); result.success(null) }
+                "stop" -> { web?.stopLoading(); result.success(null) }
+                "state" -> result.success(view?.state() ?: emptyMap<String, Any?>())
+                "desktop" -> {
+                    view?.setDesktop(call.argument<Boolean>("enabled") != false)
+                    result.success(view?.state())
+                }
+                "openExternal" -> result.success(openExternal(call.argument<String>("url").orEmpty()))
+                "cdp" -> {
+                    call.argument<Boolean>("enabled")?.let { cdpWanted = it; syncBridge() }
+                    result.success(cdpStatus())
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    fun normalizeUrl(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(text)) {
+            return if (text.startsWith("javascript:", ignoreCase = true)) null else text
+        }
+        val looksLikeHost = !text.contains(' ') && (text.contains('.') || text.startsWith("localhost") ||
+            Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?").containsMatchIn(text))
+        return if (looksLikeHost) {
+            val local = text.startsWith("localhost") || text.startsWith("127.") || text.startsWith("10.") ||
+                text.startsWith("192.168.")
+            (if (local) "http://" else "https://") + text
+        } else "https://duckduckgo.com/?q=" + Uri.encode(text)
+    }
+
+    private fun openExternal(url: String): String {
+        val activity = view?.context ?: return "none"
+        val target = Uri.parse(url.ifEmpty { view?.web?.url ?: return "none" })
+        val intent = Intent(Intent.ACTION_VIEW, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            activity.startActivity(Intent(intent).setPackage("com.android.chrome"))
+            "chrome"
+        } catch (_: ActivityNotFoundException) {
+            try {
+                activity.startActivity(Intent.createChooser(intent, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "chooser"
+            } catch (_: ActivityNotFoundException) {
+                "none"
+            }
+        }
+    }
+
+    internal fun emit(state: Map<String, Any?>) {
+        Handler(Looper.getMainLooper()).post { channel?.invokeMethod("state", state) }
+    }
+
+    internal fun closed(closing: BrowserPlatformView) {
+        if (view === closing) {
+            view = null
+            syncBridge()
+        }
+    }
+
+    /** Devtools and the bridge run only while the pane exists and the user turned CDP on. */
+    @Synchronized
+    private fun syncBridge() {
+        val want = cdpWanted && view != null
+        WebView.setWebContentsDebuggingEnabled(want)
+        if (want && bridge == null) {
+            bridge = CdpBridge(CDP_PORT).also { it.start() }
+        } else if (!want) {
+            bridge?.stop()
+            bridge = null
+        }
+    }
+
+    private fun cdpStatus(): Map<String, Any?> = mapOf(
+        "enabled" to cdpWanted,
+        "running" to (bridge?.running == true),
+        "port" to CDP_PORT,
+        "error" to bridge?.error,
+        "refused" to (bridge?.refused ?: 0),
+    )
+
+    const val CDP_PORT = 9222
+    internal fun log(message: String) = Log.i(TAG, message)
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+class BrowserPlatformView(context: Context, params: Map<String, Any?>) : PlatformView {
+    val context: Context = context
+    val web = WebView(context)
+    private var mobileAgent: String = ""
+    private var desktop = true
+    private var progress = 100
+
+    init {
+        web.setBackgroundColor(android.graphics.Color.WHITE)
+        val settings = web.settings
+        mobileAgent = settings.userAgentString
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        @Suppress("DEPRECATION")
+        settings.databaseEnabled = true
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.mediaPlaybackRequiresUserGesture = true
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        // A target="_blank" link or window.open replaces the page instead of failing silently.
+        settings.setSupportMultipleWindows(false)
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        setDesktop(params["desktop"] != false)
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val scheme = request.url.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "data" || scheme == "blob") {
+                    return false
+                }
+                // intent:, mailto:, market: and app links go to the app that handles them.
+                return try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    true
+                }
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                TerminalBrowser.emit(state())
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                CookieManager.getInstance().flush()
+                TerminalBrowser.emit(state())
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                TerminalBrowser.emit(state())
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress = newProgress
+                TerminalBrowser.emit(state())
+            }
+
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                TerminalBrowser.emit(state())
+            }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                // Some pages still ask for a window: catch its first URL and open it here.
+                val catcher = WebView(view.context)
+                catcher.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        web.loadUrl(request.url.toString())
+                        v.destroy()
+                        return true
+                    }
+                }
+                (resultMsg.obj as WebView.WebViewTransport).webView = catcher
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+        val start = TerminalBrowser.normalizeUrl(params["url"] as? String ?: "")
+        web.loadUrl(start ?: "about:blank")
+    }
+
+    /** A desktop Linux Chrome agent (no "; wv") so dashboards and sign-in pages use full layouts. */
+    fun setDesktop(enabled: Boolean) {
+        desktop = enabled
+        val chrome = Regex("Chrome/[0-9.]+").find(mobileAgent)?.value ?: "Chrome/130.0.0.0"
+        web.settings.userAgentString = if (enabled) {
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+        } else mobileAgent
+        web.settings.useWideViewPort = enabled
+        web.settings.loadWithOverviewMode = enabled
+        if (web.url != null && web.url != "about:blank") web.reload()
+    }
+
+    fun state(): Map<String, Any?> = mapOf(
+        "url" to (web.url ?: ""),
+        "title" to (web.title ?: ""),
+        "can_go_back" to web.canGoBack(),
+        "can_go_forward" to web.canGoForward(),
+        "progress" to progress,
+        "desktop" to desktop,
+    )
+
+    override fun getView(): View = web
+
+    override fun dispose() {
+        CookieManager.getInstance().flush()
+        web.stopLoading()
+        web.destroy()
+        TerminalBrowser.closed(this)
+    }
+}
+
+/**
+ * Forwards 127.0.0.1:[port] to this process's WebView devtools socket
+ * (`@webview_devtools_remote_<pid>`), so Playwright, Puppeteer or an MCP tool in Covey's Termux
+ * can use the browser pane. Loopback ports are open to every app on the phone, so a connection
+ * is accepted only when /proc/net/tcp shows that this app's UID (Covey and its Termux) opened
+ * it; anything else, or a connection whose owner cannot be read, is refused.
+ */
+class CdpBridge(private val port: Int) {
+    @Volatile var running = false
+        private set
+    @Volatile var error: String? = null
+        private set
+    @Volatile var refused = 0
+        private set
+    private var server: ServerSocket? = null
+    private val open = Collections.synchronizedSet(mutableSetOf<java.io.Closeable>())
+
+    fun start() {
+        val thread = Thread({
+            try {
+                // IPv4 explicitly: Android's getLoopbackAddress() is ::1, which 127.0.0.1 clients miss.
+                ServerSocket(port, 16, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))).use { listener ->
+                    server = listener
+                    running = true
+                    error = null
+                    TerminalBrowser.log("CDP bridge listening on 127.0.0.1:$port")
+                    while (!listener.isClosed) {
+                        val client = try { listener.accept() } catch (_: Exception) { break }
+                        Thread({ serve(client) }, "covey-cdp-client").apply { isDaemon = true }.start()
+                    }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+                TerminalBrowser.log("CDP bridge stopped: $error")
+            } finally {
+                running = false
+            }
+        }, "covey-cdp-bridge")
+        thread.isDaemon = true
+        thread.start()
+    }
+
+    fun stop() {
+        try { server?.close() } catch (_: Exception) {}
+        synchronized(open) {
+            open.forEach { try { it.close() } catch (_: Exception) {} }
+            open.clear()
+        }
+    }
+
+    private fun serve(client: Socket) {
+        val owner = ownerUid(client.port, port)
+        if (owner != Process.myUid()) {
+            refused++
+            TerminalBrowser.log("CDP connection refused from uid ${owner ?: "unknown"}")
+            try { client.close() } catch (_: Exception) {}
+            return
+        }
+        val devtools = LocalSocket()
+        try {
+            devtools.connect(LocalSocketAddress("webview_devtools_remote_${Process.myPid()}", LocalSocketAddress.Namespace.ABSTRACT))
+        } catch (e: Exception) {
+            TerminalBrowser.log("WebView devtools socket unavailable: ${e.message}")
+            try { client.close() } catch (_: Exception) {}
+            try { devtools.close() } catch (_: Exception) {}
+            return
+        }
+        open.add(client)
+        open.add(devtools)
+        val closeBoth = {
+            try { client.close() } catch (_: Exception) {}
+            try { devtools.close() } catch (_: Exception) {}
+            open.remove(client)
+            open.remove(devtools)
+        }
+        val upstream = Thread({
+            pump(client.getInputStream(), devtools.outputStream)
+            try { devtools.shutdownOutput() } catch (_: Exception) { closeBoth() }
+        }, "covey-cdp-up").apply { isDaemon = true }
+        upstream.start()
+        pump(devtools.inputStream, client.getOutputStream())
+        closeBoth()
+    }
+
+    private fun pump(from: InputStream, to: OutputStream) {
+        val buffer = ByteArray(32 * 1024)
+        try {
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                to.write(buffer, 0, n)
+                to.flush()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        /** UID that owns the loopback connection from [clientPort] to [serverPort], from /proc/net. */
+        fun ownerUid(clientPort: Int, serverPort: Int): Int? {
+            for (path in listOf("/proc/net/tcp", "/proc/net/tcp6")) {
+                val lines = try { File(path).readLines() } catch (_: Exception) { continue }
+                ownerUidIn(lines, clientPort, serverPort)?.let { return it }
+            }
+            return null
+        }
+
+        fun ownerUidIn(lines: List<String>, clientPort: Int, serverPort: Int): Int? {
+            for (line in lines.drop(1)) {
+                val fields = line.trim().split(Regex("\\s+"))
+                if (fields.size < 8) continue
+                val local = fields[1].substringAfterLast(':').toIntOrNull(16) ?: continue
+                val remote = fields[2].substringAfterLast(':').toIntOrNull(16) ?: continue
+                if (local == clientPort && remote == serverPort) return fields[7].toIntOrNull()
+            }
+            return null
+        }
+    }
+}

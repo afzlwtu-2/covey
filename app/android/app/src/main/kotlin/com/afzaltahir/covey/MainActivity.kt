@@ -841,6 +841,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        TerminalBrowser.register(engine.dartExecutor.binaryMessenger, engine.platformViewsController.registry)
         keyboardChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/keyboard").also { channel ->
             channel.setMethodCallHandler { call, result ->
                 if (call.method == "hardwareKeyboard") result.success(hasHardwareKeyboard()) else result.notImplemented()

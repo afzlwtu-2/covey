@@ -12,6 +12,7 @@ import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
 import 'remote_desktop.dart';
+import 'ssh_names.dart';
 import 'tailnet_panel.dart';
 import 'traffic_light.dart';
 
@@ -885,6 +886,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
                   );
                 },
               ),
+            SshNameSettings(core: widget.core),
             if (!terminalReady)
               TextButton(
                 onPressed: _busy

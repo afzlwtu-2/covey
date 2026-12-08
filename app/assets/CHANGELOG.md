@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- On Linux, terminals open in your own tmux: a new window in the session you are using, or a terminal window attached to it when none is open. Settings → Desktop turns this off or picks the terminal program.
+- ssh NAME reaches a paired device through Covey without Tailscale. Each device sets its own SSH name under Networks → Services → SSH, a name you set on this computer stands in until it does, and Covey warns at start when two devices share one. On Linux, covey ssh NAME and NAME.covey always use Covey.
+- Android: a browser pane above the terminal, hidden, split or large, which agents in Covey's Termux can drive over Chrome DevTools Protocol when you allow it.
+
 ## 0.1.4
 
 - A phone sharing its connection over its hotspot serves that hotspot directly: devices on it connect over Wi-Fi hotspot instead of the Covey relay, whichever phone is the hotspot and whatever its subnet. Covey asks Android which links it is tethering instead of guessing interface names.

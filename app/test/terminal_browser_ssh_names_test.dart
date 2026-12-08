@@ -1,0 +1,104 @@
+import 'package:covey/core/bridge.dart';
+import 'package:covey/features/ssh_names.dart';
+import 'package:covey/features/terminal_browser.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Core implements CoreBridge {
+  final settings = <String, dynamic>{};
+  @override
+  Future<Map<String, dynamic>> appSettings({
+    Map<String, dynamic>? update,
+  }) async {
+    if (update != null) settings.addAll(update);
+    return settings;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  test('SSH names accept DNS labels only', () {
+    expect(SshNames.validate(''), isNull);
+    expect(SshNames.validate('termux-vivo'), isNull);
+    expect(SshNames.validate('Termux-Vivo'), isNull);
+    expect(SshNames.validate('termux vivo'), isNotNull);
+    expect(SshNames.validate('-vivo'), isNotNull);
+    expect(SshNames.validate('vivo.covey'), isNotNull);
+    expect(
+      SshNames.describeConflict({
+        'name': 'termux',
+        'owners': [
+          {'name': 'POCO X6 Pro'},
+          {'name': 'Vivo V50'},
+        ],
+      }),
+      '“termux” is used by POCO X6 Pro and Vivo V50',
+    );
+  });
+
+  testWidgets('the browser pane hides, splits and closes around the terminal', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dev.covey/terminal_browser'),
+          (call) async {
+            calls.add(call.method);
+            return call.method == 'cdp' ? {'running': false} : null;
+          },
+        );
+    final controller = TerminalBrowserController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TerminalBrowserSplit(
+            controller: controller,
+            child: const Text('terminal'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+
+    await controller.show(_Core());
+    await tester.pumpAndSettle();
+    expect(find.text('terminal'), findsOneWidget);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+    expect(controller.fraction, TerminalBrowserController.splitFraction);
+
+    await tester.tap(find.byKey(const ValueKey('terminal-browser-hide')));
+    await tester.pump();
+    expect(controller.hidden, isTrue);
+    expect(controller.open, isTrue, reason: 'hiding keeps the page alive');
+    // The terminal sits right under the bar when the page is hidden.
+    expect(
+      tester.getTopLeft(find.text('terminal')).dy,
+      greaterThanOrEqualTo(28),
+    );
+    expect(tester.getTopLeft(find.text('terminal')).dy, lessThan(40));
+
+    await tester.tap(find.byKey(const ValueKey('terminal-browser-large')));
+    await tester.pump();
+    expect(controller.fraction, TerminalBrowserController.largeFraction);
+    expect(controller.hidden, isFalse);
+
+    await tester.drag(
+      find.byKey(const ValueKey('terminal-browser-drag')),
+      const Offset(0, -2000),
+    );
+    await tester.pump();
+    expect(controller.hidden, isTrue, reason: 'dragging to the top hides it');
+
+    await tester.tap(find.byKey(const ValueKey('terminal-browser-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close browser'));
+    await tester.pumpAndSettle();
+    expect(controller.open, isFalse);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+    expect(find.text('terminal'), findsOneWidget);
+  });
+}

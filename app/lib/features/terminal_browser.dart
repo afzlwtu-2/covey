@@ -1,0 +1,511 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/bridge.dart';
+
+/// The browser pane above the Android terminal. The WebView is created only when the pane
+/// opens and lives until it is closed; hiding it keeps the page running (behind the terminal,
+/// at full size) so agents driving it over CDP keep working.
+class TerminalBrowserController extends ChangeNotifier {
+  TerminalBrowserController() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'state' && call.arguments is Map) {
+        _apply(Map<String, dynamic>.from(call.arguments as Map));
+      }
+      return null;
+    });
+  }
+
+  static const _channel = MethodChannel('dev.covey/terminal_browser');
+  static const splitFraction = 0.45;
+  static const largeFraction = 0.85;
+  static const cdpKey = 'terminal_browser_cdp';
+  static const urlKey = 'terminal_browser_url';
+  static const desktopKey = 'terminal_browser_desktop';
+
+  CoreBridge? core;
+  bool open = false;
+  bool hidden = false;
+  double fraction = splitFraction;
+  String startUrl = '';
+  bool desktop = true;
+  String url = '';
+  String title = '';
+  bool canGoBack = false;
+  int progress = 100;
+  bool cdpEnabled = false;
+  bool cdpRunning = false;
+  String? cdpError;
+
+  void _apply(Map<String, dynamic> state) {
+    url = '${state['url'] ?? ''}';
+    title = '${state['title'] ?? ''}';
+    canGoBack = state['can_go_back'] == true;
+    progress = (state['progress'] as num?)?.toInt() ?? progress;
+    desktop = state['desktop'] != false;
+    if (url.isNotEmpty && url != 'about:blank' && progress >= 100) {
+      unawaited(_save({urlKey: url}));
+    }
+    notifyListeners();
+  }
+
+  Future<void> _save(Map<String, dynamic> update) async {
+    try {
+      await core?.appSettings(update: update);
+    } catch (_) {}
+  }
+
+  Future<void> show(CoreBridge bridge) async {
+    core = bridge;
+    if (!open) {
+      try {
+        final settings = await bridge.appSettings();
+        startUrl = '${settings[urlKey] ?? ''}';
+        desktop = settings[desktopKey] != false;
+        cdpEnabled = settings[cdpKey] == true;
+      } catch (_) {}
+      open = true;
+    }
+    hidden = false;
+    if (fraction < 0.15) fraction = splitFraction;
+    notifyListeners();
+  }
+
+  /// Called once the native view exists: applies the agent-control choice.
+  Future<void> attached() => setCdp(cdpEnabled, persist: false);
+
+  void setFraction(double value) {
+    hidden = false;
+    fraction = value.clamp(0.12, 0.9);
+    notifyListeners();
+  }
+
+  void hide() {
+    hidden = true;
+    notifyListeners();
+  }
+
+  void close() {
+    open = false;
+    hidden = false;
+    cdpRunning = false;
+    notifyListeners();
+  }
+
+  Future<void> load(String address) async {
+    await _channel.invokeMethod<String>('load', {'url': address});
+  }
+
+  Future<void> back() => _channel.invokeMethod<void>('back');
+  Future<void> reload() => _channel.invokeMethod<void>('reload');
+
+  Future<void> setDesktop(bool value) async {
+    desktop = value;
+    notifyListeners();
+    await _save({desktopKey: value});
+    await _channel.invokeMethod<void>('desktop', {'enabled': value});
+  }
+
+  Future<String> openExternal() async =>
+      await _channel.invokeMethod<String>('openExternal', {'url': url}) ??
+      'none';
+
+  Future<void> setCdp(bool value, {bool persist = true}) async {
+    cdpEnabled = value;
+    if (persist) await _save({cdpKey: value});
+    try {
+      final status = await _channel.invokeMapMethod<String, dynamic>('cdp', {
+        'enabled': value,
+      });
+      // The listener starts on its own thread; read it back once it is up.
+      var settled = status;
+      for (var i = 0; value && i < 10 && settled?['running'] != true; i++) {
+        if (settled?['error'] != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        settled = await _channel.invokeMapMethod<String, dynamic>('cdp', {});
+      }
+      cdpRunning = settled?['running'] == true;
+      cdpError = settled?['error'] as String?;
+    } on PlatformException catch (error) {
+      cdpError = error.message;
+    } on MissingPluginException {
+      cdpError = 'Not available on this platform';
+    }
+    notifyListeners();
+  }
+}
+
+/// Lays the browser pane above [child] (the terminal) with a slim bar between them. All three
+/// stay in one Stack so resizing or hiding never recreates the WebView.
+class TerminalBrowserSplit extends StatelessWidget {
+  const TerminalBrowserSplit({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  final TerminalBrowserController controller;
+  final Widget child;
+
+  static const barHeight = 28.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        if (!controller.open) return child;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final h = constraints.maxHeight;
+            final webHeight = controller.hidden
+                ? (h - barHeight).clamp(1.0, double.infinity)
+                : (controller.fraction * h).clamp(1.0, h - barHeight - 40);
+            final barTop = controller.hidden ? 0.0 : webHeight;
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned(
+                  // Hidden: parked just below the pane, clipped out of sight but still
+                  // attached at full size, so the page keeps running for agents.
+                  top: controller.hidden ? h : 0,
+                  left: 0,
+                  right: 0,
+                  height: webHeight,
+                  child: _BrowserView(controller: controller),
+                ),
+                Positioned(
+                  top: barTop + barHeight,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: child,
+                ),
+                Positioned(
+                  top: barTop,
+                  left: 0,
+                  right: 0,
+                  height: barHeight,
+                  child: _BrowserBar(controller: controller, paneHeight: h),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _BrowserView extends StatefulWidget {
+  const _BrowserView({required this.controller});
+  final TerminalBrowserController controller;
+
+  @override
+  State<_BrowserView> createState() => _BrowserViewState();
+}
+
+class _BrowserViewState extends State<_BrowserView> {
+  late final Map<String, dynamic> _params = {
+    'url': widget.controller.startUrl,
+    'desktop': widget.controller.desktop,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return const ColoredBox(color: Colors.black12);
+    }
+    return AndroidView(
+      viewType: 'dev.covey/terminal_browser',
+      creationParams: _params,
+      creationParamsCodec: const StandardMessageCodec(),
+      // The page gets its own scrolling, pinch zoom and taps.
+      gestureRecognizers: {
+        Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+      },
+      onPlatformViewCreated: (_) => unawaited(widget.controller.attached()),
+    );
+  }
+}
+
+class _BrowserBar extends StatelessWidget {
+  const _BrowserBar({required this.controller, required this.paneHeight});
+  final TerminalBrowserController controller;
+  final double paneHeight;
+
+  Future<void> _go(BuildContext context) async {
+    var draft = controller.url == 'about:blank' ? '' : controller.url;
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Go to'),
+        content: TextFormField(
+          key: const ValueKey('terminal-browser-address'),
+          initialValue: draft,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.go,
+          decoration: const InputDecoration(hintText: 'Address or search'),
+          onChanged: (value) => draft = value,
+          onFieldSubmitted: (value) => Navigator.pop(context, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, draft.trim()),
+            child: const Text('Go'),
+          ),
+        ],
+      ),
+    );
+    if (address == null || address.isEmpty) return;
+    try {
+      await controller.load(address);
+    } on PlatformException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message ?? '$error')));
+      }
+    }
+  }
+
+  Future<void> _toggleCdp(BuildContext context) async {
+    if (!controller.cdpEnabled) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Let agents control this browser?'),
+          content: const Text(
+            'Opens Chrome DevTools Protocol on 127.0.0.1:9222 while the browser pane '
+            'is open, for Playwright, Puppeteer or MCP tools in this Termux. Anything '
+            'with this access can read and act on the pages you are signed in to. '
+            'Covey accepts only its own Termux and refuses other apps on the phone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Allow'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await controller.setCdp(!controller.cdpEnabled);
+    if (!context.mounted) return;
+    final message = !controller.cdpEnabled
+        ? 'Agent control is off.'
+        : controller.cdpRunning
+        ? 'Agents in Termux can use http://127.0.0.1:9222.'
+        : 'Agent control could not start: ${controller.cdpError ?? 'unknown error'}';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final iconColor = scheme.onSurfaceVariant;
+    Widget icon(
+      IconData glyph,
+      String tip,
+      VoidCallback? onTap, {
+      Key? key,
+      bool active = false,
+    }) => IconButton(
+      key: key,
+      tooltip: tip,
+      onPressed: onTap,
+      iconSize: 17,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 30, height: 28),
+      color: active ? scheme.primary : iconColor,
+      icon: Icon(glyph),
+    );
+    final label = controller.title.isNotEmpty
+        ? controller.title
+        : controller.url.isEmpty || controller.url == 'about:blank'
+        ? 'Tap to enter an address'
+        : controller.url;
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              GestureDetector(
+                key: const ValueKey('terminal-browser-drag'),
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragUpdate: (details) {
+                  final base = controller.hidden ? 0.0 : controller.fraction;
+                  final next = base + details.delta.dy / paneHeight;
+                  if (next < 0.08) {
+                    controller.hide();
+                  } else {
+                    controller.setFraction(next);
+                  }
+                },
+                child: SizedBox(
+                  width: 30,
+                  height: 28,
+                  child: Icon(Icons.drag_handle, size: 18, color: iconColor),
+                ),
+              ),
+              icon(
+                Icons.vertical_align_top,
+                'Hide (keeps running)',
+                controller.hidden ? null : controller.hide,
+                key: const ValueKey('terminal-browser-hide'),
+              ),
+              icon(
+                Icons.horizontal_split_outlined,
+                'Split',
+                () => controller.setFraction(
+                  TerminalBrowserController.splitFraction,
+                ),
+                key: const ValueKey('terminal-browser-split'),
+                active:
+                    !controller.hidden &&
+                    (controller.fraction -
+                                TerminalBrowserController.splitFraction)
+                            .abs() <
+                        0.02,
+              ),
+              icon(
+                Icons.vertical_align_bottom,
+                'Large',
+                () => controller.setFraction(
+                  TerminalBrowserController.largeFraction,
+                ),
+                key: const ValueKey('terminal-browser-large'),
+                active:
+                    !controller.hidden &&
+                    controller.fraction >
+                        TerminalBrowserController.largeFraction - 0.02,
+              ),
+              Expanded(
+                child: InkWell(
+                  key: const ValueKey('terminal-browser-title'),
+                  onTap: () => _go(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                ),
+              ),
+              if (controller.cdpEnabled)
+                Tooltip(
+                  message: controller.cdpRunning
+                      ? 'Agents connected through 127.0.0.1:9222'
+                      : 'Agent control is not running',
+                  child: Icon(
+                    Icons.smart_toy_outlined,
+                    size: 16,
+                    color: controller.cdpRunning
+                        ? scheme.primary
+                        : scheme.error,
+                  ),
+                ),
+              icon(
+                Icons.arrow_back,
+                'Back',
+                controller.canGoBack ? () => controller.back() : null,
+              ),
+              icon(Icons.refresh, 'Reload', () => controller.reload()),
+              PopupMenuButton<String>(
+                key: const ValueKey('terminal-browser-menu'),
+                tooltip: 'Browser',
+                iconSize: 18,
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.more_vert, color: iconColor),
+                onSelected: (value) async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  switch (value) {
+                    case 'go':
+                      await _go(context);
+                    case 'copy':
+                      await Clipboard.setData(
+                        ClipboardData(text: controller.url),
+                      );
+                      messenger.showSnackBar(
+                        const SnackBar(content: Text('Address copied')),
+                      );
+                    case 'external':
+                      final opened = await controller.openExternal();
+                      if (opened == 'none') {
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('No browser can open this address'),
+                          ),
+                        );
+                      }
+                    case 'desktop':
+                      await controller.setDesktop(!controller.desktop);
+                    case 'cdp':
+                      if (context.mounted) await _toggleCdp(context);
+                    case 'close':
+                      controller.close();
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(value: 'go', child: Text('Go to…')),
+                  const PopupMenuItem(
+                    value: 'copy',
+                    child: Text('Copy address'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'external',
+                    child: Text('Open in Chrome'),
+                  ),
+                  CheckedPopupMenuItem(
+                    value: 'desktop',
+                    checked: controller.desktop,
+                    child: const Text('Desktop site'),
+                  ),
+                  CheckedPopupMenuItem(
+                    value: 'cdp',
+                    checked: controller.cdpEnabled,
+                    child: const Text('Agent control (CDP)'),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'close',
+                    child: Text('Close browser'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (controller.progress < 100)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: LinearProgressIndicator(
+                value: controller.progress / 100,
+                minHeight: 2,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

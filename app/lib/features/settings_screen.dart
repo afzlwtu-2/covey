@@ -641,6 +641,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                     LinuxTraySettings(core: widget.core),
                     const Divider(height: 1),
                     LinuxWindowSettings(core: widget.core),
+                    const Divider(height: 1),
+                    LinuxTerminalSettings(core: widget.core),
                   ]),
                 if (android)
                   section('Behavior', Icons.tune_rounded, [

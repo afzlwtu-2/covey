@@ -136,6 +136,10 @@ class DeviceSettings(
         return mapOf(
             "android" to true,
             "keep_awake" to prefs.getBoolean("keep_awake", false),
+            // The terminal's browser pane: last page, desktop site, agent control (off by default).
+            "terminal_browser_url" to (prefs.getString("terminal_browser_url", "") ?: ""),
+            "terminal_browser_desktop" to prefs.getBoolean("terminal_browser_desktop", true),
+            "terminal_browser_cdp" to prefs.getBoolean("terminal_browser_cdp", false),
             "show_hidden" to prefs.getBoolean("show_hidden", false),
             "verbose_logging" to prefs.getBoolean("verbose_logging", verboseDefault(context)),
             "permissions_wizard_done" to prefs.getBoolean("permissions_wizard_done", false),
@@ -197,6 +201,7 @@ class DeviceSettings(
                 "terminal_keyboard_config",
                 "termux_keyboard_config" -> value is String && value.length <= 8192
                 "tsnet_exit_node_id" -> value is String && value.length <= 1024
+                "terminal_browser_url" -> value is String && value.length <= 8192
                 "tsnet_socks5_port" -> value is Number && value.toInt() in 1024..65535
                 "keep_awake",
                 "show_hidden",
@@ -217,6 +222,8 @@ class DeviceSettings(
                 BackgroundService.PREF,
                 LauncherIcon.PREF,
                 "tsnet_ssh_enabled",
+                "terminal_browser_cdp",
+                "terminal_browser_desktop",
                 "tsnet_openssh_enabled" -> value is Boolean
                 else -> false
             }
@@ -297,7 +304,8 @@ class DeviceSettings(
         val editor = prefs.edit()
         for ((key, value) in values) {
             when (key) {
-                "matte_items", "amoled_config", "circuit_config", "keyboard_decoration", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id" ->
+                "matte_items", "amoled_config", "circuit_config", "keyboard_decoration", "terminal_keyboard_config", "termux_keyboard_config", "tsnet_exit_node_id",
+                "terminal_browser_url" ->
                     editor.putString(key, value as String)
                 "tsnet_socks5_port" ->
                     editor.putInt(key, (value as Number).toInt().coerceIn(1024, 65535))

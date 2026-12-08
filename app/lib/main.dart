@@ -37,6 +37,7 @@ import 'features/remote_desktop.dart' show openRemoteDesktop;
 import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
+import 'features/ssh_names.dart';
 import 'features/agents/agents_tab.dart';
 import 'features/agents/covey_agents_directory.dart';
 
@@ -336,6 +337,9 @@ class _BridgeHomeState extends State<BridgeHome> {
         );
         if (mounted && (Platform.isAndroid || Platform.isLinux)) {
           unawaited(AppUpdates.check(context, core: widget.core));
+        }
+        if (mounted) {
+          unawaited(SshNames.checkOnStart(context, widget.core));
         }
       });
       if (Platform.isLinux) {
@@ -1228,6 +1232,16 @@ class _BridgeHomeState extends State<BridgeHome> {
               ),
         actions: _terminalOpen
             ? [
+                if (Platform.isAndroid && widget.core is LocalCore)
+                  IconButton(
+                    key: const ValueKey('terminal-browser-toggle'),
+                    tooltip: 'Browser pane',
+                    icon: const Icon(Icons.travel_explore),
+                    onPressed: () async {
+                      await _terminalKey.currentState?.toggleBrowserPane();
+                      if (mounted) setState(() {});
+                    },
+                  ),
                 Tooltip(
                   message: 'Font size preset (long-press to choose)',
                   child: InkWell(
@@ -1626,6 +1640,68 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   void _openRemoteTerminal(Map<String, dynamic> target) {
+    unawaited(() async {
+      if (await _openInTmux(target)) return;
+      if (mounted) _openRemoteTerminalHere(target);
+    }());
+  }
+
+  /// Linux: opens the terminal in the user's tmux on its default socket. False when the
+  /// setting is off, tmux is missing or it failed, so the caller opens it in Covey.
+  Future<bool> _openInTmux(Map<String, dynamic>? target) async {
+    if (!await ExternalTerminal.enabled(widget.core) || !mounted) return false;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final opened = await ExternalTerminal.open(widget.core, remote: target);
+      if (opened == null) {
+        messenger?.showSnackBar(
+          const SnackBar(
+            content: Text('tmux is not installed, so the terminal opens here.'),
+          ),
+        );
+        return false;
+      }
+      final peer = target?['peer'] ?? target?['ssh_host'];
+      if (peer is String && peer.isNotEmpty) {
+        unawaited(
+          widget.core
+              .run(['terminal-usage', peer])
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+      final where = opened['shown_in'] == 'tmux_client'
+          ? 'your tmux session ${opened['session']}'
+          : 'a new ${opened['emulator'] ?? 'terminal'} window (tmux session ${opened['session']})';
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text('${target?['name'] ?? 'Terminal'} opened in $where.'),
+          action: SnackBarAction(
+            label: 'Open here',
+            onPressed: () => target == null
+                ? _openLocalTerminalHere()
+                : _openRemoteTerminalHere(target),
+          ),
+        ),
+      );
+      return true;
+    } catch (error) {
+      DebugTrace.logCore('Terminal', 'tmux open failed: $error');
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not open tmux: $error. Opening here.')),
+      );
+      return false;
+    }
+  }
+
+  void _openLocalTerminalHere() {
+    if (!mounted) return;
+    setState(() {
+      _terminalVisited = true;
+      _terminalOpen = true;
+    });
+  }
+
+  void _openRemoteTerminalHere(Map<String, dynamic> target) {
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() {
       _terminalOpen = true;
@@ -1729,10 +1805,9 @@ class _BridgeHomeState extends State<BridgeHome> {
     identity: identity,
     peers: peers,
     listenerState: listenerState,
-    onOpenTerminal: () => setState(() {
-      _terminalVisited = true;
-      _terminalOpen = true;
-    }),
+    onOpenTerminal: () => unawaited(() async {
+      if (!await _openInTmux(null)) _openLocalTerminalHere();
+    }()),
     onOpenFiles: () => Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => FileManager(core: widget.core, candidates: candidates),

@@ -26,6 +26,7 @@ import 'device_groups.dart' show friendlyCoreError;
 import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
+import 'ssh_names.dart';
 
 class DeviceDetail extends StatefulWidget {
   const DeviceDetail({
@@ -4497,6 +4498,13 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             peerId: widget.peer['id'] as String,
             deviceName: _deviceName,
             onChanged: _reloadSshAccess,
+          ),
+        if (!isRevoked && widget.peer['status'] == 'paired')
+          PeerSshNameTile(
+            key: ValueKey('ssh-name-${widget.peer['id']}'),
+            core: widget.core,
+            peerId: widget.peer['id'] as String,
+            deviceName: _deviceName,
           ),
         if (!isRevoked && widget.peer['status'] == 'paired')
           DeviceIntroduceCard(
