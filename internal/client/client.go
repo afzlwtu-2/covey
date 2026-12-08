@@ -250,6 +250,13 @@ func (c *Client) RequestPair(ctx context.Context, inv protocol.Invitation, name 
 	if err = c.Store.TrustOutbound(inv.ID, peerName, trust); err != nil {
 		return status, err
 	}
+	// An invitation that paired at once was scanned in the app: the device starts with every
+	// service off here too. Manual invitations (install over SSH) finish in FinishPair instead.
+	if trust == "paired" {
+		if err = c.Store.DefaultAccessOff(ctx, inv.ID); err != nil {
+			return status, err
+		}
+	}
 	return status, nil
 }
 

@@ -8,7 +8,7 @@ class IncomingPairDialog extends StatefulWidget {
 }
 
 class _IncomingPairDialogState extends State<IncomingPairDialog> {
-  bool downloads = true;
+  bool downloads = false;
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text('Pair with ${widget.peer['name']}?'),
@@ -22,9 +22,9 @@ class _IncomingPairDialogState extends State<IncomingPairDialog> {
           CheckboxListTile(
             value: downloads,
             onChanged: (v) => setState(() => downloads = v ?? false),
-            title: const Text('Grant full device storage access'),
+            title: const Text('Also let it use my files'),
             subtitle: const Text(
-              'Change it later in Access on the device’s page.',
+              'Every service starts off. Turn on what it needs in Access on the device’s page.',
             ),
           ),
         ],

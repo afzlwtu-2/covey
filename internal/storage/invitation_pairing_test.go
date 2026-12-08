@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +34,17 @@ func TestInvitationTokenPairsWithoutASecondApproval(t *testing.T) {
 	if p, _ := s.Peer(id); p.Status != "paired" {
 		t.Fatalf("status %q, want paired", p.Status)
 	}
-	// Same defaults as ticking "Grant full device storage access" in the approval dialog.
+	// A device paired in the app starts with every service off.
+	if acc, err := s.PeerAccess(context.Background(), id); err != nil || !acc.Explicit || len(acc.Resources) != 0 {
+		t.Fatalf("access after pairing = %+v %v, want explicit and empty", acc, err)
+	}
+	if err = s.Authorized(id, "shared", "read", 1); err == nil {
+		t.Fatal("files were readable before the owner turned them on")
+	}
+	// Turning files on needs no second grant: the invitation granted the exported roots.
+	if _, err = s.SetPeerAccess(context.Background(), id, []string{"files:read"}); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Authorized(id, "shared", "read", 1); err != nil {
 		t.Fatalf("the invitation did not grant the exported root: %v", err)
 	}
@@ -87,6 +98,10 @@ func TestManualInvitationStaysPendingUntilApproved(t *testing.T) {
 	}
 	if p, _ := s.Peer(id); p.Status != "paired" {
 		t.Fatalf("status %q after approval", p.Status)
+	}
+	// Install over SSH has no screen to turn services on: no explicit grant is written.
+	if acc, err := s.PeerAccess(context.Background(), id); err != nil || acc.Explicit {
+		t.Fatalf("manual approval wrote a grant: %+v %v", acc, err)
 	}
 	var n int
 	_ = s.DB.QueryRow("SELECT COUNT(*) FROM preferences WHERE key LIKE ?", inviteManualPrefix+"%").Scan(&n)

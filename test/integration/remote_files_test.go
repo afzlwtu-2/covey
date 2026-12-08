@@ -430,7 +430,7 @@ func TestTransferDisruptionResumesOverAlternateRoute(t *testing.T) {
 }
 
 // A valid invitation is the owner's approval: scanning it pairs both sides at once, with no
-// second approval on the inviting device, and the new device can use the exported roots.
+// second approval on the inviting device. Services start off; once on, the exported roots work.
 func TestInvitationPairsBothSidesWithoutSecondApproval(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -468,7 +468,23 @@ func TestInvitationPairsBothSidesWithoutSecondApproval(t *testing.T) {
 	if err = c.FinishPair(ctx); err != nil {
 		t.Fatalf("finishing needs no approval: %v", err)
 	}
+	// Both sides start with every service off; the owner turns on what the device needs.
+	for side, store := range map[string]*storage.Store{"inviting": s, "scanning": cs} {
+		peer := phone.ID
+		if side == "scanning" {
+			peer = host.ID
+		}
+		if acc, err := store.PeerAccess(ctx, peer); err != nil || !acc.Explicit || len(acc.Resources) != 0 {
+			t.Fatalf("%s device access %+v %v, want explicit and empty", side, acc, err)
+		}
+	}
 	var roots []protocol.Root
+	if err = c.JSON(ctx, "/v1/files/roots", nil, &roots); err == nil && len(roots) != 0 {
+		t.Fatalf("roots listed before files were turned on: %v", roots)
+	}
+	if _, err = s.SetPeerAccess(ctx, phone.ID, []string{"files:browse"}); err != nil {
+		t.Fatal(err)
+	}
 	if err = c.JSON(ctx, "/v1/files/roots", nil, &roots); err != nil || len(roots) != 1 {
 		t.Fatalf("roots %v err=%v", roots, err)
 	}

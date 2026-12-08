@@ -2610,9 +2610,16 @@ class _BridgeHomeState extends State<BridgeHome> {
                     await widget.core.run([
                       'approve',
                       p['id'] as String,
-                      allow ? 'all' : '',
+                      'all',
                       '8760h',
                       '1099511627776',
+                    ]);
+                    // Paired in the app: every service starts off, files only if ticked.
+                    await widget.core.run([
+                      'access',
+                      p['id'] as String,
+                      'set',
+                      allow ? 'files:browse,files:read' : 'none',
                     ]);
                     await refreshPeers();
                   });

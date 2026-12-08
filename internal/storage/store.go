@@ -369,6 +369,9 @@ func (s *Store) requestPair(token, id, name string, byInvitation bool) (paired b
 		if err = approveTx(tx, id, roots, invitationGrantTTL, invitationGrantQuota, "invitation"); err != nil {
 			return false, err
 		}
+		if err = defaultAccessOffTx(tx, id); err != nil {
+			return false, err
+		}
 		paired = true
 	}
 	return paired, tx.Commit()
@@ -474,6 +477,26 @@ func approveTx(tx *sql.Tx, id string, roots []string, ttl time.Duration, quota i
 	_, err = tx.Exec("INSERT INTO audit(at,peer,action,scope) VALUES(?,?,?,?)", time.Now().Unix(), id, action, fmt.Sprint(roots))
 	return err
 }
+
+// defaultAccessOffTx starts a device paired in the app with every service off: the owner
+// turns on what it needs on its page. Relay access is a separate setting and is kept. Devices
+// installed over SSH pair with a manual invitation and keep the earlier defaults, because
+// nobody is at a screen to turn services on there.
+func defaultAccessOffTx(tx *sql.Tx, id string) error {
+	_, err := tx.Exec("INSERT INTO preferences(key,value) VALUES(?,'[]') ON CONFLICT(key) DO NOTHING", peerAccessPrefix+id)
+	return err
+}
+
+// DefaultAccessOff gives a newly paired device an explicit, empty grant unless it has one.
+func (s *Store) DefaultAccessOff(ctx context.Context, peer string) error {
+	p, err := s.Peer(peer)
+	if err != nil || p.Status != "paired" {
+		return ErrDenied
+	}
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO preferences(key,value) VALUES(?,'[]') ON CONFLICT(key) DO NOTHING", peerAccessPrefix+p.ID)
+	return err
+}
+
 func removePeerACLMetadataTx(tx *sql.Tx, id string) error {
 	if _, err := tx.Exec("DELETE FROM preferences WHERE key=?", verifiedTailnetTrustPrefix+id); err != nil {
 		return err
