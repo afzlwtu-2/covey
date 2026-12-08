@@ -164,8 +164,10 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.RemoveAll(sockets)
+		// A private tmux server: never the one this test happens to run inside ($TMUX).
 		t.Setenv("TMUX_TMPDIR", sockets)
-		defer func() { _ = exec.Command("tmux", "-L", "covey-"+cliID.ID[:20], "kill-server").Run() }()
+		t.Setenv("TMUX", "")
+		defer func() { _ = exec.Command("tmux", "kill-server").Run() }()
 		cl := client.New(cliID, cliStore, prov, cand)
 		defer cl.Close()
 		folder := protocol.TerminalFolder{Root: "projects", Path: subdir}
