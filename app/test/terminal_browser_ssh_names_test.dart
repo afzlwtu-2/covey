@@ -101,4 +101,63 @@ void main() {
     expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
     expect(find.text('terminal'), findsOneWidget);
   });
+
+  testWidgets('fullscreen keeps the status bar and can auto-hide its bar', (
+    tester,
+  ) async {
+    final core = _Core();
+    final system = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      ..setMockMethodCallHandler(
+        const MethodChannel('dev.covey/terminal_browser'),
+        (call) async => call.method == 'cdp' ? {'running': false} : null,
+      )
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        system.add(call.method);
+        return null;
+      });
+    final controller = TerminalBrowserController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TerminalBrowserSplit(
+            controller: controller,
+            child: const Text('terminal'),
+          ),
+        ),
+      ),
+    );
+    await controller.show(core);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('terminal-browser-autohide')),
+      findsNothing,
+      reason: 'the eye toggle belongs to fullscreen',
+    );
+
+    controller.enterFullscreen(const []);
+    await tester.pump();
+    expect(system, isNot(contains('SystemChrome.setEnabledSystemUIMode')));
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('terminal-browser-autohide')));
+    await tester.pump();
+    expect(core.settings[TerminalBrowserController.autoHideKey], isTrue);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+    await tester.pump(TerminalBrowserController.barRevealTime);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('terminal-browser-reveal-bar')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+    await tester.pump(TerminalBrowserController.barRevealTime);
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+
+    controller.leaveFullscreen();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+    expect(find.text('terminal'), findsOneWidget);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
 }

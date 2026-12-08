@@ -97,5 +97,7 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     // On-device speech-to-text (Parakeet TDT) for Terminal voice typing.
     implementation("com.google.ai.edge.litert:litert:1.4.2")
+    // Document-start scripts in every frame of the terminal browser (Covey keyboard input hints).
+    implementation("androidx.webkit:webkit:1.15.0")
     testImplementation("junit:junit:4.12")
 }

@@ -26,11 +26,18 @@ class TerminalBrowserController extends ChangeNotifier {
   static const cdpKey = 'terminal_browser_cdp';
   static const urlKey = 'terminal_browser_url';
   static const desktopKey = 'terminal_browser_desktop';
+  static const autoHideKey = 'terminal_browser_autohide';
+
+  /// How long a revealed bar stays up in fullscreen when it auto-hides.
+  static const barRevealTime = Duration(seconds: 4);
 
   CoreBridge? core;
   bool open = false;
   bool hidden = false;
   bool fullscreen = false;
+  bool barAutoHide = false;
+  bool barRevealed = false;
+  Timer? _barTimer;
   bool editing = false;
   bool coveyKeyboard = true;
   Size? viewport;
@@ -77,6 +84,7 @@ class TerminalBrowserController extends ChangeNotifier {
         startUrl = '${settings[urlKey] ?? ''}';
         desktop = settings[desktopKey] != false;
         cdpEnabled = settings[cdpKey] == true;
+        barAutoHide = settings[autoHideKey] == true;
       } catch (_) {}
       open = true;
     }
@@ -116,23 +124,61 @@ class TerminalBrowserController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fullscreen keeps Android's status bar: hiding it leaves its space
+  /// behind as a black band.
   void enterFullscreen(List<DeviceOrientation> orientations) {
     hidden = false;
     fullscreen = true;
+    _hideBar();
     unawaited(SystemChrome.setPreferredOrientations(orientations));
-    unawaited(
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
-    );
     notifyListeners();
   }
 
   bool leaveFullscreen() {
     if (!fullscreen) return false;
     fullscreen = false;
+    _hideBar();
     unawaited(SystemChrome.setPreferredOrientations(const []));
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     notifyListeners();
     return true;
+  }
+
+  /// In fullscreen with auto-hide, the bar is out of sight until revealed.
+  bool get barCollapsed => fullscreen && barAutoHide && !barRevealed;
+
+  /// In fullscreen with auto-hide, the page keeps the whole screen and the
+  /// bar floats over its bottom edge while revealed.
+  bool get barOverlays => fullscreen && barAutoHide;
+
+  Future<void> setBarAutoHide(bool value) async {
+    barAutoHide = value;
+    if (value) {
+      revealBar();
+    } else {
+      _hideBar();
+      notifyListeners();
+    }
+    await _save({autoHideKey: value});
+  }
+
+  /// Shows an auto-hiding bar and restarts its timer.
+  void revealBar() {
+    if (!barOverlays) return;
+    _barTimer?.cancel();
+    _barTimer = Timer(barRevealTime, () {
+      barRevealed = false;
+      notifyListeners();
+    });
+    if (!barRevealed) {
+      barRevealed = true;
+      notifyListeners();
+    }
+  }
+
+  void _hideBar() {
+    _barTimer?.cancel();
+    _barTimer = null;
+    barRevealed = false;
   }
 
   bool dismissKeyboard() {
@@ -222,13 +268,19 @@ class TerminalBrowserSplit extends StatelessWidget {
             final h = constraints.maxHeight;
             final webHeight = controller.hidden
                 ? (h - barHeight).clamp(1.0, double.infinity)
+                : controller.barOverlays
+                ? h
                 : controller.fullscreen
                 ? (h - barHeight).clamp(1.0, double.infinity)
                 : (controller.fraction * h).clamp(
                     1.0,
                     (h - barHeight - 40).clamp(1.0, double.infinity),
                   );
-            final barTop = controller.hidden ? 0.0 : webHeight;
+            final barTop = controller.hidden
+                ? 0.0
+                : controller.barOverlays
+                ? h - barHeight
+                : webHeight;
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
@@ -251,13 +303,41 @@ class TerminalBrowserSplit extends StatelessWidget {
                     child: child,
                   ),
                 ),
-                Positioned(
-                  top: barTop,
-                  left: 0,
-                  right: 0,
-                  height: barHeight,
-                  child: _BrowserBar(controller: controller, paneHeight: h),
-                ),
+                if (!controller.barCollapsed)
+                  Positioned(
+                    top: barTop,
+                    left: 0,
+                    right: 0,
+                    height: barHeight,
+                    // Touching an auto-hiding bar keeps it up a little longer.
+                    child: Listener(
+                      onPointerDown: (_) => controller.revealBar(),
+                      child: _BrowserBar(controller: controller, paneHeight: h),
+                    ),
+                  ),
+                if (controller.barCollapsed)
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: Opacity(
+                      opacity: 0.7,
+                      child: Material(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHigh,
+                        shape: const CircleBorder(),
+                        elevation: 2,
+                        child: IconButton(
+                          key: const ValueKey('terminal-browser-reveal-bar'),
+                          tooltip: 'Show browser bar',
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: controller.revealBar,
+                          icon: const Icon(Icons.visibility_outlined),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -299,7 +379,13 @@ class _BrowserViewState extends State<_BrowserView> {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = widget.controller.viewport ?? constraints.biggest;
+        // Fullscreen fills the screen at its own resolution; the chosen
+        // resolution applies again in the split pane.
+        final size =
+            (widget.controller.fullscreen
+                ? null
+                : widget.controller.viewport) ??
+            constraints.biggest;
         return FittedBox(
           fit: BoxFit.contain,
           child: SizedBox(width: size.width, height: size.height, child: view),
@@ -506,6 +592,18 @@ class _BrowserBar extends StatelessWidget {
                 controller.canGoBack ? () => controller.back() : null,
               ),
               icon(Icons.refresh, 'Reload', () => controller.reload()),
+              if (controller.fullscreen)
+                icon(
+                  controller.barAutoHide
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  controller.barAutoHide
+                      ? 'Keep the bar visible'
+                      : 'Auto-hide the bar',
+                  () => controller.setBarAutoHide(!controller.barAutoHide),
+                  key: const ValueKey('terminal-browser-autohide'),
+                  active: controller.barAutoHide,
+                ),
               PopupMenuButton<String>(
                 key: const ValueKey('terminal-browser-menu'),
                 tooltip: 'Browser',

@@ -19,11 +19,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
@@ -171,7 +174,7 @@ object TerminalBrowser {
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserPlatformView(context: Context, params: Map<String, Any?>) : PlatformView {
     val context: Context = context
-    private var coveyKeyboard = params["covey_keyboard"] != false
+    @Volatile private var coveyKeyboard = params["covey_keyboard"] != false
     private var inputConnection: InputConnection? = null
     private var editing = false
     val web: WebView = object : WebView(context) {
@@ -213,6 +216,7 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
     fun useCoveyKeyboard(value: Boolean) {
         if (coveyKeyboard == value) return
         coveyKeyboard = value
+        web.evaluateJavascript("window.__coveyIme && window.__coveyIme.sync()", null)
         updateEditing(false)
         val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (value) ime.hideSoftInputFromWindow(web.windowToken, 0)
@@ -262,6 +266,14 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         setDesktop(params["desktop"] != false)
+        // While Covey keys type into the page, fields ask the browser not to raise Android's
+        // keyboard. Chromium keeps the input session, so Covey keys and hardware keys still type.
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun active(): Boolean = coveyKeyboard
+        }, "CoveyKeyboard")
+        val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (documentStart) WebViewCompat.addDocumentStartJavaScript(web, IME_HINT_SCRIPT, setOf("*"))
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val scheme = request.url.scheme?.lowercase()
@@ -284,6 +296,7 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
 
             override fun onPageFinished(view: WebView, url: String?) {
                 CookieManager.getInstance().flush()
+                if (!documentStart) view.evaluateJavascript(IME_HINT_SCRIPT, null)
                 TerminalBrowser.emit(state())
             }
 
@@ -318,6 +331,58 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
         }
         val start = TerminalBrowser.normalizeUrl(params["url"] as? String ?: "")
         web.loadUrl(start ?: "about:blank")
+    }
+
+    private companion object {
+        /**
+         * Marks the field being tapped or focused with `inputmode="none"` and
+         * `virtualkeyboardpolicy="manual"` while Covey keys are active, and restores the page's
+         * own values when they are not.
+         */
+        const val IME_HINT_SCRIPT = """
+(() => {
+  if (window.__coveyIme) { window.__coveyIme.sync(); return; }
+  const saved = new Map();
+  const attrs = { inputmode: 'none', virtualkeyboardpolicy: 'manual' };
+  const active = () => {
+    try { return typeof CoveyKeyboard !== 'undefined' && CoveyKeyboard.active(); } catch (_) { return false; }
+  };
+  const field = (node) => {
+    let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    if (!el || !el.closest) return null;
+    return el.closest('input,textarea,[contenteditable]:not([contenteditable="false"])');
+  };
+  const restore = () => {
+    for (const [el, old] of saved) {
+      for (const name in attrs) {
+        if (old[name] === null) el.removeAttribute(name); else el.setAttribute(name, old[name]);
+      }
+    }
+    saved.clear();
+  };
+  const mark = (node) => {
+    if (!active()) { restore(); return; }
+    const el = field(node);
+    if (!el || saved.has(el)) return;
+    const old = {};
+    for (const name in attrs) { old[name] = el.getAttribute(name); el.setAttribute(name, attrs[name]); }
+    saved.set(el, old);
+  };
+  const target = (e) => (e.composedPath ? e.composedPath()[0] : e.target);
+  document.addEventListener('pointerdown', (e) => mark(target(e)), true);
+  document.addEventListener('touchstart', (e) => mark(target(e)), { capture: true, passive: true });
+  document.addEventListener('focusin', (e) => mark(target(e)), true);
+  window.__coveyIme = {
+    sync() {
+      if (!active()) { restore(); return; }
+      let el = document.activeElement;
+      while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+      mark(el);
+    },
+  };
+  window.__coveyIme.sync();
+})();
+"""
     }
 
     /** A desktop Linux Chrome agent (no "; wv") so dashboards and sign-in pages use full layouts. */

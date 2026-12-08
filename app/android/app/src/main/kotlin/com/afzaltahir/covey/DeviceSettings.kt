@@ -140,6 +140,7 @@ class DeviceSettings(
             "terminal_browser_url" to (prefs.getString("terminal_browser_url", "") ?: ""),
             "terminal_browser_desktop" to prefs.getBoolean("terminal_browser_desktop", true),
             "terminal_browser_cdp" to prefs.getBoolean("terminal_browser_cdp", false),
+            "terminal_browser_autohide" to prefs.getBoolean("terminal_browser_autohide", false),
             "show_hidden" to prefs.getBoolean("show_hidden", false),
             "verbose_logging" to prefs.getBoolean("verbose_logging", verboseDefault(context)),
             "permissions_wizard_done" to prefs.getBoolean("permissions_wizard_done", false),
@@ -224,6 +225,7 @@ class DeviceSettings(
                 "tsnet_ssh_enabled",
                 "terminal_browser_cdp",
                 "terminal_browser_desktop",
+                "terminal_browser_autohide",
                 "tsnet_openssh_enabled" -> value is Boolean
                 else -> false
             }
