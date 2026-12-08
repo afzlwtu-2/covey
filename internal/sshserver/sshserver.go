@@ -265,11 +265,15 @@ func ServeSessionChannel(
 		}
 		if origCmd == WorkspaceExec {
 			peer, _ := ctx.Value(workspacePeerKey{}).(string)
-			socket := workspaceSocket(peer)
-			if socket == "" || !hasPTY {
+			if !validWorkspacePeer(peer) || !hasPTY {
 				return false
 			}
-			origCmd = "exec tmux -L " + socket + " new-session -A -s main"
+			attach, err := workspaceAttachCommand(ctx, shellPath, homeDir)
+			if err != nil {
+				_, _ = io.WriteString(ch.Stderr(), err.Error()+"\r\n")
+				return false
+			}
+			origCmd = attach
 		}
 		if runtime.GOOS == "android" {
 			var err error

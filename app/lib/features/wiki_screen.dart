@@ -1109,7 +1109,9 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Open in Termux in a local folder’s menu creates a tmux window there. '
                             'Standard, Shizuku and Root use the same app-owned tmux and file APIs, with identical I/O and battery use. '
                             'Internal storage uses the existing storage grant. Paths outside Files storage appear as unavailable shortcuts. '
-                            'For paired devices, an updated Covey agent with tmux and Agent SSH enabled opens a remote workspace. '
+                            'For paired devices, an updated Covey agent with tmux and Agent SSH enabled opens a remote workspace: '
+                            'the tmux already running on that device (the session used last), or a new default session when none runs '
+                            '(0 on Linux, started outside the agent service so restarting the agent never ends it; main on Android). '
                             'The left pane shows its shared folder and the right pane is local. The remote owner must allow '
                             'Terminal and commands plus browse access to the folder. The feature uses the same grants in every Android tier.',
                       ),

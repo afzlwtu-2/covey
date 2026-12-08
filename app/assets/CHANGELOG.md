@@ -17,6 +17,7 @@ these notes after an update and when a newer release is offered.
 - Android: the Home Termux button is now Workspace: terminal tabs, Files and the browser in one place.
 - Android: the browser pane belongs to this phone's terminal and shows on local tabs only. On another device's tab it steps aside and the page keeps running. With agent control on, an agent can start the browser with no pane open; a dot on the browser button says a page is running, and opening the pane shows it.
 - After an update, Covey finishes it on screen before it opens: Finishing the update lists each step, including carrying Termux forward on Android, and a failed step can be retried or skipped until the next launch. Nothing from an update runs unseen in the background any more, except on a Linux computer where no app is ever opened.
+- A terminal opened on a paired device joins the tmux already running there, in the session you used last, instead of a separate one only Covey could see. With no tmux running it starts the default session (0 on Linux, main on Android), and a Linux session it starts survives restarts of the Covey agent.
 - Android: in Files, the folders of your tmux tabs sit in their own group below Internal storage, Termux Home and Recycle Bin.
 
 ## 0.1.4

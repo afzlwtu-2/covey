@@ -518,7 +518,7 @@ Package sshserver provides shared in-process SSH server session, PTY, exec, and 
 
 - `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root. · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
-- tests: `sshserver_test.go`
+- tests: `sshserver_test.go`, `workspace_test.go`
 
 ### `internal/storage/`
 
@@ -717,4 +717,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_500 files indexed, 102 without a descriptive header._
+_501 files indexed, 102 without a descriptive header._
