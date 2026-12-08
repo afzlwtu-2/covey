@@ -15,6 +15,7 @@ import android.os.Process
 import android.util.Log
 import android.view.View
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -177,12 +178,35 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
     @Volatile private var coveyKeyboard = params["covey_keyboard"] != false
     private var inputConnection: InputConnection? = null
     private var editing = false
+
+    /** The page reported focus in one of its fields; its editor may still be on its way. */
+    private var fieldFocused = false
+    private var editorRetries = 0
+
+    /** Asks the input method for the page's current editor, so the editing state follows it. */
+    private val refreshEditor = Runnable {
+        if (!coveyKeyboard || !web.hasFocus()) return@Runnable
+        val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        ime.restartInput(web)
+    }
+
+    private fun scheduleEditorRefresh(delay: Long) {
+        web.postDelayed(refreshEditor, delay)
+    }
+
     val web: WebView = object : WebView(context) {
         override fun onCreateInputConnection(attrs: EditorInfo): InputConnection? {
             val connection = super.onCreateInputConnection(attrs)
             if (!coveyKeyboard) return connection
             inputConnection = connection
             updateEditing(connection != null)
+            if (connection != null) {
+                editorRetries = 0
+            } else if (fieldFocused && editorRetries > 0) {
+                // Chromium reports the field's editor a moment after the page focuses it.
+                editorRetries--
+                scheduleEditorRefresh(EDITOR_RETRY_DELAY)
+            }
             return null
         }
 
@@ -190,16 +214,22 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
             super.onFocusChanged(focused, direction, rect)
             if (!focused) {
                 updateEditing(false)
-            } else if (coveyKeyboard) {
+            } else {
                 // A page field that kept DOM focus while the view lost focus does not start a
                 // new input session when tapped again, so ask for its current editor.
-                post {
-                    if (coveyKeyboard && hasFocus()) {
-                        val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                        ime.restartInput(this)
-                    }
-                }
+                scheduleEditorRefresh(0)
             }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val handled = super.onTouchEvent(event)
+            if (coveyKeyboard && event.actionMasked == MotionEvent.ACTION_UP) {
+                // Chromium does not restart input for every tap: not for a field that already
+                // has DOM focus, and not after a navigation for fields marked inputmode=none.
+                // Ask again once the tap has reached the page, so the editing state follows it.
+                for (delay in EDITOR_CHECK_DELAYS) scheduleEditorRefresh(delay)
+            }
+            return handled
         }
     }
     private var mobileAgent: String = ""
@@ -207,7 +237,9 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
     private var progress = 100
 
     private fun updateEditing(value: Boolean) {
-        if (editing == value) return
+        // Always report an active editor: the Flutter side may have dropped its editing state
+        // (Back hides the keys) while this side still has the same field.
+        if (editing == value && !value) return
         editing = value
         if (!value) inputConnection = null
         TerminalBrowser.emit(state())
@@ -271,6 +303,18 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun active(): Boolean = coveyKeyboard
+
+            /** The page moved focus into or out of a field (called on a WebView thread). */
+            @JavascriptInterface
+            fun focusChanged(inField: Boolean) {
+                web.post {
+                    fieldFocused = inField
+                    editorRetries = if (inField) EDITOR_RETRIES else 0
+                    if (!coveyKeyboard) return@post
+                    web.removeCallbacks(refreshEditor)
+                    scheduleEditorRefresh(FOCUS_SETTLE_DELAY)
+                }
+            }
         }, "CoveyKeyboard")
         val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (documentStart) WebViewCompat.addDocumentStartJavaScript(web, IME_HINT_SCRIPT, setOf("*"))
@@ -290,6 +334,8 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                fieldFocused = false
+                editorRetries = 0
                 updateEditing(false)
                 TerminalBrowser.emit(state())
             }
@@ -334,6 +380,18 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
     }
 
     private companion object {
+        /** Milliseconds after a tap at which the page's focused editor is checked again. */
+        val EDITOR_CHECK_DELAYS = longArrayOf(150, 600, 1500)
+
+        /** Lets a focus change inside the page settle before the editor is checked. */
+        const val FOCUS_SETTLE_DELAY = 40L
+
+        /** While a page field has focus but no editor yet, check again this often... */
+        const val EDITOR_RETRY_DELAY = 80L
+
+        /** ...this many times (about two seconds). */
+        const val EDITOR_RETRIES = 25
+
         /**
          * Marks the field being tapped or focused with `inputmode="none"` and
          * `virtualkeyboardpolicy="manual"` while Covey keys are active, and restores the page's
@@ -369,9 +427,18 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
     saved.set(el, old);
   };
   const target = (e) => (e.composedPath ? e.composedPath()[0] : e.target);
+  const focusChanged = (inField) => {
+    try { if (typeof CoveyKeyboard !== 'undefined') CoveyKeyboard.focusChanged(inField); } catch (_) {}
+  };
   document.addEventListener('pointerdown', (e) => mark(target(e)), true);
   document.addEventListener('touchstart', (e) => mark(target(e)), { capture: true, passive: true });
-  document.addEventListener('focusin', (e) => mark(target(e)), true);
+  document.addEventListener('focusin', (e) => {
+    mark(target(e));
+    if (field(target(e))) focusChanged(true);
+  }, true);
+  document.addEventListener('focusout', (e) => {
+    if (field(target(e)) && !field(e.relatedTarget)) focusChanged(false);
+  }, true);
   window.__coveyIme = {
     sync() {
       if (!active()) { restore(); return; }

@@ -37,6 +37,10 @@ class TerminalBrowserController extends ChangeNotifier {
   bool fullscreen = false;
   bool barAutoHide = false;
   bool barRevealed = false;
+
+  /// Where the floating eye was dragged to, as fractions of the pane; null
+  /// keeps it at the page's bottom right.
+  Offset? eyePosition;
   Timer? _barTimer;
   bool editing = false;
   bool coveyKeyboard = true;
@@ -174,6 +178,14 @@ class TerminalBrowserController extends ChangeNotifier {
       barRevealed = true;
       notifyListeners();
     }
+  }
+
+  void moveEye(Offset fraction) {
+    eyePosition = Offset(
+      fraction.dx.clamp(0.0, 1.0),
+      fraction.dy.clamp(0.0, 1.0),
+    );
+    notifyListeners();
   }
 
   void _hideBar() {
@@ -321,33 +333,89 @@ class TerminalBrowserSplit extends StatelessWidget {
                     ),
                   ),
                 if (controller.barCollapsed)
-                  Positioned(
-                    right: 8,
-                    top: (webHeight - 48).clamp(0.0, double.infinity),
-                    child: Opacity(
-                      opacity: 0.7,
-                      child: Material(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHigh,
-                        shape: const CircleBorder(),
-                        elevation: 2,
-                        child: IconButton(
-                          key: const ValueKey('terminal-browser-reveal-bar'),
-                          tooltip: 'Show browser bar',
-                          iconSize: 18,
-                          visualDensity: VisualDensity.compact,
-                          onPressed: controller.revealBar,
-                          icon: const Icon(Icons.visibility_outlined),
-                        ),
-                      ),
-                    ),
+                  _RevealEye(
+                    controller: controller,
+                    paneSize: Size(constraints.maxWidth, h),
+                    pageBottom: webHeight,
                   ),
               ],
             );
           },
         );
       },
+    );
+  }
+}
+
+/// A small see-through eye that brings an auto-hidden bar back. Drag it
+/// anywhere over the pane; a tap reveals the bar.
+class _RevealEye extends StatelessWidget {
+  const _RevealEye({
+    required this.controller,
+    required this.paneSize,
+    required this.pageBottom,
+  });
+
+  final TerminalBrowserController controller;
+  final Size paneSize;
+  final double pageBottom;
+
+  static const size = 22.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxLeft = (paneSize.width - size).clamp(0.0, double.infinity);
+    final maxTop = (paneSize.height - size).clamp(0.0, double.infinity);
+    final saved = controller.eyePosition;
+    final left = saved == null ? maxLeft - 6 : saved.dx * maxLeft;
+    final top = saved == null
+        ? (pageBottom - size - 6).clamp(0.0, maxTop)
+        : saved.dy * maxTop;
+    return Positioned(
+      left: left.clamp(0.0, maxLeft),
+      top: top.clamp(0.0, maxTop),
+      child: Tooltip(
+        message: 'Show browser bar',
+        child: GestureDetector(
+          key: const ValueKey('terminal-browser-reveal-bar'),
+          behavior: HitTestBehavior.opaque,
+          onTap: controller.revealBar,
+          onPanUpdate: (details) {
+            // Several moves can arrive between frames: build on the stored
+            // position, not on the one this frame was laid out with.
+            final current =
+                controller.eyePosition ??
+                Offset(
+                  maxLeft == 0 ? 0 : left / maxLeft,
+                  maxTop == 0 ? 0 : top / maxTop,
+                );
+            controller.moveEye(
+              Offset(
+                current.dx + (maxLeft == 0 ? 0 : details.delta.dx / maxLeft),
+                current.dy + (maxTop == 0 ? 0 : details.delta.dy / maxTop),
+              ),
+            );
+          },
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.surfaceContainerHigh.withValues(alpha: 0.45),
+              border: Border.all(
+                color: scheme.outline.withValues(alpha: 0.5),
+                width: 0.8,
+              ),
+            ),
+            child: Icon(
+              Icons.visibility_outlined,
+              size: 13,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

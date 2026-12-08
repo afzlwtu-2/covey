@@ -177,6 +177,15 @@ void main() {
       await tester.pump(TerminalBrowserController.barRevealTime);
       expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
 
+      // The eye floats where it is dragged and still reveals the bar.
+      final eye = find.byKey(const ValueKey('terminal-browser-reveal-bar'));
+      final before = tester.getTopLeft(eye);
+      await tester.drag(eye, const Offset(-120, -200));
+      await tester.pump();
+      expect(tester.getTopLeft(eye).dx, lessThan(before.dx - 80));
+      expect(tester.getTopLeft(eye).dy, lessThan(before.dy - 150));
+      expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+
       controller.leaveFullscreen();
       await tester.pump();
       expect(find.text('terminal'), findsOneWidget);
