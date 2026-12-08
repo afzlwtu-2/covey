@@ -526,7 +526,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Device access, tags & ACL rules',
-                        'Open a paired device to see and change what it may use on this device: files (none, browse, or browse and download), remote desktop (off, view, control), terminal and commands (one switch: allowing the terminal allows running commands), agents, Quick Share, folder sync, Termux files, agent actions, link setup and alerts. Changing any row decides for that device alone. Tags (such as tag:trusted or tag:family) label many devices at once, and ACL rules say what a tag may use; a device with no setting of its own follows them. When rules are enabled they are default-deny and an explicit Deny wins. Groups, tags and rules share one screen: Devices → Access. A device’s page also shows its relay level (Off, Limited or Trusted) when this device owns a Covey relay, and changes it there. Tailscale tags are separate: Covey reads tag:trusted only once, when pairing from your tailnet.',
+                        'Open a paired device to see and change what it may use on this device: files (none, browse, or browse and download), remote desktop (off, view, control), terminal and commands (one switch: allowing the terminal allows running commands), agents, Quick Share, folder sync, Termux files, agent actions, link setup and alerts. A device paired in the app with an invitation or the approval dialog starts with every row off on both devices (its relay level stays as the invitation set it); devices installed over SSH keep the earlier defaults because nobody is at a screen there. Changing any row decides for that device alone. Tags (such as tag:trusted or tag:family) label many devices at once, and ACL rules say what a tag may use; a device with no setting of its own follows them. When rules are enabled they are default-deny and an explicit Deny wins. Groups, tags and rules share one screen: Devices → Access. A device’s page also shows its relay level (Off, Limited or Trusted) when this device owns a Covey relay, and changes it there. Tailscale tags are separate: Covey reads tag:trusted only once, when pairing from your tailnet.',
                       ),
                       (
                         'Battery and quick terminals',
@@ -1653,7 +1653,12 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Covey downloads and verifies the Termux base, which includes Bash, the package manager '
                             'and termux-tools. On first launch after each APK update, Covey migrates the existing '
                             'environment for the installed app and Go core on the Finishing the update screen, '
-                            'before the app opens. Setup installs Fish, tmux '
+                            'before the app opens. Once, Covey checks every Termux mirror (a few KB each, '
+                            'then a small download from the closest five), keeps the two or three fastest '
+                            'up-to-date ones in chosen_mirrors, points apt at the fastest and deletes the '
+                            'other mirror files; \$PREFIX/etc/covey/mirrors.json records the choice, and '
+                            'deleting it makes the next setup check again. A new Termux then runs '
+                            'apt update and a full upgrade. Setup installs Fish, tmux '
                             'and other shell tools separately. In a Covey '
                             'Termux shell, use pkg install termux-tools to update the package. Package tools load '
                             'Termux libraries first. The Fastfetch launcher prioritizes Android libraries for its '
