@@ -117,7 +117,6 @@ type Device struct {
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 	Software     *Software           `json:"software,omitempty"`
-	ActiveAgents map[string]int      `json:"active_agents,omitempty"`
 	// DesktopUnavailable says why this device cannot share its screen (for example, no
 	// Wayland session), so a viewer explains the missing Remote desktop.
 	DesktopUnavailable string `json:"desktop_unavailable,omitempty"`

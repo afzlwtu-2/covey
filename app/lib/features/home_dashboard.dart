@@ -37,14 +37,12 @@ class QuickTerminal {
     required this.connection,
     required this.onOpen,
     this.battery,
-    this.activeAgents = const {},
   });
 
   final String id;
   final String name;
   final String connection;
   final DeviceBattery? battery;
-  final Map<String, int> activeAgents;
   final VoidCallback onOpen;
 }
 
@@ -695,7 +693,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                 FilledButton.icon(
                   onPressed: widget.onOpenTerminal,
                   icon: const Icon(Icons.terminal_outlined, size: 18),
-                  // Linux opens a local shell; only Android runs Termux.
                   label: Text(localTerminalName),
                 ),
                 if (widget.onOpenFiles != null)
@@ -752,12 +749,6 @@ class _HomeDashboardState extends State<HomeDashboard>
                           Text(terminal.connection),
                           if (terminal.battery case final battery?)
                             DeviceBatteryLabel(battery),
-                          for (final agent in terminal.activeAgents.entries)
-                            Text(
-                              agent.value == 1
-                                  ? '${agent.key} active'
-                                  : '${agent.key} ×${agent.value} active',
-                            ),
                         ],
                       ),
                       trailing: const Icon(Icons.chevron_right),

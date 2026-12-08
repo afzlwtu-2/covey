@@ -359,13 +359,6 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                 resources: const {'ssh'},
               ),
               _switchRow(
-                key: 'agents',
-                icon: Icons.smart_toy_outlined,
-                title: 'Agents',
-                subtitle: 'Start and watch the agents on this device.',
-                resources: const {'agents'},
-              ),
-              _switchRow(
                 key: 'share',
                 icon: Icons.send_outlined,
                 title: 'Quick Share',
@@ -445,13 +438,6 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                     title: 'Introduce my other devices',
                     subtitle: 'Let it pair my other devices with this one. They get no more than it has here.',
                     resources: const {'introduce'},
-                  ),
-                  _switchRow(
-                    key: 'notify',
-                    icon: Icons.notifications_outlined,
-                    title: 'Alerts',
-                    subtitle: 'Let it send alerts to this device.',
-                    resources: const {'notify'},
                   ),
                 ],
               ),

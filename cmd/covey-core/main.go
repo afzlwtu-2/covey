@@ -1202,12 +1202,6 @@ func run() error {
 		return aclCommand(s, a)
 	case "relay":
 		return relayCommand(s, id, *state, a)
-	case "t3":
-		return t3Command(s, id, *state, a)
-	case "agents":
-		return agentsCommand(s, id, *state, a)
-	case "notify":
-		return notifyCommand(s, *state, a)
 	case "tailnet-pair-match", "tailnet-pair":
 		return tailnetPairCommand(s, id, *state, *controlSocket, *tailnetMode, *endpoint, a)
 	case "peer-tags":
@@ -2089,9 +2083,8 @@ func run() error {
 			Software        *protocol.Software           `json:"software,omitempty"`
 			Features        []string                     `json:"features,omitempty"`
 			DesktopReason   string                       `json:"desktop_unavailable,omitempty"`
-			ActiveAgents    map[string]int               `json:"active_agents,omitempty"`
 			LastHandshakeAt int64                        `json:"last_handshake_at"`
-		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, c.verifiedDevice.ActiveAgents, handshake.Unix()})
+		}{candidate, c.verifiedDevice.Capabilities, c.verifiedDevice.Software, c.verifiedDevice.Features, c.verifiedDevice.DesktopUnavailable, handshake.Unix()})
 	case "peer-caps":
 		dev := c.verifiedDevice
 		return output(map[string]any{
@@ -2101,7 +2094,6 @@ func run() error {
 			"desktop_unavailable": dev.DesktopUnavailable,
 			"capabilities":        dev.Capabilities,
 			"software":            dev.Software,
-			"active_agents":       dev.ActiveAgents,
 			"rtt":                 candidate.RTT,
 			"endpoint":            candidate.Endpoint,
 			"transport":           candidate.Transport,

@@ -92,7 +92,38 @@ func Steps() []Step {
 			Info:  "the agent port is opened for every address, not only the subnet seen at install time",
 			Run:   openAgentPort,
 		},
+		{
+			ID:    "remove-agents-tab-state",
+			Since: "0.1.5",
+			Info:  "the Agents tab was removed: its installed agent tools, conversations, T3 Code gateway and alert state are deleted",
+			Run:   removeAgentsTabState,
+		},
 	}
+}
+
+// removedAgentsDirs and removedAgentsPreferences are what the removed Agents tab kept: its own
+// npm prefix of agent tools (often hundreds of MB), session journals, the T3 Code gateway
+// token and the alert inbox.
+var (
+	removedAgentsDirs        = []string{"agents", "t3", "notify"}
+	removedAgentsPreferences = []string{"agents-v1", "t3-v1", "notify-v1"}
+)
+
+func removeAgentsTabState(ctx context.Context, env *Env) error {
+	var errs []error
+	if env.State != "" {
+		for _, dir := range removedAgentsDirs {
+			if err := os.RemoveAll(filepath.Join(env.State, dir)); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	for _, key := range removedAgentsPreferences {
+		if _, err := env.Store.DB.ExecContext(ctx, "DELETE FROM preferences WHERE key=?", key); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func load(s *storage.Store) (Record, bool, error) {

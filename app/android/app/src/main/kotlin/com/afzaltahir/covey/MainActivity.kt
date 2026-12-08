@@ -155,7 +155,9 @@ class MainActivity : FlutterActivity() {
     private val targetPrefs by lazy { getSharedPreferences("covey-targets", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        AgentAlerts.start(this)
+        CoreRuntime.stateDir(this)
+        // The Agents tab and its "Agent alerts" channel were removed; drop the channel it left.
+        getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("agent-alerts")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT

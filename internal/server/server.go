@@ -118,15 +118,6 @@ type Server struct {
 	// UpdatePackage is the installed APK that paired phones may update from.
 	UpdatePackage string
 	slots         chan struct{}
-	// T3 reports the shared T3 Code server for the Agents tab (nil: none).
-	T3 func(context.Context) (T3Endpoint, bool)
-	// Notify shows an alert from a paired device on this device (nil: unsupported).
-	Notify func(context.Context, Notification) error
-	// Agents serves covey-agents/1 relative to agents/v1 (nil: no agent host).
-	Agents http.Handler
-	// AgentsShared reports `covey-core agents share on`.
-	AgentsShared func(context.Context) bool
-	ActiveAgents func() map[string]int
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -160,9 +151,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/connections/commit", s.commitConnection)
 	mux.HandleFunc("POST /v1/ssh", s.agentSSH)
 	mux.HandleFunc("POST "+desktopEndpoint, s.desktop)
-	mux.HandleFunc(T3PathPrefix, s.t3Proxy)
-	mux.HandleFunc(AgentsPathPrefix, s.agentsRoute)
-	mux.HandleFunc("POST "+NotifyPath, s.notify)
 	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
 	mux.HandleFunc("POST "+protocol.RelayOfferPath, s.relayOffer)
 	registry := &features.Registry{}
@@ -191,14 +179,6 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
-			w.Header().Set("Cache-Control", "no-store")
-			mux.ServeHTTP(w, r)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, T3PathPrefix) || strings.HasPrefix(r.URL.Path, AgentsPathPrefix) {
-			// Agents tab traffic (HTTP and long-lived WebSockets) has its own limits in T3 and
-			// in the ACP agent host.
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)
 			return
@@ -394,14 +374,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		software.Package = true
 		available = append(available, protocol.AppUpdateFeature)
 	}
-	var activeAgents map[string]int
-	if s.ActiveAgents != nil && s.AgentsShared != nil && s.AgentsShared(r.Context()) &&
-		s.agentsACLAllows(r.Context(), peerID(r)) {
-		activeAgents = s.ActiveAgents()
-	}
 	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name, SSHName: s.Store.SelfSSHName(),
 		Features: available, Capabilities: caps, Software: &software,
-		DesktopUnavailable: desktopReason, ActiveAgents: activeAgents})
+		DesktopUnavailable: desktopReason})
 }
 
 func (s *Server) speedtest(w http.ResponseWriter, r *http.Request) {

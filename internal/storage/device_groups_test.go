@@ -87,7 +87,7 @@ func TestCustomGroupLifecycle(t *testing.T) {
 func TestBuiltInGroupEditsKeepTheirMeaning(t *testing.T) {
 	s, _, _ := accessStore(t)
 	ctx := context.Background()
-	g, err := s.SaveDeviceGroup(ctx, DeviceGroup{ID: GroupHidden, Name: "Out of sight", Hidden: false, Access: []string{"notify"}})
+	g, err := s.SaveDeviceGroup(ctx, DeviceGroup{ID: GroupHidden, Name: "Out of sight", Hidden: false, Access: []string{"share:text"}})
 	if err != nil || !g.Builtin || !g.Hidden {
 		t.Fatalf("%+v %v", g, err)
 	}

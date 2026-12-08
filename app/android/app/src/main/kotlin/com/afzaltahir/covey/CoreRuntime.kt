@@ -14,6 +14,23 @@ import java.util.concurrent.Executors
 
 /** Only a fixed, packaged executable; no shell and no privileged process. */
 object CoreRuntime {
+    /**
+     * The core's private state directory, created (or repaired) as 0700 before anything writes
+     * into it. The core refuses a directory others can enter, and Android's AtomicFile creates
+     * missing parents as 0771, so a file written first (the battery snapshot) must not make it.
+     */
+    fun stateDir(context: Context): File {
+        val dir = File(context.filesDir, "covey")
+        dir.mkdirs()
+        try {
+            if (android.system.Os.stat(dir.path).st_mode and 0b111111 != 0) {
+                android.system.Os.chmod(dir.path, 0b111000000)
+            }
+        } catch (_: Exception) {
+        }
+        return dir
+    }
+
     @Volatile private var process: Process? = null
     @Volatile private var networkSensitive = false
     @Volatile private var fallbackAllowed = false

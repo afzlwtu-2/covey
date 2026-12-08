@@ -56,13 +56,13 @@ func TestDeviceAccessDecidesForThatDeviceOnly(t *testing.T) {
 			t.Errorf("%s should be allowed (reading implies browsing, control implies viewing, ssh runs commands)", res)
 		}
 	}
-	for _, res := range []string{"agents", "share:file", "sync"} {
+	for _, res := range []string{"share:file", "sync"} {
 		if allowed(a, res) {
 			t.Errorf("%s must stay off for a device that was not granted it", res)
 		}
 	}
 	// The other device is untouched.
-	if !allowed(b, "agents") || !allowed(b, "files:read") {
+	if !allowed(b, "share:file") || !allowed(b, "files:read") {
 		t.Fatal("setting one device changed another")
 	}
 	if level, _ := s.DesktopAccess(ctx, a); level != DesktopControl {
@@ -108,7 +108,7 @@ func TestStartingAccessKeepsWhatWasAllowed(t *testing.T) {
 	if err != nil || !acc.Explicit {
 		t.Fatalf("start: %+v %v", acc, err)
 	}
-	for _, want := range []string{"files:read", "ssh", "agents", "desktop:view"} {
+	for _, want := range []string{"files:read", "ssh", "share:file", "desktop:view"} {
 		if !slices.Contains(acc.Resources, want) {
 			t.Errorf("starting from today's access lost %s: %v", want, acc.Resources)
 		}
@@ -225,5 +225,30 @@ func TestTerminalSwitchWorksWhateverDecides(t *testing.T) {
 	}
 	if acc, _ := s.PeerAccess(ctx, b); !acc.Explicit || !slices.Contains(acc.Resources, "ssh") {
 		t.Fatalf("rules: grant %+v", acc)
+	}
+}
+
+func TestRetiredScopesLoadAndDrop(t *testing.T) {
+	s, a, _ := accessStore(t)
+	ctx := context.Background()
+	// A grant and a group saved before the Agents tab was removed still name its scopes.
+	raw := `["files:read","agents","notify"]`
+	if _, err := s.DB.ExecContext(ctx, "INSERT INTO preferences(key,value) VALUES(?,?)", peerAccessPrefix+a, raw); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := s.PeerAccess(ctx, a)
+	if err != nil || slices.Contains(acc.Resources, "agents") || slices.Contains(acc.Resources, "notify") ||
+		!slices.Contains(acc.Resources, "files:read") {
+		t.Fatalf("grant = %+v, %v", acc, err)
+	}
+	if _, err := s.SetPeerAccess(ctx, a, []string{"ssh", "agents"}); err != nil {
+		t.Fatalf("a retired scope must not fail a save: %v", err)
+	}
+	policy, err := sanitizeACLPolicy(ACLPolicy{Version: 1, Enabled: true, Rules: []ACLRule{
+		{ID: "old", Action: ACLActionAccept, Src: []string{"*"}, Dst: []string{"agents", "notify"}},
+		{ID: "mixed", Action: ACLActionAccept, Src: []string{"*"}, Dst: []string{"notify", "ssh"}},
+	}})
+	if err != nil || len(policy.Rules) != 1 || policy.Rules[0].ID != "mixed" || !slices.Equal(policy.Rules[0].Dst, []string{"ssh"}) {
+		t.Fatalf("policy = %+v, %v", policy, err)
 	}
 }

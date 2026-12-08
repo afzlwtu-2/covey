@@ -25,7 +25,6 @@ class _WikiScreenState extends State<WikiScreen> {
     ('all', 'All'),
     ('modes', 'Privilege Modes'),
     ('connections', 'Connections & Battery'),
-    ('agents', 'Agents'),
     ('files', 'File Access'),
     ('binaries', 'Binaries & Termux'),
   ];
@@ -887,69 +886,6 @@ class _WikiScreenState extends State<WikiScreen> {
                 ],
 
                 if (_showSection(
-                  'agents',
-                  'agents agent tab claude codex antigravity qwen t3 code coding threads approvals usage quota 5h weekly relay tailscale wireguard lan root shizuku standard battery',
-                )) ...[
-                  _sectionHeader(
-                    context,
-                    Icons.smart_toy_outlined,
-                    'Agents',
-                    'Coding agents on your computers, from any Covey device',
-                  ),
-                  _infoCard(
-                    context,
-                    title: 'Agents tab',
-                    badges: const [
-                      ('Same on Root, Shizuku and Standard', true),
-                      ('Works over the relay', false),
-                    ],
-                    summary: 'Watch and steer coding agents such as Claude Code, Codex and Antigravity from the Agents tab: see each agent’s status and 5-hour and weekly usage, start threads in a folder, follow replies and tool calls live, read diffs and answer approval requests with one tap.',
-                    rows: const [
-                      (
-                        'Where agents run',
-                        'On every Covey device, the phone included: Covey’s agent host starts each agent itself over the Agent Client Protocol (Qwen Code, Gemini CLI, Codex, Claude, Antigravity). Agents use that device’s own sign-ins. Computers that already run T3 Code also appear as a separate “· T3” host. Covey is not affiliated with T3 Code or the agent vendors.',
-                      ),
-                      (
-                        'Gateway on Android',
-                        'Keep Agent service on under Networks → Services → Covey agent. While Covey is open, the Agents tab reaches its gateway on loopback even without an approved network link. Paired hosts still need an available route. Standard, Shizuku and Root use the same local gateway with the same speed and battery use.',
-                      ),
-                      (
-                        'Manage agents',
-                        'Agents are off on each device until you turn them on under Manage. Switching an agent on installs it automatically: on Android into Covey’s Termux (Node.js and Codex from Termux packages, agents from npm into Covey’s own folder), on computers from npm into Covey’s own folder (Node.js 22 or newer must be installed). Covey reuses an installed codex or claude so versions and sign-ins match your terminal. Claude Code and Antigravity have no Android build. Switching an agent off hides it without uninstalling it. Sign in to each agent once in a terminal.',
-                      ),
-                      (
-                        'Launch command',
-                        'If your terminal starts claude or codex through a wrapper (a proxy, gateway or login helper that sets its own sign-in for each run), Manage shows "Your shell runs claude through …" with Use, and Change sets any one-line command. Covey then starts the agent through that command, so it signs in exactly as your terminal does. Only this device’s own app can set it; paired devices cannot. Computers only; identical in Root, Shizuku and Standard.',
-                      ),
-                      (
-                        'Sessions started elsewhere',
-                        'Claude and Codex sessions started in a terminal or another app appear under "Open elsewhere" (changed in the last few minutes) and the collapsed "Earlier sessions". Tapping one continues it in a Covey thread with its history. Covey cannot join a terminal that is still running it: continuing an open one runs it in two places, so Covey asks first. Identical in Root, Shizuku and Standard.',
-                      ),
-                      (
-                        'Working folder and session controls',
-                        'New sessions start in the selected device’s home folder unless you choose another. In the thread, change Model or Effort when the agent offers those choices and is idle. Resume session reopens a saved session when supported. Usage limits reads the provider’s reported windows, which can include 5-hour, weekly and model-specific limits.',
-                      ),
-                      (
-                        'How Covey connects',
-                        'Every request goes through this device’s Covey agent to the host’s agent server over your paired routes: LAN, Tailscale, WireGuard or Covey relay. Nothing is exposed publicly and paired-device authentication and ACL rules apply as for other Covey features.',
-                      ),
-                      (
-                        'Root, Shizuku and Standard',
-                        'Behave the same: the tab only uses Covey’s own network connection, so no privileged operation is involved and speed and battery use are identical in all three modes.',
-                      ),
-                      (
-                        'Approvals',
-                        'Covey never approves on your behalf. The buttons are the agent’s own choices; Deny is shown in red. New threads ask before running commands or changing files unless you switch that off when starting them.',
-                      ),
-                      (
-                        'Sharing and alerts',
-                        'A device shares its agents with paired devices only after you turn on Agents → Manage → Share with paired devices (the same as covey-core agents share on, which also switches this device’s agent host on; t3 share on for T3 Code); both are off by default. Alerts come only from agents you started in the Agents tab, or opened there at least once if they were already running; an agent the tab has never shown cannot alert, and Claude, Codex or terminal hooks on their own no longer do (covey-core notify --always sends one by hand). When such an agent needs approval, has a question, finishes or fails, Covey sends an alert to your paired devices; on Android it appears in the "Agent alerts" notification channel. Alerts use the same paired routes, including Covey relay. A device shows them only after you set up agents in its own Agents tab (being paired is not enough), or when you turn them on yourself with covey-core notify receive on (off turns them off). Mute one agent from its menu (Mute alerts from this agent); a muted agent shows a bell-off mark in the list and stays quiet on every device. Live logs are only sent while the Agents tab is open and the app is in front: close the tab or leave the app and the streams stop (alerts still arrive), and coming back catches up from where it stopped. A long conversation opens with its latest 60 messages; scroll up or tap Load earlier messages for older ones, 50 at a time. Identical in Root, Shizuku and Standard.',
-                      ),
-                    ],
-                  ),
-                ],
-
-                if (_showSection(
                   'app-updates',
                   'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification backup restore reinstall package move phone',
                 )) ...[
@@ -1128,12 +1064,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Nothing streams to a hidden screen',
-                        'Terminal, Remote desktop and the Agents tab send nothing to the screen while you cannot see '
+                        'Terminal and Remote desktop send nothing to the screen while you cannot see '
                             'them. Terminal output waits in memory (about 1 MB per session, oldest dropped first) while '
                             'another tab is open or Covey is in the background, and appears when you return; shells and SSH '
                             'sessions keep running, and bells still ring. A remote desktop viewer pauses the host, which '
-                            'stops sending picture, sound and pointer and resumes at a fresh keyframe. The Agents tab stops '
-                            'its live streams and catches up on return. Notifications and alerts are unaffected. The same '
+                            'stops sending picture, sound and pointer and resumes at a fresh keyframe. Notifications are unaffected. The same '
                             'on Standard, Shizuku and Root.',
                       ),
                       (

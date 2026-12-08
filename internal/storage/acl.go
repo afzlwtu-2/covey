@@ -41,10 +41,12 @@ var AllACLResources = []string{
 	"link",
 	"desktop:view",
 	"desktop:control",
-	"agents",
-	"notify",
 	"introduce",
 }
+
+// retiredScopes belonged to removed features (the Agents tab and its alerts). Saved grants,
+// groups and ACL rules may still name them; they load without error and the names are dropped.
+var retiredScopes = []string{"agents", "notify"}
 
 type ACLRule struct {
 	ID          string   `json:"id"`
@@ -166,7 +168,7 @@ func normalizeACLDest(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSpace(raw))
 	switch d {
 	case "*", "files", "files:browse", "files:read", "ssh", "share", "share:text", "share:file", "sync", "termux", "actions", "link",
-		"desktop", "desktop:view", "desktop:control", "agents", "notify":
+		"desktop", "desktop:view", "desktop:control":
 		return d, nil
 	default:
 		return "", errors.New("invalid ACL resource scope: " + raw)
@@ -239,6 +241,9 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 		}
 		cleanDst := make([]string, 0, len(r.Dst))
 		for _, d := range r.Dst {
+			if slices.Contains(retiredScopes, strings.ToLower(strings.TrimSpace(d))) {
+				continue
+			}
 			nd, err := normalizeACLDest(d)
 			if err != nil {
 				return out, err
@@ -246,6 +251,9 @@ func sanitizeACLPolicy(in ACLPolicy) (ACLPolicy, error) {
 			if !slices.Contains(cleanDst, nd) {
 				cleanDst = append(cleanDst, nd)
 			}
+		}
+		if len(cleanDst) == 0 && len(r.Dst) > 0 {
+			continue // every destination was a retired scope
 		}
 		desc := strings.TrimSpace(r.Description)
 		if len(desc) > 256 {

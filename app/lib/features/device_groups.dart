@@ -13,14 +13,12 @@ const accessLabels = <String, String>{
   'ssh': 'SSH',
   'desktop:view': 'View the screen',
   'desktop:control': 'Control the screen',
-  'agents': 'Agents',
   'share:text': 'Quick Share text',
   'share:file': 'Quick Share files',
   'sync': 'Folder sync',
   'termux': 'Termux files',
   'actions': 'Agent actions',
   'link': 'Direct link setup',
-  'notify': 'Alerts',
   'introduce': 'Introduce my other devices',
 };
 

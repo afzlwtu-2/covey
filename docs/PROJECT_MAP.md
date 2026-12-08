@@ -106,7 +106,6 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/main/kotlin/com/afzaltahir/covey/`
 
-- `AgentAlerts.kt` — Shows agent alerts forwarded by paired devices ("Claude needs your approval", "Codex finished"). · AgentAlerts
 - `AndroidAgent.kt` — The agent and its network adapters outlive the activity while a holder needs them. · AndroidAgent
 - `AndroidWifiTethering.kt` — (no header) · AndroidWifiTethering
 - `AppBackup.kt` — Backs up and restores Covey's own data (identity, pairings, settings, vaults, shares, sync and private network state) with the Go core's encrypted `app-backup` format, s… · AppBackup
@@ -145,7 +144,7 @@ first comment does not describe it yet; adding one improves this map.
 - `StaleAgents.kt` — Agents of an uninstalled Covey install can survive the uninstall on some devices and keep the agent port. · StaleAgents
 - `StartReceiver.kt` — Brings the agent back after the phone restarts or Covey is updated. · StartReceiver
 - `TailnetCoordinator.kt` — Own app node only. · TailnetCoordinator
-- `TerminalBrowser.kt` — The terminal's browser pane: one WebView beside the Termux terminal that the user can watch, hide or use, and that CLI agents in Covey's Termux can drive over the Chrome… · TerminalBrowser, BrowserPlatformView, CdpBridge
+- `TerminalBrowser.kt` — The terminal's browser: one WebView page that the user can watch, hide or use in the pane above a local terminal tab, and that CLI agents in Covey's Termux can drive ove… · TerminalBrowser, BrowserPane, BrowserPlatformView, CdpBridge
 - `TerminalService.kt` — Keeps Android from reclaiming the app while the user has live tmux tabs. · TerminalService
 - `TermuxBackup.kt` — (no header) · TermuxBackup
 - `TermuxBootstrap.kt` — Ensures the app-private Termux environment has a verified base bootstrap, default shells/tools (fish, tmux, openssh, starship, fastfetch), and configs. · TermuxBootstrap
@@ -231,7 +230,7 @@ first comment does not describe it yet; adding one improves this map.
 - `tailnet_device_picker.dart` — (no header) · TailnetDevicePicker
 - `tailnet_panel.dart` — Network settings and status panel for Tailscale (app-private tsnet or system tailscaled). · TailnetPanel
 - `terminal_bell_scanner.dart` — Finds the bells in terminal output that is held instead of drawn, so they still alert. · TerminalBellScanner
-- `terminal_browser.dart` — The browser pane above the Android terminal. · TerminalBrowserController, TerminalBrowserSplit
+- `terminal_browser.dart` — The browser pane above the Android terminal's local tabs. · TerminalBrowserController, TerminalBrowserSplit
 - `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
 - `traffic_details.dart` — (no header) · TrafficDetails
@@ -239,45 +238,9 @@ first comment does not describe it yet; adding one improves this map.
 - `vaults.dart` — Unlocked vault keys stay in this process only and are dropped after [idleLock] without vault activity, on Lock, or when the app exits. · VaultSession, VaultApi, LocalPathPicker, VaultsScreen, VaultBrowser
 - `wiki_screen.dart` — Built-in architecture, permissions, battery/efficiency, and runtime binary guide. · WikiScreen
 
-### `app/lib/features/agents/`
-
-- `agents_backend.dart` — Contract between the Agents tab UI and the agent daemon client. · AgentHost, AgentProvider, AgentModel, AgentMode, AgentUsageWindow, AgentProject, AgentThreadStatus, AgentThreadSummary, AgentItem, AgentUserMessage +29
-- `agents_tab.dart` — The Agents tab: pick a host, see each agent's status and usage, browse threads grouped like the T3 Code home list (apps/mobile/src/features/home/HomeScreen.tsx), and sta… · AgentsTab
-- `covey_agents_directory.dart` — Covey's [AgentsDirectory]: hosts are this device plus paired devices; every request goes through the local Covey agent's loopback gateway (`covey-core t3 gateway`), whic… · CoveyAgentsDirectory
-
-### `app/lib/features/agents/acp/`
-
-- `acp_backend.dart` — Client of Covey's built-in agent host, API `covey-agents/1` (docs/AGENTS_ACP.md), implementing [AgentsBackend]. · AcpBackend
-- `acp_events.dart` — One `covey-agents/1` event stream (`GET agents/v1/events`, WebSocket) that reconnects by itself with backoff. · AcpApiException, AcpEventSocket
-- `acp_mapping.dart` — Decoding of `covey-agents/1` JSON (docs/AGENTS_ACP.md) into the Agents contract types. · AcpSessionState
-
-### `app/lib/features/agents/t3/`
-
-- `t3_backend.dart` — T3 Code protocol client implementing [AgentsBackend]. · T3Backend
-- `t3_mapping.dart` — Maps T3 Code's wire JSON (contracts at t3 v0.1.13, orchestration protocol 2) onto the Agents contract. · T3ShellState, T3ThreadState
-- `t3_rpc.dart` — Effect RPC over WebSocket, as T3 Code's server speaks it (effect 4.1 `RpcSerialization.json`). · T3RpcException, T3UpgradeException, T3FrameLogger, T3RpcSession
-
-### `app/lib/features/agents/ui/`
-
-- `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard
-- `demo_agents.dart` — Debug-only demo data for the Agents tab, so the UI can be exercised on a device without an agent server. · DemoAgentsDirectory, DemoAgentsBackend
-- `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
-- `home_widgets.dart` — Agents home building blocks: provider status and usage (T3 Code `UsageLimitsSection.tsx`), thread rows and grouping (T3 `thread-list-v2-items.tsx`, `threadListV2.ts`), h… · ProviderStatusPanel, ProviderStatusSection, UsageWindowBar, ThreadGroup, ThreadRow, HostSwitcherButton, AgentsMessage, ExternalSessionRow
-- `manage_agents_sheet.dart` — "Manage agents" for one host: agents on/off for that device, and a switch per provider. · ManageAgentsSheet
-- `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
-- `new_thread_sheet.dart` — New thread sheet and folder picker (after T3 Code's `NewTaskDraftScreen.tsx` and `NewTaskContextPickerScreens.tsx`): host, agent, folder, model, effort and the first pro… · NewThreadResult, BackendForHost, NewThreadSheet, FolderPickerScreen
-- `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
-- `thread_screen.dart` — Thread screen: header with the provider mark, a live timeline, a pending-approval banner, a working indicator and a sticky composer. · AgentThreadScreen
-- `timeline.dart` — Timeline entries of a thread, in the T3 Code feed style (apps/mobile/src/features/threads/ ThreadFeed.tsx, thread-work-log.tsx, work-log-layout.tsx, PendingApprovalCard.… · ApprovalResponder, QuestionResponder, QuestionDismisser, AgentTimelineEntry, QuestionCard, UserBubble, AssistantMessageView, StreamingCaret, WorkRow, ReasoningRow +4
-
 ### `app/test/`
 
-- tests: `agents_acp_backend_test.dart`, `agents_t3_backend_test.dart`, `agents_t3_live_test.dart`, `agents_ui_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
-
-### `app/test/fakes/`
-
-- `fake_acp_server.dart` — In-process fake of Covey's built-in agent host, API `covey-agents/1` (docs/AGENTS_ACP.md), served under `/d/<device>/agents/v1/` like the loopback gateway, gateway heade… · FakeAcpRequest, FakeAcpSession, FakeAcpServer
-- `fake_agents.dart` — Controllable fakes of the Agents contract for widget tests. · FakeAgentsDirectory, FakeAgentsBackend, FakeSetupBackend, FakePreparingDirectory, FakeSessionBackend, FakeEpochDirectory, FakeExternalBackend
+- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -287,7 +250,6 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
-- `agents_cmd.go` — agentsLaunchEnv is where agents are found and run: the Covey Termux environment on Android (refreshed each minute, so installing Node in the terminal is picked up), the… · agentsSettings, loadAgentsSettings, saveAgentsSettings, agentsLaunchEnv, newAgentsManager, gatewayGet, enableLocalAgentHost, agentsCommand, agentHost, agentHosts
 - `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
@@ -306,9 +268,6 @@ first comment does not describe it yet; adding one improves this map.
 - `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
-- `notify_cmd.go` — A device shows alerts from paired devices only when asked to (notify receive on) or, by default, once it has set up agents in its own Agents tab. · notifySettings, loadNotifySettings, saveNotifySettings, notifyInbox, deliverNotification, notificationText, notifier, parseClaudeHook, parseCodexEvent, notifyCommand
-- `notify_desktop_linux.go` — desktopNotify shows an alert from a paired device as a desktop notification. · desktopNotify
-- `notify_desktop_other.go` — On Android the app posts alerts from the inbox; other systems have no desktop notifier here. · desktopNotify
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -323,8 +282,6 @@ first comment does not describe it yet; adding one improves this map.
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
 - `sync_control.go` — (no header) · readSyncControl, localSyncControl, delegatedSyncControl, stopOwnedSync, localSyncPairs
 - `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
-- `t3_cmd.go` — t3RuntimePort reads the live port T3 records in its data directory. · t3Dir, defaultT3BaseDir, t3RuntimePort, t3Local, findT3Bin, writePrivate, t3GatewayInfo, readGatewayInfo, t3Command, gatewayCommand +6
-- `t3_watch.go` — t3Tracker turns `orchestration.subscribeShell` items into alerts: a new pending request (approval or question), and a live run ending in completed or failed. · t3Tracker, t3ThreadSeen, providerLabel, watchT3, watchT3Once
 - `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
 - `tailnet_pair.go` — (no header) · tailnetPairMatch, tailnetPairCommand
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
@@ -332,12 +289,10 @@ first comment does not describe it yet; adding one improves this map.
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agents_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `notify_cmd_receive_test.go`, `notify_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `t3_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
-- `AGENTS_ACP.md` — Covey agent host (ACP)
-- `AGENT_TAB_PLAN.md` — Agent tab: feasibility, architecture and milestones
 - `ARCHITECTURE.md` — Covey implementation
 - `CONNECTION_STRATEGY.md` — Device connection workflow
 - `GUEST_ACCESS.md` — Remote actions and guest access
@@ -357,33 +312,6 @@ first comment does not describe it yet; adding one improves this map.
 Package actions implements finite, typed diagnostics for an approved peer.
 
 - `presets.go` — (no header) · Preset, Presets, Known, Run
-
-### `internal/agents/`
-
-- `acp.go` — acpModelState is the pre-configOptions model selector some agents still send (`models`). · acpAuthMethod, acpInitializeResult, acpMode, acpModeState, acpModelState, acpConfigOption, acpSelectValue, acpSessionResult, acpContentBlock, acpToolContent +10
-- `api.go` — Handler serves covey-agents/1 with paths relative to `agents/v1` (mount with http.StripPrefix). · writeJSON, writeErr, decodeBody
-- `diff.go` — unifiedDiff renders an ACP diff (old/new file text) as a unified diff with 3 lines of context. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
-- `external.go` — ExternalSession is a session an agent keeps outside Covey: a run in a terminal or in another app. · ExternalSession, ExternalList
-- `items.go` — Item is one entry of a session's conversation (API covey-agents/1). · Item, PermOption, PlanStep, Summary
-- `journal.go` — rewrite replaces the journal with the current items (one record each) and a seq marker. · journalRecord, journal, openJournal, loadJournal, writeJSONAtomic
-- `launch.go` — launchTool is the command-line tool an ACP adapter runs underneath, and the variable that tells the adapter where it is. · WithLocal
-- `manager.go` — Alert is a user-facing event for Covey's notifier (approval, done, failed). · Alert, Options, Manager, NewManager, CreateRequest, ListProviders
-- `modes.go` — exactModeFor returns the advertised mode that matches a UI mode, or "". · validUIMode, normMode, exactModeFor, mapMode, uiModeFor, modeName
-- `nodeinstall.go` — nodeArch maps GOARCH to the name Node uses for Linux archives. · nodeArch, nodeRelease, installNode, getJSON, getText, getBytes, extractTarGz
-- `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup
-- `proc_other.go` — (no header) · setProcAttr, killGroup
-- `providers.go` — Provider is an agent Covey can launch over ACP (stdio). · Provider, ProviderInfo, NamedItem, DesktopLaunchEnv
-- `rpc.go` — rpcConn is one JSON-RPC peer. · rpcError, rpcMessage, rpcConn, newRPCConn
-- `session.go` — API errors carry an HTTP status and a stable code. · Session
-- `setup.go` — Settings is STATE/agents/settings.json. · Settings, InstallJob, ProviderSetup, Setup, SetupUpdate, InstallStep, SetUp
-- `tracked.go` — Registry lists the agents outside Covey's own sessions (a T3 Code thread, for example) that have been started or opened in the Agents tab, and which of them are muted. · Registry, TrackedEntry, ValidTrackedKey, OpenRegistry
-- tests: `agents_test.go`, `external_test.go`, `history_test.go`, `live_test.go`, `nodeinstall_test.go`, `setup_test.go`
-
-### `internal/agents/agenttest/`
-
-Package agenttest is a scripted ACP agent for tests.
-
-- `fake.go` — request sends a client request and waits for its result. · Main
 
 ### `internal/appbackup/`
 
@@ -568,11 +496,9 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 ### `internal/server/`
 
 - `actions.go` — (no header) · agentActions
-- `agents.go` — agentsRoute serves this device's built-in ACP agent host to a paired, permitted peer: paired + `agents share on` + ACL resource "agents".
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback.
-- `notify.go` — Notification is an alert forwarded between paired devices. · Notification
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
@@ -580,7 +506,6 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `ssh.go` — agentSSHOffFeature tells a paired device that the owner switched Agent SSH off here, so its Terminal button can say where to turn it on instead of only being greyed out. · hijackedSSHConn
 - `stream_deadline.go` — Renew a stream's I/O budget while bytes move, without updating the socket's timer on every small read or write. · streamDeadline, streamReader, beginStreamUpload, streamWriter, beginStreamDownload
 - `sync.go` — (no header) · folderSync
-- `t3.go` — T3Endpoint is this device's T3 Code server as Covey reaches it: loopback port and the bearer token Covey holds. · T3Endpoint
 - `tailnet_pair.go` — TailnetTagSource is attached only to a listener whose ingress is authenticated by Tailscale. · TailnetTagSource
 - `terminal_files.go` — (no header)
 - `termux_files.go` — (no header) · termuxFiles, managedFileError
@@ -617,7 +542,6 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `ssh_names.go` — NormalizeSSHName lowercases and trims a name; it returns "" for an invalid name. · NormalizeSSHName
 - `store.go` — Privileged network services share this user-owned state with the GUI. · Store, Peer, EndpointObservation, Export, Open, Hash
 - `sync.go` — (no header)
-- `t3.go` — T3Settings describes this device's T3 Code agent server (the Agents tab's daemon). · T3Settings
 - `tailnet_pair.go` — (no header) · evaluatePeerPolicy
 - `terminal_usage.go` — RecordTerminalUse counts only terminals opened against a currently saved host or paired peer. · TerminalUsage
 - tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `store_test.go`, `terminal_usage_test.go`
@@ -793,4 +717,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_564 files indexed, 104 without a descriptive header._
+_498 files indexed, 103 without a descriptive header._

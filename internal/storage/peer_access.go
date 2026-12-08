@@ -19,8 +19,8 @@ const peerAccessPrefix = "peer-access-v1:"
 // AccessResources are the services a device grant can hold, in the order the app lists them.
 // "ssh" is the terminal: allowing it allows running commands too.
 var AccessResources = []string{
-	"files:browse", "files:read", "ssh", "desktop:view", "desktop:control", "agents",
-	"share:text", "share:file", "sync", "termux", "actions", "link", "notify",
+	"files:browse", "files:read", "ssh", "desktop:view", "desktop:control",
+	"share:text", "share:file", "sync", "termux", "actions", "link",
 	// "introduce" lets the device pair other devices it is paired with to this one. It is only
 	// ever honoured when granted explicitly (MayIntroduce) and is never handed on.
 	"introduce",
@@ -35,6 +35,9 @@ type PeerAccess struct {
 func normalizeAccess(in []string) ([]string, error) {
 	set := map[string]bool{}
 	for _, r := range in {
+		if slices.Contains(retiredScopes, r) {
+			continue
+		}
 		if !slices.Contains(AccessResources, r) {
 			return nil, errors.New("unknown access scope: " + r)
 		}
@@ -74,6 +77,7 @@ func (s *Store) explicitAccess(ctx context.Context, peer string) (PeerAccess, bo
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		return PeerAccess{}, false, err
 	}
+	res = slices.DeleteFunc(res, func(r string) bool { return slices.Contains(retiredScopes, r) })
 	if res == nil {
 		res = []string{}
 	}

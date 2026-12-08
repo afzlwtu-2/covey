@@ -13,6 +13,7 @@ these notes after an update and when a newer release is offered.
 - Android: terminal and folder icons share one toolbar with Back and the terminal controls. The Files view uses the same row for its actions.
 - Android: first launch after an update refreshes the existing Termux setup. Fastfetch uses Android's compatible media libraries so its startup banner loads.
 - Android: the terminal browser uses Covey keys for page inputs without raising Android's keyboard, offers scaled resolution presets, and can fill the screen in portrait or landscape at the screen's own resolution with the status bar kept. The eye button auto-hides the browser bar in the split pane and in fullscreen.
+- The Agents tab is gone, with its agent host, T3 Code gateway and agent alerts. The update deletes what it left on each device (Covey's own agent tools, often hundreds of MB). Coding agents still run in Covey's Termux.
 
 ## 0.1.4
 

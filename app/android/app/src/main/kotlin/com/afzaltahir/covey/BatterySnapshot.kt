@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /** Observes Android's existing battery broadcast and exposes it to the native Covey agent. */
 internal class BatterySnapshot(context: Context) {
-    private val file = AtomicFile(File(context.filesDir, "covey/battery.json"))
+    private val file = AtomicFile(File(CoreRuntime.stateDir(context), "battery.json"))
     private var written: String? = null
 
     init {

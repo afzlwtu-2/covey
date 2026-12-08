@@ -12,7 +12,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:covey/main.dart';
 import 'package:covey/core/bridge.dart';
 import 'package:covey/core/debug_trace.dart';
-import 'package:covey/features/agents/agents_tab.dart';
 import 'package:covey/features/relay_screen.dart';
 import 'package:covey/features/ssh_bootstrap.dart';
 import 'package:covey/features/ssh_hosts.dart';
@@ -1110,9 +1109,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tailscale connectivity'), findsNothing);
     expect(find.byTooltip('Networks'), findsOneWidget);
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    expect(find.byType(NavigationDestination), findsNWidgets(3));
     expect(find.text('Sync'), findsNothing);
-    for (final label in ['Home', 'Devices', 'Share', 'Agents']) {
+    for (final label in ['Home', 'Devices', 'Share']) {
       expect(find.text(label), findsWidgets);
     }
     expect(
@@ -2067,10 +2066,6 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: phone, matching: find.text('Codex ×2 active')),
-      findsOneWidget,
-    );
-    expect(
       find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
       findsOneWidget,
     );
@@ -2651,7 +2646,6 @@ class _QuickTerminalCore extends FakeCore {
               'plugged': peer == 'laptop',
             },
         },
-        if (peer == 'phone') 'active_agents': {'Codex': 2},
       };
     }
     return super.run(arguments, input: input);
@@ -5454,7 +5448,7 @@ void _syncModeTests() {
       await tester.pumpWidget(CoveyApp(core: core));
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(4));
+      expect(find.byType(NavigationDestination), findsNWidgets(3));
       expect(
         find.widgetWithText(FilledButton, localTerminalName),
         findsOneWidget,
@@ -7186,28 +7180,6 @@ void registerRelayScreenTests() {
     );
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('Agents stays mounted behind the other tabs', (tester) async {
-    await tester.pumpWidget(CoveyApp(core: FakeCore()));
-    await tester.pumpAndSettle();
-    expect(find.byType(AgentsTab, skipOffstage: false), findsNothing);
-    await tester.tap(find.text('Agents').last);
-    await tester.pumpAndSettle();
-    final agents = tester.state(find.byType(AgentsTab));
-    await tester.tap(find.text('Devices').last);
-    await tester.pumpAndSettle();
-    expect(find.byType(AgentsTab), findsNothing);
-    expect(
-      tester
-          .widget<AgentsTab>(find.byType(AgentsTab, skipOffstage: false))
-          .active,
-      isFalse,
-    );
-    await tester.tap(find.text('Agents').last);
-    await tester.pumpAndSettle();
-    expect(tester.state(find.byType(AgentsTab)), same(agents));
-    expect(tester.widget<AgentsTab>(find.byType(AgentsTab)).active, isTrue);
   });
 
   testWidgets('Relays screen adds a relay by domain and approves a device', (

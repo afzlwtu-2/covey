@@ -38,8 +38,6 @@ import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
 import 'features/ssh_names.dart';
-import 'features/agents/agents_tab.dart';
-import 'features/agents/covey_agents_directory.dart';
 
 void main() {
   if (kDebugMode) {
@@ -287,7 +285,6 @@ class _BridgeHomeState extends State<BridgeHome> {
     'homeCache',
   );
   int tab = 0;
-  late final _agentsDirectory = CoveyAgentsDirectory(widget.core);
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
@@ -297,9 +294,6 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _terminalFilesVisible =>
       _terminalOpen && _terminalDirectories != null;
   bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
-  // Once opened, Agents stays mounted so its hosts and threads are there on return.
-  bool _agentsVisited = false;
-  bool get _agentsShown => tab == 3 && !_terminalOpen;
   String? _terminalPeerName;
   TerminalKeyboardConfig _terminalConfig = const TerminalKeyboardConfig();
   TerminalSystemStats _terminalStats = const TerminalSystemStats();
@@ -1054,12 +1048,9 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
 
   void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share', 'Agents'];
+    const names = ['Home', 'Devices', 'Share'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
-    setState(() {
-      tab = v;
-      if (v == 3) _agentsVisited = true;
-    });
+    setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
     _watchPeerList(v == 1);
   }
@@ -1090,7 +1081,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
-    selectedIndex: tab.clamp(0, 3),
+    selectedIndex: tab.clamp(0, 2),
     onDestinationSelected: _selectTab,
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
@@ -1099,7 +1090,6 @@ class _BridgeHomeState extends State<BridgeHome> {
         (Icons.home_outlined, Icons.home, 'Home'),
         (Icons.devices_outlined, Icons.devices, 'Devices'),
         (Icons.send_outlined, Icons.send, 'Share'),
-        (Icons.smart_toy_outlined, Icons.smart_toy, 'Agents'),
       ])
         NavigationRailDestination(
           icon: Icon(icon),
@@ -1379,7 +1369,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
-                      ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
+                      ['Covey', 'Devices', 'Share'][tab.clamp(0, 2)],
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1455,7 +1445,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
-                                3 => const SizedBox.shrink(),
                                 _ => QuickShare(
                                   core: widget.core,
                                   peers: peers,
@@ -1468,22 +1457,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                                   },
                                 ),
                               },
-                            if (_agentsVisited || _agentsShown)
-                              Offstage(
-                                offstage: !_agentsShown,
-                                child: TickerMode(
-                                  enabled: _agentsShown,
-                                  child: AgentsTab(
-                                    directory: _agentsDirectory,
-                                    localDeviceName:
-                                        identity?['name'] as String?,
-                                    openAgentServices: Platform.isAndroid
-                                        ? _openConnections
-                                        : null,
-                                    active: _agentsShown,
-                                  ),
-                                ),
-                              ),
                             if (_terminalVisited || _terminalOpen)
                               Offstage(
                                 offstage:
@@ -1574,7 +1547,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: tab.clamp(0, 3),
+              selectedIndex: tab.clamp(0, 2),
               onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
@@ -1606,16 +1579,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                     config: widget.amoledConfig,
                   ),
                   label: 'Share',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.smart_toy_outlined),
-                  selectedIcon: amoledNavIcon(
-                    context,
-                    Icons.smart_toy,
-                    widget.appearance,
-                    config: widget.amoledConfig,
-                  ),
-                  label: 'Agents',
                 ),
               ],
             ),
@@ -2053,14 +2016,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                   _ => 'SSH',
                 },
           battery: _peerBattery(item.target['id']),
-          activeAgents: {
-            if (item.reading?['active_agents'] case final Map activity)
-              for (final entry in activity.entries)
-                if (entry.key is String &&
-                    entry.value is int &&
-                    entry.value > 0)
-                  entry.key as String: entry.value as int,
-          },
           onOpen: item.isPeer
               ? () => _openPeerDetails(item.target, initialAction: 'terminal')
               : () => _openSshHost(item.target),

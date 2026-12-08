@@ -39,7 +39,7 @@ type DeviceGroup struct {
 func defaultDeviceGroups() []DeviceGroup {
 	return []DeviceGroup{
 		{ID: GroupOwner, Name: "Normal devices (Owner)", Builtin: true, Access: slices.Clone(AccessResources)},
-		{ID: GroupSupport, Name: "Support", Builtin: true, Access: []string{"files:browse", "desktop:view", "share:text", "notify"}},
+		{ID: GroupSupport, Name: "Support", Builtin: true, Access: []string{"files:browse", "desktop:view", "share:text"}},
 		{ID: GroupHidden, Name: "Hidden devices", Builtin: true, Hidden: true, Access: []string{}},
 	}
 }
@@ -76,6 +76,7 @@ func (s *Store) DeviceGroups(ctx context.Context) ([]DeviceGroup, error) {
 	}
 	out := defaultDeviceGroups()
 	for _, g := range saved {
+		g.Access = slices.DeleteFunc(g.Access, func(r string) bool { return slices.Contains(retiredScopes, r) })
 		if i := slices.IndexFunc(out, func(d DeviceGroup) bool { return d.ID == g.ID }); i >= 0 {
 			g.Builtin = true
 			if g.Access == nil {

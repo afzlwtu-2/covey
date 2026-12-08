@@ -126,3 +126,38 @@ func TestLinuxUnitFileIsRewrittenAndReloaded(t *testing.T) {
 		t.Fatalf("unit %q reloads=%d", got, reloads)
 	}
 }
+
+func TestAgentsTabStateIsRemoved(t *testing.T) {
+	s := openStore(t)
+	state := t.TempDir()
+	for _, dir := range []string{"agents/tools/node_modules", "agents/sessions", "t3", "notify/inbox", "ssh"} {
+		if err := os.MkdirAll(filepath.Join(state, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"agents-v1", "t3-v1", "notify-v1", "kept-v1"} {
+		if err := s.SetPreference(key, "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeAgentsTabState(context.Background(), &Env{Store: s, State: state}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"agents", "t3", "notify"} {
+		if _, err := os.Stat(filepath.Join(state, dir)); !os.IsNotExist(err) {
+			t.Fatalf("%s survived: %v", dir, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(state, "ssh")); err != nil {
+		t.Fatal("unrelated state was removed")
+	}
+	for key, want := range map[string]bool{"agents-v1": false, "t3-v1": false, "notify-v1": false, "kept-v1": true} {
+		if _, ok, _ := s.Preference(key); ok != want {
+			t.Fatalf("preference %s present=%v", key, ok)
+		}
+	}
+	// Idempotent: a second run on clean state succeeds.
+	if err := removeAgentsTabState(context.Background(), &Env{Store: s, State: state}); err != nil {
+		t.Fatal(err)
+	}
+}
