@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-08T03:45:00Z — Covey 0.1.3 tagged and pushed.**
+
+- With the user's approval, `main` and tag `v0.1.3` were pushed at `c1f5ea6` (version `0.1.3+2001003`, changelog and README). The release workflow was not monitored.
+- Release gate: `scripts/check.sh` passed in full, Flutter analysis clean, 228 Flutter tests (one opt-in skip).
+- Local arm64 APK built like the CI split (no second arm64 SSH bundle, Go and dependency notices included), passed `verify_release_apks.py` (XXH64 `b24c15d5765b381f`), installed in place on the POCO and the Vivo over USB. Laptop bundle and agent installed (rollback `~/.local/share/covey/.release-0.1.3.rollback.sKU0r7`), service active. Relay `peer-caps` from the laptop returns app and core 0.1.3 from both phones (revision `4e5d93f`, built before the version commit, which changed only version files).
+- At release time the laptop and the Vivo were on the POCO's system hotspot `afzl-x6-pro` and USB tethering was off; the POCO serves that hotspot only after Use for Direct TCP (see the known gap below), so all three reached each other through the relay.
+
 **2026-12-07T21:20:00Z — USB tether direct route, background agent on mobile data (local commits `579b446`, `8450210`, not pushed).**
 
 - Android: the agent listens on a USB/NCM/Ethernet tether the phone hosts when no approved Wi-Fi is up (`hostedUsbTether` in `AndroidWifiTethering.kt`, `LanCoordinator.kt`); the loopback agent keeps running for the relay without ADB/Tailscale/WireGuard; an agent that exits by itself restarts with a 3–60 s backoff; orphan recovery accepts hot-swapped `core_<gen>.bin`. Home labels USB tethering and Not reachable. Linux: the KMS capture check caches `sudo -n true` for 10 minutes.
