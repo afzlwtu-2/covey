@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-08T07:37:42Z — Keyboard light directions and paired terminal folders.**
+
+- Keyboard decoration saves independent RGB wave and shine directions. Eight spatial directions use each key's position on the shared deck. The existing key-order sweep remains the default for earlier settings. Android Home opens Files through Termux. Desktop keeps its Files shortcut for external terminal setups.
+- From an updated paired Agent SSH terminal, Files follows the peer's tmux workspace on the left and keeps the right pane local. Open in Termux opens the peer's selected native folder and returns to that session. The peer enforces its SSH grant and the folder's browse grant, resolves paths through its existing file providers, and rejects symlink escapes. SSH-only and older peers retain their regular shells.
+- Two Standard Waydroid profiles paired over Ethernet Direct TCP. Verified the remote active folder and second pane shortcut, then opened that folder in the remote terminal and saw a marker created there in Files. Verified independent direction controls and live RGB animation. Hot reload succeeded and the app reported no runtime errors after the driver checks. Both profiles were released and deleted. Relay and elevated Android tiers were outside the live check.
+- Flutter analysis clean, 233 tests passed with one opt-in skip. Go vet and race tests passed for the affected packages. The command-package race run skipped the known flaky `TestPairAndEnrollThroughRelay`.
+- Signed arm64 APK `artifacts/android-arm64/covey-7d1c870-arm64-v8a.apk` (0.1.4+2001004, XXH64 `cafa8e3c4d12b48e`) passed signer and package verification. Installed in place on the Vivo V50 over Wi-Fi ADB and matched the installed APK bytes. The laptop Linux release bundle passed XXH64 verification after installation. Its agent at `7d1c870` is running (XXH64 `3cf2e8a5d6acf6ef`) with rollback at `~/.local/share/covey/.paired-folders.rollback.1NBD5jWD`.
+
 **2026-12-08T07:06:47Z — Switch between Android Termux and Files from either screen.**
 
 - The Files tab opens the active tmux client's directory on the left. Both storage pickers offer shortcuts to the distinct paths of panes in Covey's tmux workspace. Shortcuts use Termux Home or the existing Internal storage grant. Paths outside those providers are visible as unavailable. Open in Termux in the current folder's menu or a directory entry's menu starts a tmux window and shows the local terminal.
