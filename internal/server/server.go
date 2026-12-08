@@ -120,7 +120,7 @@ type Server struct {
 	UpdatePackage string
 	// Alerts stores an alert from a paired device; it reports false for a repeat.
 	Alerts func(context.Context, alerts.Alert) (bool, error)
-	slots         chan struct{}
+	slots  chan struct{}
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -451,6 +451,7 @@ func (s *Server) prepareConnection(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "link_operation_busy")
 			return
 		}
+		signalLeaseBegun()
 	}
 	pctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()

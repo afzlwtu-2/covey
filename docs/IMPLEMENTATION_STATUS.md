@@ -1,5 +1,10 @@
 # Implementation status
 
+**2026-12-08T15:50:00Z — Fewer agent wakeups (Phase B of `docs/ALERTS_AND_BATTERY_PLAN.md`).**
+
+- Each server listener polled the link lease in SQLite every second; the watcher now sleeps until a lease this process begins (signalled) or its deadline, with a one-minute fallback for leases begun elsewhere. The agent status (with a DB read) is refreshed every 2 s only for 15 s after the app reads it (the app touches `STATE/wake/ui`, watched with inotify), otherwise once a minute. Relay settings are re-read on `STATE/wake/relay` (touched by relay, pairing, access and network-policy commands) and every 60 s instead of 10 s. The relay dialer no longer adds 15 s TCP keepalives on top of the WebSocket pings (10 s streams, 25 s idle). Already as planned before this change: Android holds the multicast lock and network callbacks only while the app is visible, and has no 2.5 s route poll.
+- Measured on the laptop, two throwaway loopback agents with no relay, idle for 60 s: 0.1.5 had 1259 voluntary context switches, this build 81. Not yet measured on a phone with a relay connection.
+
 **2026-12-08T15:30:00Z — Prompt box and agent alerts (Phase A of `docs/ALERTS_AND_BATTERY_PLAN.md`).**
 
 - Prompt box (user request "a phone-friendly prompt box that sends text into the pane"): the dictation sheet gains a prompt mode (typed with the Covey keyboard, Dictate appends speech, per-tab draft). Send writes one bracketed paste (`ESC[200~…ESC[201~` when the program enabled mode 2004, control bytes stripped) and, 120 ms later, Enter; Insert only pastes. Terminal bar button and a `prompt_box` gesture action. Widget tests check the bytes sent with and without bracketed paste and the kept draft. Not yet tried by hand on the phone.

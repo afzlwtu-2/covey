@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/filesproviders"
+	"covey/protocol"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
@@ -100,4 +102,39 @@ func TestAlertDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	post("alerts_off")
+}
+
+func TestLinkLeaseWatcherSleepsUntilTheDeadline(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "state")
+	store, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	id, err := auth.Load(store, "lease")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, id, &filesproviders.Registry{})
+	restored := make(chan struct{}, 1)
+	srv.RestoreLink = func(context.Context) (protocol.ConnectionPrepareResult, error) {
+		restored <- struct{}{}
+		return protocol.ConnectionPrepareResult{OK: true}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go srv.watchLinkLease(ctx)
+	time.Sleep(50 * time.Millisecond) // the watcher is now idle, waiting up to a minute
+	lease := fmt.Sprintf(`{"operation_id":"%s","peer_id":"peer","stage":"preparing","deadline_utc":%d}`,
+		strings.Repeat("ab", 16), time.Now().Unix()+1)
+	if _, err := store.DB.Exec("INSERT INTO preferences(key,value) VALUES('remote-link-lease-v1',?)", lease); err != nil {
+		t.Fatal(err)
+	}
+	signalLeaseBegun()
+	select {
+	case <-restored:
+	case <-time.After(4 * time.Second):
+		t.Fatal("expired lease not restored after the begin signal")
+	}
 }

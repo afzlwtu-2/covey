@@ -532,6 +532,9 @@ func run() error {
 		return bootstrap.OpenAndroidTerminalDirectory(ctx, *state, a[2], client)
 	}
 
+	if relayAffectingCommands[a[0]] {
+		defer touchAgentWake(*state, agentWakeRelay)
+	}
 	if a[0] == "notify" {
 		// Hooks run this on every agent turn; it only touches files under STATE/alerts.
 		return notifyCommand(*state, a)

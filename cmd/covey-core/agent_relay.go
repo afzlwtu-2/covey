@@ -18,7 +18,7 @@ import (
 const relayStatusFile = "relay-status.json"
 
 // relaySettingsPoll is how often the agent re-reads relay settings.
-const relaySettingsPoll = 10 * time.Second
+const relaySettingsPoll = time.Minute
 
 // runRelayListener serves the agent API on covey-relay streams while relay settings are
 // enabled. Settings are re-read every few seconds, so enabling, disabling or changing
@@ -132,6 +132,8 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		writeStatus()
 	}
 	check()
+	// Settings changed through the CLI wake the listener at once; the poll is a fallback.
+	wake := watchDir(ctx, agentWakeDir(stateDir, agentWakeRelay))
 	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
@@ -141,6 +143,13 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 				stop()
 			}
 			return
+		case _, ok := <-wake:
+			if !ok {
+				wake = nil
+				continue
+			}
+			time.Sleep(300 * time.Millisecond) // let the command finish its writes
+			check()
 		case <-t.C:
 			check()
 		}

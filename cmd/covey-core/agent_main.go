@@ -419,17 +419,35 @@ func runAgent() error {
 	}()
 	go func() {
 		defer close(statusDone)
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
+		// Live counters matter only while the app shows them: it touches STATE/wake/ui as it
+		// reads the status, which keeps 2 s updates for a while; otherwise once a minute.
+		uiWake := watchDir(ctx, agentWakeDir(*state, agentWakeUI))
+		var fastUntil time.Time
+		timer := time.NewTimer(statusInterval(fastUntil))
+		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-stopStatus:
 				return
-			case <-ticker.C:
+			case _, ok := <-uiWake:
+				if !ok {
+					uiWake = nil
+					continue
+				}
+				fastUntil = time.Now().Add(statusFastWindow)
+				writeAgentStatus(true)
+			case <-timer.C:
 				writeAgentStatus(true)
 			}
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(statusInterval(fastUntil))
 		}
 	}()
 	newSrv = func() *server.Server {

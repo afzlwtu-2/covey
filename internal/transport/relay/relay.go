@@ -206,7 +206,9 @@ var lastGoodIPs sync.Map // host -> []net.IPAddr
 // dialContext resolves the relay host itself so a DNS failure on a flaky mobile network
 // falls back to the last addresses that worked. TLS and the Host header still use the name.
 func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
+	// No TCP keepalive: WebSocket pings (10 s on streams, 25 s idle) already hold the NAT
+	// mapping and catch a dead path, and extra probes only wake the radio more often.
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || net.ParseIP(host) != nil {
 		return d.DialContext(ctx, network, addr)

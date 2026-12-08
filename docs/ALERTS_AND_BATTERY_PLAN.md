@@ -67,6 +67,9 @@ message text the agent printed.
 
 ## Phase B: fewer wakeups with nothing lost
 
+Status 2026-12-08: done (see IMPLEMENTATION_STATUS). The largest saving was not in this list:
+the per-listener 1 s link-lease poll, now event-driven.
+
 1. The status file is written when something changed, at most every 2 s while the app is in the
    foreground, and every 60 s otherwise.
 2. On Android, route refresh follows the network callbacks Covey already receives, with a 60 s

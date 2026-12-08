@@ -293,6 +293,26 @@ class LocalCore implements CoreBridge {
     }
   }
 
+  DateTime? _statusWokeAt;
+
+  /// Tells the agent the app is showing its live status, so it updates every 2 s for the next
+  /// 15 s instead of once a minute (STATE/wake/ui, watched with inotify).
+  void _wakeAgentStatus() {
+    if (_state.isEmpty) return;
+    final now = DateTime.now();
+    if (_statusWokeAt != null &&
+        now.difference(_statusWokeAt!) < const Duration(seconds: 5)) {
+      return;
+    }
+    _statusWokeAt = now;
+    try {
+      final dir = Directory('$_state/wake/ui');
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      File('${dir.path}/changed')
+          .writeAsStringSync(now.toUtc().toIso8601String());
+    } catch (_) {}
+  }
+
   Future<Map<String, dynamic>?> takeSharedDraft() async {
     if (!Platform.isAndroid) return null;
     final draft = await channel.invokeMethod<Map>('takeSharedDraft');
@@ -1794,6 +1814,7 @@ class LocalCore implements CoreBridge {
     } catch (_) {}
 
     Map<String, dynamic> agent = {'running': false, 'state': 'idle'};
+    _wakeAgentStatus();
     try {
       final statusFile = File('$_state/agent-status.json');
       if (await statusFile.exists()) {

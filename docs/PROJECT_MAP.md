@@ -251,6 +251,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
+- `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `alert_desktop_linux.go` — Shows an alert from a paired device as a Linux desktop notification. · desktopAlert
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts from the app (AgentAlerts.kt). · desktopAlert
 - `alerts_agent.go` — Agent side of alerts: sends queued alerts to paired devices over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here. · alertPeerDialer, newAlertDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, receiveAlert, trimInbox, alertText +1
@@ -296,7 +297,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -515,7 +516,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices (POST /v1/alerts).
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
-- `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback.
+- `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
@@ -734,4 +735,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_516 files indexed, 101 without a descriptive header._
+_518 files indexed, 101 without a descriptive header._
