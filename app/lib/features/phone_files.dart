@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import 'folder_exclusions.dart';
 import 'folder_name_dialog.dart';
+import 'local_terminal.dart';
 import 'registry.dart';
 import 'remote_files.dart';
 import 'sync_screen.dart';
@@ -24,12 +25,14 @@ class FileManager extends StatefulWidget {
     this.remoteRoot,
     this.candidates = const [],
     this.embedded = false,
+    this.terminalDirectories,
   });
   final CoreBridge core;
   final Map<String, dynamic>? remotePeer;
   final String? remoteRoot;
   final List<dynamic> candidates;
   final bool embedded;
+  final Future<TerminalDirectories>? terminalDirectories;
   @override
   State<FileManager> createState() => _FileManagerState();
 }
@@ -45,9 +48,13 @@ class _Pane {
   bool busy = true;
 }
 
+typedef _DirectoryShortcut = ({String label, String? root, String path});
+
 class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   final panes = [_Pane(), _Pane()];
   List<Map<String, dynamic>> localRoots = [];
+  final Map<String, _DirectoryShortcut> _terminalShortcuts = {};
+  bool _terminalLocationLoaded = false;
   List<dynamic> peers = [];
   bool transferring = false, showHidden = false;
   // The panes fade in once the first listing is ready. Themes with transparent pages (Circuit)
@@ -102,6 +109,21 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       } catch (_) {
         localRoots = <Map<String, dynamic>>[];
       }
+      if (!_terminalLocationLoaded && widget.terminalDirectories != null) {
+        final directories = await widget.terminalDirectories!;
+        if (!mounted) return;
+        _terminalLocationLoaded = true;
+        for (final path in directories.paths) {
+          _terminalShortcuts[path] = _terminalShortcut(path);
+        }
+        final current = directories.current;
+        final shortcut = _terminalShortcuts[current];
+        panes[0].root = shortcut?.root ?? 'termux_home';
+        panes[0].path = shortcut?.root == null ? '' : shortcut!.path;
+        if (current != null && shortcut?.root == null) {
+          notice = 'The current tmux directory is outside Files storage.';
+        }
+      }
       peers = await widget.core.run(['peers']) as List;
       await readSyncFolders();
       for (final pane in panes) {
@@ -119,6 +141,28 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         });
       }
     }
+  }
+
+  _DirectoryShortcut _terminalShortcut(String path) {
+    for (final root in localRoots) {
+      final base = root['native_path'] as String?;
+      if (base == null || !(path == base || path.startsWith('$base/'))) {
+        continue;
+      }
+      final relative = path == base ? '' : path.substring(base.length + 1);
+      if (relative.contains('\\') ||
+          relative.split('/').any((part) => part == '..' || part == '.')) {
+        break;
+      }
+      final kind = root['id'] as String;
+      final prefix = kind == 'termux_home' ? '~' : '/sdcard';
+      return (
+        label: relative.isEmpty ? prefix : '$prefix/$relative',
+        root: kind,
+        path: relative,
+      );
+    }
+    return (label: path, root: null, path: '');
   }
 
   Future<void> readSyncFolders() async {
@@ -570,6 +614,29 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   bool isRecycleBin(_Pane pane) =>
       pane.device == 'local' && pane.root == 'recycle_bin';
 
+  bool _canOpenInTermux(_Pane pane) =>
+      Platform.isAndroid &&
+      TerminalWorkspaceScope.of(context)?.openLocalDirectory != null &&
+      pane.device == 'local' &&
+      const {'termux_home', 'internal'}.contains(pane.root) &&
+      pane.roots.any(
+        (root) => root['id'] == pane.root && root['available'] == true,
+      );
+
+  Future<void> _openInTermux(_Pane pane, String path) async {
+    final openDirectory = TerminalWorkspaceScope.of(context)
+        ?.openLocalDirectory;
+    if (transferring || openDirectory == null) return;
+    setState(() => transferring = true);
+    try {
+      await openDirectory(pane.root, path);
+    } catch (error) {
+      if (mounted) setState(() => notice = _message(error));
+    } finally {
+      if (mounted) setState(() => transferring = false);
+    }
+  }
+
   Map? _peerForPane(String id) =>
       peers.whereType<Map>().where((peer) => peer['id'] == id).firstOrNull ??
       (widget.remotePeer?['id'] == id ? widget.remotePeer : null);
@@ -780,9 +847,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> chooseRoot(_Pane pane, String root) async {
+  Future<void> chooseRoot(_Pane pane, String root, {String path = ''}) async {
     pane.root = root;
-    pane.path = '';
+    pane.path = path;
     notice = null;
     if (pane.device == 'local') {
       final info = localRoots.firstWhere((r) => r['id'] == root);
@@ -1500,6 +1567,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         enabled: !transferring,
         onSelected: (value) {
           switch (value) {
+            case 'terminal':
+              _openInTermux(pane, '${entry['path']}');
             case 'sync':
               syncFolder(pane, '${entry['path']}', '${entry['name']}');
             case 'open':
@@ -1555,6 +1624,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               ]
             : [
                 const PopupMenuItem(value: 'select', child: Text('Select')),
+                if (isDir && _canOpenInTermux(pane))
+                  const PopupMenuItem(
+                    value: 'terminal',
+                    child: Text('Open in Termux'),
+                  ),
                 if (nativePathOf(pane, '${entry['path']}') != null) ...[
                   const PopupMenuItem(value: 'rename', child: Text('Rename')),
                   const PopupMenuItem(
@@ -1868,7 +1942,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                                   ),
                                   onPressed: transferring
                                       ? null
-                                      : () => chooseRoot(pane, pane.root),
+                                      : () => chooseRoot(
+                                          pane,
+                                          pane.root,
+                                          path: pane.path,
+                                        ),
                                   icon: const Icon(
                                     Icons.verified_user_outlined,
                                     size: 16,
@@ -2037,9 +2115,30 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+            if (pane.device == 'local')
+              for (final entry in _terminalShortcuts.entries)
+                DropdownMenuItem(
+                  value: 'tmux:${entry.key}',
+                  enabled: entry.value.root != null,
+                  child: Tooltip(
+                    message: entry.key,
+                    child: Text(
+                      entry.value.label,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
           ],
           onChanged: (value) {
-            if (value != null) chooseRoot(pane, value);
+            if (value == null) return;
+            if (value.startsWith('tmux:')) {
+              final shortcut = _terminalShortcuts[value.substring(5)];
+              if (shortcut?.root case final String root) {
+                chooseRoot(pane, root, path: shortcut!.path);
+              }
+            } else {
+              chooseRoot(pane, value);
+            }
           },
         ),
       ],
@@ -2148,6 +2247,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       value: 'new',
                       child: Text('New folder'),
                     ),
+                  if (_canOpenInTermux(pane))
+                    const PopupMenuItem(
+                      value: 'terminal',
+                      child: Text('Open in Termux'),
+                    ),
                   if (canSync)
                     const PopupMenuItem(
                       value: 'sync',
@@ -2176,6 +2280,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               ],
               onSelected: (action) {
                 switch (action) {
+                  case 'terminal':
+                    _openInTermux(pane, pane.path);
                   case 'new':
                     newFolder(pane);
                   case 'empty':
@@ -2224,7 +2330,9 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   Widget _content() => SafeArea(
     child: Column(
       children: [
-        if (transferring) const LinearProgressIndicator(),
+        if (transferring ||
+            (!firstLoaded && widget.terminalDirectories != null))
+          const LinearProgressIndicator(),
         if (notice != null)
           Padding(padding: const EdgeInsets.all(12), child: Text(notice!)),
         if (PublicShareState.active case final active when active.isNotEmpty)

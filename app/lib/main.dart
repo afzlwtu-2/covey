@@ -184,6 +184,12 @@ class _CoveyAppState extends State<CoveyApp> {
         child: TerminalWorkspaceScope(
           openRemote: (target) =>
               _homeKey.currentState?._openRemoteTerminal(target),
+          openLocalDirectory: (root, path) async {
+            await _homeKey.currentState?._openLocalTerminalDirectory(
+              root,
+              path,
+            );
+          },
           child: CoveyKeyboardScope(
             core: widget.core,
             appearance: appearance,
@@ -269,7 +275,8 @@ class _HomeSnapshot {
   List<dynamic> candidates = [];
 }
 
-class _BridgeHomeState extends State<BridgeHome> {
+class _BridgeHomeState extends State<BridgeHome>
+    with SingleTickerProviderStateMixin {
   static final Expando<_HomeSnapshot> _homeCache = Expando<_HomeSnapshot>(
     'homeCache',
   );
@@ -278,6 +285,11 @@ class _BridgeHomeState extends State<BridgeHome> {
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
+  late final TabController _terminalTabs;
+  Future<TerminalDirectories>? _terminalDirectories;
+  bool get _terminalFilesVisible =>
+      _terminalOpen && _terminalDirectories != null;
+  bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
   // Once opened, Agents stays mounted so its hosts and threads are there on return.
   bool _agentsVisited = false;
   bool get _agentsShown => tab == 3 && !_terminalOpen;
@@ -308,6 +320,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   @override
   void initState() {
     super.initState();
+    _terminalTabs = TabController(length: 2, vsync: this);
     final cached = _homeCache[widget.core];
     if (cached != null) {
       identity = cached.identity;
@@ -457,6 +470,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   @override
   void dispose() {
+    _terminalTabs.dispose();
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
     unawaited(_linuxPages?.cancel());
@@ -1185,7 +1199,7 @@ class _BridgeHomeState extends State<BridgeHome> {
     canPop: !_terminalOpen,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && _terminalOpen) {
-        setState(() => _terminalOpen = false);
+        _terminalBack();
       }
     },
     child: Scaffold(
@@ -1194,30 +1208,33 @@ class _BridgeHomeState extends State<BridgeHome> {
             ? IconButton(
                 tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() => _terminalOpen = false),
+                onPressed: _terminalBack,
               )
             : null,
         title: _terminalOpen
-            ? InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _terminalKey.currentState?.openTerminalSettings(),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.terminal_outlined),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          _terminalPeerName ?? localTerminalName,
-                          overflow: TextOverflow.ellipsis,
+            ? _hasTerminalFiles && _terminalPeerName == null
+                  ? null
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () =>
+                          _terminalKey.currentState?.openTerminalSettings(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.terminal_outlined),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                _terminalPeerName ?? localTerminalName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              )
+                    )
             : Row(
                 children: [
                   CoveyMark(appearance: widget.appearance),
@@ -1230,7 +1247,19 @@ class _BridgeHomeState extends State<BridgeHome> {
                   ),
                 ],
               ),
-        actions: _terminalOpen
+        bottom: _terminalOpen && _hasTerminalFiles
+            ? TabBar(
+                controller: _terminalTabs,
+                onTap: _selectTerminalTab,
+                tabs: [
+                  Tab(text: localTerminalName),
+                  const Tab(key: ValueKey('terminal-files-tab'), text: 'Files'),
+                ],
+              )
+            : null,
+        actions: _terminalFilesVisible
+            ? null
+            : _terminalOpen
             ? [
                 if (Platform.isAndroid && widget.core is LocalCore)
                   IconButton(
@@ -1419,15 +1448,18 @@ class _BridgeHomeState extends State<BridgeHome> {
                               ),
                             if (_terminalVisited || _terminalOpen)
                               Offstage(
-                                offstage: !_terminalOpen,
+                                offstage:
+                                    !_terminalOpen || _terminalFilesVisible,
                                 child: TickerMode(
-                                  enabled: _terminalOpen,
+                                  enabled:
+                                      _terminalOpen && !_terminalFilesVisible,
                                   child: LocalTerminalScreen(
                                     key: _terminalKey,
                                     core: widget.core,
                                     appearance: widget.appearance,
                                     amoledConfig: widget.amoledConfig,
-                                    isActive: _terminalOpen,
+                                    isActive:
+                                        _terminalOpen && !_terminalFilesVisible,
                                     onSessionChanged: (name) {
                                       if (mounted &&
                                           name != _terminalPeerName) {
@@ -1461,7 +1493,9 @@ class _BridgeHomeState extends State<BridgeHome> {
                                           ?.refreshStatsNow();
                                     },
                                     onTerminalExited: () {
-                                      if (!mounted) return;
+                                      if (!mounted || _terminalFilesVisible) {
+                                        return;
+                                      }
                                       setState(() {
                                         _terminalOpen = false;
                                         _terminalVisited = false;
@@ -1469,6 +1503,13 @@ class _BridgeHomeState extends State<BridgeHome> {
                                     },
                                   ),
                                 ),
+                              ),
+                            if (_terminalFilesVisible)
+                              FileManager(
+                                core: widget.core,
+                                candidates: candidates,
+                                embedded: true,
+                                terminalDirectories: _terminalDirectories,
                               ),
                           ],
                         ),
@@ -1696,18 +1737,65 @@ class _BridgeHomeState extends State<BridgeHome> {
   void _openLocalTerminalHere() {
     if (!mounted) return;
     setState(() {
+      _terminalDirectories = null;
       _terminalVisited = true;
       _terminalOpen = true;
+    });
+    _terminalTabs.index = 0;
+  }
+
+  void _terminalBack() {
+    if (_terminalFilesVisible) {
+      _terminalTabs.index = 0;
+      _selectTerminalTab(0);
+    } else {
+      setState(() => _terminalOpen = false);
+    }
+  }
+
+  void _selectTerminalTab(int index) {
+    if (index == 0) {
+      if (_terminalFilesVisible) {
+        setState(() => _terminalDirectories = null);
+      } else {
+        _terminalKey.currentState?.openTerminalSettings();
+      }
+    } else if (!_terminalFilesVisible) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() {
+        _terminalDirectories =
+            _terminalKey.currentState?.paneDirectories() ??
+            Future.value(emptyTerminalDirectories);
+      });
+    }
+  }
+
+  Future<void> _openLocalTerminalDirectory(String root, String path) async {
+    final workspace = await _terminalKey.currentState?.paneDirectories(
+      localSession: true,
+    );
+    await widget.core.localFiles('open-in-termux', {
+      'kind': root,
+      'path': path,
+      if (workspace?.client case final String client) 'client': client,
+    });
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _openLocalTerminalHere();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _terminalKey.currentState?.selectLocalSession();
     });
   }
 
   void _openRemoteTerminalHere(Map<String, dynamic> target) {
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() {
+      _terminalDirectories = null;
       _terminalOpen = true;
       _terminalVisited = true;
       _terminalPeerName = target['name'] as String?;
     });
+    _terminalTabs.index = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_terminalKey.currentState?.openRemote(target));
     });

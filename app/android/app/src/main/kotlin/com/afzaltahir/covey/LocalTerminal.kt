@@ -34,10 +34,10 @@ internal class LocalTerminal(
     private val trimmed = HashSet<String>()
 
     /** Delivers [frame] for [sessionId] now, or holds it while the terminal is not in front. */
-    private fun deliver(sessionId: String, frame: String) {
+    private fun deliver(sessionId: String, frame: String, directoryReply: Boolean = false) {
         activity.runOnUiThread {
             if (closed) return@runOnUiThread
-            if (foreground) {
+            if (foreground || directoryReply) {
                 emit(frame)
                 return@runOnUiThread
             }
@@ -220,11 +220,11 @@ internal class LocalTerminal(
                             session.reader.useLines { lines ->
                                 for (line in lines) {
                                     val tagged = try {
-                                        JSONObject(line).put("session_id", sessionId).toString()
+                                        JSONObject(line).put("session_id", sessionId)
                                     } catch (_: Exception) {
-                                        line
+                                        null
                                     }
-                                    deliver(sessionId, tagged)
+                                    deliver(sessionId, tagged?.toString() ?: line, tagged?.has("directories") == true)
                                 }
                             }
                             val code = proc?.waitFor()

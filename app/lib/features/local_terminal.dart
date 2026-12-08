@@ -610,17 +610,20 @@ class TerminalWorkspaceScope extends InheritedWidget {
   const TerminalWorkspaceScope({
     super.key,
     required this.openRemote,
+    this.openLocalDirectory,
     required super.child,
   });
 
   final void Function(Map<String, dynamic> target) openRemote;
+  final Future<void> Function(String root, String path)? openLocalDirectory;
 
   static TerminalWorkspaceScope? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<TerminalWorkspaceScope>();
 
   @override
   bool updateShouldNotify(TerminalWorkspaceScope oldWidget) =>
-      openRemote != oldWidget.openRemote;
+      openRemote != oldWidget.openRemote ||
+      openLocalDirectory != oldWidget.openLocalDirectory;
 }
 
 class _TerminalSessionEntry {
@@ -780,6 +783,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   Timer? _statsTimer;
   bool _samplingStats = false;
   bool _restoringSessions = false;
+  final _directoryRequests = <String, Completer<TerminalDirectories>>{};
 
   // Unexpected Keyboard sticky modifiers
   bool _shift = false;
@@ -1168,6 +1172,47 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   Future<void> openRemote(Map<String, dynamic> target) =>
       _createNewSession(remote: target);
 
+  void selectLocalSession() {
+    final local = _workspace.sessions.indexWhere(
+      (entry) => entry.remote == null,
+    );
+    if (local >= 0) {
+      setState(() => _workspace.currentIndex = local);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _ensureTerminalFocus(),
+      );
+    } else if (_workspace.sessions.isNotEmpty) {
+      unawaited(_createNewSession());
+    }
+  }
+
+  Future<TerminalDirectories> paneDirectories({
+    bool localSession = false,
+  }) async {
+    if (_workspace.sessions.isEmpty) return emptyTerminalDirectories;
+    final entry = localSession
+        ? _workspace.sessions.where((entry) => entry.remote == null).firstOrNull
+        : _currentSession;
+    if (entry == null) return emptyTerminalDirectories;
+    final link = entry.link;
+    if (!entry.ready || link == null) return emptyTerminalDirectories;
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final response = _directoryRequests[id] = Completer<TerminalDirectories>();
+    try {
+      return await link
+          .send({'directory_request': id})
+          .then((_) => response.future)
+          .timeout(
+            const Duration(seconds: 4),
+            onTimeout: () => emptyTerminalDirectories,
+          );
+    } catch (_) {
+      return emptyTerminalDirectories;
+    } finally {
+      _directoryRequests.remove(id);
+    }
+  }
+
   /// Android: a browser pane above the terminal that CLI agents can drive over CDP.
   bool get browserSupported => Platform.isAndroid && widget.core is LocalCore;
 
@@ -1326,6 +1371,20 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     if (!mounted) return;
     try {
       final frame = jsonDecode(event) as Map;
+      if (frame['directory_request'] case final String id) {
+        final request = _directoryRequests.remove(id);
+        if (frame['directories'] case final Map directories
+            when request != null) {
+          request.complete((
+            current: directories['current'] as String?,
+            client: directories['client'] as String?,
+            paths: (directories['paths'] as List? ?? [])
+                .whereType<String>()
+                .toList(),
+          ));
+        }
+        return;
+      }
       // A bell in output Android holds while the terminal is hidden.
       if (frame['bell'] == true) {
         _ringHeldBell(entry);

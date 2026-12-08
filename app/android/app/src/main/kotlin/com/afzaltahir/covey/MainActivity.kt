@@ -1174,6 +1174,10 @@ class MainActivity : FlutterActivity() {
                 "localFiles" -> {
                     val operation = call.argument<String>("operation") ?: ""
                     val arguments = call.argument<Map<String, Any?>>("arguments") ?: emptyMap()
+                    if (operation == "open-in-termux" && termuxBackup.restoring) {
+                        result.error("termux_busy", "Terminal Home is being restored.", null)
+                        return@setMethodCallHandler
+                    }
                     worker.execute {
                         try {
                             val value = LocalFiles(this, ::checksum).execute(operation, arguments)

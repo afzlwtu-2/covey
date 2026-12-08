@@ -7,6 +7,17 @@ import 'package:flutter/services.dart';
 
 import 'debug_trace.dart';
 
+typedef TerminalDirectories = ({
+  String? current,
+  String? client,
+  List<String> paths,
+});
+const TerminalDirectories emptyTerminalDirectories = (
+  current: null,
+  client: null,
+  paths: [],
+);
+
 abstract interface class CoreBridge {
   Future<void> initialize();
   Future<dynamic> localFiles(String operation, Map<String, dynamic> arguments);

@@ -5472,6 +5472,17 @@ void _syncModeTests() {
       expect(find.text('123+'), findsOneWidget);
       expect(find.text('Esc'), findsOneWidget);
 
+      await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FileManager), findsOneWidget);
+      expect(find.text('Ctrl'), findsNothing);
+      expect(find.byKey(const ValueKey('file-pane-0-storage')), findsOneWidget);
+      expect(find.byKey(const ValueKey('file-pane-1-storage')), findsOneWidget);
+      await tester.tap(find.text(localTerminalName));
+      await tester.pumpAndSettle();
+      expect(find.byType(FileManager), findsNothing);
+      expect(find.text('Ctrl'), findsOneWidget);
+
       // Opening Termux & Keyboard Settings via Termux title reveals system monitor toggles & tmux controls
       await tester.tap(find.text(localTerminalName));
       await tester.pumpAndSettle();
@@ -6623,6 +6634,50 @@ void registerNetworkRefactorTests() {
         scrollable: listScroll,
       );
       expect(find.textContaining('All services allowed'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Terminal Files starts at the active pane and offers scoped shortcuts',
+    (tester) async {
+      const home =
+          '/data/user/0/com.afzaltahir.covey/files/terminal/files/home';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FileManager(
+            core: _InteractiveLocalFilesCore(),
+            terminalDirectories: Future.value((
+              current: '$home/docs',
+              client: '/dev/pts/1',
+              paths: ['$home/docs', '/storage/emulated/0/Download', '/system'],
+            )),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final leftStorage = find.byKey(const ValueKey('file-pane-0-storage'));
+      expect(
+        tester.widget<DropdownButton<String>>(leftStorage).value,
+        'termux_home',
+      );
+      await tester.tap(leftStorage);
+      await tester.pumpAndSettle();
+      expect(find.text('~/docs'), findsOneWidget);
+      final system = tester.widget<DropdownMenuItem<String>>(
+        find
+            .ancestor(
+              of: find.text('/system'),
+              matching: find.byType(DropdownMenuItem<String>),
+            )
+            .last,
+      );
+      expect(system.enabled, isFalse);
+      await tester.tap(find.text('/sdcard/Download'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<String>>(leftStorage).value,
+        'internal',
+      );
+      expect(find.text('Download'), findsOneWidget);
     },
   );
   testWidgets(

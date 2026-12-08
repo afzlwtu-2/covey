@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-08T07:06:47Z — Switch between Android Termux and Files from either screen.**
+
+- The Files tab opens the active tmux client's directory on the left. Both storage pickers offer shortcuts to the distinct paths of panes in Covey's tmux workspace. Shortcuts use Termux Home or the existing Internal storage grant. Paths outside those providers are visible as unavailable. Open in Termux in the current folder's menu or a directory entry's menu starts a tmux window and shows the local terminal.
+- Standard Waydroid x86_64, offline debug build: verified left-pane contents with markers in two Termux directories and shared storage, verified both tmux shortcuts, and used Open in Termux from the tab and the standalone file manager. `tmux display-message` confirmed the expected directory and an attached session other than `main`. Hot reload succeeded. Bootstrapped Termux hit the pre-existing `fastfetch` linker error and reached the Fish prompt. Root, Shizuku and physical phones were outside this check. The profile was released, deleted and disconnected.
+- Flutter analysis clean, 232 tests passed with one opt-in skip, Go vet and focused terminal tests passed. The broader Go race suite was started separately.
+
 **2026-12-08T06:45:49Z — SSH names and covey ssh, Linux terminals in tmux, Android terminal browser pane with CDP.**
 
 - Local commits `bcd4763` (core) and `02d717d` (app). SSH names: devices advertise `ssh_name` in `/v1/device`; local stand-in names until the device sets one; conflicts reported (`ssh-names`) and shown as a banner at start. Linux `ssh-config` writes `~/.local/share/covey/ssh/covey_config` and a marked Include in `~/.ssh/config`; `covey ssh NAME` and `~/.local/bin/covey`. `agent-ssh-proxy` without route flags now races all allowed routes on the approved network (before, the CLI defaults `--transport lan --interface wlan0` with no CIDR made a bare proxy fail with "LAN interface unavailable"). `terminal-open` puts terminals in the user's tmux.

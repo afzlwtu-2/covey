@@ -1169,6 +1169,13 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Direct POSIX file/tar streaming with atomic staging and XXH64 target verification before publishing.',
                       ),
                       (
+                        'Switch between Termux and Files',
+                        'Files opens the current tmux pane’s folder on the left. The storage pickers list each distinct pane folder. '
+                            'Open in Termux in a local folder’s menu creates a tmux window there. '
+                            'Standard, Shizuku and Root use the same app-owned tmux and file APIs, with identical I/O and battery use. '
+                            'Internal storage uses the existing storage grant. Paths outside Files storage appear as unavailable shortcuts.',
+                      ),
+                      (
                         'Settings → Back up Termux Home',
                         'Back up hidden files, projects, configs and installed package names. '
                             'Links are stored as links. Covey verifies the saved archive '

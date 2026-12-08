@@ -139,14 +139,17 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         if (isPosix(ref.kind)) check(internal(ref).delete()) { "Cannot remove verified source" }
         else check(DC.deleteDocument(resolver, document(ref))) { "Cannot remove verified source document" }
     }
-    private fun runCore(arguments: List<String>): String {
+    private fun runCore(arguments: List<String>, failure: String = "Local publish failed"): String {
         val binary = GoBinaryManager.resolve(context, "core")
-        val child = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "covey").path) + arguments).start()
+        val process = ProcessBuilder(listOf(binary.path, "--state", File(context.filesDir, "covey").path) + arguments)
+        process.environment()["COVEY_APP_PACKAGE"] = context.packageName
+        process.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
+        val child = process.start()
         try {
             child.outputStream.close()
             val output = child.inputStream.bufferedReader().use { it.readText() }
             val error = child.errorStream.bufferedReader().use { it.readText() }
-            check(child.waitFor() == 0) { error.ifBlank { "Local publish failed" } }
+            check(child.waitFor() == 0) { error.ifBlank { failure } }
             return output
         } finally { child.destroy() }
     }
@@ -531,6 +534,16 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
             val folder = internal(source)
             check(folder.isDirectory && folder.canRead() && folder.canWrite()) { "Choose a readable and writable folder for sync" }
             mapOf("path" to folder.path)
+        }
+        "open-in-termux" -> {
+            val source = ref(args)
+            check(source.kind == "internal" || source.kind == "termux_home") { "Choose a local folder for Termux" }
+            val folder = internal(source)
+            check(folder.isDirectory && folder.canExecute()) { "Termux cannot enter this folder" }
+            TermuxBootstrap.ensureReady(context, {})
+            val command = listOf("terminal-workspace", "open", folder.path) + listOfNotNull(args["client"] as? String)
+            runCore(command, "Could not open the folder in Termux")
+            true
         }
         "open" -> {
             val ref = ref(args); val entry = stat(ref)

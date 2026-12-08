@@ -521,6 +521,15 @@ func run() error {
 		}
 		return output(result)
 	}
+	if runtime.GOOS == "android" && (len(a) == 3 || len(a) == 4) && a[0] == "terminal-workspace" && a[1] == "open" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		client := ""
+		if len(a) == 4 {
+			client = a[3]
+		}
+		return bootstrap.OpenAndroidTerminalDirectory(ctx, *state, a[2], client)
+	}
 
 	if a[0] == "app-backup" {
 		// Runs before the store opens, so a restore never replaces a

@@ -24,10 +24,12 @@ type TerminalRequest struct {
 }
 
 type TerminalFrame struct {
-	Data    []byte `json:"data,omitempty"`
-	Columns int    `json:"columns,omitempty"`
-	Rows    int    `json:"rows,omitempty"`
-	State   string `json:"state,omitempty"`
+	Data             []byte               `json:"data,omitempty"`
+	Columns          int                  `json:"columns,omitempty"`
+	Rows             int                  `json:"rows,omitempty"`
+	State            string               `json:"state,omitempty"`
+	DirectoryRequest string               `json:"directory_request,omitempty"`
+	Directories      *terminalDirectories `json:"directories,omitempty"`
 }
 
 type terminalOutput struct {

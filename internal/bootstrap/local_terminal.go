@@ -1921,6 +1921,16 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 				inputDone <- err
 				return
 			}
+			if frame.DirectoryRequest != "" {
+				directories := terminalDirectories{}
+				if runtime.GOOS == "android" && filepath.Base(shellPath) == "tmux" && len(shellArgs) >= 2 {
+					directories = tmuxPaneDirectories(ctx, shellPath, shellArgs[:2], homeDir, env, slave.Name())
+				}
+				if err := sink.emit(TerminalFrame{DirectoryRequest: frame.DirectoryRequest, Directories: &directories}); err != nil {
+					inputDone <- err
+					return
+				}
+			}
 			if len(frame.Data) > 0 {
 				if _, err := master.Write(frame.Data); err != nil {
 					inputDone <- err
