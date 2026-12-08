@@ -1857,7 +1857,7 @@ func run() error {
 	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID}
 	overlayAllowed := *remoteApproved
 	switch a[0] {
-	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer", "relay-offer":
+	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer", "relay-offer", "terminal-files":
 		// Peer authentication and bounded control requests precede bulk consent.
 		overlayAllowed = true
 	}
@@ -2316,6 +2316,26 @@ func run() error {
 			return err
 		}
 		return output(roots)
+	case "terminal-files":
+		if !slices.Contains(c.verifiedDevice.Features, protocol.TerminalFilesFeature) {
+			return errors.New("the peer must support tmux folder access with Agent SSH enabled")
+		}
+		switch len(a) {
+		case 2:
+			var folders protocol.TerminalFolders
+			if err = cl.JSON(ctx, protocol.TerminalFilesPath, nil, &folders); err != nil {
+				return err
+			}
+			return output(folders)
+		case 4:
+			var result map[string]bool
+			if err = cl.PostJSON(ctx, protocol.TerminalFilesPath, protocol.TerminalFolder{Root: a[2], Path: a[3]}, &result); err != nil {
+				return err
+			}
+			return output(result)
+		default:
+			return errors.New("terminal-files PEER [ROOT PATH]")
+		}
 	case "preview":
 		if len(a) != 4 {
 			return errors.New("preview PEER ROOT PATH")

@@ -57,7 +57,7 @@ class HomeDashboard extends StatefulWidget {
     required this.peers,
     required this.listenerState,
     required this.onOpenTerminal,
-    required this.onOpenFiles,
+    this.onOpenFiles,
     required this.onOpenNetworks,
     required this.onGoToTab,
     this.permissionsStatus,
@@ -71,7 +71,7 @@ class HomeDashboard extends StatefulWidget {
   final List<dynamic> peers;
   final String? listenerState;
   final VoidCallback onOpenTerminal;
-  final VoidCallback onOpenFiles;
+  final VoidCallback? onOpenFiles;
   final Future<void> Function() onOpenNetworks;
   final ValueChanged<int> onGoToTab;
   final Map<String, dynamic>? permissionsStatus;
@@ -698,12 +698,13 @@ class _HomeDashboardState extends State<HomeDashboard>
                   // Linux opens a local shell; only Android runs Termux.
                   label: Text(localTerminalName),
                 ),
-                OutlinedButton.icon(
-                  key: const ValueKey('home-open-file-manager'),
-                  onPressed: widget.onOpenFiles,
-                  icon: const Icon(Icons.folder_outlined, size: 18),
-                  label: const Text('Files'),
-                ),
+                if (widget.onOpenFiles != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('home-open-file-manager'),
+                    onPressed: widget.onOpenFiles,
+                    icon: const Icon(Icons.folder_outlined, size: 18),
+                    label: const Text('Files'),
+                  ),
                 OutlinedButton.icon(
                   key: const ValueKey('home-open-vaults'),
                   onPressed: () => Navigator.push(

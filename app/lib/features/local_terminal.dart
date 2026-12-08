@@ -611,11 +611,18 @@ class TerminalWorkspaceScope extends InheritedWidget {
     super.key,
     required this.openRemote,
     this.openLocalDirectory,
+    this.openRemoteDirectory,
     required super.child,
   });
 
   final void Function(Map<String, dynamic> target) openRemote;
   final Future<void> Function(String root, String path)? openLocalDirectory;
+  final Future<void> Function(
+    Map<String, dynamic> peer,
+    String root,
+    String path,
+  )?
+  openRemoteDirectory;
 
   static TerminalWorkspaceScope? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<TerminalWorkspaceScope>();
@@ -623,7 +630,8 @@ class TerminalWorkspaceScope extends InheritedWidget {
   @override
   bool updateShouldNotify(TerminalWorkspaceScope oldWidget) =>
       openRemote != oldWidget.openRemote ||
-      openLocalDirectory != oldWidget.openLocalDirectory;
+      openLocalDirectory != oldWidget.openLocalDirectory ||
+      openRemoteDirectory != oldWidget.openRemoteDirectory;
 }
 
 class _TerminalSessionEntry {
@@ -1169,8 +1177,50 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     }
   }
 
-  Future<void> openRemote(Map<String, dynamic> target) =>
-      _createNewSession(remote: target);
+  Future<void> openRemote(Map<String, dynamic> target) async {
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        target['peer'] is String &&
+        target['ssh_host'] == null &&
+        target['guest_session'] == null &&
+        target['terminal_workspace'] != true) {
+      try {
+        final caps = await widget.core.run(
+          terminalPeerCommand('peer-caps', target),
+        ) as Map;
+        if ((caps['features'] as List? ?? const []).contains(
+          'terminal-files-v1',
+        )) {
+          target = {...target, 'terminal_workspace': true};
+        }
+      } catch (_) {
+        // A peer without the workspace feature still opens its regular SSH shell.
+      }
+    }
+    if (mounted) await _createNewSession(remote: target);
+  }
+
+  Map<String, dynamic>? get currentPairedTarget {
+    if (_workspace.sessions.isEmpty) return null;
+    final target = _currentSession.remote;
+    return target?['peer'] is String &&
+            target?['ssh_host'] == null &&
+            target?['guest_session'] == null
+        ? target
+        : null;
+  }
+
+  bool selectRemoteWorkspace(String peer) {
+    final index = _workspace.sessions.indexWhere(
+      (entry) =>
+          entry.ready &&
+          entry.remote?['peer'] == peer &&
+          entry.remote?['terminal_workspace'] == true,
+    );
+    if (index < 0) return false;
+    setState(() => _workspace.currentIndex = index);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
+    return true;
+  }
 
   void selectLocalSession() {
     final local = _workspace.sessions.indexWhere(
@@ -3767,6 +3817,20 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
       ...baseRows,
     ];
     final rowH = config.rowHeight;
+    final centers = <Offset>[];
+    for (var row = 0; row < rows.length; row++) {
+      final specs = rows[row];
+      final width = specs.fold(0, (sum, key) => sum + key.flex);
+      var left = 0;
+      for (final spec in specs) {
+        if (!spec.isSpacer) {
+          centers.add(
+            Offset((left + spec.flex / 2) / width, (row + 0.5) / rows.length),
+          );
+        }
+        left += spec.flex;
+      }
+    }
     var keyIndex = 0;
     return Container(
       padding: const EdgeInsets.fromLTRB(2, 3, 2, 4),
@@ -3799,6 +3863,7 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
                               palette: palette,
                               config: config,
                               spec: textField ? _textKey(spec) : spec,
+                              center: centers[keyIndex],
                               index: keyIndex++,
                               shift: shift || capsLock,
                               capsLock: capsLock,
@@ -3849,6 +3914,7 @@ class _UnexpectedKeyCap extends StatefulWidget {
     required this.palette,
     required this.config,
     required this.spec,
+    required this.center,
     required this.index,
     required this.shift,
     required this.capsLock,
@@ -3863,6 +3929,7 @@ class _UnexpectedKeyCap extends StatefulWidget {
   final _TerminalVisualPalette palette;
   final TerminalKeyboardConfig config;
   final _UnexpectedKeySpec spec;
+  final Offset center;
   final int index;
   final bool shift;
   final bool capsLock;
@@ -4410,6 +4477,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                   : null,
               child: KeyBorderDecoration(
                 index: widget.index,
+                center: widget.center,
                 radius: 5,
                 borderColor: borderColor,
                 borderWidth: keyBorderWidth,

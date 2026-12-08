@@ -380,6 +380,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	if s.agentSSHEnabled(r.Context()) {
 		if s.agentSSHShellReady() {
 			available = append(available, AgentSSHFeature)
+			if s.terminalFilesReady() {
+				available = append(available, protocol.TerminalFilesFeature)
+			}
 		} else {
 			available = append(available, agentSSHSetupFeature)
 		}
@@ -544,6 +547,8 @@ func (m *remoteFiles) RegisterBackend(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/files/manifest", m.s.manifest)
 	mux.HandleFunc("GET /v1/files/tar", m.s.tar)
 	mux.HandleFunc("GET /v1/files/stream", m.s.stream)
+	mux.HandleFunc("GET "+protocol.TerminalFilesPath, m.s.terminalFolders)
+	mux.HandleFunc("POST "+protocol.TerminalFilesPath, m.s.terminalOpenFolder)
 }
 func (s *Server) roots(w http.ResponseWriter, r *http.Request) {
 	if !s.paired(r) {

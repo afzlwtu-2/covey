@@ -1173,7 +1173,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Files opens the current tmux pane’s folder on the left. The storage pickers list each distinct pane folder. '
                             'Open in Termux in a local folder’s menu creates a tmux window there. '
                             'Standard, Shizuku and Root use the same app-owned tmux and file APIs, with identical I/O and battery use. '
-                            'Internal storage uses the existing storage grant. Paths outside Files storage appear as unavailable shortcuts.',
+                            'Internal storage uses the existing storage grant. Paths outside Files storage appear as unavailable shortcuts. '
+                            'For paired devices, an updated Covey agent with tmux and Agent SSH enabled opens a remote workspace. '
+                            'The left pane shows its shared folder and the right pane is local. The remote owner must allow '
+                            'Terminal and commands plus browse access to the folder. The feature uses the same grants in every Android tier.',
                       ),
                       (
                         'Settings → Back up Termux Home',
@@ -1392,7 +1395,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Termux & Keyboard Settings → Keyboard decoration lights the '
                             'border of each key at its normal thickness. Choose an RGB wave, breathing that '
                             'keeps a faint outline at its dimmest and brightens toward the chosen breathing color, '
-                            'and a theme-accent shine. Adjust speed and brightness for '
+                            'and a theme-accent shine. Set the RGB wave and shine directions separately. '
+                            'Adjust speed and brightness for '
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '
                             'visible and Covey is in front, and stand still when Android’s Remove animations '

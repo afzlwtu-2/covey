@@ -13,6 +13,31 @@ import 'local_terminal.dart'
         UnexpectedKeyboardLayer,
         UnexpectedTextKeyboard;
 
+enum KeyboardLightDirection {
+  keyOrder('By key order', Alignment.topLeft),
+  leftToRight('Left center → right center', Alignment.centerLeft),
+  rightToLeft('Right center → left center', Alignment.centerRight),
+  topToBottom('Top center → bottom center', Alignment.topCenter),
+  bottomToTop('Bottom center → top center', Alignment.bottomCenter),
+  topLeftToBottomRight('Top left → bottom right', Alignment.topLeft),
+  bottomRightToTopLeft('Bottom right → top left', Alignment.bottomRight),
+  topRightToBottomLeft('Top right → bottom left', Alignment.topRight),
+  bottomLeftToTopRight('Bottom left → top right', Alignment.bottomLeft);
+
+  const KeyboardLightDirection(this.label, this.begin);
+
+  final String label;
+  final Alignment begin;
+
+  Alignment get end => -begin;
+
+  double position(Offset center) {
+    final x = (begin.x < 0 ? center.dx : 1 - center.dx) * begin.x.abs();
+    final y = (begin.y < 0 ? center.dy : 1 - center.dy) * begin.y.abs();
+    return (x + y) / (begin.x.abs() + begin.y.abs());
+  }
+}
+
 /// Light effects for Covey's keyboards (Termux & Keyboard Settings → Keyboard decoration).
 ///
 /// Everything here is paint only: the effects never change key sizes, touch targets or what a
@@ -22,9 +47,11 @@ class KeyboardDecor {
   const KeyboardDecor({
     this.enabled = false,
     this.rgbBorders = true,
+    this.rgbDirection = KeyboardLightDirection.keyOrder,
     this.breathing = false,
     this.breathingColor = 0,
     this.shine = true,
+    this.shineDirection = KeyboardLightDirection.keyOrder,
     this.speed = 1.0,
     this.brightness = 0.7,
     this.glowWidth = 2.5,
@@ -37,6 +64,7 @@ class KeyboardDecor {
 
   /// A rainbow wave across the key borders.
   final bool rgbBorders;
+  final KeyboardLightDirection rgbDirection;
 
   /// The key borders slowly brighten and dim while staying visible.
   final bool breathing;
@@ -46,6 +74,7 @@ class KeyboardDecor {
 
   /// A tinted highlight that sweeps across the key borders.
   final bool shine;
+  final KeyboardLightDirection shineDirection;
 
   /// 0.25–3×.
   final double speed;
@@ -76,9 +105,11 @@ class KeyboardDecor {
   KeyboardDecor copyWith({
     bool? enabled,
     bool? rgbBorders,
+    KeyboardLightDirection? rgbDirection,
     bool? breathing,
     int? breathingColor,
     bool? shine,
+    KeyboardLightDirection? shineDirection,
     double? speed,
     double? brightness,
     double? glowWidth,
@@ -87,9 +118,11 @@ class KeyboardDecor {
   }) => KeyboardDecor(
     enabled: enabled ?? this.enabled,
     rgbBorders: rgbBorders ?? this.rgbBorders,
+    rgbDirection: rgbDirection ?? this.rgbDirection,
     breathing: breathing ?? this.breathing,
     breathingColor: breathingColor ?? this.breathingColor,
     shine: shine ?? this.shine,
+    shineDirection: shineDirection ?? this.shineDirection,
     speed: speed ?? this.speed,
     brightness: brightness ?? this.brightness,
     glowWidth: glowWidth ?? this.glowWidth,
@@ -100,9 +133,11 @@ class KeyboardDecor {
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
     'rgb_borders': rgbBorders,
+    'rgb_direction': rgbDirection.name,
     'breathing': breathing,
     if (breathingColor != 0) 'breathing_color': breathingColor,
     'shine': shine,
+    'shine_direction': shineDirection.name,
     'speed': speed,
     'brightness': brightness,
     'glow_width': glowWidth,
@@ -119,6 +154,11 @@ class KeyboardDecor {
 
     bool flag(String key, bool fallback) =>
         map[key] is bool ? map[key] as bool : fallback;
+    KeyboardLightDirection direction(String key) =>
+        KeyboardLightDirection.values
+            .where((direction) => direction.name == map[key])
+            .firstOrNull ??
+        KeyboardLightDirection.keyOrder;
     final color = map['breathing_color'];
     return KeyboardDecor(
       enabled: flag('enabled', base.enabled),
@@ -126,11 +166,13 @@ class KeyboardDecor {
         'rgb_borders',
         flag('rgb_edge', base.rgbBorders) || flag('key_backlight', false),
       ),
+      rgbDirection: direction('rgb_direction'),
       breathing: flag('breathing', base.breathing),
       breathingColor: color is int && color >= 0xff000000 && color <= 0xffffffff
           ? color
           : 0,
       shine: flag('shine', base.shine),
+      shineDirection: direction('shine_direction'),
       speed: num_('speed', base.speed, minSpeed, maxSpeed),
       brightness: num_(
         'brightness',
@@ -334,6 +376,7 @@ class KeyBorderDecoration extends StatelessWidget {
   const KeyBorderDecoration({
     super.key,
     required this.index,
+    this.center = const Offset(0.5, 0.5),
     required this.radius,
     required this.child,
     this.borderColor,
@@ -341,6 +384,7 @@ class KeyBorderDecoration extends StatelessWidget {
   });
 
   final int index;
+  final Offset center;
   final double radius;
   final Widget child;
   final Color? borderColor;
@@ -360,6 +404,7 @@ class KeyBorderDecoration extends StatelessWidget {
               borderColor: borderColor,
               borderWidth: borderWidth,
               index: index,
+              center: center,
               radius: radius,
             ),
       child: child,
@@ -375,6 +420,7 @@ class _KeyBorderPainter extends CustomPainter {
     required this.borderColor,
     required this.borderWidth,
     required this.index,
+    required this.center,
     required this.radius,
   }) : super(repaint: clock);
 
@@ -384,6 +430,7 @@ class _KeyBorderPainter extends CustomPainter {
   final Color? borderColor;
   final double borderWidth;
   final int index;
+  final Offset center;
   final double radius;
 
   @override
@@ -400,10 +447,13 @@ class _KeyBorderPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = width;
     if (decor.rgbBorders) {
+      final direction = decor.rgbDirection;
+      final delay = direction == KeyboardLightDirection.keyOrder
+          ? index / 24
+          : direction.position(center);
       paint
         ..shader = null
-        ..color = _rainbow(t / 5 - index / 24)
-            .withValues(alpha: decor.brightness);
+        ..color = _rainbow(t / 5 - delay).withValues(alpha: decor.brightness);
       canvas.drawRRect(border, paint);
     }
     if (decor.breathing) {
@@ -422,15 +472,19 @@ class _KeyBorderPainter extends CustomPainter {
       canvas.drawRRect(border, paint);
     }
     if (decor.shine) {
-      final phase = ((t + 3.6 - (index % 48) * 0.022) / 3.6) % 1.0;
+      final direction = decor.shineDirection;
+      final delay = direction == KeyboardLightDirection.keyOrder
+          ? (index % 48) * 0.022
+          : direction.position(center) * 1.35;
+      final phase = ((t - delay) / 3.6) % 1.0;
       if (phase < 0.45) {
         final center = -0.2 + phase / 0.45 * 1.4;
         final tint = accent;
         paint
           ..color = tint
           ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: direction.begin,
+            end: direction.end,
             colors: [
               tint.withValues(alpha: 0),
               tint.withValues(alpha: 0.75 * decor.brightness),
@@ -454,6 +508,7 @@ class _KeyBorderPainter extends CustomPainter {
       old.borderColor != borderColor ||
       old.borderWidth != borderWidth ||
       old.index != index ||
+      old.center != center ||
       old.radius != radius ||
       old.clock != clock;
 }
@@ -621,6 +676,30 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
     ),
   );
 
+  Widget _direction(
+    String key,
+    String label,
+    KeyboardLightDirection value,
+    ValueChanged<KeyboardLightDirection>? onChanged,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+    child: DropdownButtonFormField<KeyboardLightDirection>(
+      key: ValueKey('decor-$key'),
+      initialValue: value,
+      decoration: InputDecoration(labelText: label),
+      isExpanded: true,
+      items: [
+        for (final direction in KeyboardLightDirection.values)
+          DropdownMenuItem(value: direction, child: Text(direction.label)),
+      ],
+      onChanged: onChanged == null
+          ? null
+          : (value) {
+              if (value != null) onChanged(value);
+            },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final on = d.enabled;
@@ -678,6 +757,14 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             (v) => _set(d.copyWith(rgbBorders: v)),
             enabled: on,
           ),
+          _direction(
+            'rgb-direction',
+            'RGB direction',
+            d.rgbDirection,
+            on && d.rgbBorders
+                ? (v) => _set(d.copyWith(rgbDirection: v))
+                : null,
+          ),
           _switch(
             'breathing',
             Icons.air,
@@ -716,6 +803,12 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             d.shine,
             (v) => _set(d.copyWith(shine: v)),
             enabled: on,
+          ),
+          _direction(
+            'shine-direction',
+            'Shine direction',
+            d.shineDirection,
+            on && d.shine ? (v) => _set(d.copyWith(shineDirection: v)) : null,
           ),
           _header('Tuning'),
           _slider(

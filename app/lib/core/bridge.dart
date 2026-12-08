@@ -18,6 +18,26 @@ const TerminalDirectories emptyTerminalDirectories = (
   paths: [],
 );
 
+List<String> terminalPeerCommand(
+  String command,
+  Map<String, dynamic> target, [
+  List<String> arguments = const [],
+]) => [
+  for (final (flag, field) in const [
+    ('--transport', 'transport'),
+    ('--endpoint', 'endpoint'),
+    ('--interface', 'interface'),
+    ('--lan-cidr', 'cidr'),
+  ])
+    if (target[field] case final String value when value.isNotEmpty) ...[
+      flag,
+      value,
+    ],
+  command,
+  target['peer'] as String,
+  ...arguments,
+];
+
 abstract interface class CoreBridge {
   Future<void> initialize();
   Future<dynamic> localFiles(String operation, Map<String, dynamic> arguments);
@@ -1245,6 +1265,7 @@ class LocalCore implements CoreBridge {
       'agent-actions',
       'action',
       'sync-control',
+      'terminal-files',
       'roots',
       'list',
       'stat',
@@ -1268,7 +1289,8 @@ class LocalCore implements CoreBridge {
     if (devicePeer != null) {
       final connection = await run(['connection', devicePeer]) as Map;
       final transport = connection['transport'] as String? ?? 'lan';
-      if (transport == 'relay' && op == 'resolve') {
+      if (transport == 'relay' &&
+          const {'resolve', 'terminal-files'}.contains(op)) {
         args.addAll(['--transport', 'relay']);
       } else if (transport == 'tailnet') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
@@ -1338,6 +1360,7 @@ class LocalCore implements CoreBridge {
           'tray',
           // Opening a tmux window and reading SSH names never wait for a peer.
           'terminal-open',
+          'terminal-files',
           'ssh-names',
         }.contains(op) ||
         localSyncControl ||

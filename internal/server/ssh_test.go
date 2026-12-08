@@ -9,8 +9,11 @@ import (
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
+	"covey/protocol"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,7 +45,24 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := server.New(srvStore, srvID, &filesproviders.Registry{})
+	base := t.TempDir()
+	const subdir = "project #1"
+	if err := os.Mkdir(filepath.Join(base, subdir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(base), filepath.Join(base, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	native, err := filesproviders.NewNative("projects", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer native.Close()
+	exports := &filesproviders.Registry{}
+	if err := exports.Register(native); err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(srvStore, srvID, exports)
 	srv.StateDir = srvDir
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -134,6 +154,41 @@ func TestAgentSSHMTLSStream(t *testing.T) {
 	if strings.TrimSpace(string(out)) != "mtls-ssh-ok" {
 		t.Fatalf("unexpected output %q", out)
 	}
+
+	t.Run("terminal files respects both permissions", func(t *testing.T) {
+		if _, err := exec.LookPath("tmux"); err != nil {
+			t.Skip("tmux unavailable")
+		}
+		sockets, err := os.MkdirTemp("", "covey-remote-tmux-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(sockets)
+		t.Setenv("TMUX_TMPDIR", sockets)
+		defer func() { _ = exec.Command("tmux", "-L", "covey-"+cliID.ID[:20], "kill-server").Run() }()
+		cl := client.New(cliID, cliStore, prov, cand)
+		defer cl.Close()
+		folder := protocol.TerminalFolder{Root: "projects", Path: subdir}
+		if err := cl.PostJSON(ctx, protocol.TerminalFilesPath, folder, nil); err == nil || !strings.Contains(err.Error(), "root_not_authorized") {
+			t.Fatalf("SSH alone must not open a folder: %v", err)
+		}
+		if _, err := srvStore.DB.Exec("INSERT INTO grants(peer,root,browse,read,expires,quota) VALUES(?,?,1,0,?,?)", cliID.ID, native.ID(), time.Now().Add(time.Hour).Unix(), 100); err != nil {
+			t.Fatal(err)
+		}
+		if err := cl.PostJSON(ctx, protocol.TerminalFilesPath, protocol.TerminalFolder{Root: "projects", Path: "outside"}, nil); err == nil {
+			t.Fatal("opened a symlink outside the export")
+		}
+		if err := cl.PostJSON(ctx, protocol.TerminalFilesPath, folder, nil); err != nil {
+			t.Fatalf("opening the authorized folder: %v", err)
+		}
+		var folders protocol.TerminalFolders
+		if err := cl.JSON(ctx, protocol.TerminalFilesPath, nil, &folders); err != nil {
+			t.Fatal(err)
+		}
+		if folders.Current == nil || *folders.Current != folder || len(folders.Folders) != 1 || folders.Folders[0] != folder {
+			t.Fatalf("unexpected remote paths: %+v", folders)
+		}
+	})
 
 	// Disabling only SSH closes a hijacked session and leaves the Agent HTTP API usable.
 	if _, err := srvStore.NetworkPolicy(ctx, map[string]bool{"network_agent_ssh": false}); err != nil {

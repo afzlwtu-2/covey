@@ -263,6 +263,14 @@ func ServeSessionChannel(
 			_, _ = io.WriteString(ch.Stderr(), "On this device, open Networks → SSH and choose Set up Terminal.\r\n")
 			return false
 		}
+		if origCmd == WorkspaceExec {
+			peer, _ := ctx.Value(workspacePeerKey{}).(string)
+			socket := workspaceSocket(peer)
+			if socket == "" || !hasPTY {
+				return false
+			}
+			origCmd = "exec tmux -L " + socket + " new-session -A -s main"
+		}
 		if runtime.GOOS == "android" {
 			var err error
 			homeGuard, err = platform.LockTermuxHome(homeDir, false)
@@ -491,7 +499,8 @@ func HandleMTLSConn(ctx context.Context, nc net.Conn, varRoot string, peerID str
 		if err != nil {
 			continue
 		}
-		go ServeSessionChannel(sessCtx, ch, requests, shellPath, homeDir, nil, true)
+		ctx := context.WithValue(sessCtx, workspacePeerKey{}, peerID)
+		go ServeSessionChannel(ctx, ch, requests, shellPath, homeDir, nil, true)
 	}
 	return nil
 }

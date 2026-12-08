@@ -8,7 +8,8 @@ these notes after an update and when a newer release is offered.
 - On Linux, terminals open in your own tmux: a new window in the session you are using, or a terminal window attached to it when none is open. Settings → Desktop turns this off or picks the terminal program.
 - ssh NAME reaches a paired device through Covey without Tailscale. Each device sets its own SSH name under Networks → Services → SSH, a name you set on this computer stands in until it does, and Covey warns at start when two devices share one. On Linux, covey ssh NAME and NAME.covey always use Covey.
 - Android: a browser pane above the terminal, hidden, split or large, which agents in Covey's Termux can drive over Chrome DevTools Protocol when you allow it.
-- Android: the Files tab beside Termux opens the current tmux pane's folder and lists shortcuts to the other pane folders. Use Open in Termux from a local folder's menu to start a tmux window there.
+- Android: Open Files beside Termux to browse the active tmux directory and jump to other pane folders. Open in Termux takes you back from a local or shared remote folder. Remote workspaces use Agent SSH and require browse and terminal access on the peer.
+- Set independent RGB wave and shine directions in Keyboard decoration, including left to right, vertical and diagonal sweeps.
 
 ## 0.1.4
 

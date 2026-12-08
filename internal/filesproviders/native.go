@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -31,6 +32,29 @@ func (n *Native) Scope() Scope {
 	return Scope{Version: ContractVersion, RootID: n.id, Kind: "native-scoped", Read: true}
 }
 func (n *Native) Close() error { return n.root.Close() }
+
+// RelativeDirectory maps a canonical native path into this provider's live root.
+func (n *Native) RelativeDirectory(ctx context.Context, absolute string) (string, bool) {
+	base, err := filepath.EvalSymlinks(n.root.Name())
+	if err != nil {
+		return "", false
+	}
+	path, err := filepath.Rel(base, absolute)
+	if err != nil || ValidPath(path) != nil {
+		return "", false
+	}
+	dir, err := n.OpenSyncDirectory(ctx, path)
+	if err != nil {
+		return "", false
+	}
+	defer dir.Close()
+	actual, err := dir.Stat()
+	if err != nil {
+		return "", false
+	}
+	visible, err := os.Stat(absolute)
+	return path, err == nil && os.SameFile(actual, visible)
+}
 
 // OpenSyncDirectory leases a checked directory inode. Callers pass its
 // /proc/PID/fd/FD path to the child engine, retaining confinement across rename.

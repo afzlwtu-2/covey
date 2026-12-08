@@ -7,6 +7,7 @@ import (
 	"context"
 	"covey/internal/platform"
 	"covey/internal/pty"
+	"covey/internal/sshserver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,7 @@ type RemoteTerminalTarget struct {
 	CIDR         string `json:"cidr,omitempty"`
 	SSHHost      string `json:"ssh_host,omitempty"`
 	GuestSession string `json:"guest_session,omitempty"`
+	Workspace    bool   `json:"terminal_workspace,omitempty"`
 	GuestCredentials
 }
 
@@ -1737,12 +1739,16 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 	if st, err := os.Stat(sshBin); err != nil || st.Mode()&0o111 == 0 {
 		return "", nil, errors.New("OpenSSH is unavailable in the local terminal")
 	}
-	return sshBin, []string{"-tt", "-F", "/dev/null",
+	args := []string{"-tt", "-F", "/dev/null",
 		"-o", "ProxyCommand=" + strings.Join(proxy, " "),
 		"-o", "UserKnownHostsFile=" + strconv.Quote(filepath.Join(home, ".ssh", "known_hosts")),
 		"-o", "HostKeyAlias=db." + target.Peer, "-o", "StrictHostKeyChecking=accept-new",
 		"-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "db." + target.Peer,
-	}, nil
+	}
+	if target.Workspace {
+		args = append(args, sshserver.WorkspaceExec)
+	}
+	return sshBin, args, nil
 }
 
 // tmuxWindowName keeps a device name usable as a tmux window name.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"covey/internal/platform"
+	"covey/internal/sshserver"
 )
 
 // OpenAndroidTerminalDirectory opens a new window in the local Termux workspace.
@@ -68,11 +69,7 @@ func OpenAndroidTerminalDirectory(ctx context.Context, stateDir, directory, clie
 	return nil
 }
 
-type terminalDirectories struct {
-	Current string   `json:"current,omitempty"`
-	Client  string   `json:"client,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-}
+type terminalDirectories = sshserver.WorkspacePaths
 
 func tmuxPaneDirectories(ctx context.Context, executable string, config []string, home string, env []string, tty string) terminalDirectories {
 	ctx, cancel := context.WithTimeout(ctx, tmuxProbeTimeout)
@@ -88,51 +85,5 @@ func tmuxPaneDirectories(ctx context.Context, executable string, config []string
 	if err != nil {
 		return terminalDirectories{}
 	}
-	return parseTmuxDirectories(string(out), tty)
-}
-
-func parseTmuxDirectories(out, tty string) terminalDirectories {
-	var result terminalDirectories
-	var active string
-	seen := map[string]bool{}
-	var row strings.Builder
-	escaped := false
-	for _, char := range out {
-		if escaped {
-			row.WriteRune(char)
-			escaped = false
-			continue
-		}
-		switch char {
-		case '\\':
-			// tmux's q modifier prefixes special characters, including newlines.
-			escaped = true
-		case '\n':
-			id, value, ok := strings.Cut(row.String(), "\t")
-			row.Reset()
-			if !ok {
-				continue
-			}
-			if strings.HasPrefix(id, "C%") && value == tty {
-				active = id[1:]
-				result.Client = tty
-			}
-			if !strings.HasPrefix(id, "P%") || !filepath.IsAbs(value) {
-				continue
-			}
-			if canonical, err := filepath.EvalSymlinks(value); err == nil {
-				value = canonical
-			}
-			if id[1:] == active {
-				result.Current = value
-			}
-			if !seen[value] {
-				seen[value] = true
-				result.Paths = append(result.Paths, value)
-			}
-		default:
-			row.WriteRune(char)
-		}
-	}
-	return result
+	return sshserver.ParseWorkspacePaths(string(out), tty)
 }

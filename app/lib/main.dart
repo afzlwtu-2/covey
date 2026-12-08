@@ -190,6 +190,13 @@ class _CoveyAppState extends State<CoveyApp> {
               path,
             );
           },
+          openRemoteDirectory: (peer, root, path) async {
+            await _homeKey.currentState?._openRemoteTerminalDirectory(
+              peer,
+              root,
+              path,
+            );
+          },
           child: CoveyKeyboardScope(
             core: widget.core,
             appearance: appearance,
@@ -287,6 +294,7 @@ class _BridgeHomeState extends State<BridgeHome>
   bool _terminalVisited = false;
   late final TabController _terminalTabs;
   Future<TerminalDirectories>? _terminalDirectories;
+  Map<String, dynamic>? _terminalFilesTarget;
   bool get _terminalFilesVisible =>
       _terminalOpen && _terminalDirectories != null;
   bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
@@ -1510,6 +1518,7 @@ class _BridgeHomeState extends State<BridgeHome>
                                 candidates: candidates,
                                 embedded: true,
                                 terminalDirectories: _terminalDirectories,
+                                terminalPeer: _terminalFilesTarget,
                               ),
                           ],
                         ),
@@ -1763,8 +1772,11 @@ class _BridgeHomeState extends State<BridgeHome>
     } else if (!_terminalFilesVisible) {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
+        _terminalFilesTarget = _terminalKey.currentState?.currentPairedTarget;
         _terminalDirectories =
-            _terminalKey.currentState?.paneDirectories() ??
+            (_terminalFilesTarget == null
+                ? _terminalKey.currentState?.paneDirectories()
+                : null) ??
             Future.value(emptyTerminalDirectories);
       });
     }
@@ -1787,7 +1799,26 @@ class _BridgeHomeState extends State<BridgeHome>
     });
   }
 
-  void _openRemoteTerminalHere(Map<String, dynamic> target) {
+  Future<void> _openRemoteTerminalDirectory(
+    Map<String, dynamic> target,
+    String root,
+    String path,
+  ) async {
+    await widget.core.run(
+      terminalPeerCommand('terminal-files', target, [root, path]),
+    );
+    if (mounted) {
+      _openRemoteTerminalHere({
+        ...target,
+        'terminal_workspace': true,
+      }, reuseWorkspace: true);
+    }
+  }
+
+  void _openRemoteTerminalHere(
+    Map<String, dynamic> target, {
+    bool reuseWorkspace = false,
+  }) {
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() {
       _terminalDirectories = null;
@@ -1797,7 +1828,13 @@ class _BridgeHomeState extends State<BridgeHome>
     });
     _terminalTabs.index = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_terminalKey.currentState?.openRemote(target));
+      if (!mounted) return;
+      final terminal = _terminalKey.currentState;
+      if (reuseWorkspace &&
+          terminal?.selectRemoteWorkspace(target['peer'] as String) == true) {
+        return;
+      }
+      unawaited(terminal?.openRemote(target));
     });
   }
 
@@ -1896,11 +1933,14 @@ class _BridgeHomeState extends State<BridgeHome>
     onOpenTerminal: () => unawaited(() async {
       if (!await _openInTmux(null)) _openLocalTerminalHere();
     }()),
-    onOpenFiles: () => Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => FileManager(core: widget.core, candidates: candidates),
-      ),
-    ),
+    onOpenFiles: _hasTerminalFiles
+        ? null
+        : () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  FileManager(core: widget.core, candidates: candidates),
+            ),
+          ),
     onOpenNetworks: _openConnections,
     onGoToTab: _selectTab,
     quickTerminals: _quickTerminals(),

@@ -1112,17 +1112,14 @@ void main() {
     expect(find.byTooltip('Networks'), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Sync'), findsNothing);
-    for (final label in ['Home', 'Files', 'Devices', 'Share']) {
+    for (final label in ['Home', 'Devices', 'Share', 'Agents']) {
       expect(find.text(label), findsWidgets);
     }
     expect(
       find.widgetWithText(FilledButton, localTerminalName),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const ValueKey('home-open-file-manager')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('home-open-file-manager')), findsNothing);
     expect(find.text('Find devices'), findsNothing);
     expect(find.text('Pair device'), findsNothing);
     expect(find.text('Create invitation'), findsNothing);
@@ -1152,12 +1149,16 @@ void main() {
     expect(find.textContaining('10.0.0.5:8731'), findsNothing);
     expect(core.calls.any((c) => c.first == 'list'), isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('home-open-file-manager')));
+    await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'File manager'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byKey(const ValueKey('file-pane-0-device')), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-dashboard')), findsOneWidget);
 
@@ -5964,6 +5965,31 @@ class _InteractiveLocalFilesCore extends FakeCore {
   }
 }
 
+class _RemoteWorkspaceFilesCore extends _InteractiveLocalFilesCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    switch (arguments.first) {
+      case 'terminal-files':
+        return {
+          'current': {'root': 'home', 'path': 'projects/current'},
+          'folders': [
+            {'root': 'home', 'path': 'projects/current'},
+            {'root': 'home', 'path': 'projects/other'},
+          ],
+        };
+      case 'roots':
+        return [
+          {'id': 'home', 'name': 'Home'},
+        ];
+      case 'list':
+        localCalls.add(arguments.join(':'));
+        return {'entries': []};
+      default:
+        return super.run(arguments, input: input);
+    }
+  }
+}
+
 class _UsageMonitorCore extends FakeCore {
   @override
   Future<Map<String, dynamic>> runtimeStatus({
@@ -6678,6 +6704,30 @@ void registerNetworkRefactorTests() {
         'internal',
       );
       expect(find.text('Download'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Files follows a paired terminal and keeps the other pane local',
+    (tester) async {
+      final core = _RemoteWorkspaceFilesCore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FileManager(
+            core: core,
+            terminalDirectories: Future.value(emptyTerminalDirectories),
+            terminalPeer: const {'peer': 'laptop', 'name': 'Laptop'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(core.localCalls, contains('list:laptop:home:projects/current:'));
+      final otherDevice = find.byKey(const ValueKey('file-pane-1-device'));
+      expect(tester.widget<DropdownButton<String>>(otherDevice).value, 'local');
+      await tester.tap(find.byKey(const ValueKey('file-pane-0-storage')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('~/projects/other'));
+      await tester.pumpAndSettle();
+      expect(core.localCalls, contains('list:laptop:home:projects/other:'));
     },
   );
   testWidgets(

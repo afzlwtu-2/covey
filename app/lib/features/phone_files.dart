@@ -26,6 +26,7 @@ class FileManager extends StatefulWidget {
     this.candidates = const [],
     this.embedded = false,
     this.terminalDirectories,
+    this.terminalPeer,
   });
   final CoreBridge core;
   final Map<String, dynamic>? remotePeer;
@@ -33,6 +34,7 @@ class FileManager extends StatefulWidget {
   final List<dynamic> candidates;
   final bool embedded;
   final Future<TerminalDirectories>? terminalDirectories;
+  final Map<String, dynamic>? terminalPeer;
   @override
   State<FileManager> createState() => _FileManagerState();
 }
@@ -73,6 +75,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       panes[0].device = '${widget.remotePeer!['id']}';
       panes[0].root = widget.remoteRoot ?? '';
       panes[0].path = '.';
+    } else if (widget.terminalPeer case final Map<String, dynamic> target) {
+      panes[0].device = target['peer'] as String;
     }
     initialize();
     PublicShareState.data.addListener(_sharesChanged);
@@ -110,19 +114,13 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
         localRoots = <Map<String, dynamic>>[];
       }
       if (!_terminalLocationLoaded && widget.terminalDirectories != null) {
-        final directories = await widget.terminalDirectories!;
+        if (widget.terminalPeer case final Map<String, dynamic> target) {
+          await _readRemoteTerminalFolders(target);
+        } else {
+          await _readLocalTerminalFolders();
+        }
         if (!mounted) return;
         _terminalLocationLoaded = true;
-        for (final path in directories.paths) {
-          _terminalShortcuts[path] = _terminalShortcut(path);
-        }
-        final current = directories.current;
-        final shortcut = _terminalShortcuts[current];
-        panes[0].root = shortcut?.root ?? 'termux_home';
-        panes[0].path = shortcut?.root == null ? '' : shortcut!.path;
-        if (current != null && shortcut?.root == null) {
-          notice = 'The current tmux directory is outside Files storage.';
-        }
       }
       peers = await widget.core.run(['peers']) as List;
       await readSyncFolders();
@@ -140,6 +138,54 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
           }
         });
       }
+    }
+  }
+
+  Future<void> _readLocalTerminalFolders() async {
+    final directories = await widget.terminalDirectories!;
+    if (!mounted) return;
+    for (final path in directories.paths) {
+      _terminalShortcuts[path] = _terminalShortcut(path);
+    }
+    final current = directories.current;
+    final shortcut = _terminalShortcuts[current];
+    panes[0].root = shortcut?.root ?? 'termux_home';
+    panes[0].path = shortcut?.root == null ? '' : shortcut!.path;
+    if (current != null && shortcut?.root == null) {
+      notice = 'The current tmux directory is outside Files storage.';
+    }
+  }
+
+  Future<void> _readRemoteTerminalFolders(Map<String, dynamic> target) async {
+    try {
+      final result = await widget.core.run(
+        terminalPeerCommand('terminal-files', target),
+      ) as Map;
+      if (!mounted) return;
+      for (final folder in (result['folders'] as List).whereType<Map>()) {
+        final root = folder['root'] as String;
+        final path = folder['path'] as String;
+        final prefix = switch (root) {
+          'home' || 'termux_home' => '~',
+          'phone_storage' => '/sdcard',
+          'filesystem' => '',
+          _ => root,
+        };
+        final label = path == '.'
+            ? (prefix.isEmpty ? '/' : prefix)
+            : '$prefix/$path';
+        _terminalShortcuts['$root:$path'] = (
+          label: label,
+          root: root,
+          path: path,
+        );
+      }
+      if (result['current'] case final Map current) {
+        panes[0].root = current['root'] as String;
+        panes[0].path = current['path'] as String;
+      }
+    } catch (error) {
+      if (mounted) notice = _message(error);
     }
   }
 
@@ -614,22 +660,38 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   bool isRecycleBin(_Pane pane) =>
       pane.device == 'local' && pane.root == 'recycle_bin';
 
-  bool _canOpenInTermux(_Pane pane) =>
-      Platform.isAndroid &&
-      TerminalWorkspaceScope.of(context)?.openLocalDirectory != null &&
-      pane.device == 'local' &&
-      const {'termux_home', 'internal'}.contains(pane.root) &&
-      pane.roots.any(
-        (root) => root['id'] == pane.root && root['available'] == true,
-      );
+  bool _canOpenInTermux(_Pane pane) {
+    final workspace = TerminalWorkspaceScope.of(context);
+    if (!Platform.isAndroid || workspace == null) return false;
+    if (pane.device != 'local') {
+      return workspace.openRemoteDirectory != null &&
+          pane.root.isNotEmpty &&
+          pane.root != 'saf';
+    }
+    return workspace.openLocalDirectory != null &&
+        const {'termux_home', 'internal'}.contains(pane.root) &&
+        pane.roots.any(
+          (root) => root['id'] == pane.root && root['available'] == true,
+        );
+  }
 
   Future<void> _openInTermux(_Pane pane, String path) async {
-    final openDirectory = TerminalWorkspaceScope.of(context)
-        ?.openLocalDirectory;
-    if (transferring || openDirectory == null) return;
+    final workspace = TerminalWorkspaceScope.of(context);
+    if (transferring || workspace == null) return;
     setState(() => transferring = true);
     try {
-      await openDirectory(pane.root, path);
+      if (pane.device == 'local') {
+        await workspace.openLocalDirectory?.call(pane.root, path);
+      } else {
+        final target = widget.terminalPeer;
+        await workspace.openRemoteDirectory?.call(
+          target?['peer'] == pane.device
+              ? target!
+              : {'peer': pane.device, 'name': deviceName(pane)},
+          pane.root,
+          path.isEmpty ? '.' : path,
+        );
+      }
     } catch (error) {
       if (mounted) setState(() => notice = _message(error));
     } finally {
@@ -639,7 +701,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
 
   Map? _peerForPane(String id) =>
       peers.whereType<Map>().where((peer) => peer['id'] == id).firstOrNull ??
-      (widget.remotePeer?['id'] == id ? widget.remotePeer : null);
+      (widget.remotePeer?['id'] == id ? widget.remotePeer : null) ??
+      (widget.terminalPeer?['peer'] == id ? widget.terminalPeer : null);
 
   Future<void> _openPaneConnections(_Pane pane) async {
     final id = pane.device;
@@ -771,6 +834,19 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     await readSyncFolders();
   }
 
+  Future<dynamic> _remoteFileCommand(
+    _Pane pane,
+    String command, [
+    List<String> args = const [],
+  ]) {
+    final target = widget.terminalPeer;
+    return widget.core.run(
+      target?['peer'] == pane.device
+          ? terminalPeerCommand(command, target!, args)
+          : [command, pane.device, ...args],
+    );
+  }
+
   Future<List<Map<String, dynamic>>> listAt(_Pane pane, String path) async {
     final entries = <Map<String, dynamic>>[];
     String next = '';
@@ -781,9 +857,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               'path': path,
               'next': next,
             }) as Map
-          : await widget.core.run([
-              'list',
-              pane.device,
+          : await _remoteFileCommand(pane, 'list', [
               pane.root,
               path.isEmpty ? '.' : path,
               next,
@@ -812,7 +886,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       if (roots) {
         pane.roots = pane.device == 'local'
             ? localRoots
-            : (await widget.core.run(['roots', pane.device]) as List)
+            : (await _remoteFileCommand(pane, 'roots') as List)
                   .map((e) => Map<String, dynamic>.from(e as Map))
                   .toList();
         if (!pane.roots.any((r) => r['id'] == pane.root)) {
@@ -2115,19 +2189,21 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-            if (pane.device == 'local')
+            if (pane.device == (widget.terminalPeer?['peer'] ?? 'local'))
               for (final entry in _terminalShortcuts.entries)
-                DropdownMenuItem(
-                  value: 'tmux:${entry.key}',
-                  enabled: entry.value.root != null,
-                  child: Tooltip(
-                    message: entry.key,
-                    child: Text(
-                      entry.value.label,
-                      overflow: TextOverflow.ellipsis,
+                if (pane.device == 'local' ||
+                    pane.roots.any((root) => root['id'] == entry.value.root))
+                  DropdownMenuItem(
+                    value: 'tmux:${entry.key}',
+                    enabled: entry.value.root != null,
+                    child: Tooltip(
+                      message: entry.key,
+                      child: Text(
+                        entry.value.label,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                ),
           ],
           onChanged: (value) {
             if (value == null) return;

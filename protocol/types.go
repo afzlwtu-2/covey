@@ -192,6 +192,19 @@ type Root struct {
 	Name     string `json:"name"`
 	Writable bool   `json:"writable"`
 }
+
+const TerminalFilesFeature = "terminal-files-v1"
+const TerminalFilesPath = "/v1/files/terminal"
+
+type TerminalFolder struct {
+	Root string `json:"root"`
+	Path string `json:"path"`
+}
+
+type TerminalFolders struct {
+	Current *TerminalFolder  `json:"current,omitempty"`
+	Folders []TerminalFolder `json:"folders"`
+}
 type Entry struct {
 	Name     string    `json:"name"`
 	Path     string    `json:"path"`

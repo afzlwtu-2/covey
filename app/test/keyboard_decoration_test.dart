@@ -35,8 +35,10 @@ void main() {
     const custom = KeyboardDecor(
       enabled: true,
       rgbBorders: true,
+      rgbDirection: KeyboardLightDirection.leftToRight,
       breathing: true,
       shine: false,
+      shineDirection: KeyboardLightDirection.bottomToTop,
       speed: 2,
       brightness: 0.4,
       glowWidth: 5,
@@ -52,6 +54,21 @@ void main() {
     expect(wild.speed, KeyboardDecor.maxSpeed);
     expect(wild.brightness, KeyboardDecor.minBrightness);
     expect(wild.glowWidth, KeyboardDecor.minGlow);
+    expect(wild.rgbDirection, KeyboardLightDirection.keyOrder);
+    expect(
+      KeyboardDecor.fromJson({'shine_direction': 'old'}).shineDirection,
+      KeyboardLightDirection.keyOrder,
+    );
+    const left = Offset(0.2, 0.5);
+    const right = Offset(0.8, 0.5);
+    expect(
+      KeyboardLightDirection.leftToRight.position(left),
+      lessThan(KeyboardLightDirection.leftToRight.position(right)),
+    );
+    expect(
+      KeyboardLightDirection.rightToLeft.position(left),
+      greaterThan(KeyboardLightDirection.rightToLeft.position(right)),
+    );
     expect(KeyboardDecor.fromJson({'rgb_edge': false}).rgbBorders, isFalse);
     expect(
       KeyboardDecor.fromJson({'rgb_edge': false, 'key_backlight': true})
@@ -388,6 +405,15 @@ void main() {
     expect(service.decor.value.enabled, isTrue);
     expect(tester.widget<SwitchListTile>(shine).onChanged, isNotNull);
 
+    await tester.tap(find.byKey(const ValueKey('decor-rgb-direction')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Left center → right center').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('decor-shine-direction')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Bottom center → top center').last);
+    await tester.pump(const Duration(milliseconds: 300));
+
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('decor-breathing')),
       100,
@@ -406,6 +432,8 @@ void main() {
     expect(saved.enabled, isTrue);
     expect(saved.breathing, isTrue);
     expect(saved.breathingColor, 0xffb49cff);
+    expect(saved.rgbDirection, KeyboardLightDirection.leftToRight);
+    expect(saved.shineDirection, KeyboardLightDirection.bottomToTop);
 
     // Leaving before the save timer fires still saves.
     await tester.tap(find.byKey(const ValueKey('decor-terminal')));
