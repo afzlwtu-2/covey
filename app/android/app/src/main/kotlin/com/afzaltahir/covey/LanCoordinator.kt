@@ -37,7 +37,13 @@ class LanCoordinator(
     private var watching = false
     private var tetheringWatcher: AutoCloseable? = null
     @Volatile private var tetheredWifi = emptySet<String>()
-    @Volatile private var tetheredUsb = emptySet<String>()
+    // Interfaces Android reports as tethered by this phone: the Android 16
+    // callback and the tether-state broadcast each keep their own last report.
+    @Volatile private var tetheredByCallback = emptySet<String>()
+    @Volatile private var tetheredByBroadcast = emptySet<String>()
+    private val tethered: Set<String> get() = tetheredByCallback + tetheredByBroadcast
+    // The direct listener this coordinator started on a second hosted link.
+    @Volatile private var hostedDirectSig = ""
     private var tetherReceiver: android.content.BroadcastReceiver? = null
     private var restartDelayMs = RESTART_MIN_MS
     private var signature = ""
@@ -78,7 +84,7 @@ class LanCoordinator(
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
                 val name = iface.name ?: continue
-                val kind = androidLanKind(name, hotspots) ?: continue
+                val kind = androidLanKind(name, hotspots) ?: if (name in tethered) "tether" else continue
                 for (la in iface.interfaceAddresses) {
                     val addr = la.address
                     if (addr is Inet4Address && addr.isSiteLocalAddress) {
@@ -373,24 +379,31 @@ class LanCoordinator(
             cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
             watching = true
             if (Build.VERSION.SDK_INT >= 36) {
-                tetheringWatcher = AndroidWifiTethering.watch(context) { wifiIfaces, usbIfaces ->
-                    if (wifiIfaces != tetheredWifi || usbIfaces != tetheredUsb) {
+                tetheringWatcher = AndroidWifiTethering.watch(context) { wifiIfaces, allIfaces ->
+                    if (wifiIfaces != tetheredWifi || allIfaces != tetheredByCallback) {
                         tetheredWifi = wifiIfaces
-                        tetheredUsb = usbIfaces
+                        tetheredByCallback = allIfaces
                         refresh(tetheringChanged = true)
                     }
                 }
             }
-            if (tetheringWatcher == null) {
-                // Older Android has no public tethering callback; its sticky tether
-                // broadcast still reports USB tethering turning on and off.
-                tetherReceiver = object : android.content.BroadcastReceiver() {
-                    override fun onReceive(c: Context?, intent: android.content.Intent?) { main.post { refresh() } }
-                }.also {
-                    try {
-                        context.registerReceiver(it, android.content.IntentFilter("android.net.conn.TETHER_STATE_CHANGED"))
-                    } catch (_: Exception) {}
+            // Android's sticky tether-state broadcast lists the active tethered
+            // interfaces on every version; Android 16 also has the callback above.
+            tetherReceiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: android.content.Intent?) {
+                    val now = tetheredFromBroadcast(intent)
+                    main.post {
+                        if (now != tetheredByBroadcast) {
+                            tetheredByBroadcast = now
+                            refresh(tetheringChanged = true)
+                        }
+                    }
                 }
+            }.also {
+                try {
+                    tetheredByBroadcast = tetheredFromBroadcast(
+                        context.registerReceiver(it, android.content.IntentFilter("android.net.conn.TETHER_STATE_CHANGED")))
+                } catch (_: Exception) {}
             }
         } else if (!needed && watching) {
             cm.unregisterNetworkCallback(callback)
@@ -399,7 +412,8 @@ class LanCoordinator(
             tetherReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
             tetherReceiver = null
             tetheredWifi = emptySet()
-            tetheredUsb = emptySet()
+            tetheredByCallback = emptySet()
+            tetheredByBroadcast = emptySet()
             watching = false
         }
         refresh()
@@ -512,6 +526,22 @@ class LanCoordinator(
         main.postDelayed({ if (expected == generation && signature.isEmpty()) refresh() }, delay)
     }
 
+    /** Runs the direct listener on a second hosted link unless a managed direct link holds it. */
+    private fun serveSecondHostedLink(link: Map<String, Any?>?) {
+        val mine = hostedDirectSig.isNotEmpty() && directSig == hostedDirectSig
+        if (link == null) {
+            if (mine) stopDirectListener()
+            hostedDirectSig = ""
+            return
+        }
+        val iface = link["interface"] as? String ?: return
+        val cidr = link["cidr"] as? String ?: return
+        val next = "$iface:$cidr:8731"
+        if (directSig.isNotEmpty() && directSig != next && !mine) return
+        hostedDirectSig = next
+        startDirectListener(iface, cidr, 8731)
+    }
+
     private fun refresh(tetheringChanged: Boolean = false) {
         if (!agentEnabled()) {
             stopReceiver(); stopDirectListener()
@@ -525,7 +555,7 @@ class LanCoordinator(
             emitState("disabled", mapOf("state" to "disabled"))
             return
         }
-        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); return }
+        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); serveSecondHostedLink(null); return }
         var policy = prefs.getString("policy", null)?.let { JSONObject(it) }
         val options = networks()
         var selected = matchPolicy(policy, options)
@@ -542,9 +572,14 @@ class LanCoordinator(
         }
         if (selected == null && policy == null) selected = defaultWifi(options)
         rememberApprovedSsid(policy, selected)
-        // Without an approved Wi-Fi, a USB tether this phone hosts is the direct
-        // link to the computer on the cable (see hostedUsbTether).
-        if (selected == null) selected = hostedUsbTether(options, tetheredUsb)
+        // Links this phone hosts (hotspot, USB or other tethering, as Android
+        // reports them) are served without approval: the agent takes the first
+        // when no approved Wi-Fi is up, and the direct listener takes the next.
+        val hosted = hostedLinks(options, tethered).filterNot {
+            it["interface"] == selected?.get("interface") && it["cidr"] == selected?.get("cidr")
+        }.toMutableList()
+        if (selected == null) selected = hosted.removeFirstOrNull()
+        serveSecondHostedLink(hosted.firstOrNull())
         if (selected == null) {
             CoreRuntime.networkChanged()
             val offlineOrUnselected = if (options.isEmpty()) "offline" else "approval_required"

@@ -100,19 +100,21 @@ class AndroidWifiTetheringTest {
     }
 
     @Test
-    fun hostedUsbTetherIsTheFallbackLinkButAJoinedUsbNetworkIsNot() {
-        val tether = mapOf("interface" to "rndis0", "cidr" to "172.22.215.30/24", "network_handle" to "", "kind" to "usb_net")
-        val ncm = mapOf("interface" to "usb0", "cidr" to "192.168.42.1/24", "network_handle" to "", "kind" to "usb_net")
-        val waydroidEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "512", "kind" to "usb_net")
-        val unregisteredEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "", "kind" to "usb_net")
-        val hotspot = mapOf("interface" to "ap0", "cidr" to "10.0.0.1/24", "network_handle" to "", "kind" to "hotspot")
-        assertEquals(tether, hostedUsbTether(listOf(hotspot, tether), emptySet()))
-        assertEquals(ncm, hostedUsbTether(listOf(ncm), emptySet()))
-        assertNull(hostedUsbTether(listOf(waydroidEth, hotspot), emptySet()))
-        assertNull(hostedUsbTether(listOf(unregisteredEth), emptySet()))
-        // Android 16's tethering callback names an Ethernet tether this phone hosts.
-        assertEquals(unregisteredEth, hostedUsbTether(listOf(unregisteredEth), setOf("eth0")))
-        assertNull(hostedUsbTether(listOf(waydroidEth), setOf("eth0")))
+    fun hostedLinksComeFromAndroidsTetheringReportNotInterfaceNames() {
+        val usb = mapOf("interface" to "rndis0", "cidr" to "172.22.215.30/24", "network_handle" to "", "kind" to "usb_net")
+        // The POCO's own hotspot is a registered local-only Wi-Fi network with a handle.
+        val hotspot = mapOf("interface" to "ap0", "cidr" to "10.83.179.201/24", "network_handle" to "1163046866957", "kind" to "hotspot")
+        val vivoHotspot = mapOf("interface" to "wlan2", "cidr" to "10.157.130.186/24", "network_handle" to "77", "kind" to "hotspot")
+        val oddName = mapOf("interface" to "bt-pan", "cidr" to "192.168.44.1/24", "network_handle" to "", "kind" to "tether")
+        val joinedWifi = mapOf("interface" to "wlan0", "cidr" to "192.168.1.5/24", "network_handle" to "9", "kind" to "wifi")
+        val waydroidEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "", "kind" to "usb_net")
+        val all = listOf(joinedWifi, waydroidEth, usb, hotspot, vivoHotspot, oddName)
+        // Hotspots first, whatever the interface is called.
+        assertEquals(listOf(hotspot, usb), hostedLinks(all, setOf("rndis0", "ap0")))
+        assertEquals(listOf(vivoHotspot), hostedLinks(all, setOf("wlan2")))
+        assertEquals(listOf(oddName), hostedLinks(all, setOf("bt-pan")))
+        // Nothing tethered: joined networks (Wi-Fi, Waydroid's eth0) are never served unasked.
+        assertEquals(emptyList<Map<String, Any?>>(), hostedLinks(all, emptySet()))
     }
 
     @Test

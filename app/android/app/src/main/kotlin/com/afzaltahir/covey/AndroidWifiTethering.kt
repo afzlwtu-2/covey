@@ -15,25 +15,24 @@ internal fun androidLanKind(iface: String, tetheredWifi: Set<String>, registered
         else -> null
     }
 
-/** Android's own USB (RNDIS) and NCM tether interfaces: `rndis0`, `ncm0`, `usb0`. */
-internal fun isUsbTetherInterface(iface: String): Boolean =
-    Regex("^(rndis|ncm|usb)\\d+$").matches(iface)
-
 /**
- * The USB tether this phone hosts for a computer, when no approved Wi-Fi is up.
- * The cable reaches only that computer, as this phone's own hotspot reaches only
- * its clients, so the agent listens there without a separate approval; peers
- * still need pairing and mutual TLS. A USB network this phone joins (Waydroid's
- * `eth0`, a USB Ethernet adapter) is a registered Android network with a handle
- * and still needs **Use for Direct TCP**.
+ * The links this phone hosts (its hotspot, USB, NCM, Bluetooth or Ethernet
+ * tethering), in the order the agent serves them: Wi-Fi hotspots first.
+ * `tethered` is what Android reports as tethered right now (the tethering
+ * callback on Android 16+, the tether-state broadcast before), so no
+ * interface name is assumed. Each link reaches only the devices this phone
+ * shares its connection with, as a Covey-made hotspot does, so the agent
+ * serves it without a separate approval; peers still need pairing and
+ * mutual TLS. Networks the phone joins are never in `tethered` and still
+ * need Use for Direct TCP.
  */
-internal fun hostedUsbTether(options: List<Map<String, Any?>>, tetheredUsb: Set<String>): Map<String, Any?>? =
-    options.firstOrNull { link ->
-        val iface = link["interface"] as? String ?: ""
-        link["kind"] == "usb_net" &&
-            (link["network_handle"] as? String).isNullOrEmpty() &&
-            (iface in tetheredUsb || isUsbTetherInterface(iface))
-    }
+internal fun hostedLinks(options: List<Map<String, Any?>>, tethered: Set<String>): List<Map<String, Any?>> =
+    options.filter { it["interface"] in tethered }
+        .sortedBy { if (it["kind"] == "hotspot") 0 else 1 }
+
+/** Active tethered interfaces from Android's sticky tether-state broadcast. */
+internal fun tetheredFromBroadcast(intent: android.content.Intent?): Set<String> =
+    intent?.getStringArrayListExtra("tetherArray")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
 // A tether can be registered as a Wi-Fi network. Keep its existing binding policy
 // when the tethering callback identifies its physical role.
@@ -102,11 +101,7 @@ internal fun cleanWifiSsid(raw: String?): String? =
 
 @TargetApi(36)
 internal object AndroidWifiTethering {
-    // TetheringManager.TETHERING_USB, TETHERING_NCM and TETHERING_ETHERNET are
-    // system APIs; their values are fixed in AOSP.
-    private val USB_TETHER_TYPES = setOf(1, 4, 5)
-
-    /** Reports the Wi-Fi tether interfaces and the USB/NCM/Ethernet tether interfaces. */
+    /** Reports the Wi-Fi tether interfaces and every tethered interface. */
     fun watch(context: Context, onChanged: (Set<String>, Set<String>) -> Unit): AutoCloseable? {
         val manager = context.getSystemService(TetheringManager::class.java) ?: return null
         var listening = true
@@ -115,7 +110,7 @@ internal object AndroidWifiTethering {
                 if (!listening) return
                 onChanged(
                     interfaces.filter { it.type == TetheringManager.TETHERING_WIFI }.map { it.`interface` }.toSet(),
-                    interfaces.filter { it.type in USB_TETHER_TYPES }.map { it.`interface` }.toSet(),
+                    interfaces.map { it.`interface` }.toSet(),
                 )
             }
         }
