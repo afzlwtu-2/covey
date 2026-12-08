@@ -887,7 +887,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'app-updates',
-                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification backup restore reinstall package move phone',
+                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification wake on demand doze push fcm firebase backup restore reinstall package move phone',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -1075,6 +1075,46 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Tiers',
                         'Standard, Shizuku and Root behave identically: the foreground service and Android’s battery '
                             'exemption dialog need no privilege, so Root or Shizuku would add nothing here.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Wake on demand',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Networks → Relays → Wake on demand closes this phone’s relay connections after 2 minutes '
+                        'without use. When a paired device connects through the relay, the relay sends a push '
+                        'through Firebase Cloud Messaging and the phone reconnects within a few seconds.',
+                    rows: const [
+                      (
+                        'Why',
+                        'An open relay connection is pinged every 25 s so carrier NAT keeps it alive, and each ping '
+                            'wakes the mobile radio. While dozing the phone sends nothing over the internet.',
+                      ),
+                      (
+                        'What stays',
+                        'The direct LAN listener stays open, so devices on the same Wi-Fi or hotspot reach the phone '
+                            'without a push. The app on screen, an open relay session or transfer, and a push each keep '
+                            'the phone awake for the idle time.',
+                      ),
+                      (
+                        'What the push carries',
+                        'Only a wake flag and a random number: no names, addresses or messages. The relay sends it '
+                            'only for a device the owner allowed to reach this phone, at most once per 30 s per device '
+                            'and 200 times a day. Removing a device from the relay forgets this phone’s push token there.',
+                      ),
+                      (
+                        'Needs',
+                        'Google Play services and a relay with a push gateway (the switch appears only then). '
+                            'The app needs no Firebase setup: it takes Firebase settings from the relay. Without '
+                            'either, the phone stays always online as before.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root behave identically: a high-priority push may start the background '
+                            'service on any tier. Phones whose power manager blocks apps (HyperOS needs Autostart for '
+                            'Covey) can still miss a push; Unrestricted battery use helps there.',
                       ),
                     ],
                   ),

@@ -138,6 +138,7 @@ first comment does not describe it yet; adding one improves this map.
 - `PdfDocuments.kt` — Renders PDF pages with the platform PdfRenderer. · PdfDocuments
 - `PermissionManager.kt` — Audits Android runtime/special permissions across Standard, Shizuku, and Root modes. · PermissionManager
 - `ProxyService.kt` — The screen and proxy service share one node, socket and Tailscale identity. · AndroidTailnet, ProxyService
+- `PushWake.kt` — Wake on demand: gives the agent this phone's push token and turns push wakes into agent wakes. · PushWake, CoveyPushService
 - `ResourceUsage.kt` — Samples only this Android UID, when the visible Home screen requests status. · ResourceUsage
 - `RomanUrdu.kt` — Offline Urdu-script → Roman Urdu conversion for voice typing (in-app and the Covey Voice keyboard). · RomanUrdu
 - `ShareFiles.kt` — A share target hands Flutter a URI, then stages its content only after Send. · ShareFiles
@@ -747,4 +748,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_526 files indexed, 101 without a descriptive header._
+_527 files indexed, 101 without a descriptive header._

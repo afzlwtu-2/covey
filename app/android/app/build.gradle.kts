@@ -99,5 +99,8 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:1.4.2")
     // Document-start scripts in every frame of the terminal browser (Covey keyboard input hints).
     implementation("androidx.webkit:webkit:1.15.0")
+    // Wake on demand: push wakes through Firebase Cloud Messaging. Firebase is configured at
+    // runtime from the owner's relay (PushWake.kt), so there is no google-services plugin.
+    implementation("com.google.firebase:firebase-messaging:26.0.2")
     testImplementation("junit:junit:4.12")
 }

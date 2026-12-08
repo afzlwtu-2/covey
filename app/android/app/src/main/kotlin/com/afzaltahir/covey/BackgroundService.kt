@@ -94,6 +94,7 @@ class BackgroundService : Service() {
             AndroidAgent.get(this).keepAlive(HOLDER, true)
         }
         AndroidAgent.get(this).lan.activateIfNeeded()
+        PushWake.refresh(this)
         return START_STICKY
     }
 

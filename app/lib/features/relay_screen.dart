@@ -111,6 +111,43 @@ class _RelayScreenState extends State<RelayScreen> {
     } catch (_) {}
   }
 
+  /// Wake on demand: the agent drops its relay connections when idle and the relay wakes
+  /// it with a push when a paired device connects (relay doze on|off).
+  Widget _wakeOnDemand(bool relaysOn) {
+    final on = _settings['doze'] == true;
+    final registered = _agent['push_registered'] == true;
+    final idle = (_settings['doze_idle'] as num?)?.toInt() ?? 120;
+    final String subtitle;
+    if (!registered) {
+      subtitle =
+          'Waiting for a push token. It needs Google Play services; without '
+          'it this device stays always online.';
+    } else if (!on) {
+      subtitle =
+          'Always online: relay connections stay open. Turn on to drop them '
+          'after ${idle ~/ 60} min without use and be woken by a push when a '
+          'paired device connects. Saves battery on mobile data.';
+    } else if (_agent['dozing'] == true) {
+      subtitle =
+          'Dozing: no relay connections. A paired device that connects wakes '
+          'this device within a few seconds. Direct LAN stays reachable.';
+    } else {
+      subtitle =
+          'Awake: relay connections close after ${idle ~/ 60} min without '
+          'use.';
+    }
+    return SwitchListTile(
+      key: const ValueKey('relay-doze-switch'),
+      contentPadding: EdgeInsets.zero,
+      value: on,
+      title: const Text('Wake on demand'),
+      subtitle: Text(subtitle),
+      onChanged: _busy || !relaysOn || (!registered && !on)
+          ? null
+          : (v) => _run(['relay', 'doze', v ? 'on' : 'off']),
+    );
+  }
+
   String _message(Object e) {
     final s = e.toString();
     final m = RegExp(r'"message":"([^"]+)"').firstMatch(s);
@@ -267,6 +304,8 @@ class _RelayScreenState extends State<RelayScreen> {
                         icon: const Icon(Icons.delete_outline),
                       ),
                     ),
+                  if (_agent['push'] != null || _settings['doze'] == true)
+                    _wakeOnDemand(enabled),
                   if (!_owner && _settings['fleet'] is String)
                     _ownerNote(theme, _settings['fleet'] as String),
                   if (_deviceId.isNotEmpty)

@@ -7233,6 +7233,8 @@ void registerRelayOptionTests() {
 class _RelayScreenCore extends _RelayOwnerCore {
   final relayCalls = <List<String>>[];
   bool added = false;
+  bool push = false;
+  bool doze = false;
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
@@ -7254,18 +7256,25 @@ class _RelayScreenCore extends _RelayOwnerCore {
                   },
               ],
               'peers': <String, String>{},
+              if (doze) 'doze': true,
             },
           };
         case 'status':
           return {
             'agent': {
               'relays': {'dxb': 'connected'},
+              if (push) 'push': {'app_id': '1:1:android:x'},
+              'push_registered': push,
+              'dozing': doze,
             },
             'relay_errors': <String, String>{},
           };
         case 'add':
           added = true;
           return {'added': 'dxb'};
+        case 'doze':
+          doze = arguments[2] == 'on';
+          return {'doze': doze};
         default:
           return {};
       }
@@ -7275,6 +7284,32 @@ class _RelayScreenCore extends _RelayOwnerCore {
 }
 
 void registerRelayScreenTests() {
+  testWidgets('Wake on demand appears only with a relay that can push', (
+    tester,
+  ) async {
+    final core = _RelayScreenCore()..added = true;
+    await tester.pumpWidget(MaterialApp(home: RelayScreen(core: core)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('relay-doze-switch')), findsNothing);
+
+    core.push = true;
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pumpWidget(MaterialApp(home: RelayScreen(core: core)));
+    await tester.pumpAndSettle();
+    final doze = find.byKey(const ValueKey('relay-doze-switch'));
+    expect(doze, findsOneWidget);
+    expect(find.textContaining('Always online'), findsOneWidget);
+    await tester.tap(doze);
+    await tester.pumpAndSettle();
+    expect(
+      core.relayCalls.any(
+        (c) => c.length == 3 && c[1] == 'doze' && c[2] == 'on',
+      ),
+      isTrue,
+    );
+    expect(find.textContaining('Dozing: no relay connections'), findsOneWidget);
+  });
+
   testWidgets('Relays reopens with its last state and no loading indicator', (
     tester,
   ) async {
