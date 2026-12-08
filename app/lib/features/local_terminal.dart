@@ -17,6 +17,7 @@ import 'folder_name_dialog.dart';
 import 'terminal_browser.dart';
 import 'terminal_voice.dart';
 import 'terminal_bell_scanner.dart';
+import 'terminal_copy_mode.dart';
 import 'appearance.dart';
 import 'circuit_theme.dart';
 
@@ -640,7 +641,7 @@ class _TerminalSessionEntry {
     required this.name,
     required this.terminal,
     this.remote,
-  });
+  }) : copyWatch = TerminalCopyModeWatcher(terminal);
 
   final String id;
   String name;
@@ -648,6 +649,9 @@ class _TerminalSessionEntry {
   final Map<String, dynamic>? remote;
   final GlobalKey<TerminalViewState> viewKey = GlobalKey<TerminalViewState>();
   final FocusNode focusNode = FocusNode();
+
+  /// tmux copy-mode detection and the touch-selection guard for this tab.
+  final TerminalCopyModeWatcher copyWatch;
   VoidCallback? onBell;
   bool resourcesDisposed = false;
 
@@ -658,6 +662,7 @@ class _TerminalSessionEntry {
     if (resourcesDisposed) return;
     resourcesDisposed = true;
     focusNode.dispose();
+    copyWatch.dispose();
   }
 
   StreamController<List<int>>? rawOutput;
@@ -1113,6 +1118,16 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       await widget.core.appSettings(
         update: {'terminal_keyboard_config': jsonEncode(updated.toJson())},
       );
+    } catch (_) {}
+  }
+
+  /// Puts what other apps copied at the top of Covey's clipboard list.
+  Future<void> _syncSystemClipboard() async {
+    try {
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (text != null && text.trim().isNotEmpty && mounted) {
+        setState(() => _recordClipboard(text));
+      }
     } catch (_) {}
   }
 
@@ -1951,6 +1966,18 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   void _handleUnexpectedKey(String token, {bool isRepeat = false}) {
     if (token.isEmpty || token == 'noop') return;
+    if (token == kKeyRepeatEndToken) {
+      if (_shift || _ctrl || _alt || _fn || _meta) {
+        setState(() {
+          _shift = false;
+          _ctrl = false;
+          _alt = false;
+          _fn = false;
+          _meta = false;
+        });
+      }
+      return;
+    }
     if (isRepeat) {
       _triggerKeyFeedback(token, isRepeat: true);
     }
@@ -2054,6 +2081,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         setState(() => _layer = UnexpectedKeyboardLayer.greekMath);
         return;
       case 'switch_clipboard':
+        if (!_clipboardPanelOpen) unawaited(_syncSystemClipboard());
         setState(() => _clipboardPanelOpen = !_clipboardPanelOpen);
         return;
       case 'paste':
@@ -3192,8 +3220,14 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                       final item = _workspace.clipboardHistory[idx];
                       return InkWell(
                         onTap: () {
-                          _sendRawText(item);
+                          // The pasted item becomes the phone's clipboard too.
+                          _recordClipboard(item);
+                          unawaited(
+                            Clipboard.setData(ClipboardData(text: item)),
+                          );
+                          _currentSession.terminal.paste(item);
                           setState(() => _clipboardPanelOpen = false);
+                          _ensureTerminalFocus();
                         },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -3229,6 +3263,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   void _handleTerminalPointerDown(PointerDownEvent event) {
+    _currentSession.copyWatch.pointerDown(event.kind);
     _touchPointers[event.pointer] = event.position;
     if (_touchPointers.length == 2) {
       final pts = _touchPointers.values.toList(growable: false);
@@ -3243,6 +3278,17 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   void _handleTerminalPointerMove(PointerMoveEvent event) {
     if (!_touchPointers.containsKey(event.pointer)) return;
     _touchPointers[event.pointer] = event.position;
+    final watch = _currentSession.copyWatch;
+    if (_touchPointers.length == 1 && watch.heldTouchScrolls) {
+      // The wheel goes to the pane under the finger.
+      final render = _currentSession.viewKey.currentState?.renderTerminal;
+      final at = render?.getCellOffset(render.globalToLocal(event.position));
+      watch.heldTouchMoved(
+        event.delta.dy,
+        _config.fontSize * 1.18,
+        at: at ?? const CellOffset(0, 0),
+      );
+    }
     if (_touchPointers.length == 2 &&
         _pinchBaseDistance != null &&
         _pinchBaseDistance! > 12 &&
@@ -3326,20 +3372,47 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                         if (current.stalled)
                           _buildStalledBanner(context, current),
                         Expanded(
-                          child: TerminalView(
-                            key: current.viewKey,
-                            current.terminal,
-                            focusNode: current.focusNode,
-                            theme: palette.terminalTheme,
-                            backgroundOpacity: palette.backgroundOpacity,
-                            textStyle: TerminalStyle(
-                              fontFamily: 'MesloLGS NF',
-                              fontSize: _config.fontSize,
-                              height: 1.18,
-                            ),
-                            autofocus: !browser.fullscreen && !browser.editing,
-                            hardwareKeyboardOnly: !_config.useSystemKeyboard,
-                            readOnly: false,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: TerminalView(
+                                  key: current.viewKey,
+                                  current.terminal,
+                                  controller: current.copyWatch.controller,
+                                  focusNode: current.focusNode,
+                                  theme: palette.terminalTheme,
+                                  backgroundOpacity: palette.backgroundOpacity,
+                                  textStyle: TerminalStyle(
+                                    fontFamily: 'MesloLGS NF',
+                                    fontSize: _config.fontSize,
+                                    height: 1.18,
+                                  ),
+                                  autofocus:
+                                      !browser.fullscreen && !browser.editing,
+                                  hardwareKeyboardOnly:
+                                      !_config.useSystemKeyboard,
+                                  readOnly: false,
+                                ),
+                              ),
+                              Positioned(
+                                left: 4,
+                                right: 4,
+                                bottom: 4,
+                                child: IgnorePointer(
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: current.copyWatch.copyMode,
+                                    builder: (context, on, _) => on
+                                        ? TmuxCopyModeHint(
+                                            background: palette.keyColor
+                                                .withValues(alpha: 0.94),
+                                            foreground: palette.labelColor,
+                                            accent: palette.activeBorderColor,
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -3488,6 +3561,10 @@ void triggerCoveyKeyFeedback(
 }
 
 /// The terminal’s keycaps, layout and flick handling for an editable text field.
+/// Sent once when a held, repeating key is released: latched modifiers clear without another
+/// keystroke.
+const String kKeyRepeatEndToken = 'repeat_end';
+
 class UnexpectedTextKeyboard extends StatefulWidget {
   const UnexpectedTextKeyboard({
     super.key,
@@ -4137,6 +4214,9 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
   Timer? _repeatTickTimer;
   late final AnimationController _pressFxController;
 
+  // Held keys repeat like a hardware keyboard: every character plus editing and movement keys.
+  // Modifiers, layer switches, Enter, Esc, action keys and the space bar (its hold-and-slide
+  // moves the cursor) never repeat.
   static const Set<String> _repeatableKeys = {
     'backspace',
     'delete',
@@ -4144,7 +4224,20 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
     'down',
     'left',
     'right',
+    'tab',
+    'page_up',
+    'page_down',
+    'cursor_left',
+    'cursor_right',
   };
+
+  /// Whether holding [token] repeats it.
+  static bool isRepeatable(String token) =>
+      _repeatableKeys.contains(token) || token.runes.length == 1;
+
+  static const String repeatEndToken = kKeyRepeatEndToken;
+
+  bool _repeated = false;
 
   static const Set<String> _latchableModifiers = {
     'shift',
@@ -4204,15 +4297,23 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
 
   void _startRepeatIfApplicable(String token) {
     _cancelRepeat();
-    if (!_repeatableKeys.contains(token)) return;
+    _repeated = false;
+    if (!isRepeatable(token)) return;
+    void fire() {
+      if (mounted && _pressed) {
+        _repeated = true;
+        widget.onTrigger(_effectiveToken(token), isRepeat: true);
+      } else {
+        _cancelRepeat();
+      }
+    }
+
     _repeatDelayTimer = Timer(const Duration(milliseconds: 320), () {
-      _repeatTickTimer = Timer.periodic(const Duration(milliseconds: 45), (_) {
-        if (mounted && _pressed) {
-          widget.onTrigger(token, isRepeat: true);
-        } else {
-          _cancelRepeat();
-        }
-      });
+      fire();
+      _repeatTickTimer = Timer.periodic(
+        const Duration(milliseconds: 45),
+        (_) => fire(),
+      );
     });
   }
 
@@ -4603,7 +4704,12 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
           });
         }
         _pressFxController.reverse();
-        if (start != null && !movedSlider) {
+        final repeated = _repeated;
+        _repeated = false;
+        if (repeated) {
+          // The held key already went out; only let latched modifiers clear.
+          widget.onTrigger(repeatEndToken);
+        } else if (start != null && !movedSlider) {
           final delta = event.localPosition - start;
           final resolved = _resolveFlickWithSlot(delta);
           widget.onTrigger(resolved.token);

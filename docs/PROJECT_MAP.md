@@ -233,6 +233,7 @@ first comment does not describe it yet; adding one improves this map.
 - `tailnet_panel.dart` — Network settings and status panel for Tailscale (app-private tsnet or system tailscaled). · TailnetPanel
 - `terminal_bell_scanner.dart` — Finds the bells in terminal output that is held instead of drawn, so they still alert. · TerminalBellScanner
 - `terminal_browser.dart` — The browser pane above the Android terminal's local tabs. · TerminalBrowserController, TerminalBrowserSplit
+- `terminal_copy_mode.dart` — Notices when tmux (local, or another tmux running over SSH inside it) is in copy mode and shows how to move, select, copy and paste; also keeps touch from starting the t… · TerminalCopyModeWatcher, TmuxCopyModeHint
 - `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
 - `traffic_details.dart` — (no header) · TrafficDetails
@@ -243,7 +244,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -749,4 +750,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_529 files indexed, 101 without a descriptive header._
+_531 files indexed, 101 without a descriptive header._

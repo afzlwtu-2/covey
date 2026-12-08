@@ -540,6 +540,14 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
 
   void _handleKey(String token, {bool isRepeat = false}) {
     final config = service.keyConfig.value;
+    if (token == kKeyRepeatEndToken) {
+      setState(() {
+        if (_shift == _Shift.once) _shift = _Shift.off;
+        _ctrl = false;
+        _fn = false;
+      });
+      return;
+    }
     if (isRepeat) {
       triggerCoveyKeyFeedback(widget.core, config, token, isRepeat: true);
     }
@@ -566,11 +574,14 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
           }
         : (_fn ? LocalTerminalScreenState.fnKeymap[token] ?? token : token);
     final upper = _shift != _Shift.off;
-    setState(() {
-      if (_shift == _Shift.once) _shift = _Shift.off;
-      if (effective != 'ctrl') _ctrl = false;
-      if (effective != 'fn') _fn = false;
-    });
+    // A held key keeps its latched modifiers until it is released (repeat_end).
+    if (!isRepeat) {
+      setState(() {
+        if (_shift == _Shift.once) _shift = _Shift.off;
+        if (effective != 'ctrl') _ctrl = false;
+        if (effective != 'fn') _fn = false;
+      });
+    }
     switch (effective) {
       case 'capslock':
         setState(() => _shift = upper ? _Shift.off : _Shift.caps);
