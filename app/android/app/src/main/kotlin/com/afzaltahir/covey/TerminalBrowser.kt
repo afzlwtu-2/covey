@@ -185,7 +185,18 @@ class BrowserPlatformView(context: Context, params: Map<String, Any?>) : Platfor
 
         override fun onFocusChanged(focused: Boolean, direction: Int, rect: android.graphics.Rect?) {
             super.onFocusChanged(focused, direction, rect)
-            if (!focused) updateEditing(false)
+            if (!focused) {
+                updateEditing(false)
+            } else if (coveyKeyboard) {
+                // A page field that kept DOM focus while the view lost focus does not start a
+                // new input session when tapped again, so ask for its current editor.
+                post {
+                    if (coveyKeyboard && hasFocus()) {
+                        val ime = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        ime.restartInput(this)
+                    }
+                }
+            }
         }
     }
     private var mobileAgent: String = ""
