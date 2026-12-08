@@ -102,62 +102,102 @@ void main() {
     expect(find.text('terminal'), findsOneWidget);
   });
 
-  testWidgets('fullscreen keeps the status bar and can auto-hide its bar', (
-    tester,
-  ) async {
-    final core = _Core();
-    final system = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      ..setMockMethodCallHandler(
-        const MethodChannel('dev.covey/terminal_browser'),
-        (call) async => call.method == 'cdp' ? {'running': false} : null,
-      )
-      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        system.add(call.method);
-        return null;
-      });
-    final controller = TerminalBrowserController();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TerminalBrowserSplit(
-            controller: controller,
-            child: const Text('terminal'),
+  testWidgets(
+    'the browser bar auto-hides in the split pane and in fullscreen',
+    (tester) async {
+      final core = _Core();
+      final system = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          const MethodChannel('dev.covey/terminal_browser'),
+          (call) async => call.method == 'cdp' ? {'running': false} : null,
+        )
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          system.add(call.method);
+          return null;
+        });
+      final controller = TerminalBrowserController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TerminalBrowserSplit(
+              controller: controller,
+              child: const Text('terminal'),
+            ),
           ),
         ),
-      ),
-    );
-    await controller.show(core);
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('terminal-browser-autohide')),
-      findsNothing,
-      reason: 'the eye toggle belongs to fullscreen',
-    );
+      );
+      await controller.show(core);
+      await tester.pumpAndSettle();
+      final splitTop = tester.getTopLeft(find.text('terminal')).dy;
 
-    controller.enterFullscreen(const []);
-    await tester.pump();
-    expect(system, isNot(contains('SystemChrome.setEnabledSystemUIMode')));
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
+      // In the split pane, auto-hide drops the bar and the terminal moves up
+      // to the page's edge.
+      await tester.tap(find.byKey(const ValueKey('terminal-browser-autohide')));
+      await tester.pump();
+      expect(core.settings[TerminalBrowserController.autoHideKey], isTrue);
+      expect(
+        find.byKey(const ValueKey('terminal-browser-drag')),
+        findsOneWidget,
+      );
+      await tester.pump(TerminalBrowserController.barRevealTime);
+      expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('terminal')).dy,
+        closeTo(splitTop - TerminalBrowserSplit.barHeight, 0.5),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('terminal-browser-reveal-bar')),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('terminal-browser-drag')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.text('terminal')).dy,
+        closeTo(splitTop - TerminalBrowserSplit.barHeight, 0.5),
+        reason: 'the revealed bar floats over the page',
+      );
+      await tester.pump(TerminalBrowserController.barRevealTime);
 
-    await tester.tap(find.byKey(const ValueKey('terminal-browser-autohide')));
-    await tester.pump();
-    expect(core.settings[TerminalBrowserController.autoHideKey], isTrue);
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
-    await tester.pump(TerminalBrowserController.barRevealTime);
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+      controller.enterFullscreen(const []);
+      await tester.pump();
+      expect(system, isNot(contains('SystemChrome.setEnabledSystemUIMode')));
+      expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('terminal-browser-reveal-bar')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
-    await tester.pump(TerminalBrowserController.barRevealTime);
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('terminal-browser-reveal-bar')),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('terminal-browser-drag')),
+        findsOneWidget,
+      );
+      await tester.pump(TerminalBrowserController.barRevealTime);
+      expect(find.byKey(const ValueKey('terminal-browser-drag')), findsNothing);
 
-    controller.leaveFullscreen();
-    await tester.pump();
-    expect(find.byKey(const ValueKey('terminal-browser-drag')), findsOneWidget);
-    expect(find.text('terminal'), findsOneWidget);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null);
-  });
+      controller.leaveFullscreen();
+      await tester.pump();
+      expect(find.text('terminal'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('terminal-browser-reveal-bar')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('terminal-browser-autohide')));
+      await tester.pump();
+      expect(core.settings[TerminalBrowserController.autoHideKey], isFalse);
+      await tester.pump(TerminalBrowserController.barRevealTime);
+      expect(
+        find.byKey(const ValueKey('terminal-browser-drag')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.text('terminal')).dy,
+        closeTo(splitTop, 0.5),
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    },
+  );
 }

@@ -143,12 +143,13 @@ class TerminalBrowserController extends ChangeNotifier {
     return true;
   }
 
-  /// In fullscreen with auto-hide, the bar is out of sight until revealed.
-  bool get barCollapsed => fullscreen && barAutoHide && !barRevealed;
+  /// With auto-hide, the bar is out of sight until revealed.
+  bool get barCollapsed => barOverlays && !barRevealed;
 
-  /// In fullscreen with auto-hide, the page keeps the whole screen and the
-  /// bar floats over its bottom edge while revealed.
-  bool get barOverlays => fullscreen && barAutoHide;
+  /// With auto-hide, the page reaches the terminal (or the screen edge in
+  /// fullscreen) and the bar floats over its bottom edge while revealed. A
+  /// hidden page keeps its bar, the only way back to it.
+  bool get barOverlays => barAutoHide && open && !hidden;
 
   Future<void> setBarAutoHide(bool value) async {
     barAutoHide = value;
@@ -266,20 +267,20 @@ class TerminalBrowserSplit extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, constraints) {
             final h = constraints.maxHeight;
+            final overlays = controller.barOverlays;
+            final barSpace = overlays ? 0.0 : barHeight;
             final webHeight = controller.hidden
                 ? (h - barHeight).clamp(1.0, double.infinity)
-                : controller.barOverlays
-                ? h
                 : controller.fullscreen
-                ? (h - barHeight).clamp(1.0, double.infinity)
+                ? (h - barSpace).clamp(1.0, double.infinity)
                 : (controller.fraction * h).clamp(
                     1.0,
-                    (h - barHeight - 40).clamp(1.0, double.infinity),
+                    (h - barSpace - 40).clamp(1.0, double.infinity),
                   );
             final barTop = controller.hidden
                 ? 0.0
-                : controller.barOverlays
-                ? h - barHeight
+                : overlays
+                ? (webHeight - barHeight).clamp(0.0, double.infinity)
                 : webHeight;
             return Stack(
               clipBehavior: Clip.hardEdge,
@@ -294,7 +295,11 @@ class TerminalBrowserSplit extends StatelessWidget {
                   child: _BrowserView(controller: controller),
                 ),
                 Positioned(
-                  top: controller.fullscreen ? 0 : barTop + barHeight,
+                  top: controller.fullscreen
+                      ? 0
+                      : overlays
+                      ? webHeight
+                      : barTop + barHeight,
                   left: 0,
                   right: 0,
                   bottom: 0,
@@ -318,7 +323,7 @@ class TerminalBrowserSplit extends StatelessWidget {
                 if (controller.barCollapsed)
                   Positioned(
                     right: 8,
-                    bottom: 8,
+                    top: (webHeight - 48).clamp(0.0, double.infinity),
                     child: Opacity(
                       opacity: 0.7,
                       child: Material(
@@ -592,18 +597,17 @@ class _BrowserBar extends StatelessWidget {
                 controller.canGoBack ? () => controller.back() : null,
               ),
               icon(Icons.refresh, 'Reload', () => controller.reload()),
-              if (controller.fullscreen)
-                icon(
-                  controller.barAutoHide
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  controller.barAutoHide
-                      ? 'Keep the bar visible'
-                      : 'Auto-hide the bar',
-                  () => controller.setBarAutoHide(!controller.barAutoHide),
-                  key: const ValueKey('terminal-browser-autohide'),
-                  active: controller.barAutoHide,
-                ),
+              icon(
+                controller.barAutoHide
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                controller.barAutoHide
+                    ? 'Keep the bar visible'
+                    : 'Auto-hide the bar',
+                () => controller.setBarAutoHide(!controller.barAutoHide),
+                key: const ValueKey('terminal-browser-autohide'),
+                active: controller.barAutoHide,
+              ),
               PopupMenuButton<String>(
                 key: const ValueKey('terminal-browser-menu'),
                 tooltip: 'Browser',
