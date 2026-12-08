@@ -9,6 +9,10 @@ Thank you for contributing to Covey! Pull requests, bug reports, security findin
 - **Linux Desktop Builds:** `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `liblzma-dev`, `xxhash`.
 - **Android Builds:** JDK 21, Android SDK (`compileSdk 36`, `buildTools 36.0.0`), and NDK `28.2.13676358`.
 
+## Finding your way
+
+`docs/PROJECT_MAP.md` lists where each feature lives and summarises every source file. Enable its pre-commit hook once with `git config core.hooksPath .githooks`; start each new file with a one-sentence comment saying what it is for.
+
 ## Pull Request Workflow
 
 1. Fork this repository on GitHub and create a topic branch off `main`:

@@ -1,0 +1,796 @@
+# Covey project map
+
+Read this before exploring the tree. The overview below is maintained by hand; the
+file index after it is regenerated from the source by `scripts/gen_project_map.py`
+(the pre-commit hook in `.githooks/` and `scripts/check.sh` keep it current). To find
+something, search this file for a feature word (`browser`, `pair`, `relay`, `vault`…)
+and open the files it names. For behaviour and evidence, see `docs/ARCHITECTURE.md`,
+`docs/PROTOCOL.md`, `docs/SECURITY.md` and `docs/IMPLEMENTATION_STATUS.md`.
+
+## How the pieces talk
+
+```
+Flutter UI (app/lib)                     screens in app/lib/features, app shell in app/lib/main.dart
+  └─ CoreBridge / LocalCore              app/lib/core/bridge.dart: run([...]) executes a covey-core subcommand, JSON in/out
+       ├─ Linux: spawns covey-core directly
+       └─ Android: MethodChannel "dev.covey/core" → MainActivity.kt → CoreRuntime.kt
+                   runs the packaged libcovey_core.so (no shell, no root)
+covey-core CLI (cmd/covey-core)          main.go: main() → agentMain() for `agent`, else run() dispatches subcommands
+  ├─ client side: internal/client        mTLS HTTP client over a byte stream from internal/transport/*
+  └─ `covey-core agent`: agent_main.go   → internal/server (routes registered in server.go New)
+Wire types: protocol/                    shared JSON schema; bump versions instead of breaking fields
+State: internal/storage                  SQLite (identity, peers, grants, ACLs, audit); internal/auth for keys/TLS
+Relay server: relay/src (Rust)           client side is internal/transport/relay
+```
+
+Android-only behaviour (services, WebView, privilege tiers, Termux) lives in Kotlin under
+`app/android/app/src/main/kotlin/com/afzaltahir/covey/`. Settings that Kotlin reads go
+through the allowlist in `DeviceSettings.kt`.
+
+## Where things are
+
+| Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
+| --- | --- | --- | --- |
+| App shell, navigation, home | `../main.dart`, `home_dashboard.dart` | — | `MainActivity.kt` |
+| Pairing, invitations, introduce | `pair_dialog.dart`, `incoming_pair.dart`, `device_introduce.dart` | `cmd/covey-core/pairing.go`, `introduce.go`, `protocol/invitation.go`, `internal/server` | — |
+| Devices, access, ACL, groups | `remote_files.dart` (DeviceDetail), `device_access.dart`, `access_screen.dart`, `acl_screen.dart`, `device_groups.dart` | `internal/storage/acl.go`, `device_groups.go`, `cmd/covey-core/acl.go`, `groups.go` | — |
+| File transfer and file manager | `phone_files.dart`, `remote_files.dart`, `quick_share.dart`, `media_viewer.dart` | `internal/transfer`, `internal/files`, `internal/filesproviders`, `cmd/covey-core/pull.go`, `local_files.go` | `LocalFiles.kt`, `TransferService.kt`, `DocumentsGateway.kt` |
+| Networks and transports | `connections_hub.dart`, `network_card.dart`, `network_rules.dart`, `tailnet_panel.dart` | `internal/transport/{direct,relay,tailnet,tailscaled,wireguard}`, `internal/discovery`, `internal/linkctl` | `LanCoordinator.kt`, `TailnetCoordinator.kt`, `WireguardCoordinator.kt`, `DirectLinkController.kt` |
+| Relay | `relay_screen.dart` | `cmd/covey-core/relay_cmd.go`, `agent_relay.go`, `internal/transport/relay`, `relay/src` | — |
+| Terminal (Termux, tmux, SSH) | `local_terminal.dart`, `ssh_hosts.dart`, `ssh_names.dart`, `ssh_bootstrap.dart` | `internal/bootstrap` (terminal, SSH, Termux install), `internal/sshserver`, `internal/pty`, `cmd/covey-core/agent_ssh.go` | `LocalTerminal.kt`, `TermuxBootstrap.kt`, `TerminalService.kt`, `DetachedTerminal.kt` |
+| Terminal browser pane | `terminal_browser.dart` | — | `TerminalBrowser.kt` (WebView, Covey-keyboard input, CDP bridge) |
+| Covey keyboard | `covey_keyboard.dart`, `local_terminal.dart` (UnexpectedKeyboardLayer), `keyboard_decoration.dart`, `terminal_voice.dart` | — | `SpeechTyping.kt`, `ParakeetSpeech.kt`, `RomanUrdu.kt` |
+| Remote desktop | `remote_desktop.dart` | `internal/remotedesk`, `cmd/covey-core/desktop*.go` | `Desktop*.kt`, `InputServer.kt`, `OpusPlayer.kt` |
+| Agents tab (ACP, T3 Code) | `agents/` | `internal/agents`, `internal/server/agents.go`, `t3.go`, `cmd/covey-core/agents_cmd.go`, `t3_*.go` | `AgentAlerts.kt` |
+| Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
+| Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
+| Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
+| Background, notifications | — | `cmd/covey-core/notify_*.go` | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
+| Updates, migrations | `app_updates.dart`, `changelog.dart` | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
+| Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
+
+User-facing release notes go in `app/assets/CHANGELOG.md` (Unreleased). Tier, permission
+and connection-strategy changes also go in the built-in wiki (`wiki_screen.dart`).
+
+## Build, test and release
+
+- Go checks: `bash scripts/check.sh` (gofmt, vet, race tests, build, this map's sync check).
+- Flutter: `cd app && flutter analyze && flutter test`; widget tests in `app/test`.
+- Android native core: `scripts/build_android_core.sh`, then `scripts/prepare_bundled_bins.sh`.
+  Release verification: `scripts/verify_release_apks.py`. CI: `.github/workflows/`.
+- Device and network end-to-end scripts: `scripts/*_e2e.py`, `test/integration`.
+
+## Keeping this map current
+
+- Start every new source file with a one-sentence comment that says what it is for
+  (Go: `// Package x …` or a file comment above `package`; Dart `///`; Kotlin `/** */`;
+  scripts a `#` line or docstring). The index uses that sentence.
+- The pre-commit hook regenerates the index and stages it. Enable it once per clone with
+  `git config core.hooksPath .githooks`. Without the hook, run
+  `python3 scripts/gen_project_map.py`; `scripts/check.sh` (and CI) fail on a stale map.
+- Edit the overview above by hand when an area moves or a new one appears.
+
+<!-- generated:index — scripts/gen_project_map.py rewrites everything below -->
+
+## File index
+
+One line per tracked source file: the first sentence of its header comment, then its
+main declarations. Go tests are counted per package. `(no header)` marks a file whose
+first comment does not describe it yet; adding one improves this map.
+
+### (repository root)
+
+- `AGENTS.md` — Covey workspace rules
+- `CONTRIBUTING.md` — Contributing to Covey
+- `Covey_Final_Termux_Agent_Plan_v4.md` — Covey — Final Modular Super-App Build Specification (v4, Termux-first)
+- `README.md` — Covey
+
+### `.github/workflows/`
+
+- `ci.yml` — CI
+- `release.yml` — Release
+
+### `app/`
+
+- `README.md` — Covey interface
+- `pubspec.yaml` — covey
+
+### `app/android/`
+
+- `build.gradle.kts` — (no header)
+- `settings.gradle.kts` — (no header)
+
+### `app/android/app/`
+
+- `build.gradle.kts` — (no header)
+
+### `app/android/app/src/main/kotlin/com/afzaltahir/covey/`
+
+- `AgentAlerts.kt` — Shows agent alerts forwarded by paired devices ("Claude needs your approval", "Codex finished"). · AgentAlerts
+- `AndroidAgent.kt` — The agent and its network adapters outlive the activity while a holder needs them. · AndroidAgent
+- `AndroidWifiTethering.kt` — (no header) · AndroidWifiTethering
+- `AppBackup.kt` — Backs up and restores Covey's own data (identity, pairings, settings, vaults, shares, sync and private network state) with the Go core's encrypted `app-backup` format, s… · AppBackup
+- `AppUpdates.kt` — (no header) · AppUpdates
+- `BackgroundService.kt` — Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online while the app is in the background or removed from Recents. · BackgroundService
+- `BatterySnapshot.kt` — Observes Android's existing battery broadcast and exposes it to the native Covey agent. · BatterySnapshot
+- `CoreRuntime.kt` — Only a fixed, packaged executable; no shell and no privileged process. · CoreRuntime
+- `CoveyStatus.kt` — One ongoing notification for every long-running Covey service: staying online for paired devices, SSH and Tailscale, background Termux tabs, the SOCKS5 proxy and file tr… · CoveyStatus
+- `DesktopAccessibilityService.kt` — Opt-in remote desktop control for phones without Root or Shizuku. · DesktopAccessibilityService
+- `DesktopAudioShare.kt` — Shares what apps on this phone play (Android 10+ playback capture, through the screen-sharing grant) as Opus, 48 kHz stereo. · DesktopAudioShare
+- `DesktopCaptureActivity.kt` — Invisible activity that asks Android for screen capture. · DesktopCaptureActivity
+- `DesktopHost.kt` — Shares this phone's screen with paired devices. · DesktopHost
+- `DesktopHostService.kt` — Foreground service that owns the screen capture while a paired device views this phone. · DesktopHostService
+- `DesktopViewer.kt` — Remote desktop viewer. · DesktopViewer
+- `DetachedTerminal.kt` — Launches in the app's original UID, groups and sandbox through a compatible su. · DetachedTerminal
+- `DeviceSettings.kt` — Permission opt-ins and execution-mode settings. · DeviceSettings
+- `DirectLinkController.kt` — Manages 5GHz/6GHz Wi-Fi 6 LocalOnlyHotspot and Wi-Fi Direct (P2P GO) setup on Android, cleanly respecting Root -> Shizuku -> Standard Android API privilege tiers, plus a… · DirectLinkController
+- `DocumentsGateway.kt` — Authenticated, read-only loopback adapter for the packaged Go file provider. · DocumentsGateway
+- `GoBinaryManager.kt` — Resolves, hot-swaps, verifies (XXH64 + version probe), and cleans up superseded Go core binaries on Android so debug builds can swap Go binaries cleanly. · GoBinaryManager
+- `InputServer.kt` — Remote desktop input injector for the Root and Shizuku tiers. · InputServer
+- `LanCoordinator.kt` — Keeps the approved listener available while the app or Terminal service is active. · LanCoordinator
+- `LauncherIcon.kt` — The launcher icon can follow the app theme: each variant is an activity-alias, and exactly one is enabled. · LauncherIcon
+- `LocalFiles.kt` — (no header) · LocalFiles
+- `LocalTerminal.kt` — Multi-session local PTY shell manager (fish / bash / sh) targeting the app-private terminal prefix. · LocalTerminal
+- `MainActivity.kt` — (no header) · MainActivity
+- `MediaPlayerActivity.kt` — Built-in video and audio player. · MediaPlayerActivity
+- `OpusPlayer.kt` — Plays a remote desktop's Opus stream (48 kHz stereo, 20 ms packets) with the platform decoder and a low-latency AudioTrack. · OpusPlayer
+- `ParakeetSpeech.kt` — On-device speech-to-text with NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0 weights) in Google's int8 LiteRT conversion. · ParakeetModel, ParakeetFeatures, ParakeetTokenizer, ParakeetEngine, ParakeetDictation
+- `PdfDocuments.kt` — Renders PDF pages with the platform PdfRenderer. · PdfDocuments
+- `PermissionManager.kt` — Audits Android runtime/special permissions across Standard, Shizuku, and Root modes. · PermissionManager
+- `ProxyService.kt` — The screen and proxy service share one node, socket and Tailscale identity. · AndroidTailnet, ProxyService
+- `ResourceUsage.kt` — Samples only this Android UID, when the visible Home screen requests status. · ResourceUsage
+- `RomanUrdu.kt` — Offline Urdu-script → Roman Urdu conversion for voice typing (in-app and the Covey Voice keyboard). · RomanUrdu
+- `ShareFiles.kt` — A share target hands Flutter a URI, then stages its content only after Send. · ShareFiles
+- `SpeechTyping.kt` — Voice typing for the Terminal keyboard through Android's speech recognizer. · SpeechTyping
+- `StaleAgents.kt` — Agents of an uninstalled Covey install can survive the uninstall on some devices and keep the agent port. · StaleAgents
+- `StartReceiver.kt` — Brings the agent back after the phone restarts or Covey is updated. · StartReceiver
+- `TailnetCoordinator.kt` — Own app node only. · TailnetCoordinator
+- `TerminalBrowser.kt` — The terminal's browser pane: one WebView beside the Termux terminal that the user can watch, hide or use, and that CLI agents in Covey's Termux can drive over the Chrome… · TerminalBrowser, BrowserPlatformView, CdpBridge
+- `TerminalService.kt` — Keeps Android from reclaiming the app while the user has live tmux tabs. · TerminalService
+- `TermuxBackup.kt` — (no header) · TermuxBackup
+- `TermuxBootstrap.kt` — Ensures the app-private Termux environment has a verified base bootstrap, default shells/tools (fish, tmux, openssh, starship, fastfetch), and configs. · TermuxBootstrap
+- `TransferService.kt` — Foreground lifetime for user-started file transfers. · TransferService
+- `WireguardCoordinator.kt` — Own app-only WireGuard tunnel (netstack userspace, never VpnService / system default route). · WireguardCoordinator
+
+### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
+
+- tests: `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `RomanUrduTest.kt`
+
+### `app/assets/`
+
+- `CHANGELOG.md` — Covey changelog
+
+### `app/integration_test/`
+
+- tests: `sync_modes_test.dart`
+
+### `app/lib/`
+
+- `main.dart` — (no header) · CoveyApp, BridgeHome
+
+### `app/lib/core/`
+
+- `bridge.dart` — (no header) · TerminalDirectories, CoreBridge, LocalTerminalLink, LocalCore
+- `debug_trace.dart` — (no header) · DebugTraceEntry, DebugTrace, DebugNavigatorObserver
+- `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
+- `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
+
+### `app/lib/features/`
+
+- `access_screen.dart` — One place for what paired devices may do here: groups (where a device is placed when it pairs) and tags with ACL rules (for many devices at once). · AccessScreen
+- `acl_screen.dart` — (no header) · AclScreen
+- `agent_actions.dart` — (no header) · AgentActionsScreen
+- `amoled_editor.dart` — (no header) · AmoledThemeEditor
+- `app_backup.dart` — Backs up Covey's own data (identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync and private network state) to one encrypt… · _BackupDialog, _BackupDialogState, _RestoreDialog, _RestoreDialogState
+- `app_updates.dart` — (no header) · AppUpdates
+- `appearance.dart` — (no header) · AmoledStyleConfig, MatteArtItem, AppearanceSurface
+- `changelog.dart` — (no header) · ChangelogRelease, Changelog, ChangelogView, ChangelogScreen, WhatsNew
+- `circuit_theme.dart` — Circuit: a dark, precise console look for Covey (docs/THEME_CIRCUIT.md). · CircuitPalette, CircuitConfig, CircuitBackdrop, CircuitBackdropState, CoveyHaptics, CircuitHapticsOptOut, CircuitTapHaptics
+- `connections_hub.dart` — (no header) · ConnectionsHub
+- `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
+- `covey_mark.dart` — The launcher's covey of machines, drawn at app-bar size. · CoveyMark, LauncherIcon
+- `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
+- `device_access.dart` — What a paired device may use on this device, in plain words. · DeviceAccessCard
+- `device_addresses.dart` — Advertisements never authenticate a device. · DeviceAddresses
+- `device_groups.dart` — Plain-words names for the access scopes a group (or a device) can hold. · DeviceGroup, DeviceGroups, DeviceGroupsScreen
+- `device_introduce.dart` — On a paired device's page: pair that device with another of my devices through this one, so the two need no invitation. · DeviceIntroduceCard
+- `device_software.dart` — This device's app and Go core, read once per launch. · LocalSoftware, DeviceSoftwareCard
+- `device_status.dart` — (no header) · DeviceBattery, DeviceBatteryLabel, BatteryGlyph
+- `folder_exclusions.dart` — Lazy, exact-path exclusions, shared by local copy/move and network pulls. · FolderExclusions
+- `folder_name_dialog.dart` — (no header) · FolderNameDialog, TextPromptDialog
+- `folder_pair_sync.dart` — (no header) · SyncLocation, FolderPairSync
+- `guest_files.dart` — (no header) · GuestFilesScreen
+- `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
+- `incoming_pair.dart` — (no header) · IncomingPairDialog
+- `keyboard_decoration.dart` — (no header) · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, KeyboardDecorationTile, KeyboardDecorationScreen
+- `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxTerminalSettings
+- `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
+- `matte_editor.dart` — (no header) · MatteThemeEditor
+- `media_viewer.dart` — (no header) · MediaKind, MediaUrls, MediaItem, PhotoViewer, PdfViewer, MediaGridTile
+- `network_card.dart` — (no header) · NetworkLayer, NetworkCard
+- `network_rules.dart` — Availability is policy; it never means that a service or route is ready. · NetworkRules
+- `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
+- `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
+- `permission_wizard.dart` — Launches the interactive Android permission setup wizard and returns the updated status. · PermissionWizardDialog
+- `phone_files.dart` — (no header) · FileManager
+- `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
+- `quick_share.dart` — (no header) · QuickShare
+- `registry.dart` — (no header) · DeviceFeature, RemoteFilesFeature, FeatureRegistry
+- `relay_screen.dart` — Optional Covey relay servers (docs/RELAY.md). · RelayScreen
+- `remote_desktop.dart` — Feature advertised by hosts that can share their screen. · DesktopViewSettings, RemoteDesktopScreen, DesktopHostSettings
+- `remote_files.dart` — (no header) · DeviceDetail, FileBrowser
+- `settings_screen.dart` — (no header) · SettingsScreen
+- `settings_section.dart` — A titled group of settings: an icon chip and heading above one rounded card. · SettingsSection
+- `ssh_bootstrap.dart` — (no header) · SshAgentMaintenance, SshBootstrapDialog
+- `ssh_credentials_fields.dart` — (no header) · SshCredentialsFields
+- `ssh_hosts.dart` — Saved SSH identity and account; secrets live only for this screen/session. · SshHostScreen
+- `ssh_key_picker.dart` — Lets the user pick an SSH private key from Termux ~/.ssh, Termux Home, or Android/device storage. · _SshKeyPickerDialog, _SshKeyPickerDialogState
+- `ssh_names.dart` — SSH names: `ssh NAME`, `ssh NAME.covey` and `covey ssh NAME` reach a paired device through the Covey agent, without Tailscale or DNS. · SshNames, ExternalTerminal, SshNameSettings, PeerSshNameTile
+- `ssh_transport_picker.dart` — Renders available SSH transport choices and overlay-route approval consistently across SSH screens. · SshTransportSelector
+- `sync_screen.dart` — (no header) · SyncFolderSelection, SyncedFolderIcon, SyncScreen
+- `tailnet_device_picker.dart` — (no header) · TailnetDevicePicker
+- `tailnet_panel.dart` — Network settings and status panel for Tailscale (app-private tsnet or system tailscaled). · TailnetPanel
+- `terminal_bell_scanner.dart` — Finds the bells in terminal output that is held instead of drawn, so they still alert. · TerminalBellScanner
+- `terminal_browser.dart` — The browser pane above the Android terminal. · TerminalBrowserController, TerminalBrowserSplit
+- `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings
+- `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
+- `traffic_details.dart` — (no header) · TrafficDetails
+- `traffic_light.dart` — (no header) · TrafficLightLevel, TrafficLightDot, TrafficLightPill
+- `vaults.dart` — Unlocked vault keys stay in this process only and are dropped after [idleLock] without vault activity, on Lock, or when the app exits. · VaultSession, VaultApi, LocalPathPicker, VaultsScreen, VaultBrowser
+- `wiki_screen.dart` — Built-in architecture, permissions, battery/efficiency, and runtime binary guide. · WikiScreen
+
+### `app/lib/features/agents/`
+
+- `agents_backend.dart` — Contract between the Agents tab UI and the agent daemon client. · AgentHost, AgentProvider, AgentModel, AgentMode, AgentUsageWindow, AgentProject, AgentThreadStatus, AgentThreadSummary, AgentItem, AgentUserMessage +29
+- `agents_tab.dart` — The Agents tab: pick a host, see each agent's status and usage, browse threads grouped like the T3 Code home list (apps/mobile/src/features/home/HomeScreen.tsx), and sta… · AgentsTab
+- `covey_agents_directory.dart` — Covey's [AgentsDirectory]: hosts are this device plus paired devices; every request goes through the local Covey agent's loopback gateway (`covey-core t3 gateway`), whic… · CoveyAgentsDirectory
+
+### `app/lib/features/agents/acp/`
+
+- `acp_backend.dart` — Client of Covey's built-in agent host, API `covey-agents/1` (docs/AGENTS_ACP.md), implementing [AgentsBackend]. · AcpBackend
+- `acp_events.dart` — One `covey-agents/1` event stream (`GET agents/v1/events`, WebSocket) that reconnects by itself with backoff. · AcpApiException, AcpEventSocket
+- `acp_mapping.dart` — Decoding of `covey-agents/1` JSON (docs/AGENTS_ACP.md) into the Agents contract types. · AcpSessionState
+
+### `app/lib/features/agents/t3/`
+
+- `t3_backend.dart` — T3 Code protocol client implementing [AgentsBackend]. · T3Backend
+- `t3_mapping.dart` — Maps T3 Code's wire JSON (contracts at t3 v0.1.13, orchestration protocol 2) onto the Agents contract. · T3ShellState, T3ThreadState
+- `t3_rpc.dart` — Effect RPC over WebSocket, as T3 Code's server speaks it (effect 4.1 `RpcSerialization.json`). · T3RpcException, T3UpgradeException, T3FrameLogger, T3RpcSession
+
+### `app/lib/features/agents/ui/`
+
+- `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard
+- `demo_agents.dart` — Debug-only demo data for the Agents tab, so the UI can be exercised on a device without an agent server. · DemoAgentsDirectory, DemoAgentsBackend
+- `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
+- `home_widgets.dart` — Agents home building blocks: provider status and usage (T3 Code `UsageLimitsSection.tsx`), thread rows and grouping (T3 `thread-list-v2-items.tsx`, `threadListV2.ts`), h… · ProviderStatusPanel, ProviderStatusSection, UsageWindowBar, ThreadGroup, ThreadRow, HostSwitcherButton, AgentsMessage, ExternalSessionRow
+- `manage_agents_sheet.dart` — "Manage agents" for one host: agents on/off for that device, and a switch per provider. · ManageAgentsSheet
+- `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
+- `new_thread_sheet.dart` — New thread sheet and folder picker (after T3 Code's `NewTaskDraftScreen.tsx` and `NewTaskContextPickerScreens.tsx`): host, agent, folder, model, effort and the first pro… · NewThreadResult, BackendForHost, NewThreadSheet, FolderPickerScreen
+- `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
+- `thread_screen.dart` — Thread screen: header with the provider mark, a live timeline, a pending-approval banner, a working indicator and a sticky composer. · AgentThreadScreen
+- `timeline.dart` — Timeline entries of a thread, in the T3 Code feed style (apps/mobile/src/features/threads/ ThreadFeed.tsx, thread-work-log.tsx, work-log-layout.tsx, PendingApprovalCard.… · ApprovalResponder, QuestionResponder, QuestionDismisser, AgentTimelineEntry, QuestionCard, UserBubble, AssistantMessageView, StreamingCaret, WorkRow, ReasoningRow +4
+
+### `app/test/`
+
+- tests: `agents_acp_backend_test.dart`, `agents_t3_backend_test.dart`, `agents_t3_live_test.dart`, `agents_ui_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_presets_voice_test.dart`, `termux_backup_progress_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+
+### `app/test/fakes/`
+
+- `fake_acp_server.dart` — In-process fake of Covey's built-in agent host, API `covey-agents/1` (docs/AGENTS_ACP.md), served under `/d/<device>/agents/v1/` like the loopback gateway, gateway heade… · FakeAcpRequest, FakeAcpSession, FakeAcpServer
+- `fake_agents.dart` — Controllable fakes of the Agents contract for widget tests. · FakeAgentsDirectory, FakeAgentsBackend, FakeSetupBackend, FakePreparingDirectory, FakeSessionBackend, FakeEpochDirectory, FakeExternalBackend
+
+### `cmd/covey-core/`
+
+- `acl.go` — accessCommand reads or sets what one paired device may use on this device: access PEER the explicit grant (if any) and what is allowed now access PEER set a,b,c\|none rep… · aclSnapshot, buildACLSnapshot, aclCommand, peerTagsCommand, accessCommand, desktopAccessCommand
+- `actions.go` — (no header) · localAction, remoteAction
+- `agent_main.go` — agentMain runs the background agent (`covey agent …`). · resolveInterfaceCIDR, runAgent, agentMain
+- `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
+- `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
+- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
+- `agents_cmd.go` — agentsLaunchEnv is where agents are found and run: the Covey Termux environment on Android (refreshed each minute, so installing Node in the terminal is picked up), the… · agentsSettings, loadAgentsSettings, saveAgentsSettings, agentsLaunchEnv, newAgentsManager, gatewayGet, enableLocalAgentHost, agentsCommand, agentHost, agentHosts
+- `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
+- `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
+- `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
+- `desktop.go` — desktopDialArgs carries the global connection flags. · desktopDialArgs, desktopCommand, atoiOr, desktopView, splitArgs
+- `desktop_attach.go` — frameRenderer decodes video in this process (Linux desktop viewer), so only small frame notifications reach the app. · frameRenderer, attachLine, attachStatus, desktopAttach
+- `desktop_render_linux.go` — (no header) · newFrameRenderer
+- `desktop_render_other.go` — (no header) · newFrameRenderer
+- `detached_terminal.go` — (no header) · detachedTerminalCommand
+- `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
+- `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
+- `guest.go` — (no header) · guestCommand
+- `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
+- `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
+- `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
+- `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
+- `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
+- `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
+- `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
+- `notify_cmd.go` — A device shows alerts from paired devices only when asked to (notify receive on) or, by default, once it has set up agents in its own Agents tab. · notifySettings, loadNotifySettings, saveNotifySettings, notifyInbox, deliverNotification, notificationText, notifier, parseClaudeHook, parseCodexEvent, notifyCommand
+- `notify_desktop_linux.go` — desktopNotify shows an alert from a paired device as a desktop notification. · desktopNotify
+- `notify_desktop_other.go` — On Android the app posts alerts from the inbox; other systems have no desktop notifier here. · desktopNotify
+- `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
+- `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
+- `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
+- `pull.go` — (no header) · pullRoutes
+- `pull_policy.go` — guard checks policy while an overlay stream is active so network changes cancel the stream cleanly. · pullPolicy
+- `relay_bench.go` — relayBench measures each relay from the owner: ping round trips to the relay and echo round trips through it (owner → relay → throwaway echo identity on this machine → r… · latencyStats, summarize, relayBench
+- `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +10
+- `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
+- `share_folder.go` — (no header) · sendSharedFolder
+- `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
+- `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +11
+- `status.go` — (no header) · agentStatus, agentStatusPublisher
+- `sync_control.go` — (no header) · readSyncControl, localSyncControl, delegatedSyncControl, stopOwnedSync, localSyncPairs
+- `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
+- `t3_cmd.go` — t3RuntimePort reads the live port T3 records in its data directory. · t3Dir, defaultT3BaseDir, t3RuntimePort, t3Local, findT3Bin, writePrivate, t3GatewayInfo, readGatewayInfo, t3Command, gatewayCommand +6
+- `t3_watch.go` — t3Tracker turns `orchestration.subscribeShell` items into alerts: a new pending request (approval or question), and a live run ending in completed or failed. · t3Tracker, t3ThreadSeen, providerLabel, watchT3, watchT3Once
+- `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
+- `tailnet_pair.go` — (no header) · tailnetPairMatch, tailnetPairCommand
+- `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
+- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
+- `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
+- `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
+- `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agents_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `notify_cmd_receive_test.go`, `notify_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `t3_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+
+### `docs/`
+
+- `AGENTS_ACP.md` — Covey agent host (ACP)
+- `AGENT_TAB_PLAN.md` — Agent tab: feasibility, architecture and milestones
+- `ARCHITECTURE.md` — Covey implementation
+- `CONNECTION_STRATEGY.md` — Device connection workflow
+- `GUEST_ACCESS.md` — Remote actions and guest access
+- `IMPLEMENTATION_STATUS.md` — Implementation status
+- `NETWORKS_REFACTOR_PLAN.md` — Networks and device connections refactor
+- `PROJECT_SYNC.md` — Folder sync and project handoff
+- `PROTOCOL.md` — Wire protocol v1
+- `RELAY.md` — covey-relay
+- `REMOTE_DESKTOP.md` — Remote desktop (covey-rd/1)
+- `SECURITY.md` — Security boundaries and current limits
+- `TEST_MATRIX.md` — Test evidence and remaining acceptance
+- `THEME_CIRCUIT.md` — Circuit theme — plan and result
+- `THIRD_PARTY_NOTICES.md` — Third-party notices
+
+### `internal/actions/`
+
+Package actions implements finite, typed diagnostics for an approved peer.
+
+- `presets.go` — (no header) · Preset, Presets, Known, Run
+
+### `internal/agents/`
+
+- `acp.go` — acpModelState is the pre-configOptions model selector some agents still send (`models`). · acpAuthMethod, acpInitializeResult, acpMode, acpModeState, acpModelState, acpConfigOption, acpSelectValue, acpSessionResult, acpContentBlock, acpToolContent +10
+- `api.go` — Handler serves covey-agents/1 with paths relative to `agents/v1` (mount with http.StripPrefix). · writeJSON, writeErr, decodeBody
+- `diff.go` — unifiedDiff renders an ACP diff (old/new file text) as a unified diff with 3 lines of context. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
+- `external.go` — ExternalSession is a session an agent keeps outside Covey: a run in a terminal or in another app. · ExternalSession, ExternalList
+- `items.go` — Item is one entry of a session's conversation (API covey-agents/1). · Item, PermOption, PlanStep, Summary
+- `journal.go` — rewrite replaces the journal with the current items (one record each) and a seq marker. · journalRecord, journal, openJournal, loadJournal, writeJSONAtomic
+- `launch.go` — launchTool is the command-line tool an ACP adapter runs underneath, and the variable that tells the adapter where it is. · WithLocal
+- `manager.go` — Alert is a user-facing event for Covey's notifier (approval, done, failed). · Alert, Options, Manager, NewManager, CreateRequest, ListProviders
+- `modes.go` — exactModeFor returns the advertised mode that matches a UI mode, or "". · validUIMode, normMode, exactModeFor, mapMode, uiModeFor, modeName
+- `nodeinstall.go` — nodeArch maps GOARCH to the name Node uses for Linux archives. · nodeArch, nodeRelease, installNode, getJSON, getText, getBytes, extractTarGz
+- `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup
+- `proc_other.go` — (no header) · setProcAttr, killGroup
+- `providers.go` — Provider is an agent Covey can launch over ACP (stdio). · Provider, ProviderInfo, NamedItem, DesktopLaunchEnv
+- `rpc.go` — rpcConn is one JSON-RPC peer. · rpcError, rpcMessage, rpcConn, newRPCConn
+- `session.go` — API errors carry an HTTP status and a stable code. · Session
+- `setup.go` — Settings is STATE/agents/settings.json. · Settings, InstallJob, ProviderSetup, Setup, SetupUpdate, InstallStep, SetUp
+- `tracked.go` — Registry lists the agents outside Covey's own sessions (a T3 Code thread, for example) that have been started or opened in the Agents tab, and which of them are muted. · Registry, TrackedEntry, ValidTrackedKey, OpenRegistry
+- tests: `agents_test.go`, `external_test.go`, `history_test.go`, `live_test.go`, `nodeinstall_test.go`, `setup_test.go`
+
+### `internal/agents/agenttest/`
+
+Package agenttest is a scripted ACP agent for tests.
+
+- `fake.go` — request sends a client request and waits for its result. · Main
+
+### `internal/appbackup/`
+
+Package appbackup writes and restores an encrypted copy of the app's own data: device identity, pairings, access rules, SSH logins, settings, vault list and password vau…
+
+- `appbackup.go` — Manifest describes a backup. · Manifest, Options, Report, Create, RestoreOptions, RestoreReport, Inspect
+- `restore.go` — Restore replaces this installation's app data with a backup. · Restore, AndroidRootPairs, RewriteTextFiles
+- `seal.go` — sealWriter encrypts a stream in authenticated chunks. · deriveKey, sealWriter, newSealWriter, openReader, newOpenReader
+- tests: `appbackup_test.go`
+
+### `internal/archive/`
+
+Package archive creates and extracts ZIP and tar archives for the file manager.
+
+- `archive.go` — Format names the archive kind for a file name. · Summary, Format, BaseName, Extract, Create
+- tests: `archive_test.go`
+
+### `internal/auth/`
+
+- `identity.go` — (no header) · Identity, Fingerprint, Load, Validate
+- tests: `identity_test.go`
+
+### `internal/bootstrap/`
+
+Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a target device over user-authorized SSH.
+
+- `agent_terminal.go` — StreamSSHClientTerminal attaches a PTY shell over an already-connected ssh.Client and exchanges JSON TerminalFrame lines over input and output. · StreamSSHClientTerminal, NewAgentSSHClient
+- `detached_terminal.go` — Require the original app identity before running the launcher or serving any terminal input. · CheckDetachedTerminalIdentity, LaunchDetachedTerminal, ServeDetachedTerminal, ParseTerminalGroups
+- `discover.go` — (no header) · DiscoverNetworkInput, DiscoverRequest, DiscoveredTarget, DiscoverSSH
+- `external_terminal.go` — ExternalTerminalRequest opens a shell, or a paired or saved device's SSH, in the user's own tmux instead of inside the Covey window. · ExternalTerminalRequest, ExternalTerminalResult, OpenExternalTerminal
+- `guest.go` — (no header) · GuestCredentials, GuestOpenRequest, GuestRequest, GuestReceipt, OpenGuest, ListGuest, PullGuest
+- `local_terminal.go` — stableTermuxAdapter copies the LD_PRELOAD adapter from the APK's native library directory, whose path changes on every app update, to a fixed path in the app's files. · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxAdapted, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
+- `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +2
+- `ssh_privileged.go` — Elevation only prepares systemd's persistent user manager. · validServiceAccount, commandAsSSHAccount, enableSSHAgentUserManager, sshPairRoute
+- `ssh_session.go` — OpenSSHSession authenticates SSH independently of the optional SFTP subsystem. · OpenSSHSession
+- `ssh_tab.go` — Send credentials once over a private socket. · RunSSHTab
+- `terminal.go` — (no header) · TerminalRequest, TerminalFrame, RunGuestTerminal
+- `terminal_directories.go` — OpenAndroidTerminalDirectory opens a new window in the local Termux workspace. · OpenAndroidTerminalDirectory
+- `termux.go` — Termux denies unprivileged netlink on recent Android versions. · termuxLAN, termuxCompanionState, termuxStartCommand
+- `termux_backup.go` — TermuxBackupOptions controls which relative paths under Termux Home are archived and which folder/file patterns are excluded. · TermuxBackupInfo, TermuxBackupReport, TermuxBackupOptions, TermuxBackupEntry, ListTermuxBackupEntries, WriteTermuxBackup, WriteTermuxBackupWithOptions, RestoreTermuxBackup
+- `termux_install.go` — fastfetch loads Android media libraries. · SetupTermuxEnvironment
+- `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
+- `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
+- `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
+- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
+
+### `internal/client/`
+
+Package client uses an injected byte-stream transport, never feature-specific sockets.
+
+- `client.go` — SpeedTest streams data over the active mTLS route for `seconds` seconds and calculates MiB/s. · Client, New, SpeedTestResult
+- `download.go` — openDownload uses an idle timeout rather than a total request timeout so that large transfers can run as long as the stream continues to deliver bytes. · downloadBody, watchDownload
+- `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialDesktop
+- `sync.go` — (no header)
+- tests: `download_test.go`
+
+### `internal/discovery/`
+
+Package discovery implements the bounded DNS-SD subset Covey needs.
+
+- `interface_android.go` — Android blocks unprivileged netlink enumeration on recent releases. · networkInterface
+- `interface_other.go` — (no header) · networkInterface
+- `mdns.go` — (no header) · Advertise, Browse
+
+### `internal/features/`
+
+- `features.go` — (no header) · Action, Module, Registry
+
+### `internal/files/`
+
+- `exclusions.go` — Exclusions are exact paths relative to the selected transfer root. · ValidateExclusions, Excluded
+- `manifest.go` — ContentXXH64 identifies the ordered, verified entries independently of the selected provider and path on either device. · ContentXXH64, Manifest, ManifestWithin
+- tests: `manifest_test.go`
+
+### `internal/filesproviders/`
+
+- `documents.go` — Documents delegates scoped SAF/Termux reads to the Android application UID. · Documents, NewDocuments
+- `native.go` — RelativeDirectory maps a canonical native path into this provider's live root. · Native, NewNative, ValidPath
+- `provider.go` — (no header) · Scope, StagedWrite, Provider, Registry
+- tests: `documents_test.go`, `native_test.go`
+
+### `internal/firewall/`
+
+Package firewall opens (and closes) Covey's agent port in the Linux firewall.
+
+- `firewall.go` — Script returns the root script. · Script, Active, Result, Run, ManualCommand
+- `firewall_linux.sh` — Covey firewall helper.
+- tests: `firewall_test.go`
+
+### `internal/linkctl/`
+
+Package linkctl inspects wireless/USB capabilities and orchestrates wired USB ADB, 5GHz/6GHz Wi-Fi 6 Hotspot, and Wi-Fi Direct connections without routing or system edit…
+
+- `linkctl.go` — FreqToChannel converts a Wi-Fi center frequency in MHz to its channel number. · FreqToChannel, ChannelToFreq, ParseIwListDetails, ParseIwRegCountry, ParseIwListCapabilities, FindADBPath, USBADBSerials
+- `linkctl_android.go` — (no header) · DetectCapabilities, WifiLinkDetails, Prepare, JoinWifiNetwork, Restore, ActiveDirectLink, CloseWifiDirect
+- `linkctl_linux.go` — ParseIwLinkDetails extracts real negotiated frequency, band, bandwidth, and Wi-Fi standard from `iw dev <iface> link` + `info`. · ParseIwLinkDetails, WifiLinkDetails, DetectCapabilities, CanSetRegDomain, EnsureRegDomain, RunADBReverse, JoinWifiNetwork, RestoreWifi, Prepare, Restore +1
+- `p2p_linux.go` — (no header) · CloseWifiDirect
+- `p2p_other.go` — (no header) · CloseWifiDirect
+- tests: `linkctl_linux_test.go`, `linkctl_test.go`
+
+### `internal/linuxtray/`
+
+Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Plasma, COSMIC and GNOME with the AppIndicator extension) with a com.canonical.dbusmenu men…
+
+- `symbolic.go` — installSymbolicIcons writes the symbolic icons under the user's icon folder and returns that folder for IconThemePath ("" when it cannot). · symbolicSVG, installSymbolicIcons, onStroke, inMark, symbolicImage
+- `tray.go` — Item is one menu entry. · Item, Separator, Tray, Watcher, New, IconPNG
+- tests: `tray_test.go`
+
+### `internal/migrate/`
+
+Package migrate carries a device's Covey state forward across releases.
+
+- `migrate.go` — Env is what a step may touch. · Env, Step, Record, HistoryEntry, Report, Steps, Run, UpgradeUnitText
+- tests: `migrate_test.go`
+
+### `internal/platform/`
+
+- `battery.go` — Battery returns the local device's battery, when the platform reports one. · Battery
+- `network_android.go` — Bind only this native process to the explicitly selected Android Network. · BindApprovedNetwork, RebindApprovedNetwork, BindApprovedSocket, BindSocketToNetwork
+- `network_other.go` — (no header) · BindApprovedNetwork, BindApprovedSocket, RebindApprovedNetwork, BindSocketToNetwork
+- `platform.go` — (no header) · Capability, Event, Provider, Registry
+- `socket.go` — SocketControl applies Android's public per-socket Network binding to sockets created by Go's syscall path as well as libc-created sockets. · SocketControl
+- `termux_home.go` — LockTermuxHome keeps the Home directory attached to running shell sessions while allowing read-only backups. · LockTermuxHome
+- tests: `battery_test.go`
+
+### `internal/projectsync/`
+
+Package projectsync builds private projections of explicitly approved, persistent project data and records authenticated writer ownership.
+
+- `git.go` — (no header) · GitState, Preflight
+- `import.go` — Apply puts a verified projection into approved project paths. · ImportReceipt, Apply
+- `journal.go` — (no header) · Journal
+- `projection.go` — Build publishes a new projection at an explicit, initially absent destination. · Projection, Build
+- `revision.go` — (no header) · Revision, Proof, SignedRevision, JournalState, Rejection
+- `working.go` — BuildWorking stages every regular working file except Git metadata at any depth. · BuildWorking
+- `working_import.go` — SnapshotWorking records content without copying a second baseline tree. · WorkingState, SnapshotWorking, ApplyWorking
+- tests: `journal_test.go`, `working_import_test.go`, `working_test.go`
+
+### `internal/pty/`
+
+Package pty provides zero-dependency Linux/Android PTY allocation and resize helpers.
+
+- `pty.go` — ClampSize bounds terminal dimensions to safe PTY limits. · ClampSize, Open, SetSize
+
+### `internal/publicshare/`
+
+Package publicshare serves individually selected files and folders to unpaired devices over read-only HTTP and FTP.
+
+- `config.go` — Active reports whether a share may be served at the given time. · Share, Config, DefaultConfig, Load, Save, NewShare, ValidCode, NewCode, AssignCodes, GeneratePassword
+- `ftp.go` — ServeFTP runs a read-only, passive-only FTP service. · ftpSession, listenPassive, listLine, mlsxFacts
+- `guard.go` — PrivatePeer reports whether addr belongs to a local, private or Tailscale/CGNAT range. · PrivatePeer, Server, NewServer
+- `http.go` — HTTPHandler serves /s/<token>/... · admitListener, stringAddr, listingRow, crumb, escapePath, humanSize, newHTTPServer
+- `run.go` — ReadStatus returns the most recent status, or nil when no server reported one. · ListenerStatus, Status, ReadStatus, Run, ServeUntilIdle, LocalAddresses
+- `sharefs.go` — shareFS confines every lookup with os.Root. · shareFS, openShareFS, clean, named, virtualDir
+- `watch.go` — configWatch wakes an idle server when the share configuration changes. · configWatch, newConfigWatch, configStamp
+- tests: `publicshare_test.go`
+
+### `internal/remotedesk/`
+
+Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
+
+- `android_app.go` — The phone clipboard: the app sends changes it can see (Android limits background reads) and applies the viewer's text. · androidApp, androidSource
+- `audio_linux.go` — (no header) · gstAudio, startGstAudio
+- `audioplay_linux.go` — AudioPlayer plays a host's Opus stream on this desktop (Pulse/PipeWire) with a short buffer; lost or late packets are concealed by the decoder. · AudioPlayer, NewAudioPlayer
+- `audioplay_other.go` — AudioPlayer is only available on Linux desktops; other viewers relay packets to their app. · AudioPlayer, NewAudioPlayer
+- `clipboard_linux.go` — waylandEnv returns the environment for Wayland clients, finding the session socket when the agent (a systemd user service) lacks it. · wlClipboard, waylandEnv, startWlClipboard, desktopSource, withDesktopExtras
+- `decode_linux.go` — decoderAPI holds the extra GStreamer calls used for decoding. · ShmRenderer, NewShmRenderer
+- `drm_linux.go` — kmsCard is an open DRM device. · KMSProbe
+- `gst_linux.go` — cString copies a NUL-terminated C string. · gstAPI, loadGst, cString, h264Encoder, pickEncoder, gstSource, startGst, isKeyframe, dlopen, register
+- `helper_other.go` — HelperMain handles privileged helper subcommands; none exist here. · HelperMain
+- `host.go` — SourceInfo describes an opened capture. · SourceInfo, Source, ClipboardSource, CursorSource, AudioSource, Backend, BackendSpec, Register, Backends, BackendStatus +4
+- `input.go` — Event is one decoded input event. · Event, EncodeInput, DecodeInput
+- `keymap.go` — asciiKey returns the evdev key and whether Shift is needed for r. · asciiKey
+- `kms_gst_linux.go` — dmabufCaps is the appsrc caps string for frames like f. · gstDmabufAPI, loadGstDmabuf, dmabufCaps, kmsImportCheck
+- `kms_linux.go` — passwordlessSudo reports whether `sudo -n` works. · HelperMain
+- `portal_linux.go` — request calls a portal method that answers through a Request object and waits for its Response signal. · waylandAvailable, waylandBackend, tokenPath, portalSession, randToken
+- `protocol.go` — Hello describes one side's capabilities. · Hello, Config, Feedback, AudioPacket, EncodeAudio, DecodeAudio, Cursor, Bye, Frame, Conn +5
+- `testpattern_linux.go` — The test pattern exercises the full encode and transport path without a screen capture permission prompt. · testPattern, testCursorSource, testCursorPNG
+- `uinput_linux.go` — uinputInput turns covey-rd/1 events into uinput events. · UinputSelfTest
+- tests: `clipboard_linux_test.go`, `clipboard_test.go`, `gst_linux_test.go`, `kms_linux_test.go`, `remotedesk_test.go`, `uinput_live_test.go`
+
+### `internal/server/`
+
+- `actions.go` — (no header) · agentActions
+- `agents.go` — agentsRoute serves this device's built-in ACP agent host to a paired, permitted peer: paired + `agents share on` + ACL resource "agents".
+- `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
+- `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
+- `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback.
+- `notify.go` — Notification is an alert forwarded between paired devices. · Notification
+- `relay_offer.go` — relayOffer saves the relays a relay owner offers.
+- `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
+- `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
+- `share_text.go` — (no header) · shareText
+- `ssh.go` — agentSSHOffFeature tells a paired device that the owner switched Agent SSH off here, so its Terminal button can say where to turn it on instead of only being greyed out. · hijackedSSHConn
+- `stream_deadline.go` — Renew a stream's I/O budget while bytes move, without updating the socket's timer on every small read or write. · streamDeadline, streamReader, beginStreamUpload, streamWriter, beginStreamDownload
+- `sync.go` — (no header) · folderSync
+- `t3.go` — T3Endpoint is this device's T3 Code server as Covey reaches it: loopback port and the bearer token Covey holds. · T3Endpoint
+- `tailnet_pair.go` — TailnetTagSource is attached only to a listener whose ingress is authenticated by Tailscale. · TailnetTagSource
+- `terminal_files.go` — (no header)
+- `termux_files.go` — (no header) · termuxFiles, managedFileError
+- `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
+- tests: `acl_test.go`, `actions_test.go`, `link_lease_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
+
+### `internal/sshserver/`
+
+Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
+
+- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root. · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
+- `workspace.go` — (no header) · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
+- tests: `sshserver_test.go`
+
+### `internal/storage/`
+
+Package storage owns the shared SQLite database and explicit schema migrations.
+
+- `acl.go` — PresetTrustedACLPolicy returns a Tailscale-style starter policy where tag:trusted devices have full access and tag:guest devices only get text sharing + file browse. · ACLRule, ACLPolicy, ACLDecision, PeerACLEvaluation, PresetTrustedACLPolicy, NormalizeACLTag
+- `actions.go` — ActionRequestState handles idempotent remote requests. · ActionRequest
+- `connection.go` — RecordHandshake records a successful authenticated connection without changing route preferences. · Connection, PeerAction, PeerSSHProfile
+- `device_groups.go` — DeviceGroup is one group. · DeviceGroup
+- `guest.go` — (no header) · GuestGrant
+- `introduce.go` — MayIntroduce reports whether the device was explicitly given the right to introduce others.
+- `link_lease.go` — LinkLease survives the control connection and contains no network credentials. · LinkLease
+- `link_operation.go` — LinkOperation journals metadata only: never SSIDs, passphrases or credentials. · LinkOperation
+- `network_policy.go` — NetworkPolicy stores availability, independently of runtime readiness.
+- `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess
+- `preference.go` — Preference reads one raw preference value.
+- `relay.go` — RelayEndpoint is one covey-relay server (docs/RELAY.md). · RelayEndpoint, RelaySettings, RelayInvite
+- `share_text.go` — TextShareAccess returns or changes the local owner's grant for one paired sender. · aclResourceForSharePrefix
+- `ssh_access.go` — SSHAccess is separate from pairing and file grants. · SSHAccess
+- `ssh_hosts.go` — SSHHost is persistent trust metadata. · SSHHost
+- `ssh_names.go` — NormalizeSSHName lowercases and trims a name; it returns "" for an invalid name. · NormalizeSSHName
+- `store.go` — Privileged network services share this user-owned state with the GUI. · Store, Peer, EndpointObservation, Export, Open, Hash
+- `sync.go` — (no header)
+- `t3.go` — T3Settings describes this device's T3 Code agent server (the Agents tab's daemon). · T3Settings
+- `tailnet_pair.go` — (no header) · evaluatePeerPolicy
+- `terminal_usage.go` — RecordTerminalUse counts only terminals opened against a currently saved host or paired peer. · TerminalUsage
+- tests: `acl_test.go`, `device_groups_test.go`, `introduce_test.go`, `invitation_pairing_test.go`, `link_lease_test.go`, `link_operation_test.go`, `network_policy_test.go`, `peer_access_test.go`, `schema_upgrade_test.go`, `store_test.go`, `terminal_usage_test.go`
+
+### `internal/synccontrol/`
+
+Package synccontrol supervises bounded endpoint-to-endpoint sync jobs.
+
+- `control.go` — The endpoint can have independent GUI workers and a server. · Binding, Job, Manager, New, Networks
+- `firewall.go` — A user-approved job may open only its exact source/destination/port rule. · openFirewall, privilegedOutput
+- `jobs.go` — (no header) · storedJob, processMark
+- `owner_stop.go` — Local owners can stop their own device's jobs without inheriting or changing any remote controller's continuing permission.
+- `tunnel.go` — endpointTunnel is local to a transferring endpoint, never a controller relay. · endpointTunnel, newEndpointTunnel
+- `worker.go` — Network administration can remain privileged while file engines and imports run as the state owner. · workerIdentity, stateWorker, boundedError, readWorkerLine
+- tests: `control_test.go`
+
+### `internal/syncproviders/`
+
+Package syncproviders defines the registered sync engines and approval contract.
+
+- `provider.go` — Approval must be issued by the central ownership/policy controller, not a provider. · Plan, Approval, Digest, Receipt, Provider, Registry
+
+### `internal/syncproviders/syncthing/`
+
+Package syncthing controls an external Syncthing executable in an isolated Covey profile.
+
+- `profile.go` — The app supplies its packaged engine explicitly. · Info, Profile, Open
+- `projection.go` — ReplaceProjection serializes staging with the sync daemon. · StagedProjection
+- `registration.go` — Different projections must not inherit each other's engine index vectors. · Registration
+- `rest.go` — (no header) · restClient, newREST
+- `session.go` — (no header) · ValidateRoute
+- tests: `engine_test.go`, `registration_test.go`
+
+### `internal/tailnetipc/`
+
+Package tailnetipc defines the private, versioned app-local tsnet sidecar API.
+
+- `protocol.go` — (no header) · Request, Path, Peer, SSHSession, ProxyDestination, ProxyStats, Response, Client
+- tests: `protocol_test.go`
+
+### `internal/transfer/`
+
+Package transfer stages resumable, checksum-verified one-off downloads.
+
+- `fallback.go` — Interrupted recognizes a broken stream. · RecoveryEvent, Route, Interrupted, RecoverPull
+- `local_publish.go` — MoveLocalNoReplace renames an app-selected local item without overwriting an entry that appears at the destination. · MoveLocalNoReplace, PublishLocal
+- `move.go` — RemoveVerified retires only entries verified at the destination. · RemoveVerified
+- `pull.go` — (no header) · Source, StreamSource, Progress, Receipt, ValidateManifest, Pull
+- `shared_file.go` — ReceiveSharedFile copies a single file into an already-open private directory, verifies its staged bytes, then publishes atomically without replacing a name. · SharedFile, SharedInboxEntry, ListSharedFileInbox, ReceiveSharedFile, OpenSharedFileInbox
+- `shared_folder.go` — ReceiveSharedFolder verifies the private staged tree, then publishes it as one inbox entry after checking that the receiver still grants access. · SharedFolder, EncodeSharedFolder, EncodeManagedTree, ReceiveSharedFolder, ReceiveManagedTree
+- `tar.go` — ShouldUseTar chooses streaming archive transport for multi-file directories where per-file HTTP range round-trips dominate transfer time. · ShouldUseTar, WriteTar, PullTar
+- tests: `local_publish_test.go`, `move_test.go`, `pull_test.go`, `shared_file_test.go`, `tar_test.go`
+
+### `internal/transport/`
+
+Package transport describes byte streams independently of application features.
+
+- `transport.go` — (no header) · Capabilities, NetworkCost, Candidate, Provider, Registry
+
+### `internal/transport/direct/`
+
+Package direct implements only explicitly selected on-link TCP networks.
+
+- `direct.go` — NewCIDR is an explicit user declaration of an approved LAN. · Provider, NewCIDR
+- tests: `direct_test.go`
+
+### `internal/transport/relay/`
+
+Package relay is the covey-relay transport: authenticated byte streams joined by the owner's relays over WebSocket/HTTPS (docs/RELAY.md).
+
+- `conn.go` — wsConn is a net.Conn over binary WebSocket messages with ordinary deadline semantics: an expired read deadline interrupts Read but keeps the stream open. · wsConn, newWSConn, deadline, makeDeadline, isClosed
+- `relay.go` — Endpoint is one relay. · Endpoint, Signer, NewSigner, SignGrant, ServerError, Client, Info, FetchInfo, ResolveHost, Prober +9
+- tests: `relay_test.go`, `reliability_test.go`
+
+### `internal/transport/tailnet/`
+
+- `android_vpn.go` — AndroidVPN uses the app-visible Android VPN Network without reading its private state. · AndroidVPN, NewAndroidVPN
+- `tailnet.go` — Provider wraps app-only tsnet byte streams. · Provider
+
+### `internal/transport/tailscaled/`
+
+Package tailscaled uses an already-running system daemon through its public local API.
+
+- `tailscaled.go` — (no header) · Provider
+
+### `internal/transport/wireguard/`
+
+Package wireguard implements WireGuard transport discovery, direct-on-LAN preference, userspace (non-rooted netstack) and kernel (rooted module) backend selection.
+
+- `wireguard.go` — ScopeAllowedIPs strips default/internet routes (0.0.0.0/0, ::/0, split-default /1, public CIDRs) so WireGuard never routes general device traffic even when running on th… · PeerConfig, Config, DetectBackend, GenerateKeyPair, ConfigPath, ScopeAllowedIPs, ParseConf, ImportConf, DeleteConfig, LoadConfig +4
+- tests: `wireguard_test.go`
+
+### `internal/vault/`
+
+Package vault implements encrypted folders in the Cryptomator vault format 8 (cipher combo SIV_GCM), so vaults can be synced through any cloud folder and opened with Cry…
+
+- `content.go` — CleartextSize derives the plaintext length from a ciphertext file length. · CleartextSize
+- `format.go` — Keys holds the 256-bit encryption and MAC master keys. · Keys, NewKeys
+- `primitives.go` — cmac computes AES-CMAC (RFC 4493). · dbl, cmac, s2v, sivKeys, newSIV, keyWrap, keyUnwrap
+- `reader.go` — FileReader decrypts a vault file on demand. · FileReader
+- `rename.go` — renameNoReplace moves from to final, both relative to root, and never replaces an existing final. · renameNoReplace
+- `store.go` — Store holds password vaults. · Store, IsPasswordID
+- `transfer.go` — Import encrypts a local file or folder into vault folder dir. · Summary
+- `vault.go` — Vault is an unlocked vault folder. · Vault, Entry, Create, IsVault, Unlock, ChangePassphrase, Open
+- tests: `primitives_test.go`, `store_test.go`, `vault_test.go`
+
+### `protocol/`
+
+Package protocol defines the backwards-compatible Covey JSON wire schema.
+
+- `introduce.go` — IntroducedPeer names the device being introduced. · IntroducedPeer, IntroduceRequest, IntroduceResponse
+- `invitation.go` — InvitationCode encodes the information needed before authenticating the peer. · InvitationCode, ParseInvitation
+- `software.go` — Software describes what a device runs, for version display and upgrades. · Software, LocalSoftware
+- `sync.go` — SyncControl contains metadata only. · SyncControl, SyncNetwork, SyncLocation, SyncPair
+- `types.go` — DeviceDisplayName expands a known factory model name without changing a device ID. · DeviceDisplayName, WifiLinkInfo, BatteryStatus, DeviceCapabilities, ConnectionPrepareRequest, ConnectionPrepareResult, Device, Invitation, RelayEndpoint, RelayInvite +15
+- tests: `invitation_test.go`
+
+### `relay/`
+
+- `Cargo.toml` — (no header)
+
+### `relay/src/`
+
+- `main.rs` — covey-relay: joins authenticated Covey device streams over WebSocket (docs/RELAY.md).
+- `proto.rs` — Wire format, device identity and signed fleet policy (docs/RELAY.md). · device_id, is_device_id, Role, Hello, verify_grant, signed_bytes, Verified, verify_hello, is_stream_id, DevicePolicy +2
+- `relay.rs` — Connection handling: authentication, presence, parked connections and stream splicing. · ping_every, idle_limit, Relay, now_ms, ws_config
+
+### `scripts/`
+
+- `android_release_e2e.py` — Verify the optimized installed app against the already-authorized GUI fixture.
+- `android_saf_e2e.py` — App-scoped export test after android_ui_e2e.py.
+- `android_target.sh` — Shared ABI mapping for Android package and executable builds.
+- `android_ui_e2e.py` — Explicitly authorized physical Covey UI test; no ADB/system changes.
+- `build_android_core.sh` — NDK-built app-private executable.
+- `build_apps.sh` — (no header)
+- `build_syncthing.sh` — Build a pinned external engine for Covey's app UID, never Termux/root.
+- `build_tsnet.sh` — Isolated Go toolchain/dependencies; never replaces installed Go or Tailscale.
+- `build_wg.sh` — (no header)
+- `check.sh` — (no header)
+- `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
+- `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
+- `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
+- `gen_project_map.py` — Regenerates the file index in docs/PROJECT_MAP.md from the tracked source tree.
+- `go_notices.py` — Collect notices from exact Go module versions linked into packaged binaries.
+- `guard_laptop_network.sh` — Arm a local NetworkManager restore independently of the session's internet.
+- `lan_e2e.py` — Actual laptop <-> physical Termux test, using only disposable owned fixtures.
+- `package_artifacts.py` — Package validated build outputs without building or installing an APK.
+- `phone_build_test.sh` — Laptop-authoritative source -> unique disposable native Termux snapshot.
+- `prepare_bundled_bins.sh` — (no header)
+- `verify_release_apks.py` — Validate signed APKs and the files required by each release build.
+
+### `spikes/tsnet/`
+
+- `main.go` — App-only Android/Linux tsnet sidecar. · classify, resolveTarget, tsnetSavedConfig, broker, run
+- `network_android.go` — Android denies app UIDs netlink enumeration. · configureNetworkMonitor
+- `network_other.go` — (no header) · configureNetworkMonitor
+- `proxy_stats.go` — A proxy listener owns its telemetry and client sockets. · proxyBytes, monitoredProxy, newMonitoredProxy, proxyClient, halfCloseWrite, proxyUpstream
+- `ssh_server.go` — mapAppSSHUser preserves explicit alias policy and otherwise evaluates the actual app account. · resolveTailscaleSSHShell, getTailscaleSSHHostKeys, getTailscaleSSHHostKeyPublicStrings, activeTailscaleSSHStats, tailscaleSSHServer, newTailscaleSSHServer, policyEvalResult, evalSSHPolicy, sshPrincipalsMatch, mapSSHLocalUser +6
+- tests: `main_test.go`, `proxy_stats_test.go`, `ssh_server_test.go`
+
+### `spikes/tsnet/overlay/`
+
+Package featureknob provides a facility to control whether features can run based on either an envknob or running OS / distro.
+
+- `featureknob_android.go` — CanRunTailscaleSSH reports whether serving a Tailscale SSH server is supported for the current os/distro. · CanRunTailscaleSSH, CanUseExitNode
+
+### `spikes/wireguard/`
+
+- `main.go` — App-only userspace WireGuard (wireguard-go + netstack) & kernel (rooted wg) coordinator sidecar. · b64ToHex, resolveEndpoint, buildUAPI, wgBroker, startUserspaceNode, run
+- tests: `main_test.go`
+
+### `test/integration/`
+
+- tests: `relay_offer_test.go`, `remote_files_test.go`
+
+_564 files indexed, 104 without a descriptive header._

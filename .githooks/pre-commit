@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Regenerates docs/PROJECT_MAP.md and stages it, so the project map follows every commit.
+# Enable once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+python3 "$root/scripts/gen_project_map.py" >/dev/null
+git -C "$root" add docs/PROJECT_MAP.md
