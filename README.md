@@ -76,6 +76,14 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.6
+
+- On Android, Wake on demand lets the relay sleep when idle and briefly keeps the CPU awake after a push so the phone can reconnect.
+- Devices paired in the app start with shared services off. Enable file access or terminal access on each device's Access page.
+- Termux setup picks the fastest current mirrors for the device and upgrades newly installed packages.
+- Touch gestures scroll the terminal, held keys repeat, and tmux copy mode shows the selection and clipboard shortcuts.
+- The terminal prompt box lets you compose or dictate a message, then send it to the active pane. Agent alerts can notify paired devices when an agent needs input or finishes.
+
 ## What's new in 0.1.5
 
 - Android Home's Workspace opens terminal tabs, Files and a browser pane in one place. Agents in Covey's Termux can drive the browser over Chrome DevTools Protocol when you allow it, even with the pane closed.

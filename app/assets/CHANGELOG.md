@@ -3,11 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.6
 
 - A prompt box in the terminal bar: type or dictate a multi-line prompt, then Send pastes it into the pane as one message and presses Enter. The draft stays until you send it.
 - Agent alerts: covey notify install claude (or codex) makes Claude Code and Codex tell your other devices when they need input or finish, while you are away from that tmux session. Phones show a notification that opens a terminal to that device; Linux shows a desktop notification; Home lists recent alerts.
-- Wake on demand (Networks → Relays): a phone closes its relay connections after 2 minutes without use and saves the battery the keepalives cost on mobile data. A paired device that connects through the relay wakes it with a push within a few seconds. It needs Google Play services and a relay with push wakes; direct LAN stays reachable while it dozes.
+- Wake on demand (Networks → Relays) closes idle relay connections after two minutes by default. With Google Play services and a relay that supports push wakes, Covey briefly keeps the CPU awake after a push so the relay can reconnect during Android Doze. Direct TCP stays available on approved LANs while Android accepts incoming Wi-Fi connections.
 - Pairing in the app starts with every service off on both devices. Turn on files, the terminal and the rest on the device's page under Access. The relay level is kept as the invitation set it. Devices installed over SSH, with no screen to turn things on, keep the earlier defaults.
 - Android: a new Termux finds the two or three fastest up-to-date package mirrors for your network, removes the other mirror definitions and points pkg and apt at them. It then upgrades every package before installing the default tools. An existing Termux picks its mirrors once at the next update.
 - Terminal: a finger on the screen scrolls, even after a long press, and never starts a selection that tmux cannot copy. In tmux copy mode, including a tmux over SSH inside Covey's tmux, a strip names the keys: h j k l to move, v or Space to select, y to copy to the phone, q to quit, and how to paste.
