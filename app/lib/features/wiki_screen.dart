@@ -1085,7 +1085,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'Networks → Relays → Wake on demand closes this phone’s relay connections after 2 minutes '
                         'without use. When a paired device connects through the relay, the relay sends a push '
-                        'through Firebase Cloud Messaging and the phone reconnects within a few seconds.',
+                        'through Firebase Cloud Messaging so the phone can reconnect.',
                     rows: const [
                       (
                         'Why',
@@ -1094,9 +1094,9 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'What stays',
-                        'The direct LAN listener stays open, so devices on the same Wi-Fi or hotspot reach the phone '
-                            'without a push. The app on screen, an open relay session or transfer, and a push each keep '
-                            'the phone awake for the idle time.',
+                        'The direct LAN listener stays open while the phone allows incoming Wi-Fi connections. '
+                            'The app on screen, an open session or transfer, and a push each keep the relay available '
+                            'for the configured idle time.',
                       ),
                       (
                         'What the push carries',
@@ -1112,9 +1112,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Tiers',
-                        'Standard, Shizuku and Root behave identically: a high-priority push may start the background '
-                            'service on any tier. Phones whose power manager blocks apps (HyperOS needs Autostart for '
-                            'Covey) can still miss a push; Unrestricted battery use helps there.',
+                        'Standard, Shizuku and Root use the same Android background service and have the same '
+                            'reconnect speed and battery cost. A received push briefly holds a CPU wake lock while '
+                            'the relay connects, with a 30-second timeout. Phones whose power manager blocks apps '
+                            'can still miss a push. On HyperOS, Covey needs Autostart.',
                       ),
                     ],
                   ),
