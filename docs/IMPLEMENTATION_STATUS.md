@@ -1,5 +1,28 @@
 # Implementation status
 
+**2026-12-09T06:45:24Z — Ghost mode installs and Linux agent upgrades over Covey (direct or relay).**
+
+- Install over SSH → **Ghost mode (agent only)** (`Request.Ghost`):
+  - Forces only the agent as the systemd user service, with no app or panel icon; an existing one is removed with `ghostScript`.
+  - Sets `TargetAccess` to every `storage.AccessResources` entry and turns on folder-sync control.
+  - The app selects all owner relays (limited class). A ghost install without pairing is refused.
+  - Decision and scope are in `DECISSIONS.md` (06:27Z): the agent stays a visible service.
+- `covey-core peer-maintain PEER -` (`cmd/covey-core/peer_maintain.go`, `internal/bootstrap/maintain.go`) works over the Agent SSH stream (direct routes raced against covey-relay, like `agent-ssh-proxy`), so it needs no saved SSH login:
+  - **Core upgrade:** uploads this device's build and checks XXH64 on the target with its installed `covey-core checksum`. It publishes with `mv -fT` and restarts `covey-agent.service` through `systemd-run --user --on-active=2`, outside the agent cgroup that hosts the session. It then waits up to a minute until the unit's MainPID runs the new, undeleted file.
+  - **Desktop app:** installs the app from a release tarball or from this computer's own bundle (`app_bundle_dir`, packed on the fly).
+  - **Ghost mode** and **full access** are the other two actions.
+  - It needs the target's `ssh` grant. Without it the error is "turn on Terminal and commands…".
+  - A core upgrade is refused for an agent that does not run as the managed unit from `~/.local/share/covey`.
+- The Software card offers Upgrade agent over Covey for older Linux x86_64 agents, with SSH kept as "Over SSH instead". Its ⋯ menu offers the desktop app (from Linux), Ghost mode (confirmed first) and full access. Wiki and CHANGELOG are updated.
+- Evidence:
+  - Go: `TestMaintainUpgradesCoreVerifiedAndRestartsOutsideTheAgent`, `…RefusesAnUnmanagedAgent`, `…GhostRemovesOnlyTheDesktopApp`, `…InstallsTheAppFromThisComputersBundle` and `TestGhostInstallNeedsPairing`, all against the real in-process Agent SSH server with a temporary HOME and stub systemd tools.
+  - Flutter: `device_software_test.dart` (2 tests) and the widget test "Ghost mode installs only the agent and joins every relay".
+  - Loopback e2e (this laptop, two throwaway states paired over `127.0.0.1` direct TCP, target agent with a temporary HOME, no session bus and stub systemd; removed afterwards):
+    - Refused without the grant.
+    - With `ssh` granted: the app installed from a bundle; ghost plus full access removed it and granted all 12 resources.
+    - The core upload verified XXH64 `0c2950331adddf05` on the target and called `systemd-run`. It reported `restarted: false` because the stub never restarts anything.
+- Not exercised: the relay route (no disposable relay peer), a real systemd restart or a real Linux machine (no authorized target), and an aarch64 Linux target.
+
 **2026-12-09T06:22:47Z — No network approvals; terminal auto-reconnect; Stay reachable offline and a 5-minute activity doze.**
 
 - Removed the approved-LAN, metered, link-approval and remote-route consent concepts from Go, Kotlin, Dart and docs. Every Wi-Fi, Ethernet, hotspot and tethering link is used at once. Tailscale, WireGuard, relay and mobile data need no per-device consent. Wire fields stay `remote_approved: true` for helpers and endpoints older than 0.1.7, and `--approve-remote`/`--allow-route-fallback` are accepted and ignored. Pairing, per-device grants and the SSH grant are unchanged.

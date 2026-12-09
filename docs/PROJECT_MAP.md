@@ -46,7 +46,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Wake on demand (push wakes) | `relay_screen.dart` (switch), `wiki_screen.dart` (device behavior) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (Firebase service and partial wake lock), `LanCoordinator.kt` (agent relay connection event) |
-| Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go` | `AppUpdates.kt`, `GoBinaryManager.kt` |
+| Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen), `device_software.dart` (peer upgrade, app, ghost mode) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go`, `peer_maintain.go` + `internal/bootstrap/maintain.go` (Linux peer upgrade/ghost over Agent SSH) | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
 
 User-facing release notes go in `app/assets/CHANGELOG.md` (Unreleased). Tier, permission
@@ -245,7 +245,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -279,6 +279,7 @@ first comment does not describe it yet; adding one improves this map.
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, tmuxContext, notifyHookCommand, shellJoin, installNotifyHook, addClaudeHooks, addCodexNotify
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
+- `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
 - `pull.go` — (no header) · pullRoutes
@@ -367,6 +368,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `external_terminal.go` — ExternalTerminalRequest opens a shell, or a paired or saved device's SSH, in the user's own tmux instead of inside the Covey window. · ExternalTerminalRequest, ExternalTerminalResult, OpenExternalTerminal
 - `guest.go` — (no header) · GuestCredentials, GuestOpenRequest, GuestRequest, GuestReceipt, OpenGuest, ListGuest, PullGuest
 - `local_terminal.go` — stableTermuxAdapter copies the LD_PRELOAD adapter from the APK's native library directory, whose path changes on every app update, to a fixed path in the app's files. · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxAdapted, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
+- `maintain.go` — Maintain upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, with no saved SSH lo… · MaintainRequest, MaintainResult, Maintain, AgentRestarted
 - `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +2
 - `ssh_privileged.go` — Elevation only prepares systemd's persistent user manager. · validServiceAccount, commandAsSSHAccount, enableSSHAgentUserManager, sshPairRoute
 - `ssh_session.go` — OpenSSHSession authenticates SSH independently of the optional SFTP subsystem. · OpenSSHSession
@@ -380,7 +382,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
 - `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
 - `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
-- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
+- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
 
 ### `internal/client/`
 
@@ -752,4 +754,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_535 files indexed, 101 without a descriptive header._
+_539 files indexed, 101 without a descriptive header._

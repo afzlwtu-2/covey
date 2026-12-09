@@ -86,6 +86,9 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   String _deviceTag = '';
   // Non-interactive setup choices: the target runs the daemon alone unless the app is asked for.
   bool _installApp = false;
+
+  /// Ghost mode: agent only, every access for this device, all owner relays.
+  bool _ghost = false;
   bool _installTray = false;
   String _group = 'owner';
   DeviceGroups? _groups;
@@ -327,88 +330,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     }
   }
 
-  Future<String> _prepareBundledArtifacts() async {
-    final baseDir = Directory(
-      '${File(widget.core.downloads).parent.path}/bundled-bin',
-    );
-    const targets = ['linux-x86_64', 'linux-aarch64', 'android-aarch64'];
-    const binaries = ['covey-core', 'covey-sync'];
-    final nativeArm64Paths = <String, String>{};
-    if (Platform.isAndroid) {
-      try {
-        final status = await widget.core.goBinariesStatus();
-        final topArch = '${status['arch'] ?? ''}';
-        final libs = status['libraries'];
-        if (libs is List) {
-          for (final raw in libs) {
-            if (raw is! Map) continue;
-            final role = '${raw['role'] ?? ''}';
-            final path = '${raw['path'] ?? ''}';
-            final arch = '${raw['arch'] ?? topArch}';
-            if (raw['available'] == true &&
-                arch == 'android/arm64' &&
-                path.isNotEmpty) {
-              final bin = switch (role) {
-                'core' => 'covey-core',
-                'sync' => 'covey-sync',
-                _ => null,
-              };
-              if (bin != null) nativeArm64Paths[bin] = path;
-            }
-          }
-        }
-      } catch (_) {}
-    }
-    var anyReady = false;
-    for (final plat in targets) {
-      if (widget.termuxCompanion && plat != 'android-aarch64') continue;
-      for (final bin in binaries) {
-        final outFile = File('${baseDir.path}/$plat/$bin');
-        try {
-          outFile.parent.createSync(recursive: true);
-          final nativePath = plat == 'android-aarch64'
-              ? nativeArm64Paths[bin]
-              : null;
-          if (nativePath != null && File(nativePath).existsSync()) {
-            final tmp = File('${outFile.path}.tmp');
-            await File(nativePath).copy(tmp.path);
-            await tmp.rename(outFile.path);
-            anyReady = true;
-            continue;
-          }
-          // Fall back to compressed assets if native libraries do not match target ABI.
-          final asset = switch (plat) {
-            'android-aarch64' =>
-              'android-arm64-lib${bin.replaceAll('-', '_')}.gzbin',
-            'linux-aarch64' => 'linux-arm64-$bin.gzbin',
-            _ => '$plat-$bin.gzbin',
-          };
-          final data = await rootBundle.load('assets/bin/$asset');
-          final gzBytes = data.buffer.asUint8List(
-            data.offsetInBytes,
-            data.lengthInBytes,
-          );
-          final decoded = gzip.decode(gzBytes);
-          final tmp = File('${outFile.path}.tmp');
-          await tmp.writeAsBytes(decoded, flush: true);
-          await tmp.rename(outFile.path);
-          anyReady = true;
-        } catch (_) {
-          if (outFile.existsSync() && outFile.lengthSync() > 0) anyReady = true;
-        }
-      }
-    }
-    if (anyReady) {
-      return baseDir.path;
-    }
-    if (!Platform.isAndroid) {
-      final exeDir = File(Platform.resolvedExecutable).parent.path;
-      if (File('$exeDir/covey-core').existsSync()) {
-        return exeDir;
-      }
-    }
-    return '';
-  }
+  Future<String> _prepareBundledArtifacts() =>
+      prepareBundledArtifacts(widget.core, termuxOnly: widget.termuxCompanion);
 
   Future<void> removeLocallyOnly() async {
     final peerId = widget.uninstallPeerId;
@@ -519,9 +442,15 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         'auto_pair': autoPair,
         if (autoPair && _deviceTag.isNotEmpty) 'tags': [_deviceTag],
         if (autoPair && !uninstall && !reinstall && !upgrade) 'group': _group,
-        if (_installApp && !widget.termuxCompanion && !uninstall) ...{
+        if (_ghost && !widget.termuxCompanion && !uninstall) 'ghost': true,
+        if (_installApp &&
+            !_ghost &&
+            !widget.termuxCompanion &&
+            !uninstall) ...{
           'install_app': true,
           if (_installTray) 'install_tray': true,
+          if (Platform.isLinux)
+            'app_bundle_dir': File(Platform.resolvedExecutable).parent.path,
         },
         if (autoPair && _relays.isNotEmpty) 'relays': _relays.toList(),
         if (autoPair && _relays.isNotEmpty) 'relay_class': _relayClass,
@@ -760,20 +689,42 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
               ],
               if (!uninstall && !upgrade) ...[
                 CheckboxListTile(
-                  key: const ValueKey('ssh-install-app'),
+                  key: const ValueKey('ssh-ghost-mode'),
                   contentPadding: EdgeInsets.zero,
-                  value: _installApp,
+                  value: _ghost,
                   onChanged: busy
                       ? null
                       : (v) => setState(() {
-                          _installApp = v ?? false;
-                          if (!_installApp) _installTray = false;
+                          _ghost = v ?? false;
+                          if (_ghost) {
+                            _installApp = _installTray = false;
+                            _relays
+                              ..clear()
+                              ..addAll(_ownerRelays);
+                          }
                         }),
-                  title: const Text('Also install the Covey app (desktop)'),
+                  title: const Text('Ghost mode (agent only)'),
                   subtitle: const Text(
-                    'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                    'No app or panel icon on the machine. This device gets full access '
+                    'there and it joins your relays, so nothing needs approving on its screen.',
                   ),
                 ),
+                if (!_ghost)
+                  CheckboxListTile(
+                    key: const ValueKey('ssh-install-app'),
+                    contentPadding: EdgeInsets.zero,
+                    value: _installApp,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            _installApp = v ?? false;
+                            if (!_installApp) _installTray = false;
+                          }),
+                    title: const Text('Also install the Covey app (desktop)'),
+                    subtitle: const Text(
+                      'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                    ),
+                  ),
                 if (_installApp)
                   CheckboxListTile(
                     key: const ValueKey('ssh-install-tray'),
@@ -1035,18 +986,40 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 ],
                 if (!widget.termuxCompanion) ...[
                   CheckboxListTile(
-                    key: const ValueKey('ssh-install-app'),
+                    key: const ValueKey('ssh-ghost-mode-full'),
                     contentPadding: EdgeInsets.zero,
-                    value: _installApp,
-                    onChanged: (v) => setState(() {
-                      _installApp = v ?? false;
-                      if (!_installApp) _installTray = false;
-                    }),
-                    title: const Text('Also install the Covey app (desktop)'),
+                    value: _ghost,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            _ghost = v ?? false;
+                            if (_ghost) {
+                              _installApp = _installTray = false;
+                              _relays
+                                ..clear()
+                                ..addAll(_ownerRelays);
+                            }
+                          }),
+                    title: const Text('Ghost mode (agent only)'),
                     subtitle: const Text(
-                      'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                      'No app or panel icon on the machine. This device gets full access '
+                      'there and it joins your relays, so nothing needs approving on its screen.',
                     ),
                   ),
+                  if (!_ghost)
+                    CheckboxListTile(
+                      key: const ValueKey('ssh-install-app'),
+                      contentPadding: EdgeInsets.zero,
+                      value: _installApp,
+                      onChanged: (v) => setState(() {
+                        _installApp = v ?? false;
+                        if (!_installApp) _installTray = false;
+                      }),
+                      title: const Text('Also install the Covey app (desktop)'),
+                      subtitle: const Text(
+                        'Off installs only the background agent, right for servers and VMs with no display. Applies to Linux x86_64 targets.',
+                      ),
+                    ),
                   if (_installApp)
                     CheckboxListTile(
                       key: const ValueKey('ssh-install-tray'),
@@ -1212,4 +1185,90 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     );
     return PopScope(canPop: !busy, child: dialog);
   }
+}
+
+/// Writes the Covey binaries this app carries for each target platform to a
+/// folder and returns it ("" when there are none), for installs and upgrades.
+Future<String> prepareBundledArtifacts(
+  CoreBridge core, {
+  bool termuxOnly = false,
+}) async {
+  final baseDir = Directory('${File(core.downloads).parent.path}/bundled-bin');
+  const targets = ['linux-x86_64', 'linux-aarch64', 'android-aarch64'];
+  const binaries = ['covey-core', 'covey-sync'];
+  final nativeArm64Paths = <String, String>{};
+  if (Platform.isAndroid) {
+    try {
+      final status = await core.goBinariesStatus();
+      final topArch = '${status['arch'] ?? ''}';
+      final libs = status['libraries'];
+      if (libs is List) {
+        for (final raw in libs) {
+          if (raw is! Map) continue;
+          final role = '${raw['role'] ?? ''}';
+          final path = '${raw['path'] ?? ''}';
+          final arch = '${raw['arch'] ?? topArch}';
+          if (raw['available'] == true &&
+              arch == 'android/arm64' &&
+              path.isNotEmpty) {
+            final bin = switch (role) {
+              'core' => 'covey-core',
+              'sync' => 'covey-sync',
+              _ => null,
+            };
+            if (bin != null) nativeArm64Paths[bin] = path;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  var anyReady = false;
+  for (final plat in targets) {
+    if (termuxOnly && plat != 'android-aarch64') continue;
+    for (final bin in binaries) {
+      final outFile = File('${baseDir.path}/$plat/$bin');
+      try {
+        outFile.parent.createSync(recursive: true);
+        final nativePath = plat == 'android-aarch64'
+            ? nativeArm64Paths[bin]
+            : null;
+        if (nativePath != null && File(nativePath).existsSync()) {
+          final tmp = File('${outFile.path}.tmp');
+          await File(nativePath).copy(tmp.path);
+          await tmp.rename(outFile.path);
+          anyReady = true;
+          continue;
+        }
+        // Fall back to compressed assets if native libraries do not match target ABI.
+        final asset = switch (plat) {
+          'android-aarch64' =>
+            'android-arm64-lib${bin.replaceAll('-', '_')}.gzbin',
+          'linux-aarch64' => 'linux-arm64-$bin.gzbin',
+          _ => '$plat-$bin.gzbin',
+        };
+        final data = await rootBundle.load('assets/bin/$asset');
+        final gzBytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        final decoded = gzip.decode(gzBytes);
+        final tmp = File('${outFile.path}.tmp');
+        await tmp.writeAsBytes(decoded, flush: true);
+        await tmp.rename(outFile.path);
+        anyReady = true;
+      } catch (_) {
+        if (outFile.existsSync() && outFile.lengthSync() > 0) anyReady = true;
+      }
+    }
+  }
+  if (anyReady) {
+    return baseDir.path;
+  }
+  if (!Platform.isAndroid) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    if (File('$exeDir/covey-core').existsSync()) {
+      return exeDir;
+    }
+  }
+  return '';
 }

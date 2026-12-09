@@ -7201,6 +7201,25 @@ void registerRelayOptionTests() {
     expect(req['tags'], ['trusted']);
   });
 
+  testWidgets('Ghost mode installs only the agent and joins every relay', (
+    tester,
+  ) async {
+    final core = _RelayOwnerCore();
+    await setUpSheet(tester, core);
+    final ghost = find.byKey(const ValueKey('ssh-ghost-mode-full'));
+    await tester.ensureVisible(ghost);
+    await tester.tap(ghost);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ssh-install-app')), findsNothing);
+    await tester.tap(find.text('Run Setup'));
+    await tester.pumpAndSettle();
+    final req = core.bootstrapRequest!;
+    expect(req['ghost'], true);
+    expect(req.containsKey('install_app'), isFalse);
+    expect(req['relays'], ['dxb', 'sin']);
+    expect(req['relay_class'], 'limited');
+  });
+
   testWidgets('relay choice is hidden when this device owns no relays', (
     tester,
   ) async {

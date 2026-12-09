@@ -601,6 +601,24 @@ func run() error {
 			return nil
 		}
 		os.Exit(1)
+	case "peer-maintain":
+		if len(a) != 3 || a[2] != "-" {
+			return errors.New("peer-maintain PEER - (reads a JSON request from stdin)")
+		}
+		// Like agent-ssh-proxy: without route flags, race every allowed route.
+		explicit := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		if !explicit["transport"] {
+			*transportID = ""
+		}
+		if !explicit["interface"] && !explicit["lan-cidr"] {
+			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
+				*iface, *cidr = savedIface, savedCIDR
+			}
+		}
+		return peerMaintainCommand(s, id, a[1], os.Stdin, func(ctx context.Context, peerID string) (net.Conn, string, error) {
+			return dialAgentSSHStream(ctx, s, id, peerID, *state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly, *transportID, *endpoint)
+		})
 	case "agent-ssh-proxy":
 		if len(a) != 2 {
 			return errors.New("agent-ssh-proxy PEER")

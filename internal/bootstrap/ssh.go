@@ -86,6 +86,13 @@ type Request struct {
 	// daemon alone, right for VMs without a display); InstallTray also starts its panel icon at
 	// login. TargetAccess is what this device may do on the target (the owner's access); Group is
 	// the device group this device puts the target in.
+	// Ghost installs only the agent, headless: a systemd user service, no desktop app or panel
+	// icon (an existing one is removed), and this device gets every access resource, because
+	// nobody is at the target's screen to turn things on.
+	Ghost bool `json:"ghost,omitempty"`
+	// AppBundleDir is this computer's installed Linux app, packed for InstallApp when no
+	// release tarball is among LocalArtifacts.
+	AppBundleDir string   `json:"app_bundle_dir,omitempty"`
 	InstallApp   bool     `json:"install_app,omitempty"`
 	InstallTray  bool     `json:"install_tray,omitempty"`
 	TargetAccess []string `json:"target_access,omitempty"`
@@ -812,6 +819,16 @@ func Bootstrap(ctx context.Context, s *storage.Store, id *auth.Identity, req Req
 	if req.BridgePort <= 0 {
 		req.BridgePort = 8731
 	}
+	if req.Ghost {
+		if req.TermuxCompanion || (!req.AutoPair && !req.Reinstall) {
+			return res, errors.New("ghost mode installs a paired Linux agent; turn on pairing")
+		}
+		req.InstallApp, req.InstallTray, req.InstallSystemd = false, false, true
+		if len(req.TargetAccess) == 0 {
+			req.TargetAccess = append([]string(nil), storage.AccessResources...)
+		}
+		req.AllowSyncControl = req.AutoPair
+	}
 	cl, fp, viaTailnet, resolvedHost, err := dialSSH(ctx, req)
 	res.HostKeySHA256 = fp
 	res.ViaTailnet = viaTailnet
@@ -1194,7 +1211,26 @@ fi
 	}
 
 	if req.InstallApp && !isTermux {
-		installApp(cl, req, targetPlatKey, remoteState, remoteCLI, findLocalArt, wrapUser, runUser, &res)
+		find := findLocalArt
+		if findLocalArt("covey-linux-x64.tar.gz") == "" && req.AppBundleDir != "" && targetPlatKey == "linux-x86_64" {
+			if tarball, cleanup, err := appBundleTarball(req.AppBundleDir); err == nil {
+				defer cleanup()
+				find = func(name string) string {
+					if name == "covey-linux-x64.tar.gz" {
+						return tarball
+					}
+					return findLocalArt(name)
+				}
+			}
+		}
+		installApp(cl, req, targetPlatKey, remoteState, remoteCLI, find, wrapUser, runUser, &res)
+	}
+	if req.Ghost && !isTermux {
+		if _, details, err := runUser("bash -s", ghostScript); err != nil {
+			res.AppError = "remove the desktop app: " + strings.TrimSpace(firstNonEmpty(details, err.Error()))
+		} else {
+			res.Steps = append(res.Steps, "Ghost mode: only the agent runs, with no desktop app or panel icon")
+		}
 	}
 
 	if req.OpenFirewall && !isTermux {

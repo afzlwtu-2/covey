@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'public_shares.dart' show appPackage;
+import 'ssh_bootstrap.dart' show prepareBundledArtifacts;
 import 'ssh_hosts.dart';
 
 /// This device's app and Go core, read once per launch.
@@ -14,6 +16,10 @@ class LocalSoftware {
 
   static Future<Map<String, dynamic>> read(CoreBridge core) =>
       _cached ??= _read(core);
+
+  /// Forgets the cached versions (tests).
+  @visibleForTesting
+  static void reset() => _cached = null;
 
   static Future<Map<String, dynamic>> _read(CoreBridge core) async {
     final out = <String, dynamic>{};
@@ -165,6 +171,74 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
     return '$peerName will be asked to install ${local!['app']} from this device.';
   }
 
+  /// Runs peer-maintain over this device's current route (direct or relay).
+  Future<String?> maintain(Map<String, dynamic> request) async {
+    final args = widget.routeArgs();
+    if (args == null) return 'Connect to $peerName first.';
+    final artifacts = await prepareBundledArtifacts(widget.core);
+    final raw = await widget.core.run(
+      [...args, 'peer-maintain', peerId, '-'],
+      input: jsonEncode({
+        ...request,
+        'local_artifacts': artifacts,
+        if (Platform.isLinux)
+          'app_bundle_dir': File(Platform.resolvedExecutable).parent.path,
+      }),
+    );
+    final reply = Map<String, dynamic>.from(raw as Map);
+    final result = Map<String, dynamic>.from(reply['result'] as Map? ?? {});
+    if ('${result['app_error'] ?? ''}'.isNotEmpty) {
+      return '${result['app_error']}';
+    }
+    if (result['restarting'] == true) {
+      return reply['restarted'] == true
+          ? '$peerName now runs ${releaseOf(local) ?? 'this build'}.'
+          : 'Installed on $peerName, but its agent did not come back within a minute.';
+    }
+    if (result['ghost'] == true) {
+      return '$peerName now runs only the agent.';
+    }
+    if (result['app_installed'] == true) {
+      return 'Installed the desktop app on $peerName.';
+    }
+    return result['access_set'] == true
+        ? 'This device has full access on $peerName.'
+        : 'Done.';
+  }
+
+  Future<void> confirmGhost() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Ghost mode on $peerName?'),
+        content: const Text(
+          'Removes the Covey desktop app, its launcher and panel icon there. '
+          'The agent keeps running, and this device gets full access, so '
+          'nothing needs approving on that screen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Switch'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await act(
+        'Switching $peerName to ghost mode…',
+        () => maintain({
+          'ghost': true,
+          'access': ['all'],
+        }),
+      );
+    }
+  }
+
   Future<void> upgradeOverSsh(Map host) => Navigator.push<void>(
     context,
     MaterialPageRoute(
@@ -223,25 +297,77 @@ class _DeviceSoftwareCardState extends State<DeviceSoftwareCard> {
         if (peer['arch'] != 'amd64') {
           hint =
               'This app bundles agent binaries for x86_64 Linux only; update $peerName from a release package.';
-        } else if (hosts.isEmpty) {
-          hint =
-              'Save an SSH login for $peerName (Devices → Add Device → SSH-only device) to upgrade its agent from here.';
         } else {
           actions.add(
             FilledButton.tonalIcon(
-              key: const ValueKey('software-upgrade-ssh'),
-              onPressed: busy ? null : () => upgradeOverSsh(hosts.first),
+              key: const ValueKey('software-upgrade-covey'),
+              onPressed: busy || !online
+                  ? null
+                  : () => act(
+                      'Upgrading $peerName…',
+                      () => maintain({'core': true}),
+                    ),
               icon: const Icon(Icons.upgrade),
               label: Text('Upgrade agent to ${myRelease ?? 'this build'}'),
             ),
           );
-          hint = 'Reinstalls the agent over SSH with this app’s binaries and keeps its identity and pairings.';
+          if (hosts.isNotEmpty) {
+            actions.add(
+              TextButton(
+                key: const ValueKey('software-upgrade-ssh'),
+                onPressed: busy ? null : () => upgradeOverSsh(hosts.first),
+                child: const Text('Over SSH instead'),
+              ),
+            );
+          }
+          hint =
+              'Sends the agent over this connection (direct or relay), checks it with XXH64 on $peerName '
+              'and restarts it there. Needs Terminal and commands on $peerName.';
         }
       } else if (order == -1 || (bothAndroid && peerCode > myCode)) {
         hint = peer['package'] == true
             ? null
             : '$peerName runs a newer release. Update this app from Settings → Check for updates.';
       }
+    }
+
+    if (peer?['os'] == 'linux' && mine != null) {
+      actions.add(
+        PopupMenuButton<String>(
+          key: const ValueKey('software-linux-more'),
+          enabled: !busy && online,
+          tooltip: 'Manage $peerName',
+          icon: const Icon(Icons.more_horiz),
+          onSelected: (choice) => switch (choice) {
+            'app' => act(
+              'Installing the desktop app on $peerName…',
+              () => maintain({'app': true}),
+            ),
+            'ghost' => confirmGhost(),
+            _ => act(
+              'Updating access…',
+              () => maintain({
+                'access': ['all'],
+              }),
+            ),
+          },
+          itemBuilder: (_) => [
+            if (Platform.isLinux)
+              const PopupMenuItem(
+                value: 'app',
+                child: Text('Install or update the desktop app'),
+              ),
+            const PopupMenuItem(
+              value: 'ghost',
+              child: Text('Ghost mode (agent only)'),
+            ),
+            const PopupMenuItem(
+              value: 'access',
+              child: Text('Give this device full access'),
+            ),
+          ],
+        ),
+      );
     }
 
     return Card(

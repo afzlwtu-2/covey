@@ -618,7 +618,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Install over SSH without questions',
-                        'The installing device decides everything up front: the group, whether the Covey desktop app (and its panel icon) goes on the target or only the background agent (right for VMs with no display), the relays and their class, the tag, and what the installer may do on the target. Nothing is asked on the target and no second approval is needed.',
+                        'The installing device decides everything up front: the group, whether the Covey desktop app (and its panel icon) goes on the target or only the background agent (right for VMs with no display), the relays and their class, the tag, and what the installer may do on the target. Nothing is asked on the target and no second approval is needed. Ghost mode (agent only) picks all of it at once: only the agent as a systemd user service, no app or panel icon, every access for the installing device, folder sync control and all your relays.',
                       ),
                       (
                         'Pair through a device you already trust',
@@ -887,7 +887,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'app-updates',
-                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification wake on demand doze push fcm firebase keep awake offline wake lock reachable backup restore reinstall package move phone',
+                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary ghost agent only headless background recents online battery notification wake on demand doze push fcm firebase keep awake offline wake lock reachable backup restore reinstall package move phone',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -980,8 +980,19 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Linux agent',
-                        'If a Linux device runs older agent binaries and has a saved SSH login, Upgrade agent reinstalls '
-                            'it over SSH with the x86_64 binaries bundled in this app, keeping its identity and pairings.',
+                        'If a Linux device runs older agent binaries, Upgrade agent sends this app’s x86_64 build over the '
+                            'connection you already have to it (direct or Covey relay, no SSH login needed), checks XXH64 on '
+                            'that device and restarts its agent outside the session that installed it; Covey then waits '
+                            'until the agent runs the new build. It needs Terminal and commands on that device, which '
+                            'already allows the same commands. With a saved SSH login, Over SSH instead reinstalls it there.',
+                      ),
+                      (
+                        'Desktop app and ghost mode',
+                        'The ⋯ menu on a Linux device installs or updates its desktop app from this computer’s own app '
+                            '(from a Linux computer), switches it to ghost mode, or gives this device full access. Ghost mode '
+                            'removes the desktop app, its launcher and panel icon and keeps only the agent, a normal '
+                            'systemd user service the machine’s users can see; this device gets every access, so nothing '
+                            'needs approving on that screen.',
                       ),
                       (
                         'Tiers',
