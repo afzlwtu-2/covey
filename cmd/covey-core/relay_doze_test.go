@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,7 +127,7 @@ func TestAgentDozesUntilAPushWakesIt(t *testing.T) {
 // An Agent SSH or desktop session over tsnet, WireGuard or the LAN keeps the device awake, and
 // the idle time counts from when it closes.
 func TestLiveSessionsKeepTheDeviceAwake(t *testing.T) {
-	a := &relayActivity{}
+	a := newActivity()
 	idle := time.Minute
 	release := server.HoldSession()
 	if until := a.busyUntil(idle); time.Until(until) < idle-time.Second {
@@ -137,5 +138,42 @@ func TestLiveSessionsKeepTheDeviceAwake(t *testing.T) {
 	ended := server.LastSessionEnded()
 	if until := a.busyUntil(idle); !until.Equal(ended.Add(idle)) {
 		t.Fatalf("closed session: busy until %v, want %v", until, ended.Add(idle))
+	}
+}
+
+// A direct LAN connection keeps the device awake like a relayed one and wakes a dozing loop.
+func TestLANConnectionsCountAsActivity(t *testing.T) {
+	a := newActivity()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	tracked := a.track(ln)
+	dialed := make(chan net.Conn, 1)
+	go func() {
+		c, _ := net.Dial("tcp", ln.Addr().String())
+		dialed <- c
+	}()
+	conn, err := tracked.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := <-dialed; c != nil {
+		defer c.Close()
+	}
+	select {
+	case <-a.kick:
+	default:
+		t.Fatal("an accepted connection did not wake the relay loop")
+	}
+	idle := time.Minute
+	if until := a.busyUntil(idle); time.Until(until) < idle-time.Second {
+		t.Fatalf("open connection: busy until %v", until)
+	}
+	_ = conn.Close()
+	_ = conn.Close() // closing twice counts once
+	if n := a.open.Load(); n != 0 {
+		t.Fatalf("open connections = %d after close", n)
 	}
 }

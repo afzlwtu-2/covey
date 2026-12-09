@@ -32,11 +32,13 @@ class LanCoordinator(
     private val lock = wifi.createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
 
     /** Wake on demand: the main agent reports {"relay_dozing":true|false} on stderr, and
-     *  {"relay_connected":"<relay>"}, which ends a push wake lock. */
+     *  {"relay_connected":"<relay>"}, which ends a push wake lock, and {"relay_awake":…},
+     *  which holds the CPU while the agent is awake (KeepAwake). */
     @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
 
     private fun agentLine(line: String) {
         if (line.startsWith("{\"relay_connected\":")) PushWake.relayConnected()
+        if (line.startsWith("{\"relay_awake\":")) KeepAwake.relayAwake(line.contains("true"))
         if (!line.startsWith("{\"relay_dozing\":")) return
         dozingChanged?.invoke(line.contains("true"))
     }
@@ -569,9 +571,10 @@ class LanCoordinator(
             }
             currentState = "disabled"
             emitState("disabled", mapOf("state" to "disabled"))
+            KeepAwake.lanAvailable(context, false)
             return
         }
-        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); serveSecondHostedLink(null); return }
+        if ((!visible && !terminalActive) || !initialized) { stopReceiver(); serveSecondHostedLink(null); KeepAwake.lanAvailable(context, false); return }
         var policy = prefs.getString("policy", null)?.let { JSONObject(it) }
         val options = networks()
         var selected = matchPolicy(policy, options)
@@ -592,6 +595,7 @@ class LanCoordinator(
         // other tethering, as Android reports them). The direct listener serves
         // the next hosted link.
         selected = pickLanLink(selected, options, tethered, cm.activeNetwork?.networkHandle?.toString())
+        KeepAwake.lanAvailable(context, selected != null)
         val hosted = hostedLinks(options, tethered).filterNot {
             it["interface"] == selected?.get("interface") && it["cidr"] == selected?.get("cidr")
         }
@@ -629,6 +633,7 @@ class LanCoordinator(
                         try { process.errorStream.bufferedReader().use { r -> r.forEachLine { agentLine(it); if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
                         try { process.waitFor() } catch (_: Exception) {}
                         dozingChanged?.invoke(false)
+                        KeepAwake.relayAwake(false)
                         val stale = StaleAgents.portInUse(error.toString())
                         val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
                         main.post {
@@ -707,6 +712,7 @@ class LanCoordinator(
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }
                     dozingChanged?.invoke(false)
+                    KeepAwake.relayAwake(false)
                     if (StaleAgents.portInUse(error)) {
                         // An agent left behind by an uninstalled install holds the port.
                         val stopped = if (staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0

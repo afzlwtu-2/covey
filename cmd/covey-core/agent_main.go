@@ -367,7 +367,7 @@ func runAgent() error {
 					defer dstop()
 				}
 			}
-			_ = newSrv().Serve(dctx, dln)
+			_ = newSrv().Serve(dctx, agentActivity.track(dln))
 		}()
 	}
 
@@ -379,7 +379,7 @@ func runAgent() error {
 		primaryAddress := primaryLn.Addr().String()
 		primaryMu.Unlock()
 		overlays.refresh(ctx, primaryAddress, func(ln net.Listener, source server.TailnetTagSource) {
-			go func() { _ = newSrv().ServeWithTailnetTags(ctx, ln, source) }()
+			go func() { _ = newSrv().ServeWithTailnetTags(ctx, agentActivity.track(ln), source) }()
 		})
 	}
 	syncManager := synccontrol.New(ctx, *state, s, providers)
@@ -532,7 +532,7 @@ func runAgent() error {
 		}
 	}
 	if watchLAN {
-		go func() { _ = newSrv().Serve(ctx, ln) }()
+		go func() { _ = newSrv().Serve(ctx, agentActivity.track(ln)) }()
 		ticker := time.NewTicker(2500 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -555,13 +555,13 @@ func runAgent() error {
 					newLn, _, _, _, berr := bindPrimary(ni, nc)
 					if berr == nil {
 						fmt.Fprintf(os.Stderr, "{\"lan_rebound\":\"%s\",\"interface\":\"%s\"}\n", nc, ni)
-						go func(l net.Listener) { _ = newSrv().Serve(ctx, l) }(newLn)
+						go func(l net.Listener) { _ = newSrv().Serve(ctx, agentActivity.track(l)) }(newLn)
 					}
 				}
 			}
 		}
 	}
-	return newSrv().Serve(ctx, ln)
+	return newSrv().Serve(ctx, agentActivity.track(ln))
 }
 
 // agentMain runs the background agent (`covey agent …`).

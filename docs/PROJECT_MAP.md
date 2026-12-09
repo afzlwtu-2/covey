@@ -127,6 +127,7 @@ first comment does not describe it yet; adding one improves this map.
 - `DocumentsGateway.kt` — Authenticated, read-only loopback adapter for the packaged Go file provider. · DocumentsGateway
 - `GoBinaryManager.kt` — Resolves, hot-swaps, verifies (XXH64 + version probe), and cleans up superseded Go core binaries on Android so debug builds can swap Go binaries cleanly. · GoBinaryManager
 - `InputServer.kt` — Remote desktop input injector for the Root and Shizuku tiers. · InputServer
+- `KeepAwake.kt` — Holds a partial wake lock while Wake on demand has the phone awake, or while "Stay reachable offline" serves a LAN without internet. · KeepAwake
 - `LanCoordinator.kt` — Keeps the LAN listener on the best available link while the app or Terminal service is active. · LanCoordinator
 - `LauncherIcon.kt` — The launcher icon can follow the app theme: each variant is an activity-alias, and exactly one is enabled. · LauncherIcon
 - `LocalFiles.kt` — (no header) · LocalFiles
@@ -155,7 +156,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `RomanUrduTest.kt`
+- tests: `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `RomanUrduTest.kt`
 
 ### `app/assets/`
 
@@ -751,4 +752,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_533 files indexed, 101 without a descriptive header._
+_535 files indexed, 101 without a descriptive header._

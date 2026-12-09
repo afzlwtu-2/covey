@@ -94,11 +94,13 @@ class BackgroundService : Service() {
             AndroidAgent.get(this).keepAlive(HOLDER, true)
         }
         AndroidAgent.get(this).lan.activateIfNeeded()
+        KeepAwake.start(this)
         PushWake.refresh(this)
         return START_STICKY
     }
 
     override fun onDestroy() {
+        KeepAwake.stop(this)
         if (holding) {
             holding = false
             AndroidAgent.get(this).keepAlive(HOLDER, false)

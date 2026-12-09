@@ -1,5 +1,19 @@
 # Implementation status
 
+**2026-12-09T06:22:47Z — No network approvals; terminal auto-reconnect; Stay reachable offline and a 5-minute activity doze.**
+
+- Removed the approved-LAN, metered, link-approval and remote-route consent concepts from Go, Kotlin, Dart and docs. Every Wi-Fi, Ethernet, hotspot and tethering link is used at once. Tailscale, WireGuard, relay and mobile data need no per-device consent. Wire fields stay `remote_approved: true` for helpers and endpoints older than 0.1.7, and `--approve-remote`/`--allow-route-fallback` are accepted and ignored. Pairing, per-device grants and the SSH grant are unchanged.
+- Agent SSH tabs reconnect (`reconnectSSHInPane`): only after a connection that lasted ≥ 10 s and exited 255, with backoff of 2 s up to 60 s, pausing after 40 tries. Keepalive is 20 s × 6.
+- Wake on demand: idle is 5 min. Direct LAN and overlay listeners count as activity (`agentActivity`) and wake a dozing loop. The agent prints `{"relay_awake":…}`. Android `KeepAwake.kt` holds `covey:keep-awake` for `relay_awake`, or for Home → Stay reachable offline while a LAN link exists and the default network is not VALIDATED.
+- Unit evidence: `go vet`, `go test -race ./...`, `flutter analyze`, 177 Flutter tests, Gradle offline `compileDebugKotlin` + `testDebugUnitTest` (new `KeepAwakeTest`, `everyLinkIsUsedWithoutAsking`), Go `TestLANConnectionsCountAsActivity`, `TestReconnectPaneOnlyRetriesAConnectionThatWorked`.
+- Waydroid evidence (Android 13 x86_64, two disposable profiles on `192.168.233.0/24`, debug builds of this tree):
+  - Both agents started with `--interface eth0 --lan-cidr 192.168.233.x/24` with no Links step.
+  - The Home card renders. With validated internet the switch holds no lock.
+  - With the captive-portal probes pointed at `192.0.2.1` and eth0 bounced, eth0 lost `IS_VALIDATED`. Covey logged `holding the CPU awake (offline)` and `dumpsys power` listed `covey:keep-awake`. The Home text read "No internet: keeping this phone awake…". The service reacquired the lock after a profile restart.
+  - With the probes restored and eth0 bounced again, Covey released the lock when the link dropped, held it for about 6 s while the new link was unvalidated, and released it once Android validated eth0.
+  - The two instances paired over direct LAN via the CLI. The reconnect pane script under `/system/bin/sh` (mksh) retried a dropped working connection after 2 s and 4 s, then exited 0.
+- Not exercised: a full Agent SSH session dropped and reconnected between instances (needs the Termux bootstrap on both), the `relay_awake` lock with a real push relay, and hardware Doze or vendor power managers (no phones available).
+
 **2026-12-09T05:04:46Z — 0.1.6 released and installed on the laptop.**
 
 - `0365d4b` (0.1.6+2001006) passed `scripts/check.sh`, the `spikes/tsnet` and `spikes/wireguard` vet and race tests, `flutter analyze` and 178 Flutter tests. `main` and the annotated tag `v0.1.6` were pushed at 05:02:40Z on user request. The GitHub release workflow was not monitored.

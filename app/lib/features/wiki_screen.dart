@@ -887,7 +887,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'app-updates',
-                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification wake on demand doze push fcm firebase backup restore reinstall package move phone',
+                  'app updates github releases version apk install unknown apps permissions root shizuku standard upgrade peer binary background recents online battery notification wake on demand doze push fcm firebase keep awake offline wake lock reachable backup restore reinstall package move phone',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -1083,7 +1083,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Wake on demand',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
-                        'Networks → Relays → Wake on demand closes this phone’s relay connections after 2 minutes '
+                        'Networks → Relays → Wake on demand closes this phone’s relay connections after 5 minutes '
                         'without use. When a paired device connects through the relay, the relay sends a push '
                         'through Firebase Cloud Messaging so the phone can reconnect.',
                     rows: const [
@@ -1095,8 +1095,14 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'What stays',
                         'The direct LAN listener stays open while the phone allows incoming Wi-Fi connections. '
-                            'The app on screen, an open session or transfer, and a push each keep the relay available '
-                            'for the configured idle time.',
+                            'The app on screen, a push, and any connection (relayed, direct LAN, Tailscale or '
+                            'WireGuard), session or transfer keep the phone awake; it dozes 5 minutes after the last '
+                            'one ends.',
+                      ),
+                      (
+                        'Staying awake for work',
+                        'While Wake on demand has the phone awake, Covey holds a CPU wake lock, so Doze cannot freeze '
+                            'a transfer or session half-way. The lock ends when the phone dozes again.',
                       ),
                       (
                         'What the push carries',
@@ -1116,6 +1122,44 @@ class _WikiScreenState extends State<WikiScreen> {
                             'reconnect speed and battery cost. A received push briefly holds a CPU wake lock while '
                             'the relay connects, with a 30-second timeout. Phones whose power manager blocks apps '
                             'can still miss a push. On HyperOS, Covey needs Autostart.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Stay reachable offline',
+                    badges: const [('Standard · Shizuku · Root', false)],
+                    summary:
+                        'Home → Stay reachable offline keeps the phone awake for the local network when no network '
+                        'has working internet, for example on a hotspot or Wi-Fi without internet. Without '
+                        'internet no push can wake the phone, so this is the only way to stay reachable there.',
+                    rows: const [
+                      (
+                        'With internet',
+                        'The switch does nothing: the phone dozes, and the app, a push or a connection wakes it '
+                            '(Wake on demand). After 5 idle minutes it dozes again.',
+                      ),
+                      (
+                        'Without internet',
+                        'Covey holds a CPU wake lock while it has a local link to listen on (joined Wi-Fi, Ethernet, '
+                            'hotspot or USB tethering). The lock ends as soon as internet returns or the link goes away.',
+                      ),
+                      (
+                        'Battery',
+                        'A held CPU costs more than Doze; how much depends on the phone. Leave the switch off if '
+                            'nothing on the local network needs this phone while it has no internet.',
+                      ),
+                      (
+                        'Needs',
+                        'Stay online in the background on, and Unrestricted battery use. Android honours the wake '
+                            'lock in Doze because the background service runs in the foreground. On Vivo/iQOO also '
+                            'allow high background power use and Autostart in i Manager; the maker power manager '
+                            'can otherwise stop the service.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root behave identically: the wake lock and the battery exemption '
+                            'need no privilege, so Root or Shizuku add no efficiency or speed here.',
                       ),
                     ],
                   ),
@@ -1155,6 +1199,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             '(0 on Linux, started outside the agent service so restarting the agent never ends it; main on Android). '
                             'The left pane shows its shared folder and the right pane is local. The remote owner must allow '
                             'Terminal and commands plus browse access to the folder. The feature uses the same grants in every Android tier.',
+                      ),
+                      (
+                        'Dropped connections reconnect',
+                        'A paired-device terminal that loses its connection (Wi-Fi change, doze, relay restart) '
+                            'reconnects by itself, waiting 2 s, then up to a minute between attempts, and attaches '
+                            'the same tmux session again, so programs keep running on the far side. It retries '
+                            'only a connection that had worked, and pauses after about 40 attempts until you press '
+                            'Enter. Ctrl-C stops it. Saved SSH hosts with a password close instead. The same on '
+                            'Standard, Shizuku and Root.',
                       ),
                       (
                         'Settings → Back up Termux Home',
@@ -1200,15 +1253,6 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Recycle Bin uses atomic same-filesystem moves when possible and refuses to overwrite existing files on restore.',
                       ),
                     ],
-                      (
-                        'Dropped connections reconnect',
-                        'A paired-device terminal that loses its connection (Wi-Fi change, doze, relay restart) '
-                            'reconnects by itself, waiting 2 s, then up to a minute between attempts, and attaches '
-                            'the same tmux session again, so programs keep running on the far side. It retries '
-                            'only a connection that had worked, and pauses after about 40 attempts until you press '
-                            'Enter. Ctrl-C stops it. Saved SSH hosts with a password close instead. The same on '
-                            'Standard, Shizuku and Root.',
-                      ),
                   ),
                   _infoCard(
                     context,

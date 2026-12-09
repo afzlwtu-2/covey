@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- No more approving networks: every Wi-Fi, Ethernet, hotspot and USB link is used for direct connections as soon as it appears, and Tailscale, WireGuard and the relay need no separate consent for SSH, files or sync. The "approved LAN", "Allow remote route", "Remote sync routes" and "Recover on Wi-Fi" switches are gone. Networks → Links still lets you pick the link Covey prefers. Pairing, per-device access and the SSH grant are unchanged.
+- A terminal to a paired device reconnects by itself when its connection drops (Wi-Fi change, doze, relay restart) and attaches the same tmux session again. It retries only a connection that had worked, backs off to a minute and stops on Ctrl-C.
+- Android: Home → Stay reachable offline keeps the phone awake for the local network while no network has internet (no push can wake it then). With internet the phone dozes and wakes for the app, a push or a connection.
+- Wake on demand: the phone stays awake 5 minutes after the last connection (was 2), and direct LAN, Tailscale and WireGuard connections count, not just the relay. While it is awake Covey holds the CPU so Doze cannot freeze a transfer or session half-way.
+
 ## 0.1.6
 
 - A prompt box in the terminal bar: type or dictate a multi-line prompt, then Send pastes it into the pane as one message and presses Enter. The draft stays until you send it.

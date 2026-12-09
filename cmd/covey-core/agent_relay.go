@@ -41,7 +41,8 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		awakeUntil time.Time
 		dozing     bool
 		wantDoze   bool
-		activity   = &relayActivity{}
+		wasAwake   bool
+		activity   = agentActivity
 		dozeTimer  = time.NewTimer(time.Hour)
 	)
 	dozeTimer.Stop()
@@ -175,6 +176,12 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 		if dozing != wasDozing {
 			fmt.Fprintf(os.Stderr, "{\"relay_dozing\":%t}\n", dozing)
 		}
+		// While wake on demand has the device awake the Android app holds the CPU, so the
+		// work that woke it is not frozen by Doze before the idle time runs out.
+		if awake := wantDoze && !dozing; awake != wasAwake {
+			wasAwake = awake
+			fmt.Fprintf(os.Stderr, "{\"relay_awake\":%t}\n", awake)
+		}
 		if cfgErr == nil {
 			syncPolicy(cfg)
 		}
@@ -229,6 +236,10 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 			awaken()
 		case <-dozeTimer.C:
 			check()
+		case <-activity.kick:
+			if dozing {
+				check()
+			}
 		case <-t.C:
 			check()
 		}

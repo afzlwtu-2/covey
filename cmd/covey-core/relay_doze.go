@@ -17,7 +17,8 @@ import (
 	"covey/internal/storage"
 )
 
-const defaultDozeIdle = 2 * time.Minute
+// defaultDozeIdle is how long the device stays awake after its last connection or session.
+const defaultDozeIdle = 5 * time.Minute
 
 // pushTokenPath holds this device's FCM token, written by the Android app.
 func pushTokenPath(state string) string { return filepath.Join(state, "push", "token") }
@@ -70,13 +71,36 @@ func dozeIdle(cfg storage.RelaySettings) time.Duration {
 	return defaultDozeIdle
 }
 
-// relayActivity counts relayed streams that are open and when one last opened or closed.
+// relayActivity counts connections that are open (relayed, direct LAN and overlay) and when
+// one last opened or closed.
 type relayActivity struct {
 	open atomic.Int64
 	last atomic.Int64 // unix nanoseconds
+	kick chan struct{}
 }
 
+func newActivity() *relayActivity { return &relayActivity{kick: make(chan struct{}, 1)} }
+
+// agentActivity is shared by every listener of this agent, so a LAN connection keeps the
+// device awake as a relayed one does.
+var agentActivity = newActivity()
+
 func (a *relayActivity) touch() { a.last.Store(time.Now().UnixNano()) }
+
+// opened records a new connection and wakes a dozing relay loop.
+func (a *relayActivity) opened() {
+	a.open.Add(1)
+	a.touch()
+	select {
+	case a.kick <- struct{}{}:
+	default:
+	}
+}
+
+// track counts the connections a listener accepts as activity.
+func (a *relayActivity) track(l net.Listener) net.Listener {
+	return activityListener{Listener: l, a: a}
+}
 
 // busyUntil is when the device may doze, given idle time after the last stream.
 // Agent SSH and remote desktop sessions over any transport (tsnet, WireGuard, LAN) count too:
@@ -108,8 +132,7 @@ func (l activityListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.a.open.Add(1)
-	l.a.touch()
+	l.a.opened()
 	return &activityConn{Conn: c, a: l.a}, nil
 }
 

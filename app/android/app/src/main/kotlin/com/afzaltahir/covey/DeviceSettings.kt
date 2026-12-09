@@ -169,6 +169,8 @@ class DeviceSettings(
             "tsnet_exit_node_id" to (prefs.getString("tsnet_exit_node_id", "") ?: ""),
             "agent_enabled" to prefs.getBoolean("agent_enabled", true),
             BackgroundService.PREF to prefs.getBoolean(BackgroundService.PREF, true),
+            KeepAwake.PREF to prefs.getBoolean(KeepAwake.PREF, false),
+            "keep_awake_reason" to KeepAwake.reason(),
             LauncherIcon.PREF to prefs.getBoolean(LauncherIcon.PREF, false),
             "battery_unrestricted" to BackgroundService.ignoringBatteryOptimizations(context),
             "tsnet_ssh_enabled" to prefs.getBoolean("tsnet_ssh_enabled", true),
@@ -221,6 +223,7 @@ class DeviceSettings(
                 "tsnet_socks5_enabled",
                 "agent_enabled",
                 BackgroundService.PREF,
+                KeepAwake.PREF,
                 LauncherIcon.PREF,
                 "tsnet_ssh_enabled",
                 "terminal_browser_cdp",
@@ -316,6 +319,7 @@ class DeviceSettings(
         }
         if (values["root_enabled"] == false) editor.putString("root_status", "Disabled in Covey")
         editor.apply()
+        if (KeepAwake.PREF in values) KeepAwake.settingChanged()
         worker.execute {
             if (values["shizuku_enabled"] == true) onPrivilegedAccess()
             val snapshot = read()

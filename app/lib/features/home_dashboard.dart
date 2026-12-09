@@ -94,6 +94,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   List<Map<String, dynamic>> _agentAlerts = const [];
   List<Map> _updateOffers = const [];
 
+  /// Android settings for "Stay reachable offline" (keep_awake_offline and keep_awake_reason).
+  Map<String, dynamic>? _awakeSettings;
+  bool _savingAwake = false;
+
   int? _prevRx;
   int? _prevTx;
   int? _prevTsMs;
@@ -226,6 +230,61 @@ class _HomeDashboardState extends State<HomeDashboard>
   }
 
   /// Alerts paired devices sent when a program needed input or finished (`covey notify`).
+  Future<void> _readAwakeSettings() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final settings = await widget.core.appSettings();
+      if (mounted) setState(() => _awakeSettings = settings);
+    } catch (_) {}
+  }
+
+  Future<void> _setKeepAwakeOffline(bool value) async {
+    setState(() => _savingAwake = true);
+    try {
+      final settings = await widget.core.appSettings(
+        update: {'keep_awake_offline': value},
+      );
+      if (mounted) setState(() => _awakeSettings = settings);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingAwake = false);
+    }
+  }
+
+  Widget _keepAwakeCard() {
+    final settings = _awakeSettings!;
+    final on = settings['keep_awake_offline'] == true;
+    final subtitle = switch ('${settings['keep_awake_reason'] ?? ''}') {
+      'offline' =>
+        'No internet: keeping this phone awake for the local network',
+      'wake' => 'Awake for a connection; sleeps after 5 idle minutes',
+      _ when on =>
+        'Keeps the phone awake for the local network when there is no internet. '
+            'With internet it sleeps and wakes for a connection.',
+      _ =>
+        'Off: without internet the phone may sleep and miss local connections',
+    };
+    return Card(
+      key: const ValueKey('home-keep-awake'),
+      child: SwitchListTile.adaptive(
+        key: const ValueKey('keep-awake-offline'),
+        secondary: Icon(
+          settings['keep_awake_reason'] == 'offline'
+              ? Icons.wifi_tethering
+              : Icons.bedtime_outlined,
+        ),
+        title: const Text('Stay reachable offline'),
+        subtitle: Text(subtitle),
+        value: on,
+        onChanged: _savingAwake ? null : _setKeepAwakeOffline,
+      ),
+    );
+  }
+
   Future<void> _readAgentAlerts() async {
     try {
       final r = await widget.core.run(['notify', 'inbox']);
@@ -340,6 +399,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         unawaited(PublicShareState.refresh(widget.core));
         unawaited(_readUpdateOffers());
         unawaited(_readAgentAlerts());
+        unawaited(_readAwakeSettings());
       }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
@@ -677,6 +737,10 @@ class _HomeDashboardState extends State<HomeDashboard>
               ),
             ),
           ),
+          if (_awakeSettings != null) ...[
+            const SizedBox(height: 8),
+            _keepAwakeCard(),
+          ],
           const SizedBox(height: 8),
           Card(
             key: const ValueKey('home-signal-ssh'),
