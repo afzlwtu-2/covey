@@ -11,6 +11,8 @@ these notes after an update and when a newer release is offered.
 - Settings → Data → Protect from uninstall keeps Android from uninstalling Covey (and its Termux and code) until you turn it off. Android 10 and later also ask whether to keep Covey's data when it is uninstalled.
 - Home no longer shows the live traffic card; a transfer appears there only while it runs, and Networks → Live traffic has the details. Stay reachable offline is now one compact row.
 - Covey is open source under GPL-3.0-or-later.
+- A fresh install starts with the Circuit theme.
+- Restoring a backup made with `covey app-backup create` (which carries no app settings) no longer leaves the agent and Tailscale switched off afterwards.
 
 ## 0.1.8
 

@@ -1,5 +1,27 @@
 # Implementation status
 
+**2026-12-09T19:24:12Z — Both phones moved to `com.termux`; old app uninstalled (physical Android evidence).**
+
+- **Build.** Signed arm64 release APK, versionName 0.1.8 (versionCode 2001008), from the working tree after `2dff8f8` plus this entry's fixes. Signer is `RELEASE_SIGNER`; APK XXH64 `5dd63a307754a15c`. Installed with `adb install` / `install -r` on the POCO (10.83.179.201:5555, root via KernelSU) and the Vivo (Wi-Fi ADB, shell UID, no root).
+- **POCO.** Old app force-stopped. Two commands ran with root switching only the identity, as the old UID and then the new UID, each with its own MLS categories:
+  - `app-backup create --received`, as the old UID;
+  - `app-backup restore --allow-other-device`, as the new UID, before the first launch (manifest `rewritten: 2`).
+  The CLI backup has no Android preferences, so the old `covey-settings`/`covey-lan` XML was merged into `com.termux` (keeping the new Root grant) as the new UID. Permissions and appops were copied with `pm grant`/`appops`/`deviceidle`. Termux Home was **not** migrated (owner instruction); a copy made during the run was deleted. Result: agent running with state `/data/user/0/com.termux/files/covey`, pairings to the laptop and the Vivo intact, and `ssh termux.covey` lands as UID 10434 with `HOME=/data/data/com.termux/files/home`.
+- **Vivo (no root).**
+  - Made an in-app backup in the old app (Settings → Data → Back up Covey data, which adds `app-prefs.json`).
+  - Restored it in `com.termux` through Settings → Data → Restore and the system picker, driven over ADB.
+  - The tsnet login carried over: node `termux-vivo` came back online with a direct path.
+  - Results: `ssh termux-vivo.covey` (Agent SSH) gives UID 10381, and `ssh termux-vivo` (Tailscale SSH) answers from `/data/data/com.termux/files/home`.
+- **Bugs found and fixed.**
+  - (1) The arm64/x86_64 `libcovey_tailnet.so` in `jniLibs` was a Dec 8 build. It still looked for the shell under `files/terminal/files/usr`, so Tailscale SSH authenticated but every exec failed. It was rebuilt with `scripts/build_tsnet.sh`, and the AGENTS.md release recipe now lists it.
+  - (2) `AppBackup.restoreFrom` turned the agent, Tailscale and WireGuard off before restoring. It never turned them back on when the backup had no app settings (any `covey app-backup create` backup), so the Vivo's agent stayed Off after the first restore. `applyPrefs` now reports whether it applied anything; otherwise the runtime is resumed.
+  - (3) Owner request: a fresh install starts with the Circuit theme (`Store.Theme` default and Dart fallbacks; was Matte).
+- **Old app.** `pm uninstall com.afzaltahir.covey` succeeded on both phones. The migration backups on `/sdcard/Download` and `/data/local/tmp` were deleted.
+- **Not exercised.**
+  - The in-app restore of a CLI-made backup with the fixed `AppBackup` (the Vivo's second restore used an in-app backup).
+  - Push wake for `com.termux` (needs the owner's Firebase app and relay `app_ids`).
+  - `covey dev --peer` against the phones.
+
 **2026-12-09T18:24:08Z — Developer Mode, Protect from uninstall, Home without the traffic card.**
 
 - **Developer Mode.**

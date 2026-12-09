@@ -87,7 +87,7 @@ class CoveyApp extends StatefulWidget {
 }
 
 class _CoveyAppState extends State<CoveyApp> {
-  String appearance = 'matte';
+  String appearance = 'circuit';
   List<MatteArtItem> matteItems = defaultMatteItems();
   bool matteNight = false;
   AmoledStyleConfig amoledConfig = AmoledStyleConfig.defaults();
@@ -116,7 +116,7 @@ class _CoveyAppState extends State<CoveyApp> {
       if (core is LocalCore) await core.prepare();
       try {
         final saved = await core.run(['theme']) as Map;
-        appearance = saved['theme'] as String? ?? 'matte';
+        appearance = saved['theme'] as String? ?? 'circuit';
       } catch (e) {
         DebugTrace.logCore('Appearance', 'Saved theme unavailable: $e');
       }

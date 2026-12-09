@@ -231,8 +231,8 @@ func (s *Store) Theme(value string) (string, error) {
 	var saved string
 	err := s.DB.QueryRow("SELECT value FROM preferences WHERE key='ui.theme'").Scan(&saved)
 	if errors.Is(err, sql.ErrNoRows) {
-		// A fresh install starts with the matte paper theme.
-		return "matte", nil
+		// A fresh install starts with the Circuit theme (owner choice 2026-12-10).
+		return "circuit", nil
 	}
 	return saved, err
 }

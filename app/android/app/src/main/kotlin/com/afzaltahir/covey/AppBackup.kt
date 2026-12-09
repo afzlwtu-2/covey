@@ -158,7 +158,10 @@ internal class AppBackup(
                 try {
                     val report = restoreOnce(job, copy)
                     restored = true
-                    applyPrefs(File(state, PREFS_FILE))
+                    // A backup made with the CLI carries no app settings; put the
+                    // agent, Tailscale and WireGuard back as they were instead of
+                    // leaving them switched off by the suspend above.
+                    if (!applyPrefs(File(state, PREFS_FILE))) resume()
                     return mapOf(
                         "app_version" to report.optJSONObject("manifest")?.optString("app_version"),
                         "created_utc" to report.optJSONObject("manifest")?.optString("created_utc"),
@@ -241,8 +244,9 @@ internal class AppBackup(
         file.writeText(root.toString())
     }
 
-    private fun applyPrefs(file: File) {
-        if (!file.exists()) return
+    /** Applies the backed-up app settings; false when the backup has none. */
+    private fun applyPrefs(file: File): Boolean {
+        if (!file.exists()) return false
         try {
             val root = JSONObject(file.readText())
             for (name in PREFS) {
@@ -267,6 +271,10 @@ internal class AppBackup(
                 editor.remove("root_status")
                 editor.commit()
             }
+            return true
+        } catch (error: org.json.JSONException) {
+            Log.w("Covey.AppBackup", "Ignoring unreadable app settings in the backup", error)
+            return false
         } finally {
             file.delete()
         }

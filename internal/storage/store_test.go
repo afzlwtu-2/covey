@@ -395,7 +395,7 @@ func TestThemeAcceptsCircuit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if got, err := s.Theme(""); err != nil || got != "matte" {
+	if got, err := s.Theme(""); err != nil || got != "circuit" {
 		t.Fatalf("default theme = %q, %v", got, err)
 	}
 	if got, err := s.Theme("circuit"); err != nil || got != "circuit" {

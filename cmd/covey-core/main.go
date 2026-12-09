@@ -845,7 +845,7 @@ func run() error {
 		return output(v)
 	case "theme":
 		if len(a) > 2 {
-			return errors.New("theme [system|light|dark|amoled|amoled-green|amoled-red|matte]")
+			return errors.New("theme [system|light|dark|amoled|amoled-green|amoled-red|matte|circuit]")
 		}
 		value := ""
 		if len(a) == 2 {
