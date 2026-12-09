@@ -30,10 +30,7 @@ void main() {
     // Only in the full-screen (alternate) buffer that tmux uses.
     expect(tmuxCopyModeVisible(_screen(['x$pad[0/9]'], alt: false)), isFalse);
     // Text further down the screen is just output.
-    expect(
-      tmuxCopyModeVisible(_screen(['a', 'b', 'echo "[1/2]"'])),
-      isFalse,
-    );
+    expect(tmuxCopyModeVisible(_screen(['a', 'b', 'echo "[1/2]"'])), isFalse);
   });
 
   test('the watcher follows the screen and drops touch selections', () async {
@@ -47,10 +44,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(watch.copyMode.value, isFalse);
 
-    final range = BufferRangeLine(
-      CellOffset(0, 0),
-      CellOffset(4, 0),
-    );
+    final range = BufferRangeLine(CellOffset(0, 0), CellOffset(4, 0));
     watch.lastPointerKind = PointerDeviceKind.touch;
     watch.controller.setSelection(
       t.buffer.createAnchorFromOffset(range.begin),
@@ -73,7 +67,10 @@ void main() {
     final watch = TerminalCopyModeWatcher(t);
     addTearDown(watch.dispose);
     watch.pointerDown(PointerDeviceKind.touch);
-    watch.heldTouchMoved(40, 10); // no long press yet: the scroll view handles it
+    watch.heldTouchMoved(
+      40,
+      10,
+    ); // no long press yet: the scroll view handles it
     expect(sent, isEmpty);
     watch.controller.setSelection(
       t.buffer.createAnchorFromOffset(const CellOffset(0, 0)),

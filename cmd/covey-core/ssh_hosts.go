@@ -122,9 +122,6 @@ func sshOptions(ctx context.Context, s *storage.Store, opts bootstrap.TailnetOpt
 	if !networkAllowsTransport(policy, opts.SSHTransport) {
 		return opts, errors.New("SSH transport disabled in Network settings")
 	}
-	if (opts.SSHTransport == "wireguard" || opts.SSHTransport == "tailnet") && !opts.RemoteApproved {
-		return opts, errors.New("remote SSH transport approval required")
-	}
 	return opts, nil
 }
 
@@ -156,7 +153,7 @@ func recordBootstrapSSHAccount(ctx context.Context, s *storage.Store, req bootst
 	}
 	_, err = s.SaveSSHHost(ctx, storage.SSHHost{
 		Version: 1, Name: res.RemoteHostname, Host: req.Host, Port: req.Port, User: req.User,
-		Fingerprint: res.HostKeySHA256, Transport: req.Transport, RemoteApproved: req.RemoteApproved,
+		Fingerprint: res.HostKeySHA256, Transport: req.Transport,
 		AgentPeerID: res.PairedPeerID, ServiceUser: req.ServiceUser,
 	})
 	return err
@@ -214,7 +211,6 @@ func sshHostsCommand(s *storage.Store, opts bootstrap.TailnetOptions, a []string
 		return errors.New("unknown SSH host operation")
 	}
 	opts.SSHTransport = req.Transport
-	opts.RemoteApproved = req.RemoteApproved
 	opts, err := sshOptions(ctx, s, opts)
 	if err != nil {
 		return err

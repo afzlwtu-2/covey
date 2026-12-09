@@ -64,7 +64,7 @@ func TestTermuxBootstrapVerifiesAndPublishesCompletePrefix(t *testing.T) {
 	}
 }
 
-func TestTermuxCompanionUsesApprovedLANAndPrivateState(t *testing.T) {
+func TestTermuxCompanionUsesSelectedLANAndPrivateState(t *testing.T) {
 	state, err := termuxCompanionState("/data/data/com.termux/files/home")
 	if err != nil || state != "/data/data/com.termux/files/usr/var/lib/covey-companion" {
 		t.Fatalf("companion state = %q, %v", state, err)

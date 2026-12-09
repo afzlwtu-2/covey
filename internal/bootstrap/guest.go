@@ -32,8 +32,7 @@ type GuestCredentials struct {
 }
 
 type GuestOpenRequest struct {
-	Transport      string `json:"transport,omitempty"`
-	RemoteApproved bool   `json:"remote_approved,omitempty"`
+	Transport string `json:"transport,omitempty"`
 	GuestCredentials
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
@@ -69,7 +68,7 @@ func OpenGuest(ctx context.Context, opts TailnetOptions, store *storage.Store, r
 		return empty, errors.New("provide an SSH host, user, verified host fingerprint and optional starting folder")
 	}
 	grant := storage.GuestGrant{
-		Host: request.Host, Port: request.Port, User: request.User, Fingerprint: request.Fingerprint, Transport: request.Transport, RemoteApproved: request.RemoteApproved,
+		Host: request.Host, Port: request.Port, User: request.User, Fingerprint: request.Fingerprint, Transport: request.Transport,
 	}
 	session, closeSession, err := connectGuest(ctx, opts, grant, request.GuestCredentials)
 	if err != nil {
@@ -97,7 +96,6 @@ func OpenGuest(ctx context.Context, opts TailnetOptions, store *storage.Store, r
 
 func connectGuest(ctx context.Context, opts TailnetOptions, grant storage.GuestGrant, credentials GuestCredentials) (*sftp.Client, func(), error) {
 	opts.SSHTransport = grant.Transport
-	opts.RemoteApproved = grant.RemoteApproved
 	ssh, _, _, _, err := dialSSHParams(ctx, opts, grant.Host, grant.Port, grant.User, credentials.Password,
 		credentials.PrivateKeyPEM, credentials.KeyPassphrase, grant.Fingerprint)
 	if err != nil {

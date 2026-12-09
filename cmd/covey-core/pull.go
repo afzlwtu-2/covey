@@ -30,7 +30,7 @@ import (
 
 type pullRoutes struct {
 	stateDir, iface, cidr, controlSocket, tailnetMode, wgBackend string
-	allowFallback, manualLAN, wgTunnelOnly                       bool
+	manualLAN, wgTunnelOnly                                      bool
 	policy                                                       pullPolicy
 }
 
@@ -131,11 +131,9 @@ func (c *command) pull(initial context.Context, release func(), cl *client.Clien
 
 func (c *command) pullRecoveryRoutes(options pullRoutes, peer, originalEndpoint string) []transfer.Route {
 	order := []string{c.selectedTransport}
-	if options.allowFallback {
-		for _, name := range []string{"lan", "relay", "tailnet", "wireguard"} {
-			if name != c.selectedTransport && (name != "lan" || !options.manualLAN) {
-				order = append(order, name)
-			}
+	for _, name := range []string{"lan", "relay", "tailnet", "wireguard"} {
+		if name != c.selectedTransport && (name != "lan" || !options.manualLAN) {
+			order = append(order, name)
 		}
 	}
 	routes := make([]transfer.Route, 0, len(order))
@@ -164,9 +162,6 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		return nil, "", err
 	}
 	same := route == c.selectedTransport
-	if !same && !saved.FallbackApproved {
-		return nil, "", errors.New("alternate route not approved")
-	}
 	if !same && saved.FallbackTransports != nil && !slices.Contains(saved.FallbackTransports, route) {
 		return nil, "", errors.New("alternate route excluded by this device's fallback settings")
 	}
@@ -213,9 +208,6 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		}
 		next.endpoint, next.ctx = "", ctx
 	case "relay":
-		if !saved.RemoteApproved {
-			return nil, "", errors.New("relay bulk route not approved")
-		}
 		rp, ok := relayProvider(c.state, c.identity)
 		if !ok {
 			return nil, "", errors.New("covey-relay is not set up on this device")
@@ -226,15 +218,15 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		if same && next.endpoint == "" {
 			next.endpoint = originalEndpoint
 		}
-		if !saved.RemoteApproved || next.endpoint == "" {
-			return nil, "", errors.New("Tailscale bulk route not approved or configured")
+		if next.endpoint == "" {
+			return nil, "", errors.New("no Tailscale address saved for this device")
 		}
 		if options.policy.snapshot != "" {
 			if _, err := options.policy.allowTailnet(); err != nil {
 				return nil, "", err
 			}
 		}
-		next.overlay, err = openOverlay(ctx, options.stateDir, options.controlSocket, options.tailnetMode, true)
+		next.overlay, err = openOverlay(ctx, options.stateDir, options.controlSocket, options.tailnetMode)
 		if err != nil {
 			return nil, "", err
 		}
@@ -246,12 +238,12 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		if same && next.endpoint == "" {
 			next.endpoint = originalEndpoint
 		}
-		if !saved.RemoteApproved || next.endpoint == "" {
-			return nil, "", errors.New("WireGuard bulk route not approved or configured")
+		if next.endpoint == "" {
+			return nil, "", errors.New("no WireGuard address saved for this device")
 		}
 		next.overlay = &wireguard.Provider{
 			StateDir: options.stateDir, Control: tailnetipc.Client{Socket: filepath.Join(options.stateDir, "wireguard", "control.sock")},
-			RemoteApproved: true, BackendMode: options.wgBackend, TunnelOnly: !same || options.wgTunnelOnly,
+			BackendMode: options.wgBackend, TunnelOnly: !same || options.wgTunnelOnly,
 		}
 	case "adb", "ssh":
 		next.provider, next.endpoint = c.provider, originalEndpoint
@@ -270,13 +262,13 @@ func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {
 		}
 		data, err := os.ReadFile(file)
 		if err != nil || json.Unmarshal(data, &route) != nil || route.Handle == "" {
-			return nil, errors.New("approved Wi-Fi is unavailable")
+			return nil, errors.New("the Wi-Fi network is unavailable")
 		}
 		p, err := direct.NewCIDR(route.Interface, route.CIDR)
 		if err != nil {
 			return nil, err
 		}
-		if err = platform.RebindApprovedNetwork(route.Handle); err != nil {
+		if err = platform.RebindNetwork(route.Handle); err != nil {
 			return nil, err
 		}
 		return p, nil
@@ -286,14 +278,14 @@ func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {
 	if err != nil || runtime.GOOS != "linux" || options.manualLAN {
 		return p, err
 	}
-	// On Linux the approved interface can get a new address on the same
+	// On Linux the interface can get a new address on the same
 	// subnet. Never infer approval for a different network from the name.
 	iface, err := net.InterfaceByName(p.Interface)
 	if err != nil {
 		return nil, err
 	}
 	if iface.Flags&net.FlagUp == 0 {
-		return nil, errors.New("approved LAN interface is down")
+		return nil, errors.New("the LAN interface is down")
 	}
 	addrs, err := iface.Addrs()
 	if err != nil {
@@ -310,7 +302,7 @@ func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {
 		}
 	}
 	if !replacement.IsValid() {
-		return nil, errors.New("approved LAN address is unavailable")
+		return nil, errors.New("the LAN address is unavailable")
 	}
 	return direct.NewCIDR(p.Interface, replacement.String())
 }

@@ -44,7 +44,8 @@ abstract interface class CoreBridge {
   Future<Map<String, dynamic>> appSettings({Map<String, dynamic>? update});
   Future<dynamic> run(List<String> arguments, {String? input});
   Future<List<Map<String, dynamic>>> networks();
-  Future<void> approveNetwork(Map<String, dynamic> network);
+  /// Makes the agent listen on [network] (a direct link, or a pick in Links).
+  Future<void> useNetwork(Map<String, dynamic> network);
   Future<void> cancel();
   Future<String?> saveDownload(String path);
   Future<Map<String, dynamic>?> pickShareFile({bool directory = false});
@@ -1174,8 +1175,7 @@ class LocalCore implements CoreBridge {
             Map<String, dynamic>.from(updated),
           );
           event['network'] = _network;
-        } else if (event['state'] == 'offline' ||
-            event['state'] == 'approval_required') {
+        } else if (event['state'] == 'offline') {
           _network = null;
         }
         _events.add(event);
@@ -1192,7 +1192,7 @@ class LocalCore implements CoreBridge {
   }
 
   /// ConnectivityManager reports a joined peer-hosted group as plain Wi-Fi;
-  /// keep the approved direct-link stamp while the same network stays selected
+  /// keep the direct-link stamp while the same network stays selected
   /// so labels and active_link survive native events.
   static Map<String, dynamic> mergeNetworkEvent(
     Map<String, dynamic>? prev,
@@ -1210,9 +1210,9 @@ class LocalCore implements CoreBridge {
   }
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
+  Future<void> useNetwork(Map<String, dynamic> network) async {
     if (Platform.isAndroid) {
-      await channel.invokeMethod('approveLan', {'network': network});
+      await channel.invokeMethod('useLan', {'network': network});
     }
     _network = Map<String, dynamic>.from(network);
     await File('$_state/network.json')
@@ -1234,9 +1234,7 @@ class LocalCore implements CoreBridge {
     while (i < args.length) {
       final a = args[i];
       if (const {
-        '--approve-remote',
         '--approve-sync',
-        '--allow-route-fallback',
         '--manual-lan-context',
         '--wireguard-tunnel-only',
       }.contains(a)) {
@@ -1254,7 +1252,7 @@ class LocalCore implements CoreBridge {
   Future<Process> startCliProcess(List<String> arguments) async =>
       Process.start(_binary, await cliArguments(arguments), runInShell: false);
 
-  /// The full CLI argument list for [arguments]: state directory, approved
+  /// The full CLI argument list for [arguments]: state directory, current
   /// LAN interface and the transport saved for the target device.
   Future<List<String>> cliArguments(List<String> arguments) async {
     final op = _cliOp(arguments);
@@ -1338,7 +1336,6 @@ class LocalCore implements CoreBridge {
           '--transport',
           'tailnet',
           if (ep.isNotEmpty) ...['--endpoint', ep],
-          if (connection['remote_approved'] == true) '--approve-remote',
         ]);
       } else if (transport == 'wireguard') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
@@ -1347,9 +1344,6 @@ class LocalCore implements CoreBridge {
         args.addAll(['--wireguard-tunnel-only', '--transport', 'wireguard']);
         if (ep.isNotEmpty) {
           args.addAll(['--endpoint', ep]);
-        }
-        if (connection['remote_approved'] == true) {
-          args.add('--approve-remote');
         }
       } else if (transport == 'adb' || transport == 'ssh') {
         final ep = (connection['endpoint'] as String? ?? '').isNotEmpty
@@ -1368,9 +1362,6 @@ class LocalCore implements CoreBridge {
           }.contains(connection['active_link'])) {
         final endpoint = '${connection['endpoint'] ?? ''}';
         if (endpoint.isNotEmpty) args.addAll(['--endpoint', endpoint]);
-      }
-      if (connection['fallback_approved'] == true) {
-        args.add('--allow-route-fallback');
       }
     }
     args.addAll(arguments);
@@ -1438,8 +1429,7 @@ class LocalCore implements CoreBridge {
                 (op == 'connection' && arguments.length == 2) ||
                 ((op == 'share-text-access' ||
                         op == 'share-file-access' ||
-                        op == 'sync-control-access' ||
-                        op == 'sync-remote-access') &&
+                        op == 'sync-control-access') &&
                     arguments.length == 2) ||
                 ((op == 'tailnet' || op == 'wireguard') &&
                     arguments.last == 'status')));

@@ -12,17 +12,16 @@ import (
 
 // SSHHost is persistent trust metadata. Session credentials are never stored here.
 type SSHHost struct {
-	ServiceUser    string `json:"agent_service_user,omitempty"`
-	AgentPeerID    string `json:"agent_peer_id,omitempty"`
-	Transport      string `json:"transport,omitempty"`
-	RemoteApproved bool   `json:"remote_approved,omitempty"`
-	Version        int    `json:"version"`
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Host           string `json:"host"`
-	Port           int    `json:"port"`
-	User           string `json:"user"`
-	Fingerprint    string `json:"expected_host_key"`
+	ServiceUser string `json:"agent_service_user,omitempty"`
+	AgentPeerID string `json:"agent_peer_id,omitempty"`
+	Transport   string `json:"transport,omitempty"`
+	Version     int    `json:"version"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	User        string `json:"user"`
+	Fingerprint string `json:"expected_host_key"`
 }
 
 func validSSHHostID(id string) bool {
@@ -65,9 +64,6 @@ func (s *Store) SSHHost(ctx context.Context, id string) (SSHHost, error) {
 func (s *Store) SaveSSHHost(ctx context.Context, h SSHHost) (SSHHost, error) {
 	if h.Transport != "" && h.Transport != "auto" && h.Transport != "direct" && h.Transport != "tailnet" && h.Transport != "wireguard" && h.Transport != "adb" {
 		return h, errors.New("unsupported SSH transport")
-	}
-	if (h.Transport == "tailnet" || h.Transport == "wireguard") && !h.RemoteApproved {
-		return h, errors.New("approve remote SSH transport first")
 	}
 	if h.Version != 1 || h.Host == "" || len(h.Host) > 253 || h.User == "" || len(h.User) > 128 || h.Port < 1 || h.Port > 65535 || !strings.HasPrefix(h.Fingerprint, "SHA256:") || len(h.Name) > 256 {
 		return h, errors.New("invalid SSH host")

@@ -32,8 +32,6 @@ object CoreRuntime {
     }
 
     @Volatile private var process: Process? = null
-    @Volatile private var networkSensitive = false
-    @Volatile private var fallbackAllowed = false
     @Volatile private var refreshPullLan: (() -> Unit)? = null
     /** Handle and CIDR of a direct group this device joined as a station. */
     @Volatile var directNetworkProvider: (() -> Pair<String, String>?)? = null
@@ -55,13 +53,13 @@ object CoreRuntime {
         }
     }
     fun networkChanged() {
+        // A running command keeps going: the core resumes transfers on another route.
         refreshPullNetwork()
-        if (networkSensitive && !fallbackAllowed) cancel()
     }
 
     /**
      * Starts a long-lived CLI process (such as remote desktop attach) bound to
-     * the same approved network as one-shot commands: the selected Wi-Fi or
+     * the same network as one-shot commands: the selected Wi-Fi or
      * Direct link for LAN, and the app-visible Tailscale VPN when present.
      * The caller owns the process and its streams.
      */
@@ -76,7 +74,7 @@ object CoreRuntime {
         val selectedWifi = if (cidr != null && transportMode == "lan") {
             cm.allNetworks.firstOrNull { network ->
                 val caps = cm.getNetworkCapabilities(network)
-                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     cm.getLinkProperties(network)?.linkAddresses?.any { "${it.address.hostAddress}/${it.prefixLength}" == cidr } == true
             }
         } else null
@@ -104,13 +102,13 @@ object CoreRuntime {
         arguments: List<String>,
         input: String,
         parallelProbe: Boolean = false,
-        approvedPullLan: (() -> Map<String, Any?>?)? = null,
+        pullLan: (() -> Map<String, Any?>?)? = null,
         pullTailnet: (() -> Map<String, Any?>)? = null,
         onProgress: ((Map<String, Any?>) -> Unit)? = null
     ): String = if (parallelProbe) {
         run(context, arguments, input, false)
     } else synchronized(operationLock) {
-        run(context, arguments, input, true, approvedPullLan, pullTailnet, onProgress)
+        run(context, arguments, input, true, pullLan, pullTailnet, onProgress)
     }
 
     private fun run(
@@ -118,7 +116,7 @@ object CoreRuntime {
         arguments: List<String>,
         input: String,
         track: Boolean,
-        approvedPullLan: (() -> Map<String, Any?>?)? = null,
+        pullLan: (() -> Map<String, Any?>?)? = null,
         pullTailnet: (() -> Map<String, Any?>)? = null,
         onProgress: ((Map<String, Any?>) -> Unit)? = null
     ): String {
@@ -132,28 +130,23 @@ object CoreRuntime {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val cidrIndex = arguments.lastIndexOf("--lan-cidr")
         val cidr = if (cidrIndex >= 0 && cidrIndex + 1 < arguments.size) arguments[cidrIndex + 1] else null
-        val keepOnNetworkChange = approvedPullLan != null || arguments.contains("--allow-route-fallback")
         val transportIndex = arguments.lastIndexOf("--transport")
         val transportMode = if (transportIndex >= 0 && transportIndex + 1 < arguments.size) arguments[transportIndex + 1] else "lan"
         val selectedWifi = if (cidr != null && transportMode == "lan") {
             cm.allNetworks.firstOrNull { network ->
                 val caps = cm.getNetworkCapabilities(network)
-                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     cm.getLinkProperties(network)?.linkAddresses?.any { "${it.address.hostAddress}/${it.prefixLength}" == cidr } == true
             }
         } else null
         // A joined group is owned by this app's requestNetwork callback, so bind
         // it explicitly instead of relying on allNetworks enumeration order.
         val directHandle = directNetworkProvider?.invoke()?.takeIf { cidr != null && it.second == cidr }?.first
-        val approvedHandle = selectedWifi?.networkHandle?.toString() ?: directHandle
+        val boundHandle = selectedWifi?.networkHandle?.toString() ?: directHandle
         if (track && GoBinaryManager.verboseEnabled(context)) {
-            android.util.Log.d("Covey.Core", "network cidr=$cidr transport=$transportMode handle=$approvedHandle")
+            android.util.Log.d("Covey.Core", "network cidr=$cidr transport=$transportMode handle=$boundHandle")
         }
-        if (track) {
-            networkSensitive = approvedHandle != null
-            fallbackAllowed = keepOnNetworkChange
-        }
-        val snapshot = if (approvedPullLan != null) {
+        val snapshot = if (pullLan != null) {
             AtomicFile(File.createTempFile("covey-pull-", ".json", context.cacheDir))
         } else null
         val manualLan = arguments.contains("--manual-lan-context")
@@ -163,7 +156,7 @@ object CoreRuntime {
         val publishSnapshot: () -> Unit = {
             if (snapshot != null) synchronized(snapshotLock) {
                 if (!snapshotClosed) {
-                    val lan = if (manualLan) emptyMap() else approvedPullLan?.invoke().orEmpty()
+                    val lan = if (manualLan) emptyMap() else pullLan?.invoke().orEmpty()
                     val network = lan + pullTailnet?.invoke().orEmpty()
                     if (network != lastSnapshot) {
                         val file = snapshot.startWrite()
@@ -181,7 +174,7 @@ object CoreRuntime {
         }
         fun refreshSnapshot() {
             try { publishSnapshot() } catch (e: Exception) {
-                android.util.Log.w("Covey.Core", "Cannot update approved download network", e)
+                android.util.Log.w("Covey.Core", "Cannot update the download network", e)
             }
         }
         var child: Process? = null
@@ -189,16 +182,10 @@ object CoreRuntime {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { refreshSnapshot() }
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { refreshSnapshot() }
-            override fun onLost(network: Network) {
-                refreshSnapshot()
-                if (!keepOnNetworkChange && network == selectedWifi) running.get()?.let(::cancelProcess)
-            }
-            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) {
-                refreshSnapshot()
-                if (!keepOnNetworkChange && network == selectedWifi && cidr != null && link.linkAddresses.none { "${it.address.hostAddress}/${it.prefixLength}" == cidr }) {
-                    running.get()?.let(::cancelProcess)
-                }
-            }
+            // A lost or changed link does not stop the command: the core resumes
+            // transfers on another route, and other commands fail on their own.
+            override fun onLost(network: Network) { refreshSnapshot() }
+            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) { refreshSnapshot() }
         }
         val defaultCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { refreshSnapshot() }
@@ -209,9 +196,9 @@ object CoreRuntime {
         var watching = false
         var watchingDefault = false
         try {
-            if (snapshot != null || approvedHandle != null) {
+            if (snapshot != null || boundHandle != null) {
                 multicast.acquire()
-                cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
+                cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), callback)
                 watching = true
             }
             val policyArgs = if (snapshot != null) listOf("--require-pull-network-policy") else emptyList()
@@ -232,7 +219,7 @@ object CoreRuntime {
                 watchingDefault = true
                 builder.environment()["COVEY_PULL_LAN"] = snapshot.baseFile.path
             }
-            processNetworkHandle(cm, approvedHandle)?.let {
+            processNetworkHandle(cm, boundHandle)?.let {
                 builder.environment()["COVEY_NETWORK_HANDLE"] = it
             }
             // Use the VPN visible to this app. An excluded app has a physical
@@ -331,8 +318,6 @@ object CoreRuntime {
             if (track) {
                 refreshPullLan = null
                 process = null
-                networkSensitive = false
-                fallbackAllowed = false
             }
             if (watching) cm.unregisterNetworkCallback(callback)
             if (watchingDefault) cm.unregisterNetworkCallback(defaultCallback)

@@ -39,7 +39,7 @@ func tailnetPairCommand(s *storage.Store, id *auth.Identity, state, socket, mode
 	if err != nil || !policy["network_tailnet"] {
 		return errors.New("Tailscale is disabled in Networks")
 	}
-	p, err := openOverlay(ctx, state, socket, mode, true)
+	p, err := openOverlay(ctx, state, socket, mode)
 	if err != nil {
 		return err
 	}

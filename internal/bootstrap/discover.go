@@ -356,11 +356,11 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 					var err error
 					if !systemDaemon && sock != "" {
 						_, conn, err = (tailnetipc.Client{Socket: sock}).Exchange(pctx, tailnetipc.Request{
-							Operation:      "stream",
-							Target:         target,
-							RemoteApproved: true,
-							Purpose:        "ssh",
-							TimeoutMS:      2000,
+							Operation:    "stream",
+							Target:       target,
+							LegacyStream: true,
+							Purpose:      "ssh",
+							TimeoutMS:    2000,
 						})
 					} else {
 						conn, err = (&net.Dialer{Timeout: 1500 * time.Millisecond}).DialContext(pctx, "tcp", target)

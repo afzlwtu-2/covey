@@ -1326,8 +1326,8 @@ class MainActivity : FlutterActivity() {
                 "refreshExports" -> { lan.refreshExports(); result.success(null) }
                 "networks" -> result.success(lan.networks())
                 "activateLan" -> { lan.activate(call.argument<Map<String, Any?>>("network")); result.success(null) }
-                "approveLan" -> {
-                    try { lan.approve(call.argument<Map<String, Any?>>("network") ?: emptyMap()); result.success(null) }
+                "useLan" -> {
+                    try { lan.use(call.argument<Map<String, Any?>>("network") ?: emptyMap()); result.success(null) }
                     catch (e: Exception) { result.error("network_changed", e.message, null) }
                 }
                 "tailnetEnable" -> {
@@ -1668,7 +1668,7 @@ class MainActivity : FlutterActivity() {
                     val args = call.argument<List<String>>("arguments") ?: emptyList()
                     val input = call.argument<String>("input") ?: ""
                     val transfer = call.argument<Boolean>("transfer") ?: false
-                    val pullLan = if (transfer && call.argument<Boolean>("resumablePull") == true) lan::approvedPullLan else null
+                    val pullLan = if (transfer && call.argument<Boolean>("resumablePull") == true) lan::pullLan else null
                     val parallelProbe = !transfer && call.argument<Boolean>("parallelProbe") == true
                     if (args.size < 3 || args[0] != "--state" || args[1] != File(filesDir, "covey").path) {
                         result.error("invalid_arguments", "Core state must remain inside this app", null)

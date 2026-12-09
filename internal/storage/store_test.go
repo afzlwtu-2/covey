@@ -180,7 +180,7 @@ func TestConnectionAcceptsARelayRoute(t *testing.T) {
 	}
 	saved, err := s.Connection(id, &Connection{
 		Transport: "relay", PreferredTransport: "auto", Endpoint: RelayRouteEndpoint,
-		RemoteApproved: true, FallbackApproved: true, FallbackTransports: []string{"lan", "relay", "tailnet"},
+		FallbackTransports: []string{"lan", "relay", "tailnet"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -215,8 +215,6 @@ func TestConnectionPreservesPerTransportEndpoints(t *testing.T) {
 		LanEndpoint:        "192.168.1.23:8731",
 		TailnetEndpoint:    "100.100.78.84:8731",
 		AdbEndpoint:        "127.0.0.1:18731",
-		RemoteApproved:     true,
-		FallbackApproved:   true,
 		FallbackTransports: []string{"lan", "adb", "tailnet"},
 	})
 	if err != nil {
@@ -232,8 +230,6 @@ func TestConnectionPreservesPerTransportEndpoints(t *testing.T) {
 		LanEndpoint:        saved.LanEndpoint,
 		TailnetEndpoint:    saved.TailnetEndpoint,
 		AdbEndpoint:        saved.AdbEndpoint,
-		RemoteApproved:     true,
-		FallbackApproved:   true,
 		FallbackTransports: []string{"lan", "adb", "tailnet"},
 	})
 	if err != nil {
@@ -257,7 +253,7 @@ func TestVerifiedRoutesKeepPreferenceAndBulkConsent(t *testing.T) {
 	}
 	if _, err := s.Connection(peer, &Connection{
 		Transport: "tailnet", PreferredTransport: "tailnet",
-		Endpoint: "100.100.78.84:8731", FallbackApproved: true,
+		Endpoint:           "100.100.78.84:8731",
 		FallbackTransports: []string{"lan", "adb", "ssh", "tailnet"},
 	}); err != nil {
 		t.Fatal(err)
@@ -275,7 +271,7 @@ func TestVerifiedRoutesKeepPreferenceAndBulkConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.PreferredTransport != "tailnet" || cfg.Transport != "tailnet" ||
-		cfg.RemoteApproved || cfg.AdbEndpoint != "" || cfg.LanEndpoint != "192.168.1.23:8731" ||
+		cfg.AdbEndpoint != "" || cfg.LanEndpoint != "192.168.1.23:8731" ||
 		cfg.WireGuardEndpoint != "10.13.0.2:8731" ||
 		strings.Join(cfg.FallbackTransports, ",") != "lan,tailnet" {
 		t.Fatalf("unexpected route state: %+v", cfg)

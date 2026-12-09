@@ -20,6 +20,6 @@ func OpenSSHSession(ctx context.Context, opts TailnetOptions, s *storage.Store, 
 	if _, err = rand.Read(b[:]); err != nil {
 		return grant, err
 	}
-	grant = storage.GuestGrant{ID: hex.EncodeToString(b[:]), Host: host, Port: port, User: user, Fingerprint: pin, Root: ".", Transport: opts.SSHTransport, RemoteApproved: opts.RemoteApproved, Expires: time.Now().Add(10 * time.Minute).Unix()}
+	grant = storage.GuestGrant{ID: hex.EncodeToString(b[:]), Host: host, Port: port, User: user, Fingerprint: pin, Root: ".", Transport: opts.SSHTransport, Expires: time.Now().Add(10 * time.Minute).Unix()}
 	return grant, s.SaveGuest(ctx, grant)
 }

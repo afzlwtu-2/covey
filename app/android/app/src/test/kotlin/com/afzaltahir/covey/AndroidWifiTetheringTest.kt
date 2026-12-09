@@ -26,7 +26,7 @@ class AndroidWifiTetheringTest {
     }
 
     @Test
-    fun hotspotClientWifiIsEligibleWithoutMeteredHandling() {
+    fun hotspotClientWifiIsUsedLikeAnyWifi() {
         val hotspotClientWifi = mapOf(
             "interface" to "wlan0",
             "cidr" to "10.157.130.116/24",
@@ -40,26 +40,42 @@ class AndroidWifiTetheringTest {
                 policyHandle = "4200",
                 policyCidr = "10.157.130.116/24",
                 policyInterface = "wlan0",
-                allowWifiRoaming = false,
                 options = listOf(hotspotClientWifi),
                 activeHandle = "4200",
             ),
         )
-        assertEquals(
-            hotspotClientWifi,
-            matchWifiPolicy(
-                policyHandle = "9999",
-                policyCidr = "192.168.1.20/24",
-                policyInterface = "wlan0",
-                allowWifiRoaming = true,
-                options = listOf(hotspotClientWifi),
-                activeHandle = "4200",
-            ),
+        // A choice saved for another network falls back to the Wi-Fi in use.
+        val stale = matchWifiPolicy(
+            policyHandle = "9999",
+            policyCidr = "192.168.1.20/24",
+            policyInterface = "wlan0",
+            options = listOf(hotspotClientWifi),
+            activeHandle = "4200",
         )
+        assertNull(stale)
+        assertEquals(hotspotClientWifi, pickLanLink(stale, listOf(hotspotClientWifi), emptySet(), "4200"))
     }
 
     @Test
-    fun rejoinedWifiKeepsItsApprovalByName() {
+    fun everyLinkIsUsedWithoutAsking() {
+        val waydroidEth = mapOf("interface" to "eth0", "cidr" to "192.168.233.3/24", "network_handle" to "100", "kind" to "usb_net")
+        val wifi = mapOf("interface" to "wlan0", "cidr" to "192.168.1.5/24", "network_handle" to "9", "kind" to "wifi")
+        val otherWifi = wifi + mapOf("network_handle" to "10", "cidr" to "10.1.1.5/24")
+        val hotspot = mapOf("interface" to "ap0", "cidr" to "10.83.179.201/24", "network_handle" to "", "kind" to "hotspot")
+        // Waydroid's Ethernet alone: served at once.
+        assertEquals(waydroidEth, pickLanLink(null, listOf(waydroidEth), emptySet(), "100"))
+        // The active Wi-Fi wins over Ethernet; with two Wi-Fi networks and neither active, one is still picked.
+        assertEquals(wifi, pickLanLink(null, listOf(waydroidEth, wifi), emptySet(), "9"))
+        assertEquals(wifi, pickLanLink(null, listOf(waydroidEth, wifi, otherWifi), emptySet(), null))
+        // Only a hosted link: the agent serves it.
+        assertEquals(hotspot, pickLanLink(null, listOf(hotspot), setOf("ap0"), null))
+        // A chosen link stays chosen.
+        assertEquals(otherWifi, pickLanLink(otherWifi, listOf(wifi, otherWifi), emptySet(), "9"))
+        assertNull(pickLanLink(null, emptyList(), emptySet(), null))
+    }
+
+    @Test
+    fun rejoinedWifiKeepsTheChoiceByName() {
         val rejoined = mapOf(
             "interface" to "wlan0",
             "cidr" to "10.44.12.30/24",
@@ -72,7 +88,6 @@ class AndroidWifiTetheringTest {
             policyHandle = "4200",
             policyCidr = "10.157.130.116/24",
             policyInterface = "wlan0",
-            allowWifiRoaming = false,
             options = options,
             activeHandle = "5100",
             policySsid = ssid,
@@ -113,7 +128,7 @@ class AndroidWifiTetheringTest {
         assertEquals(listOf(hotspot, usb), hostedLinks(all, setOf("rndis0", "ap0")))
         assertEquals(listOf(vivoHotspot), hostedLinks(all, setOf("wlan2")))
         assertEquals(listOf(oddName), hostedLinks(all, setOf("bt-pan")))
-        // Nothing tethered: joined networks (Wi-Fi, Waydroid's eth0) are never served unasked.
+        // Nothing tethered: joined networks (Wi-Fi, Waydroid's eth0) are not hosted links; pickLanLink serves them.
         assertEquals(emptyList<Map<String, Any?>>(), hostedLinks(all, emptySet()))
     }
 

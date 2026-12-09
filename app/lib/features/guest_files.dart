@@ -91,8 +91,6 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
           'host': _host,
           if (widget.initialHost?['transport'] != null)
             'transport': widget.initialHost!['transport'],
-          if (widget.initialHost?['remote_approved'] != null)
-            'remote_approved': widget.initialHost!['remote_approved'],
           'port': int.parse(_port),
           'user': _user,
           'root': _root,

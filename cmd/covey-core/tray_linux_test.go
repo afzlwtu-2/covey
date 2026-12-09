@@ -28,10 +28,10 @@ func TestTrayRouteArgsMatchTheApp(t *testing.T) {
 		want                      []string
 	}{
 		{
-			name:       "lan with approved network",
+			name:       "lan",
 			network:    `{"interface":"wlan0","cidr":"192.168.1.23/24"}`,
-			connection: `{"transport":"lan","fallback_approved":true}`,
-			want:       []string{"--interface", "wlan0", "--lan-cidr", "192.168.1.23/24", "--allow-route-fallback"},
+			connection: `{"transport":"lan"}`,
+			want:       []string{"--interface", "wlan0", "--lan-cidr", "192.168.1.23/24"},
 		},
 		{
 			name:       "hotspot link",
@@ -40,10 +40,10 @@ func TestTrayRouteArgsMatchTheApp(t *testing.T) {
 			want:       []string{"--manual-lan-context", "--interface", "wlan0", "--lan-cidr", "192.168.49.161/24", "--endpoint", "192.168.49.1:8731"},
 		},
 		{
-			name:       "tailnet with remote approval",
+			name:       "tailnet",
 			network:    `{"interface":"wlan0","cidr":"10.0.0.2/24"}`,
-			connection: `{"transport":"tailnet","tailnet_endpoint":"100.64.0.9:8731","remote_approved":true}`,
-			want:       []string{"--interface", "wlan0", "--lan-cidr", "10.0.0.2/24", "--transport", "tailnet", "--endpoint", "100.64.0.9:8731", "--approve-remote"},
+			connection: `{"transport":"tailnet","tailnet_endpoint":"100.64.0.9:8731"}`,
+			want:       []string{"--interface", "wlan0", "--lan-cidr", "10.0.0.2/24", "--transport", "tailnet", "--endpoint", "100.64.0.9:8731"},
 		},
 		{
 			name:       "wireguard",

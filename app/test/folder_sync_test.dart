@@ -147,7 +147,7 @@ class BadgeCore extends FakeCore {
 }
 
 void main() {
-  testWidgets('Selected Tailscale sync waits for explicit session consent', (
+  testWidgets('Selected Tailscale sync starts without a separate consent', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(900, 1600);
@@ -179,24 +179,12 @@ void main() {
     await tester.ensureVisible(approve);
     await tester.tap(approve);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Enable Allow remote route'), findsOneWidget);
-    expect(
-      core.metadata.where(
-        (r) => const {'probe', 'start'}.contains(r['operation']),
-      ),
-      isEmpty,
-    );
-
-    final remote = find.widgetWithText(CheckboxListTile, 'Allow remote route');
-    await tester.ensureVisible(remote);
-    await tester.tap(remote);
-    await tester.ensureVisible(approve);
-    await tester.tap(approve);
-    await tester.pumpAndSettle();
+    expect(find.text('Allow remote route'), findsNothing);
     final starts = core.metadata.where((r) => r['operation'] == 'start');
     expect(starts, hasLength(2));
     for (final start in starts) {
       expect(start['route'], 'tailscale');
+      // Sent for endpoints older than 0.1.7.
       expect(start['remote_approved'], isTrue);
     }
   });

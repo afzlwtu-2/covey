@@ -35,7 +35,7 @@ func TestPullRecoveryHonorsPeerAndGlobalRouteSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := storage.Connection{
-		Transport: "lan", FallbackApproved: true, RemoteApproved: true,
+		Transport:       "lan",
 		TailnetEndpoint: "100.64.0.5:8731", FallbackTransports: []string{"lan"},
 	}
 	if _, err := s.Connection(peer, &cfg); err != nil {
@@ -59,18 +59,14 @@ func TestPullRecoveryHonorsPeerAndGlobalRouteSettings(t *testing.T) {
 	}
 }
 
-func TestTailnetPullRequiresActiveHandleRegardlessOfCost(t *testing.T) {
+func TestTailnetPullRequiresActiveHandle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pull-a")
 	policy := pullPolicy{snapshot: path}
-	writePullPolicy(t, path, `{"tailnet_handle":"100","tailnet_cost":"metered"}`)
-	if handle, err := policy.allowTailnet(); err != nil || handle != "100" {
-		t.Fatalf("handle should be allowed regardless of metered cost: %s %v", handle, err)
-	}
 	writePullPolicy(t, path, `{"tailnet_handle":"101"}`)
 	if handle, err := policy.allowTailnet(); err != nil || handle != "101" {
-		t.Fatalf("handle without cost metadata should be allowed: %s %v", handle, err)
+		t.Fatalf("an active handle should be allowed: %s %v", handle, err)
 	}
-	writePullPolicy(t, path, `{"metered_approved":true}`)
+	writePullPolicy(t, path, `{}`)
 	if _, err := policy.allowTailnet(); !errors.Is(err, transfer.ErrRouteChanged) {
 		t.Fatalf("missing handle should remain unavailable: %v", err)
 	}
@@ -93,6 +89,6 @@ func TestHandleChangePausesAnOpenTailnetDownload(t *testing.T) {
 	}
 	writePullPolicy(t, policy.snapshot, `{"tailnet_handle":"102"}`)
 	if handle, err := policy.allowTailnet(); err != nil || handle != "102" {
-		t.Fatalf("new handle should resume without metered approval: %s %v", handle, err)
+		t.Fatalf("a new handle should resume: %s %v", handle, err)
 	}
 }

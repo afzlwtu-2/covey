@@ -73,7 +73,7 @@ func (m *Manager) StopOwnedJobs(group string) (int, error) {
 	return count, nil
 }
 
-func (m *Manager) watchApproval(ctx context.Context, cancel context.CancelFunc, controller, root, id string, remote bool) {
+func (m *Manager) watchApproval(ctx context.Context, cancel context.CancelFunc, controller, root, id string) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -81,7 +81,7 @@ func (m *Manager) watchApproval(ctx context.Context, cancel context.CancelFunc, 
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if m.ownerStopped(id) != nil || m.allowed(controller, root, remote) != nil {
+			if m.ownerStopped(id) != nil || m.allowed(controller, root) != nil {
 				cancel()
 				return
 			}

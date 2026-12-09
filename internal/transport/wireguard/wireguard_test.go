@@ -52,7 +52,7 @@ func TestBackendSelectionAndDirectLANFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := &Provider{StateDir: dir, RemoteApproved: false}
+	p := &Provider{StateDir: dir}
 	cand, err := p.Probe(context.Background(), transport.Candidate{DeviceID: "laptop1", Endpoint: "10.77.0.1:8731"})
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestLoadConfigRequiresImportAndStripsDefaultRoutes(t *testing.T) {
 	if err != nil || loaded.PublicKey != pub || len(loaded.Peers) != 1 {
 		t.Fatalf("LoadConfig after import failed: %+v err=%v", loaded, err)
 	}
-	p := &Provider{StateDir: dir, RemoteApproved: true, BackendMode: BackendKernel}
+	p := &Provider{StateDir: dir, BackendMode: BackendKernel}
 	if _, err := p.Dial(context.Background(), transport.Candidate{Endpoint: "8.8.8.8:8731"}); err == nil {
 		t.Fatal("kernel WireGuard dial allowed outside scoped tunnel subnet")
 	}

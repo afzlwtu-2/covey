@@ -10,17 +10,16 @@ import (
 )
 
 type GuestGrant struct {
-	Transport      string `json:"transport,omitempty"`
-	RemoteApproved bool   `json:"remote_approved,omitempty"`
-	ID             string `json:"id"`
-	Host           string `json:"host"`
-	Port           int    `json:"port"`
-	User           string `json:"user"`
-	Fingerprint    string `json:"expected_host_key"`
-	Root           string `json:"root"`
-	Expires        int64  `json:"expires_utc"`
-	Terminal       string `json:"terminal,omitempty"`
-	TerminalLease  string `json:"terminal_lease,omitempty"`
+	Transport     string `json:"transport,omitempty"`
+	ID            string `json:"id"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	User          string `json:"user"`
+	Fingerprint   string `json:"expected_host_key"`
+	Root          string `json:"root"`
+	Expires       int64  `json:"expires_utc"`
+	Terminal      string `json:"terminal,omitempty"`
+	TerminalLease string `json:"terminal_lease,omitempty"`
 }
 
 const guestPrefix = "guest-sftp-v1:"

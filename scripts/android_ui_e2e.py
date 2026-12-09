@@ -98,11 +98,7 @@ def main():
         invitation = local('invite', '--manual')
         tree = dump()
         evidence['home_labels'] = labels(tree)
-        print('Standalone home rendered; selecting approved LAN', flush=True)
-        if any('Choose a local network' in v for v in labels(tree)):
-            tap(label='Find devices')
-            tap(contains='10.100.102.33/24')
-            wait_label('Approved LAN')
+        print('Standalone home rendered; the phone uses its Wi-Fi without asking', flush=True)
         tap(label='Pair device')
         tap(kind='android.widget.EditText')
         encoded = json.dumps(invitation, separators=(',', ':'))

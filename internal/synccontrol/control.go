@@ -79,7 +79,7 @@ func New(ctx context.Context, state string, store *storage.Store, files *filespr
 	return manager
 }
 
-func (m *Manager) allowed(controller, root string, remote bool) error {
+func (m *Manager) allowed(controller, root string) error {
 	if controller == "" {
 		return nil
 	} // An explicit local GUI operation.
@@ -90,19 +90,13 @@ func (m *Manager) allowed(controller, root string, remote bool) error {
 	if err := m.store.Authorized(controller, root, "read", 0); err != nil {
 		return storage.ErrDenied
 	}
-	if remote {
-		allowed, err = m.store.SyncRemoteAccess(controller, nil)
-		if err != nil || !allowed {
-			return errors.New("allow remote sync routes for this controller on both endpoints first")
-		}
-	}
 	return nil
 }
 
 func leasePath(file *os.File) string { return fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), file.Fd()) }
 
 func (m *Manager) directory(ctx context.Context, controller string, req protocol.SyncControl) (*os.File, string, error) {
-	if err := m.allowed(controller, req.Root, false); err != nil {
+	if err := m.allowed(controller, req.Root); err != nil {
 		return nil, "", err
 	}
 	var provider *filesproviders.Native
@@ -211,7 +205,7 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 	if m.worker != nil && req.Operation != "status" && req.Operation != "stop" {
 		return m.delegate(ctx, controller, req)
 	}
-	if err := m.allowed(controller, req.Root, req.RemoteApproved); err != nil {
+	if err := m.allowed(controller, req.Root); err != nil {
 		return nil, err
 	}
 	if req.Operation == "status" || req.Operation == "stop" {
@@ -306,7 +300,7 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 		}{info, Networks()}, nil
 	}
 	if req.Operation == "probe" {
-		plan := syncproviders.Plan{Interface: req.Interface, CIDR: req.CIDR, Listen: req.Listen, PeerEndpoint: req.PeerEndpoint, Route: req.Route, RemoteApproved: req.RemoteApproved}
+		plan := syncproviders.Plan{Interface: req.Interface, CIDR: req.CIDR, Listen: req.Listen, PeerEndpoint: req.PeerEndpoint, Route: req.Route}
 		if err := syncthing.ValidateRoute(plan); err != nil {
 			return nil, err
 		}
@@ -444,9 +438,6 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 		if req.Route != "" && req.Route != "lan" && req.Route != "tailscale" && req.Route != "routed" {
 			return nil, errors.New("unsupported sync route")
 		}
-		if req.Route != "" && req.Route != "lan" && !req.RemoteApproved {
-			return nil, errors.New("approve the remote data route first")
-		}
 		for _, endpoint := range []string{req.Listen, req.PeerEndpoint} {
 			address, e := netip.ParseAddrPort(endpoint)
 			if e != nil || address.Port() < 22001 || address.Port() > 22010 {
@@ -455,7 +446,7 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 		}
 		plan := syncproviders.Plan{ID: req.JobID, Group: req.Group, Owner: entry.PeerID, ManifestHash: req.Manifest,
 			Expires: time.Now().Add(time.Duration(req.Seconds) * time.Second), Interface: req.Interface, CIDR: req.CIDR, Listen: req.Listen, PeerEndpoint: req.PeerEndpoint,
-			Route: req.Route, RemoteApproved: req.RemoteApproved, SourcePath: leasePath(file)}
+			Route: req.Route, SourcePath: leasePath(file)}
 		if err := syncthing.ValidateRoute(plan); err != nil {
 			return nil, err
 		}
@@ -533,7 +524,7 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 			}
 		}
 		jobCtx, cancel := context.WithDeadline(m.ctx, plan.Expires)
-		go m.watchApproval(jobCtx, cancel, controller, req.Root, req.JobID, req.RemoteApproved)
+		go m.watchApproval(jobCtx, cancel, controller, req.Root, req.JobID)
 		job := &Job{ID: req.JobID, Group: req.Group, State: "running", Controller: controller, Cancel: cancel, Done: make(chan struct{})}
 		if err := m.saveJob(*job); err != nil {
 			cancel()
@@ -649,7 +640,7 @@ func (a approval) Validate(ctx context.Context, plan syncproviders.Plan) error {
 	if err := a.m.ownerStopped(plan.ID); err != nil {
 		return err
 	}
-	return a.m.allowed(a.controller, a.root, plan.RemoteApproved)
+	return a.m.allowed(a.controller, a.root)
 }
 
 func Networks() []protocol.SyncNetwork {

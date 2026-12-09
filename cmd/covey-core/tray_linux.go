@@ -675,16 +675,10 @@ func (t *trayApp) routeArgs(ctx context.Context, peer string) ([]string, error) 
 		if ep := endpoint("tailnet_endpoint"); ep != "" {
 			args = append(args, "--endpoint", ep)
 		}
-		if c["remote_approved"] == true {
-			args = append(args, "--approve-remote")
-		}
 	case "wireguard":
 		args = append(args, "--wireguard-tunnel-only", "--transport", "wireguard")
 		if ep := endpoint("wireguard_endpoint"); ep != "" {
 			args = append(args, "--endpoint", ep)
-		}
-		if c["remote_approved"] == true {
-			args = append(args, "--approve-remote")
 		}
 	case "adb", "ssh":
 		args = append(args, "--transport", transport)
@@ -695,9 +689,6 @@ func (t *trayApp) routeArgs(ctx context.Context, peer string) ([]string, error) 
 		if link := str("active_link"); (link == "hotspot" || link == "wifi_direct") && str("endpoint") != "" {
 			args = append(args, "--endpoint", str("endpoint"))
 		}
-	}
-	if c["fallback_approved"] == true {
-		args = append(args, "--allow-route-fallback")
 	}
 	return args, nil
 }

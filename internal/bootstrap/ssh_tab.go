@@ -131,7 +131,7 @@ func RunSSHTab(ctx context.Context, opts TailnetOptions, store *storage.Store, s
 	if err != nil {
 		return err
 	}
-	opts.SSHTransport, opts.RemoteApproved = host.Transport, host.RemoteApproved
+	opts.SSHTransport = host.Transport
 	client, _, _, _, err := dialSSHParams(ctx, opts, host.Host, host.Port, host.User,
 		target.Password, target.PrivateKeyPEM, target.KeyPassphrase, host.Fingerprint)
 	if err != nil {

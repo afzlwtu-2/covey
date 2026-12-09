@@ -86,7 +86,6 @@ func withGuestSSH(ctx context.Context, opts TailnetOptions, store *storage.Store
 	ctx, cancel := context.WithDeadline(ctx, time.Unix(grant.Expires, 0))
 	defer cancel()
 	opts.SSHTransport = grant.Transport
-	opts.RemoteApproved = grant.RemoteApproved
 	client, _, _, _, err := dialSSHParams(ctx, opts, grant.Host, grant.Port, grant.User,
 		request.Password, request.PrivateKeyPEM, request.KeyPassphrase, grant.Fingerprint)
 	if err != nil {

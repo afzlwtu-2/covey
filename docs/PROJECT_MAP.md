@@ -127,7 +127,7 @@ first comment does not describe it yet; adding one improves this map.
 - `DocumentsGateway.kt` — Authenticated, read-only loopback adapter for the packaged Go file provider. · DocumentsGateway
 - `GoBinaryManager.kt` — Resolves, hot-swaps, verifies (XXH64 + version probe), and cleans up superseded Go core binaries on Android so debug builds can swap Go binaries cleanly. · GoBinaryManager
 - `InputServer.kt` — Remote desktop input injector for the Root and Shizuku tiers. · InputServer
-- `LanCoordinator.kt` — Keeps the approved listener available while the app or Terminal service is active. · LanCoordinator
+- `LanCoordinator.kt` — Keeps the LAN listener on the best available link while the app or Terminal service is active. · LanCoordinator
 - `LauncherIcon.kt` — The launcher icon can follow the app theme: each variant is an activity-alias, and exactly one is enabled. · LauncherIcon
 - `LocalFiles.kt` — (no header) · LocalFiles
 - `LocalTerminal.kt` — Multi-session local PTY shell manager (fish / bash / sh) targeting the app-private terminal prefix. · LocalTerminal
@@ -227,7 +227,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ssh_hosts.dart` — Saved SSH identity and account; secrets live only for this screen/session. · SshHostScreen
 - `ssh_key_picker.dart` — Lets the user pick an SSH private key from Termux ~/.ssh, Termux Home, or Android/device storage. · _SshKeyPickerDialog, _SshKeyPickerDialogState
 - `ssh_names.dart` — SSH names: `ssh NAME`, `ssh NAME.covey` and `covey ssh NAME` reach a paired device through the Covey agent, without Tailscale or DNS. · SshNames, ExternalTerminal, SshNameSettings, PeerSshNameTile
-- `ssh_transport_picker.dart` — Renders available SSH transport choices and overlay-route approval consistently across SSH screens. · SshTransportSelector
+- `ssh_transport_picker.dart` — Renders the available SSH transport choices consistently across SSH screens. · SshTransportSelector
 - `sync_screen.dart` — (no header) · SyncFolderSelection, SyncedFolderIcon, SyncScreen
 - `tailnet_device_picker.dart` — (no header) · TailnetDevicePicker
 - `tailnet_panel.dart` — Network settings and status panel for Tailscale (app-private tsnet or system tailscaled). · TailnetPanel
@@ -284,8 +284,8 @@ first comment does not describe it yet; adding one improves this map.
 - `pull_policy.go` — guard checks policy while an overlay stream is active so network changes cancel the stream cleanly. · pullPolicy
 - `push_gateway.go` — `covey-core push-gateway`: the loopback FCM sender that covey-relay calls to wake a dozing phone. · pushGatewayMain, runPushGateway
 - `relay_bench.go` — relayBench measures each relay from the owner: ping round trips to the relay and echo round trips through it (owner → relay → throwaway echo identity on this machine → r… · latencyStats, summarize, relayBench
-- `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +10
-- `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, activityListener, activityConn
+- `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +9
+- `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `share_folder.go` — (no header) · sendSharedFolder
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
@@ -453,8 +453,8 @@ Package migrate carries a device's Covey state forward across releases.
 ### `internal/platform/`
 
 - `battery.go` — Battery returns the local device's battery, when the platform reports one. · Battery
-- `network_android.go` — Bind only this native process to the explicitly selected Android Network. · BindApprovedNetwork, RebindApprovedNetwork, BindApprovedSocket, BindSocketToNetwork
-- `network_other.go` — (no header) · BindApprovedNetwork, BindApprovedSocket, RebindApprovedNetwork, BindSocketToNetwork
+- `network_android.go` — Bind only this native process to the explicitly selected Android Network. · BindNetwork, RebindNetwork, BindSocket, BindSocketToNetwork
+- `network_other.go` — (no header) · BindNetwork, BindSocket, RebindNetwork, BindSocketToNetwork
 - `platform.go` — (no header) · Capability, Event, Provider, Registry
 - `socket.go` — SocketControl applies Android's public per-socket Network binding to sockets created by Go's syscall path as well as libc-created sockets. · SocketControl
 - `termux_home.go` — LockTermuxHome keeps the Home directory attached to running shell sessions while allowing read-only backups. · LockTermuxHome
@@ -638,7 +638,7 @@ Package transport describes byte streams independently of application features.
 
 Package direct implements only explicitly selected on-link TCP networks.
 
-- `direct.go` — NewCIDR is an explicit user declaration of an approved LAN. · Provider, NewCIDR
+- `direct.go` — NewCIDR serves the LAN the app selected. · Provider, NewCIDR
 - tests: `direct_test.go`
 
 ### `internal/transport/relay/`

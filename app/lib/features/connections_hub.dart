@@ -397,7 +397,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     return result;
   }
 
-  Future<void> _bindLink(Map<String, dynamic> target, {bool roam = false}) =>
+  Future<void> _bindLink(Map<String, dynamic> target) =>
       _perform(() async {
         final available = _directLinks(await widget.core.networks());
         final current = available
@@ -409,13 +409,12 @@ class _ConnectionsHubState extends State<ConnectionsHub>
           );
         }
         final kind = _LinkKind.of(current)!;
-        await widget.core.approveNetwork({
+        await widget.core.useNetwork({
           ...current,
           if (kind.directKind case final direct?) ...{
             'kind': direct,
             'direct': true,
           },
-          'allow_wifi_roaming': kind == _LinkKind.wifi && roam,
         });
       });
 
@@ -439,13 +438,13 @@ class _ConnectionsHubState extends State<ConnectionsHub>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             children: [
               Text(
-                'Use ${kind.label} for Direct TCP',
+                'Listen on ${kind.label}',
                 style: Theme.of(ctx).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
               Text(
                 _android
-                    ? 'Changing the local listener link can interrupt direct connections.'
+                    ? 'Covey listens on a link by itself. Pick one to prefer it; changing it can interrupt direct connections.'
                     : 'This sets the local link for the app’s outbound direct connections.',
               ),
               const SizedBox(height: 8),
@@ -1120,7 +1119,7 @@ class _ConnectionsHubState extends State<ConnectionsHub>
     return TextButton(
       key: ValueKey('bind-local-link-${kind.name}'),
       onPressed: _busy ? null : () => _chooseDirectLink(kind),
-      child: const Text('Use for Direct TCP'),
+      child: const Text('Listen here'),
     );
   }
 
@@ -1138,10 +1137,6 @@ class _ConnectionsHubState extends State<ConnectionsHub>
 
   List<Widget> _links() {
     final wifi = _linksOfKind(_LinkKind.wifi);
-    final selected = widget.core.network;
-    final selectedWifi = wifi
-        .where((link) => _sameLink(link, selected))
-        .firstOrNull;
     final ethernet = _linksOfKind(_LinkKind.ethernet);
     final usbNetwork = _linksOfKind(_LinkKind.usbNetwork);
     final cellular = _linksOfKind(_LinkKind.cellular);
@@ -1177,16 +1172,6 @@ class _ConnectionsHubState extends State<ConnectionsHub>
           detail:
               _linkStatus(_LinkKind.wifi, wifi) +
               (_android ? '' : '\nChange Wi-Fi in desktop network settings.'),
-          extra: selectedWifi == null
-              ? null
-              : SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Recover on Wi-Fi'),
-                  value: selected?['allow_wifi_roaming'] == true,
-                  onChanged: _busy
-                      ? null
-                      : (value) => _bindLink(selectedWifi, roam: value),
-                ),
           actions: [
             if (_android)
               FilledButton.tonal(

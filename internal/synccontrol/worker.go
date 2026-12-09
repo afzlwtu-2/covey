@@ -94,7 +94,7 @@ func readWorkerLine(reader *bufio.Reader) (json.RawMessage, error) {
 }
 
 func (m *Manager) delegate(ctx context.Context, controller string, request protocol.SyncControl) (any, error) {
-	if err := m.allowed(controller, request.Root, request.RemoteApproved); err != nil {
+	if err := m.allowed(controller, request.Root); err != nil {
 		return nil, err
 	}
 	if err := m.store.PreserveOwner(m.state); err != nil {

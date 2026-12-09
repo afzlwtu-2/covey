@@ -19,7 +19,7 @@ type Provider struct {
 	Discovery func(context.Context) ([]transport.Candidate, error)
 }
 
-// NewCIDR is an explicit user declaration of an approved LAN. It also
+// NewCIDR serves the LAN the app selected. It also
 // works on Android versions that prohibit Go's netlink interface enumeration.
 func NewCIDR(iface, cidr string) (*Provider, error) {
 	p, err := netip.ParsePrefix(cidr)
@@ -27,7 +27,7 @@ func NewCIDR(iface, cidr string) (*Provider, error) {
 		return nil, errors.New("an explicit IPv4 LAN interface/address CIDR is required")
 	}
 	if iface == "" || p.Bits() < 8 || (!p.Addr().IsPrivate() && !p.Addr().IsLoopback()) {
-		return nil, errors.New("only approved private LAN or loopback networks supported")
+		return nil, errors.New("only private LAN or loopback networks are supported")
 	}
 	return &Provider{Interface: iface, Prefix: p.Masked(), Address: p.Addr()}, nil
 }
@@ -51,7 +51,7 @@ func (p *Provider) Check(endpoint string) error {
 	}
 	a, err := netip.ParseAddr(host)
 	if err != nil || !p.Prefix.Contains(a) {
-		return errors.New("endpoint is outside approved on-link LAN")
+		return errors.New("endpoint is not on this LAN")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
@@ -75,7 +75,7 @@ func (p *Provider) Listen(ctx context.Context, endpoint string) (net.Listener, e
 		return nil, err
 	}
 	if host != p.Address.String() {
-		return nil, errors.New("listener must bind the approved local address")
+		return nil, errors.New("listener must bind the local LAN address")
 	}
 	lc := net.ListenConfig{Control: platform.SocketControl}
 	return lc.Listen(ctx, "tcp4", endpoint)

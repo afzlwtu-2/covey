@@ -27,7 +27,6 @@ class SshBootstrapDialog extends StatefulWidget {
     this.initialUser,
     this.initialExpectedHostKey,
     this.initialTransport,
-    this.initialRemoteApproved,
     this.initialPassword,
     this.initialPrivateKeyPem,
     this.initialKeyPassphrase,
@@ -47,7 +46,6 @@ class SshBootstrapDialog extends StatefulWidget {
   final String? initialUser;
   final String? initialExpectedHostKey;
   final String? initialTransport;
-  final bool? initialRemoteApproved;
   final String? initialPassword;
   final String? initialPrivateKeyPem;
   final String? initialKeyPassphrase;
@@ -80,9 +78,7 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
   bool updateBinaries = true;
   bool allowSyncControl = false;
   bool allowTermuxFiles = false;
-  bool allowSyncRemote = false;
   String _transport = 'auto';
-  bool _remoteApproved = false;
   // Relays are opt-in: none is selected unless the user picks one.
   List<String> _ownerRelays = const [];
   final Set<String> _relays = {};
@@ -164,14 +160,8 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
     if (widget.initialTransport != null &&
         widget.initialTransport!.isNotEmpty) {
       _transport = widget.initialTransport!;
-      _remoteApproved =
-          widget.initialRemoteApproved ??
-          (_transport == 'tailnet' || _transport == 'wireguard');
     } else if (widget.tailscaleSsh) {
       _transport = 'tailnet';
-      _remoteApproved = widget.initialRemoteApproved ?? true;
-    } else if (widget.initialRemoteApproved != null) {
-      _remoteApproved = widget.initialRemoteApproved!;
     }
     if ((widget.initialUser ?? '').trim().isNotEmpty) {
       userCtrl.text = widget.initialUser!.trim();
@@ -248,7 +238,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           final transport = m['transport'] as String?;
           _transport =
               transport ?? (m['via_tailnet'] == true ? 'tailnet' : 'auto');
-          _remoteApproved = m['remote_approved'] == true;
           viaTailnet = _transport == 'tailnet';
         }
         if (hostCtrl.text.trim() != savedHost ||
@@ -317,7 +306,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
         host,
         port,
         if (_transport != 'auto') ...['--transport', _transport],
-        if (_remoteApproved) '--remote-approved',
       ]) as Map;
       if (mounted) {
         setState(() {
@@ -503,7 +491,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
               'key_passphrase': keyPassphraseCtrl.text,
             if (sudoCtrl.text.isNotEmpty) 'sudo_password': sudoCtrl.text,
             if (_transport != 'auto') 'transport': _transport,
-            if (_remoteApproved) 'remote_approved': true,
           }),
         );
         if (mounted) Navigator.pop(context, true);
@@ -527,7 +514,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           'service_user': serviceUserCtrl.text.trim(),
         if (sudoCtrl.text.isNotEmpty) 'sudo_password': sudoCtrl.text,
         if (_transport != 'auto') 'transport': _transport,
-        if (_remoteApproved) 'remote_approved': true,
         'open_firewall': openFirewall,
         'install_systemd': installSystemd,
         'auto_pair': autoPair,
@@ -544,7 +530,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
           'allow_termux_files': autoPair && allowTermuxFiles,
         'update_binaries': updateBinaries,
         'allow_sync_control': autoPair && allowSyncControl,
-        'allow_sync_remote': autoPair && allowSyncControl && allowSyncRemote,
         'bridge_port': 8731,
         if (localArtifacts.isNotEmpty) 'local_artifacts': localArtifacts,
       };
@@ -677,20 +662,15 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
               if (!savedTarget)
                 SshTransportSelector(
                   transport: _transport,
-                  remoteApproved: _remoteApproved,
                   rules: _rules,
                   runtime: _runtime,
                   compact: true,
                   allowAuto: false,
                   enabled: !busy,
                   onTransportChanged: (value) {
-                    setState(() {
-                      _transport = value;
-                      _remoteApproved = value == 'tailnet';
-                    });
+                    setState(() => _transport = value);
                     _invalidateProbe();
                   },
-                  onRemoteApprovedChanged: (_) {},
                 ),
               if (tailnet && !savedTarget)
                 TailnetDevicePicker(
@@ -890,19 +870,14 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                 const SizedBox(height: 12),
                 SshTransportSelector(
                   transport: _transport,
-                  remoteApproved: _remoteApproved,
                   rules: _rules,
                   runtime: _runtime,
                   allowAuto: true,
                   enabled: !busy && widget.maintenance == null,
-                  approvalTitle:
-                      'Allow SSH agent setup to use the selected overlay',
                   onTransportChanged: (value) {
                     setState(() => _transport = value);
                     if (!savedTarget) _invalidateProbe();
                   },
-                  onRemoteApprovedChanged: (value) =>
-                      setState(() => _remoteApproved = value),
                 ),
               ],
               const SizedBox(height: 12),
@@ -1160,17 +1135,6 @@ class _SshBootstrapDialogState extends State<SshBootstrapDialog> {
                   title: const Text('Allow this device to manage folder sync'),
                   subtitle: const Text(
                     'Includes updating selected destination folders within granted storage. Transfers go directly between the selected endpoints.',
-                  ),
-                ),
-              if (!uninstall && autoPair && allowSyncControl)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: allowSyncRemote,
-                  onChanged: (v) =>
-                      setState(() => allowSyncRemote = v ?? false),
-                  title: const Text('Allow approved remote sync routes'),
-                  subtitle: const Text(
-                    'Permit explicit Tailscale or routed sessions, including approved internet or relay data.',
                   ),
                 ),
               if (hostFingerprint != null) ...[

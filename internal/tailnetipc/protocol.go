@@ -13,10 +13,12 @@ import (
 )
 
 type Request struct {
-	Version             int     `json:"version"`
-	Operation           string  `json:"operation"`
-	Target              string  `json:"target,omitempty"`
-	RemoteApproved      bool    `json:"remote_approved,omitempty"`
+	Version   int    `json:"version"`
+	Operation string `json:"operation"`
+	Target    string `json:"target,omitempty"`
+	// LegacyStream is always true on a stream. Helpers built before 0.1.7 refuse
+	// a stream without it; the field has no other meaning.
+	LegacyStream        bool    `json:"remote_approved,omitempty"`
 	Purpose             string  `json:"purpose,omitempty"`
 	NetworkHandle       string  `json:"network_handle,omitempty"`
 	TimeoutMS           int     `json:"timeout_ms,omitempty"`

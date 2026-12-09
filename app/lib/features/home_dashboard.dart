@@ -486,14 +486,6 @@ class _HomeDashboardState extends State<HomeDashboard>
           actionLabel: 'Networks',
           onAction: () => unawaited(widget.onOpenNetworks()),
         ),
-      if (listenerState == 'approval_required')
-        _HomeAlert(
-          level: TrafficLightLevel.amber,
-          title: 'Choose a local network',
-          detail: 'Select a network to connect directly to nearby devices.',
-          actionLabel: 'Networks',
-          onAction: () => unawaited(widget.onOpenNetworks()),
-        ),
       if (_firewall?['needed'] == true)
         _HomeAlert(
           level: TrafficLightLevel.amber,

@@ -364,7 +364,7 @@ class FolderPairSync extends StatefulWidget {
 
 class _FolderPairSyncState extends State<FolderPairSync> {
   late Map<String, dynamic> pair;
-  bool busy = false, running = false, remoteApproved = false, firewall = true;
+  bool busy = false, running = false, firewall = true;
   bool configured = false, stopping = false;
   Future<void>? _stopTask;
   String? message, failure;
@@ -628,7 +628,8 @@ class _FolderPairSyncState extends State<FolderPairSync> {
                 '${'${there['cidr']}'.split('/').first}:${ports[1 - i]}',
             'peer_device_id': endpoints[1 - i].device,
             'route': choice['route'],
-            'remote_approved': choice['route'] != 'lan' && remoteApproved,
+            // Endpoints older than 0.1.7 still ask for this on routed sessions.
+            'remote_approved': choice['route'] != 'lan',
           },
         );
         if (response['reachable'] == true) return true;
@@ -689,9 +690,6 @@ class _FolderPairSyncState extends State<FolderPairSync> {
         'No sync route matches the connection you chose ($transport). Open Connections and pick a reachable one.',
       );
     }
-    if (pick['route'] != 'lan' && !remoteApproved) {
-      throw StateError('Enable Allow remote route for this sync session.');
-    }
     final ports = await endpointPorts();
     if (!await probeChoice(pick, ports)) {
       throw StateError(
@@ -745,7 +743,7 @@ class _FolderPairSyncState extends State<FolderPairSync> {
           'bytes': digest['bytes'] ?? 0,
           'seconds': 300,
           'route': route['route'],
-          'remote_approved': route['route'] != 'lan' && remoteApproved,
+          'remote_approved': route['route'] != 'lan',
           'open_firewall': firewall,
         };
         if (endpoints[i].local) {
@@ -995,17 +993,6 @@ class _FolderPairSyncState extends State<FolderPairSync> {
             labelText: 'Exclude folders (optional)',
             hintText: 'One relative path per line, e.g. build/ or .dart_tool',
             helperText: 'Whole subtrees left out of the verified sync and the transfer. Symlinks and special files in the remaining folders are still blocked.',
-          ),
-        ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: remoteApproved,
-          onChanged: busy
-              ? null
-              : (value) => setState(() => remoteApproved = value ?? false),
-          title: const Text('Allow remote route'),
-          subtitle: const Text(
-            'Permit the selected Tailscale or routed connection for this session. Both endpoints must allow remote sync.',
           ),
         ),
         CheckboxListTile(

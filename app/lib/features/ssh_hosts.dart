@@ -21,7 +21,6 @@ class SshHostScreen extends StatefulWidget {
     this.initialHost,
     this.initialPort = 22,
     this.initialTransport,
-    this.initialRemoteApproved = false,
     this.startReinstall = false,
   });
   final String? initialHost;
@@ -31,7 +30,6 @@ class SshHostScreen extends StatefulWidget {
   final bool startReinstall;
   final int initialPort;
   final String? initialTransport;
-  final bool initialRemoteApproved;
   final CoreBridge core;
   final Map<String, dynamic>? host;
   @override
@@ -49,7 +47,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
   final _passphrase = TextEditingController();
   String _key = '';
   String _transport = 'direct';
-  bool _remoteApproved = false;
   NetworkRules _rules = const NetworkRules();
   Map<String, dynamic> _runtime = {};
   Future<void> _loadProviders() async {
@@ -78,7 +75,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
         widget.initialTransport!.isNotEmpty) {
       _transport = widget.initialTransport!;
     }
-    _remoteApproved = widget.initialRemoteApproved;
     _loadProviders();
     if (widget.startReinstall && widget.host != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -93,7 +89,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
       _user.text = '${h['user']}';
       _pin.text = '${h['expected_host_key']}';
       _transport = h['transport'] as String? ?? 'auto';
-      _remoteApproved = h['remote_approved'] == true;
     }
     _host.addListener(_invalidatePin);
     _port.addListener(_invalidatePin);
@@ -150,7 +145,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
         'host': _host.text.trim(),
         'port': port,
         'transport': _transport,
-        'remote_approved': _remoteApproved,
       }),
     ) as Map;
     // Inspection does not establish trust. User must independently verify the key.
@@ -193,7 +187,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
       input: jsonEncode({
         if (_saved != null) 'id': _saved!['id'],
         'transport': _transport,
-        'remote_approved': _remoteApproved,
         'version': 1,
         'name': _name.text.trim().isEmpty
             ? _host.text.trim()
@@ -303,7 +296,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
         initialServiceUser: saved['agent_service_user'] as String?,
         initialExpectedHostKey: '${saved['expected_host_key'] ?? ''}',
         initialTransport: '${saved['transport'] ?? ''}',
-        initialRemoteApproved: saved['remote_approved'] == true,
         initialPassword: _password.text,
         initialPrivateKeyPem: _key,
         initialKeyPassphrase: _passphrase.text,
@@ -358,7 +350,6 @@ class _SshHostScreenState extends State<SshHostScreen> {
           if (saved == null || _editing) ...[
             SshTransportSelector(
               transport: _transport,
-              remoteApproved: _remoteApproved,
               rules: _rules,
               runtime: _runtime,
               allowAuto: _transport == 'auto',
@@ -366,11 +357,8 @@ class _SshHostScreenState extends State<SshHostScreen> {
               enabled: !_busy,
               onTransportChanged: (value) => setState(() {
                 _transport = value;
-                _remoteApproved = value == 'tailnet' || value == 'wireguard';
                 _pin.clear();
               }),
-              onRemoteApprovedChanged: (value) =>
-                  setState(() => _remoteApproved = value),
             ),
             if (_transport == 'tailnet')
               TailnetDevicePicker(

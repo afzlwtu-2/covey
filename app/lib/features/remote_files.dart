@@ -73,7 +73,6 @@ class _ReachablePath {
     this.rttMs,
     this.pathKind,
     this.relay,
-    this.remoteApproved = false,
     this.networkMap,
     this.resolved,
   });
@@ -87,7 +86,6 @@ class _ReachablePath {
   final double? rttMs;
   final String? pathKind;
   final String? relay;
-  final bool remoteApproved;
   final Map<String, dynamic>? networkMap;
   final Map<String, dynamic>? resolved;
 
@@ -495,16 +493,12 @@ class _DeviceDetailState extends State<DeviceDetail>
             (active?.networkMap?['network_handle'] != null &&
                 nextNetwork['network_handle'] !=
                     active?.networkMap?['network_handle']));
-    final lostLan =
-        (state == 'offline' || state == 'approval_required' || changedLan) &&
-        !_directLinkOpen;
+    final lostLan = (state == 'offline' || changedLan) && !_directLinkOpen;
     if (state == 'offline') {
       _lanRefresh?.cancel();
       _lanProbeRevision++;
       _lanRefreshPending = false;
-    } else if (state == 'active' ||
-        state == 'receiver_error' ||
-        state == 'approval_required') {
+    } else if (state == 'active' || state == 'receiver_error') {
       _lanRefresh?.cancel();
       _lanRefreshPending = true;
       final revision = ++_lanProbeRevision;
@@ -593,7 +587,9 @@ class _DeviceDetailState extends State<DeviceDetail>
 
   String _friendlyError(Object e) {
     final s = e.toString();
-    if (s.contains('device not discovered on the approved LAN') ||
+    if (s.contains('device not found on this LAN') ||
+        // Wording of agents before 0.1.7.
+        s.contains('device not discovered on the approved LAN') ||
         s.contains('device not discovered on the selected LAN')) {
       return 'Not currently discovered on the selected LAN.';
     }
@@ -647,7 +643,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     String activeTransport,
   ) async {
     if (_connectedTransport == 'tailnet') {
-      return _pathFromResolve('tailnet', route!, remoteApproved: true);
+      return _pathFromResolve('tailnet', route!);
     }
     if (!tailnetRunning) return null;
     final peerLower =
@@ -671,20 +667,10 @@ class _DeviceDetailState extends State<DeviceDetail>
     if (tsCandidates.isEmpty) return null;
     final resolved = await _firstSuccessfulProbe(
       tsCandidates.map(
-        (ep) => [
-          '--transport',
-          'tailnet',
-          '--endpoint',
-          ep,
-          '--approve-remote',
-          'resolve',
-          peerId,
-        ],
+        (ep) => ['--transport', 'tailnet', '--endpoint', ep, 'resolve', peerId],
       ),
     );
-    return resolved == null
-        ? null
-        : _pathFromResolve('tailnet', resolved, remoteApproved: true);
+    return resolved == null ? null : _pathFromResolve('tailnet', resolved);
   }
 
   void _retryTailnetPath({int attempt = 0, bool immediate = false}) {
@@ -794,8 +780,6 @@ class _DeviceDetailState extends State<DeviceDetail>
         '--transport',
         path.transport == 'direct-lan-v1' ? 'lan' : path.transport,
         if (path.endpoint.isNotEmpty) ...['--endpoint', path.endpoint],
-        if (path.remoteApproved || path.transport == 'tailnet')
-          '--approve-remote',
         'peer-caps',
         peerId,
       ];
@@ -836,18 +820,14 @@ class _DeviceDetailState extends State<DeviceDetail>
           preferred.cidr != null &&
           (widget.core.network?['interface'] != preferred.interfaceName ||
               widget.core.network?['cidr'] != preferred.cidr)) {
-        final roaming =
-            widget.core.network?['allow_wifi_roaming'] == true ||
-            preferred.networkMap?['allow_wifi_roaming'] == true;
-        await widget.core.approveNetwork({
-          ...(preferred.networkMap ??
+        await widget.core.useNetwork(
+          preferred.networkMap ??
               {
                 'interface': preferred.interfaceName,
                 'cidr': preferred.cidr,
                 if (preferred.kind != null) 'kind': preferred.kind,
-              }),
-          if (roaming) 'allow_wifi_roaming': true,
-        });
+              },
+        );
       }
       if (!mounted ||
           revision != _loadRevision ||
@@ -1113,7 +1093,6 @@ class _DeviceDetailState extends State<DeviceDetail>
               kind: normTr == 'lan'
                   ? (widget.core.network?['kind'] as String?)
                   : null,
-              remoteApproved: normTr == 'tailnet',
               networkMap: normTr == 'lan' ? widget.core.network : null,
               labelOverride: normTr == 'adb' ? 'ADB over USB' : null,
             );
@@ -1215,7 +1194,6 @@ class _DeviceDetailState extends State<DeviceDetail>
     String? cidr,
     String? kind,
     String? labelOverride,
-    bool remoteApproved = false,
     Map<String, dynamic>? networkMap,
   }) {
     final verifiedCaps = r['capabilities'];
@@ -1266,7 +1244,6 @@ class _DeviceDetailState extends State<DeviceDetail>
       rttMs: ms,
       pathKind: r['path_kind'] as String?,
       relay: r['relay'] as String?,
-      remoteApproved: remoteApproved,
       networkMap: networkMap,
       resolved: r,
     );
@@ -1720,7 +1697,6 @@ class _DeviceDetailState extends State<DeviceDetail>
     String transport, {
     String? pathId,
     String? endpoint,
-    bool? remoteApproved,
     bool silentProgress = false,
     bool fastDirectConnect = false,
     String? preferredLink,
@@ -1750,8 +1726,6 @@ class _DeviceDetailState extends State<DeviceDetail>
           '--endpoint',
           endpoint,
         ],
-        if (transport == 'tailnet' || remoteApproved == true)
-          '--approve-remote',
       ];
       final resolved = Map<String, dynamic>.from(
         await widget.core.run([...prefix, 'resolve', peerId]) as Map,
@@ -1765,7 +1739,6 @@ class _DeviceDetailState extends State<DeviceDetail>
         interfaceName: transport == 'lan' && iface.isNotEmpty ? iface : null,
         cidr: lanNetwork?['cidr'] as String?,
         kind: lanNetwork?['kind'] as String?,
-        remoteApproved: remoteApproved == true || transport == 'tailnet',
         networkMap: lanNetwork,
         labelOverride: transport == 'adb' ? 'ADB over USB' : null,
       );
@@ -2018,10 +1991,6 @@ class _DeviceDetailState extends State<DeviceDetail>
       '--transport',
       tr,
       if (p.endpoint.isNotEmpty) ...['--endpoint', p.endpoint],
-      if (bulk &&
-          connectionCfg?['remote_approved'] == true &&
-          (tr == 'tailnet' || tr == 'wireguard' || tr == 'relay'))
-        '--approve-remote',
     ];
   }
 
@@ -2060,7 +2029,6 @@ class _DeviceDetailState extends State<DeviceDetail>
           kind: norm == 'lan'
               ? (widget.core.network?['kind'] as String?)
               : null,
-          remoteApproved: norm == 'tailnet',
         ),
       );
     }
@@ -2371,7 +2339,6 @@ class _DeviceDetailState extends State<DeviceDetail>
           interfaceName: route!['interface'] as String?,
           cidr: widget.core.network?['cidr'] as String?,
           kind: widget.core.network?['kind'] as String?,
-          remoteApproved: true,
         ),
       ...reachablePaths.where((p) => p.transport == 'adb'),
       ..._preDirectPaths.where((p) => p.transport == 'adb'),
@@ -2459,7 +2426,7 @@ class _DeviceDetailState extends State<DeviceDetail>
                 (targetCidr != null &&
                     curCidr != null &&
                     curCidr != targetCidr))) {
-          await widget.core.approveNetwork(targetNet);
+          await widget.core.useNetwork(targetNet);
         }
       } catch (_) {}
     }
@@ -2557,7 +2524,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     // for a group the peer hosts on its own station interface.
     approveTarget['kind'] = kind;
     approveTarget['direct'] = true;
-    await widget.core.approveNetwork(approveTarget);
+    await widget.core.useNetwork(approveTarget);
   }
 
   Future<void> _waitForDirectPeerAndSelect({
@@ -3803,63 +3770,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         _ => _methodLabel(transport),
       };
 
-  Future<void> _showRoutePreferences() async {
-    final peerId = widget.peer['id'] as String;
-    var allowRemoteBulk = connectionCfg?['remote_approved'] == true;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Connection preferences'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Automatic tries direct Wi-Fi or LAN first, then your Covey relay, then Tailscale, then WireGuard. Manual links need Start.',
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: allowRemoteBulk,
-                  title: const Text(
-                    'Allow internet, relay and mobile data for transfers',
-                  ),
-                  onChanged: (value) =>
-                      setDialogState(() => allowRemoteBulk = value == true),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || saved != true) return;
-    try {
-      final latest = await widget.core.run(['connection', peerId]) as Map;
-      await widget.core.run([
-        'connection',
-        peerId,
-        '-',
-      ], input: jsonEncode({...latest, 'remote_approved': allowRemoteBulk}));
-      if (mounted) await load(background: true);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(_friendlyError(error))));
-      }
-    }
-  }
-
   bool _inSameSubnet(String? endpoint, String? cidr) {
     if (endpoint == null || endpoint.isEmpty || cidr == null || cidr.isEmpty) {
       return false;
@@ -4601,7 +4511,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
         path.cidr != null &&
         (widget.core.network?['interface'] != path.interfaceName ||
             widget.core.network?['cidr'] != path.cidr)) {
-      await widget.core.approveNetwork(
+      await widget.core.useNetwork(
         path.networkMap ??
             {
               'interface': path.interfaceName,
@@ -4615,7 +4525,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
       preferredLink: linkOnly ? _linkPreference(path) : null,
       pathId: path.id,
       endpoint: path.endpoint,
-      remoteApproved: path.remoteApproved ? true : null,
     );
   }
 
@@ -4852,7 +4761,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
               'preferred_link': 'auto'
             else
               'preferred_transport': 'auto',
-            if (!linkOnly) 'fallback_approved': true,
           }),
         );
         if (mounted) await load();
@@ -4887,11 +4795,6 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
       icon: Icons.terminal,
       key: const ValueKey('peer-connection-settings'),
       title: 'Connection',
-      headingAction: IconButton(
-        tooltip: 'Connection preferences',
-        onPressed: busy ? null : _showRoutePreferences,
-        icon: const Icon(Icons.settings_outlined),
-      ),
       // Whether this device may open a terminal here is set in Overview → Access (SSH).
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

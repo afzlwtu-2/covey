@@ -39,12 +39,11 @@ import (
 )
 
 type TailnetOptions struct {
-	SSHTransport   string          `json:"-"`
-	RemoteApproved bool            `json:"-"`
-	StateDir       string          `json:"-"`
-	ControlSocket  string          `json:"-"`
-	Mode           string          `json:"-"` // "auto" | "app" | "system"
-	NetworkPolicy  map[string]bool `json:"-"`
+	SSHTransport  string          `json:"-"`
+	StateDir      string          `json:"-"`
+	ControlSocket string          `json:"-"`
+	Mode          string          `json:"-"` // "auto" | "app" | "system"
+	NetworkPolicy map[string]bool `json:"-"`
 }
 
 type Request struct {
@@ -68,12 +67,10 @@ type Request struct {
 	Reinstall            bool           `json:"reinstall,omitempty"`
 	AllowTermuxFiles     bool           `json:"allow_termux_files,omitempty"`
 	AllowSyncControl     bool           `json:"allow_sync_control,omitempty"`
-	AllowSyncRemote      bool           `json:"allow_sync_remote,omitempty"`
 	BridgePort           int            `json:"bridge_port,omitempty"`
 	LocalArtifacts       string         `json:"local_artifacts,omitempty"`
 	PreferredRoute       string         `json:"preferred_route,omitempty"` // "lan" | "tailnet"
 	Transport            string         `json:"transport,omitempty"`       // "auto" | "direct" | "tailnet" | "wireguard" | "adb"
-	RemoteApproved       bool           `json:"remote_approved,omitempty"`
 	LocalIface           string         `json:"local_iface,omitempty"`
 	LocalCIDR            string         `json:"local_cidr,omitempty"`
 	Tailnet              TailnetOptions `json:"-"`
@@ -365,7 +362,7 @@ func dialDirectSSH(ctx context.Context, host string, port int) (net.Conn, error)
 				return err
 			}
 			if isTailnetIP(ip.Addr().Unmap()) {
-				return errors.New("select and approve Tailscale for this SSH address")
+				return errors.New("choose Tailscale for this SSH address")
 			}
 			return nil
 		},
@@ -396,16 +393,16 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 		return direct(host)
 	}
 	if opts.SSHTransport == "wireguard" {
-		if !opts.RemoteApproved || !opts.allows("wireguard") {
-			return nil, false, "", errors.New("WireGuard SSH requires route approval and an enabled transport")
+		if !opts.allows("wireguard") {
+			return nil, false, "", errors.New("WireGuard is turned off in Networks")
 		}
-		p := &wireguard.Provider{StateDir: opts.StateDir, Control: tailnetipc.Client{Socket: filepath.Join(opts.StateDir, "wireguard", "control.sock")}, RemoteApproved: true, TunnelOnly: true}
+		p := &wireguard.Provider{StateDir: opts.StateDir, Control: tailnetipc.Client{Socket: filepath.Join(opts.StateDir, "wireguard", "control.sock")}, TunnelOnly: true}
 		conn, err := p.Dial(ctx, transport.Candidate{Endpoint: net.JoinHostPort(host, strconv.Itoa(port))})
 		return conn, false, host, err
 	}
-	canUseTailnet := opts.RemoteApproved && opts.allows("tailnet")
+	canUseTailnet := opts.allows("tailnet")
 	if opts.SSHTransport == "tailnet" && !canUseTailnet {
-		return nil, false, "", errors.New("Tailscale SSH requires route approval and an enabled transport")
+		return nil, false, "", errors.New("Tailscale is turned off in Networks")
 	}
 	cleanHost := strings.TrimSpace(host)
 	if cleanHost == "" {
@@ -418,16 +415,16 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 		addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
 		if isTailnetIP(ip.Unmap()) {
 			if !canUseTailnet {
-				return nil, false, "", errors.New("select and approve Tailscale for this SSH address")
+				return nil, false, "", errors.New("turn on Tailscale in Networks for this SSH address")
 			}
 			st, systemDaemon, sock, ok, note := queryTailnetStatus(ctx, opts)
 			if ok && !systemDaemon && sock != "" {
 				_ = st
 				_, conn, dialErr := (tailnetipc.Client{Socket: sock}).Exchange(ctx, tailnetipc.Request{
-					Operation:      "stream",
-					Target:         addr,
-					RemoteApproved: true,
-					Purpose:        "ssh",
+					Operation:    "stream",
+					Target:       addr,
+					LegacyStream: true,
+					Purpose:      "ssh",
 				})
 				if dialErr != nil {
 					return nil, true, ip.String(), fmt.Errorf("SSH over tsnet (%s): %w", addr, dialErr)
@@ -456,10 +453,10 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 			addr := net.JoinHostPort(peerIP, strconv.Itoa(port))
 			if !systemDaemon && sock != "" {
 				_, conn, dialErr := (tailnetipc.Client{Socket: sock}).Exchange(ctx, tailnetipc.Request{
-					Operation:      "stream",
-					Target:         addr,
-					RemoteApproved: true,
-					Purpose:        "ssh",
+					Operation:    "stream",
+					Target:       addr,
+					LegacyStream: true,
+					Purpose:      "ssh",
 				})
 				if dialErr != nil {
 					return nil, true, peerIP, fmt.Errorf("SSH over tsnet to %s (%s): %w", peerName, addr, dialErr)
@@ -1301,7 +1298,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 		}
 	}
 	addTailnet := func() {
-		if tsEp == "" || !req.RemoteApproved || !req.Tailnet.allows("tailnet") {
+		if tsEp == "" || !req.Tailnet.allows("tailnet") {
 			return
 		}
 		_, sys, sock, ok, _ := queryTailnetStatus(ctx, req.Tailnet)
@@ -1310,9 +1307,9 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 		}
 		var prov transport.Provider
 		if sys {
-			prov = &tailscaled.Provider{RemoteApproved: true}
+			prov = &tailscaled.Provider{}
 		} else if sock != "" {
-			prov = &tailnet.Provider{Control: tailnetipc.Client{Socket: sock}, RemoteApproved: true}
+			prov = &tailnet.Provider{Control: tailnetipc.Client{Socket: sock}}
 		}
 		if prov != nil {
 			targets = append(targets, pairTarget{
@@ -1324,7 +1321,7 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 		}
 	}
 	addWireGuard := func() {
-		if !req.RemoteApproved || !req.Tailnet.allows("wireguard") {
+		if !req.Tailnet.allows("wireguard") {
 			return
 		}
 		wgIP := res.WireGuardIP
@@ -1339,9 +1336,8 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 			return
 		}
 		wp := &wireguard.Provider{
-			StateDir:       req.Tailnet.StateDir,
-			Control:        tailnetipc.Client{Socket: filepath.Join(req.Tailnet.StateDir, "wireguard", "control.sock")},
-			RemoteApproved: req.RemoteApproved || res.ViaTailnet,
+			StateDir: req.Tailnet.StateDir,
+			Control:  tailnetipc.Client{Socket: filepath.Join(req.Tailnet.StateDir, "wireguard", "control.sock")},
 		}
 		targets = append(targets, pairTarget{
 			route:    "wireguard",
@@ -1428,12 +1424,6 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 			if _, details, e := runUser(command, ""); e != nil {
 				return res, fmt.Errorf("sync control approval failed: %w (%s)", e, details)
 			}
-			if req.AllowSyncRemote {
-				command = remoteCommand + "sync-remote-access " + shellQuote(id.ID) + " allow"
-				if _, details, e := runUser(command, ""); e != nil {
-					return res, fmt.Errorf("remote sync route approval failed: %w (%s)", e, details)
-				}
-			}
 		}
 		if len(req.TargetAccess) > 0 {
 			command := remoteCommand + "access " + shellQuote(id.ID) + " set " + shellQuote(strings.Join(req.TargetAccess, ","))
@@ -1470,8 +1460,6 @@ func pairSSHAgent(ctx context.Context, s *storage.Store, id *auth.Identity, req 
 				LanEndpoint:        lanEp,
 				TailnetEndpoint:    tsEp,
 				WireGuardEndpoint:  wgEp,
-				RemoteApproved:     false,
-				FallbackApproved:   true,
 				FallbackTransports: fallbacks,
 			})
 		}

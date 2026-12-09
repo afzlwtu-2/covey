@@ -9,13 +9,11 @@ import (
 	"time"
 )
 
-// Provider wraps app-only tsnet byte streams. Remote data (including potential
-// relay use) requires explicit session approval. It is never a LAN fallback.
+// Provider wraps app-only tsnet byte streams. It is never a LAN fallback.
 type Provider struct {
-	Control        tailnetipc.Client
-	RemoteApproved bool
-	PullNetwork    func() (string, error)
-	SystemVPN      *AndroidVPN
+	Control     tailnetipc.Client
+	PullNetwork func() (string, error)
+	SystemVPN   *AndroidVPN
 }
 
 func (*Provider) ID() string { return "tsnet-v1" }
@@ -47,10 +45,7 @@ func (p *Provider) Probe(ctx context.Context, c transport.Candidate) (transport.
 	return c, nil
 }
 func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, error) {
-	if !p.RemoteApproved {
-		return nil, errors.New("remote data requires explicit approval; relay paths can change")
-	}
-	req := tailnetipc.Request{Operation: "stream", Target: c.Endpoint, RemoteApproved: true}
+	req := tailnetipc.Request{Operation: "stream", Target: c.Endpoint, LegacyStream: true}
 	if p.PullNetwork != nil {
 		handle, err := p.PullNetwork()
 		if err != nil {

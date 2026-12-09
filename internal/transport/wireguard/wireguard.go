@@ -449,11 +449,10 @@ func UpsertPeer(stateDir string, peer PeerConfig) (Config, error) {
 // Provider routes WireGuard peers directly over same-LAN P2P links when reachable,
 // falling back to userspace netstack (`wireguard-go`) or kernel WireGuard module.
 type Provider struct {
-	StateDir       string
-	Control        tailnetipc.Client
-	RemoteApproved bool
-	BackendMode    string // auto | userspace | kernel
-	TunnelOnly     bool   // Verify the configured tunnel independently of ordinary LAN.
+	StateDir    string
+	Control     tailnetipc.Client
+	BackendMode string // auto | userspace | kernel
+	TunnelOnly  bool   // Verify the configured tunnel independently of ordinary LAN.
 }
 
 func (*Provider) ID() string { return "wireguard-v1" }
@@ -587,9 +586,6 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", peer.DirectLANEndpoint)
 		}
 	}
-	if !p.RemoteApproved {
-		return nil, errors.New("WireGuard server/relay path requires explicit approval when peer is outside LAN")
-	}
 	backend := DetectBackend(p.BackendMode)
 	if backend == BackendKernel {
 		cfg, cfgErr := LoadConfig(p.StateDir)
@@ -601,7 +597,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if p.Control.Socket == "" {
 		return nil, errors.New("WireGuard userspace control socket unavailable")
 	}
-	_, conn, err := p.Control.Exchange(ctx, tailnetipc.Request{Operation: "stream", Target: c.Endpoint, RemoteApproved: true})
+	_, conn, err := p.Control.Exchange(ctx, tailnetipc.Request{Operation: "stream", Target: c.Endpoint, LegacyStream: true})
 	return conn, err
 }
 

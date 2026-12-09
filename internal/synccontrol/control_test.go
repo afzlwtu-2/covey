@@ -78,7 +78,6 @@ func TestControllerNeedsDelegationLiveRootAndNoPathEscape(t *testing.T) {
 		{Operation: "info", Root: "shared", Path: "escape"},
 		{Operation: "info", Root: "not-granted", Path: "folder"},
 		{Operation: "info", Root: "shared", Path: "folder", LocalPath: outside},
-		{Operation: "info", Root: "shared", Path: "folder", RemoteApproved: true},
 	} {
 		if _, e = manager.Handle(ctx, controller, bad); e == nil {
 			t.Fatalf("unsafe/delegation request accepted: %+v", bad)
@@ -105,7 +104,7 @@ func TestControllerNeedsDelegationLiveRootAndNoPathEscape(t *testing.T) {
 	if e = store.Revoke(controller); e != nil {
 		t.Fatal(e)
 	}
-	if e = manager.allowed(controller, "shared", false); e == nil {
+	if e = manager.allowed(controller, "shared"); e == nil {
 		t.Fatal("revoked controller still authorized")
 	}
 	if _, e = store.SyncControlAccess(controller, nil); e == nil {

@@ -542,17 +542,14 @@ class _BridgeHomeState extends State<BridgeHome> {
       saved = await core.run(['resolve', id]) as Map;
     } catch (_) {
       // The saved route is gone (for example Direct LAN after switching to mobile
-      // data). Where this device allows route fallback, check the relay too.
-      if (connection['transport'] == 'relay' ||
-          connection['fallback_approved'] != true) {
-        rethrow;
-      }
+      // data): check the relay too.
+      if (connection['transport'] == 'relay') rethrow;
       return await core.run(['--transport', 'relay', 'resolve', id]) as Map;
     }
     final caps = saved['capabilities'];
     if (tryDirectFirst && caps is Map && caps['lan_endpoints'] is List) {
       // Overlay discovery can supply the peer's current LAN listener. The
-      // core checks the approved subnet and authenticates the same peer.
+      // core checks the subnet and authenticates the same peer.
       for (final endpoint
           in (caps['lan_endpoints'] as List).whereType<String>().take(2)) {
         if (await direct(endpoint) case final reading?) return reading;
@@ -1034,7 +1031,6 @@ class _BridgeHomeState extends State<BridgeHome> {
           'tailnet',
           '--endpoint',
           route,
-          '--approve-remote',
         ] else if (viaRelay) ...[
           '--transport',
           'relay',
@@ -1056,7 +1052,6 @@ class _BridgeHomeState extends State<BridgeHome> {
         'tailnet',
         '--endpoint',
         endpoint,
-        '--approve-remote',
       ],
       'finish',
       id,
@@ -2234,7 +2229,6 @@ class _BridgeHomeState extends State<BridgeHome> {
         initialServiceUser: savedHost?['agent_service_user'] as String?,
         initialExpectedHostKey: savedHost?['expected_host_key'] as String?,
         initialTransport: savedHost?['transport'] as String?,
-        initialRemoteApproved: savedHost?['remote_approved'] == true,
         associateSshHostId: savedHost?['id'] as String?,
       ),
     );

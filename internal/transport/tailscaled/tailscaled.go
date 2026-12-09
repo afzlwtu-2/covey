@@ -37,8 +37,7 @@ type ping struct {
 	LatencySeconds                           float64
 }
 type Provider struct {
-	Socket         string
-	RemoteApproved bool
+	Socket string
 }
 
 func (p *Provider) api(ctx context.Context, method, path string, out any) error {
@@ -160,9 +159,6 @@ func (p *Provider) Probe(ctx context.Context, c transport.Candidate) (transport.
 	return c, nil
 }
 func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, error) {
-	if !p.RemoteApproved {
-		return nil, errors.New("explicit internet/relay data approval is required")
-	}
 	host, port, err := net.SplitHostPort(c.Endpoint)
 	if err != nil || port != "8731" {
 		return nil, errors.New("only Covey's tailnet service port is enabled")

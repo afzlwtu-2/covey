@@ -16,7 +16,6 @@ type Plan struct {
 	Interface, CIDR                string
 	Listen, PeerEndpoint           string
 	Route                          string
-	RemoteApproved                 bool
 	// Host-constructed descriptor lease; never accepted from a peer request.
 	SourcePath string
 	// Host-owned endpoint adapters preserve Android's approved socket binding.

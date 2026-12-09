@@ -418,7 +418,7 @@ func dialAgentStreamDirect(
 			return direct.NewCIDR("lo", "127.0.0.1/8")
 		case "tailnet":
 			if overlayTailnet == nil {
-				p, err := openOverlay(ctx, stateDir, controlSock, tailnetModeVal, true)
+				p, err := openOverlay(ctx, stateDir, controlSock, tailnetModeVal)
 				if err != nil {
 					return nil, err
 				}
@@ -428,11 +428,10 @@ func dialAgentStreamDirect(
 		case "wireguard":
 			if overlayWG == nil {
 				overlayWG = &wireguard.Provider{
-					StateDir:       stateDir,
-					Control:        tailnetipc.Client{Socket: filepath.Join(stateDir, "wireguard", "control.sock")},
-					RemoteApproved: true,
-					BackendMode:    wgBackendVal,
-					TunnelOnly:     wgTunnelOnly,
+					StateDir:    stateDir,
+					Control:     tailnetipc.Client{Socket: filepath.Join(stateDir, "wireguard", "control.sock")},
+					BackendMode: wgBackendVal,
+					TunnelOnly:  wgTunnelOnly,
 				}
 			}
 			return overlayWG, nil

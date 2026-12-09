@@ -14,7 +14,7 @@ import (
 // endpointTunnel is local to a transferring endpoint, never a controller relay.
 // Android's standalone engine cannot consume our socket-control callback, so
 // its encrypted streams cross this endpoint-owned adapter. Every physical
-// socket is bound to the approved Android Network; no VPN/root is needed.
+// socket is bound to the selected Android network; no VPN/root is needed.
 type endpointTunnel struct {
 	EngineListen, EnginePeer string
 	public, outbound         net.Listener

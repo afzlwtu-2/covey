@@ -381,7 +381,7 @@ class FakeCore implements CoreBridge {
     var i = 0;
     while (i < args.length) {
       final a = args[i];
-      if (a == '--approve-remote' || a == '--allow-route-fallback') {
+      if (a == '--approve-sync') {
         i += 1;
       } else if (a.startsWith('--')) {
         i += 2;
@@ -426,7 +426,7 @@ class FakeCore implements CoreBridge {
   Future<String?> pickSshKeyText() async =>
       '-----BEGIN OPENSSH PRIVATE KEY-----\nbrowsed-key\n-----END OPENSSH PRIVATE KEY-----';
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {}
+  Future<void> useNetwork(Map<String, dynamic> network) async {}
   @override
   Future<void> cancel() async {}
   @override
@@ -700,7 +700,7 @@ class FakeCore implements CoreBridge {
       'remove' => {'status': 'removed'},
       'syncthing' => {'installed': false, 'prepared': false, 'registered': []},
       'sync-pairs' => [],
-      'sync-control-access' || 'sync-remote-access' => {'allowed': false},
+      'sync-control-access' => {'allowed': false},
       _ => throw StateError('Unexpected command $arguments'),
     };
   }
@@ -1606,7 +1606,7 @@ void main() {
       expect(find.text('Change link'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
-      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.text('Recover on Wi-Fi'), findsNothing);
       expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.text('Radios, cables and network interfaces'),
@@ -1688,7 +1688,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
-      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.text('Recover on Wi-Fi'), findsNothing);
       expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.byKey(const ValueKey('direct-config-wifi_direct')),
@@ -1699,7 +1699,7 @@ void main() {
       await core.prepareDirectLink('wifi_direct');
       await tester.tap(find.byTooltip('Refresh networks'));
       await tester.pumpAndSettle();
-      expect(core.approvedInterfaces, isEmpty);
+      expect(core.usedInterfaces, isEmpty);
 
       final bindDirect = find.byKey(
         const ValueKey('bind-local-link-wifiDirect'),
@@ -1723,9 +1723,8 @@ void main() {
         find.byKey(const ValueKey('l4-direct-underlay-p2p-wlan0-0')),
       );
       await tester.pumpAndSettle();
-      expect(core.approvedInterfaces, ['p2p-wlan0-0']);
+      expect(core.usedInterfaces, ['p2p-wlan0-0']);
       expect(core.network?['direct'], isTrue);
-      expect(core.network?['allow_wifi_roaming'], isFalse);
 
       await tester.tap(find.byKey(const ValueKey('networks-transports')));
       await tester.pumpAndSettle();
@@ -1770,7 +1769,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
-      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.text('Recover on Wi-Fi'), findsNothing);
       expect(find.textContaining('Metered'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('bind-local-link-wifi')));
       await tester.pumpAndSettle();
@@ -1780,11 +1779,11 @@ void main() {
       await tester.tap(candidate);
       await tester.pumpAndSettle();
       expect(find.textContaining('That link changed'), findsOneWidget);
-      expect(core.approvedInterfaces, isEmpty);
+      expect(core.usedInterfaces, isEmpty);
 
       await tester.tap(find.byKey(const ValueKey('networks-links')));
       await tester.pumpAndSettle();
-      expect(find.text('Recover on Wi-Fi'), findsOneWidget);
+      expect(find.text('Recover on Wi-Fi'), findsNothing);
       expect(find.textContaining('Metered'), findsNothing);
       expect(
         find.byKey(const ValueKey('direct-config-wifi_direct')),
@@ -1965,7 +1964,7 @@ void main() {
   testWidgets('Home keeps saved SSH targets out of the listener summary', (
     tester,
   ) async {
-    final core = _TailnetFailoverCore(approved: true);
+    final core = _TailnetFailoverCore();
     addTearDown(core.events.close);
     core.savedPeerSsh['laptop'] = {
       'host': 'laptop.local',
@@ -2585,8 +2584,8 @@ void main() {
   mainAdditionalTests();
 }
 
-/// Mobile data: no approved LAN, and the phone's saved route is Direct LAN with
-/// route fallback allowed, so only the relay can reach it.
+/// Mobile data: no LAN, and the phone's saved route is Direct LAN, so only the
+/// relay can reach it.
 class _UsbTetherCore extends _QuickTerminalCore {
   @override
   Map<String, dynamic>? get network => {
@@ -2599,18 +2598,10 @@ class _UsbTetherCore extends _QuickTerminalCore {
   Future<dynamic> run(List<String> arguments, {String? input}) async {
     final cmd = _cliCmd(arguments);
     if (cmd == 'connection' && arguments.last == 'phone') {
-      return {
-        'transport': 'relay',
-        'preferred_transport': 'auto',
-        'fallback_approved': true,
-      };
+      return {'transport': 'relay', 'preferred_transport': 'auto'};
     }
     if (cmd == 'connection' && arguments.last == 'laptop') {
-      return {
-        'transport': 'lan',
-        'preferred_transport': 'lan',
-        'fallback_approved': false,
-      };
+      return {'transport': 'lan', 'preferred_transport': 'lan'};
     }
     if (cmd == 'resolve' && arguments.last == 'phone') {
       calls.add(arguments);
@@ -2637,11 +2628,7 @@ class _MobileDataCore extends _QuickTerminalCore {
   Future<dynamic> run(List<String> arguments, {String? input}) async {
     final cmd = _cliCmd(arguments);
     if (cmd == 'connection' && arguments.last == 'phone') {
-      return {
-        'transport': 'lan',
-        'preferred_transport': 'lan',
-        'fallback_approved': true,
-      };
+      return {'transport': 'lan', 'preferred_transport': 'lan'};
     }
     if (cmd == 'resolve' && arguments.last == 'phone') {
       calls.add(arguments);
@@ -2998,7 +2985,7 @@ class _RoamedWifiCore extends FakeCore {
   ];
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
+  Future<void> useNetwork(Map<String, dynamic> network) async {
     if (network['cidr'] == '10.100.102.55/24') {
       approvedNewSubnet = true;
     }
@@ -3965,7 +3952,7 @@ void mainAdditionalTests() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final core = _TailnetFailoverCore(approved: false);
+    final core = _TailnetFailoverCore();
     addTearDown(core.events.close);
     await tester.pumpWidget(
       MaterialApp(
@@ -3996,13 +3983,12 @@ void mainAdditionalTests() {
     await tester.tap(find.byKey(const ValueKey('overview-transport-choice')));
     await tester.pumpAndSettle();
     expect(find.text('Tailscale'), findsOneWidget);
-    expect(core.connection['remote_approved'], isFalse);
   });
 
   testWidgets(
     'Returning peer promotes Tailscale to direct without a local network event',
     (tester) async {
-      final core = _TailnetFailoverCore(approved: false)..peerOnLan = false;
+      final core = _TailnetFailoverCore()..peerOnLan = false;
       addTearDown(core.events.close);
       core.connection['preferred_link'] = 'wifi';
       await tester.pumpWidget(
@@ -4021,19 +4007,18 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
       expect(core.connection['transport'], 'lan');
       expect(core.connection['preferred_link'], 'wifi');
-      expect(core.connection['remote_approved'], isFalse);
     },
   );
 
-  for (final approved in [true, false]) {
+  {
     testWidgets(
-      'Verified Tailscale fallback preserves remote bulk consent ($approved)',
+      'Verified Tailscale fallback returns to the LAN when Wi-Fi comes back',
       (tester) async {
         tester.view.physicalSize = const Size(900, 1100);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        final core = _TailnetFailoverCore(approved: approved);
+        final core = _TailnetFailoverCore();
         addTearDown(core.events.close);
         await tester.pumpWidget(
           MaterialApp(
@@ -4063,7 +4048,6 @@ void mainAdditionalTests() {
         expect(find.text('Transport · Tailscale'), findsOneWidget);
         expect(core.connection['transport'], 'tailnet');
         expect(core.connection['preferred_transport'], 'lan');
-        expect(core.connection['remote_approved'], approved);
         core.wifi = true;
         core.tailnetStartingResponses = 1;
         core.events.add({'state': 'active', 'network': core.network});
@@ -4238,11 +4222,9 @@ class _RelayAndTailnetCore extends FakeCore {
 }
 
 class _TailnetFailoverCore extends FakeCore {
-  _TailnetFailoverCore({required bool approved})
+  _TailnetFailoverCore()
     : connection = {
         'transport': 'lan',
-        'remote_approved': approved,
-        'fallback_approved': true,
         'fallback_transports': ['tailnet'],
         'tailnet_endpoint': '100.64.0.9:8731',
       } {
@@ -4314,9 +4296,9 @@ class _LaptopStartingHotspotCore extends _StartableLinksCore {
   Map<String, dynamic>? get network => _customNet;
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
+  Future<void> useNetwork(Map<String, dynamic> network) async {
     _customNet = Map<String, dynamic>.from(network);
-    await super.approveNetwork(network);
+    await super.useNetwork(network);
   }
 
   @override
@@ -4561,7 +4543,7 @@ class _OrphanedWifiDirectFakeCore extends FakeCore {
   ];
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
+  Future<void> useNetwork(Map<String, dynamic> network) async {
     approvedIfaces.add('${network['interface'] ?? ''}');
     _net = Map<String, dynamic>.from(network);
   }
@@ -4675,7 +4657,6 @@ class _MultiPathCore extends FakeCore {
         'transport': activeTransport,
         'tailnet_endpoint': '100.64.0.9:8731',
         'adb_endpoint': '127.0.0.1:18731',
-        'remote_approved': true,
       };
     }
     if (cmd == 'peer-caps') return {'capabilities': peerCapabilities};
@@ -5044,7 +5025,7 @@ class _StartableLinksCore extends _MultiPathCore {
   Map<String, dynamic>? get network => _net;
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
+  Future<void> useNetwork(Map<String, dynamic> network) async {
     _net = Map<String, dynamic>.from(network);
   }
 
@@ -6234,7 +6215,7 @@ class _HomeMonitorCore extends FakeCore {
 
 class _DirectHubCore extends FakeCore {
   final List<String> startedKinds = [];
-  final List<String> approvedInterfaces = [];
+  final List<String> usedInterfaces = [];
   final List<Map<String, dynamic>> adbPrepareRequests = [];
   int stopCalls = 0;
   bool wiredAdb = true;
@@ -6267,8 +6248,8 @@ class _DirectHubCore extends FakeCore {
   Map<String, dynamic> activeSession = {'active': false};
 
   @override
-  Future<void> approveNetwork(Map<String, dynamic> network) async {
-    approvedInterfaces.add('${network['interface'] ?? ''}');
+  Future<void> useNetwork(Map<String, dynamic> network) async {
+    usedInterfaces.add('${network['interface'] ?? ''}');
     selected = network;
   }
 

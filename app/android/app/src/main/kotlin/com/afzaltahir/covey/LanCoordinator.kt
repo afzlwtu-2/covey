@@ -17,7 +17,7 @@ import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Keeps the approved listener available while the app or Terminal service is active. */
+/** Keeps the LAN listener on the best available link while the app or Terminal service is active. */
 class LanCoordinator(
     private val context: Context,
     private val documentsEnvironment: () -> Map<String, String> = { emptyMap() },
@@ -76,14 +76,17 @@ class LanCoordinator(
         val hotspots = tetheredWifi
         val list = cm.allNetworks.mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+            val wifiNet = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            val ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            if ((!wifiNet && !ethernet) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
             val link = cm.getLinkProperties(network) ?: return@mapNotNull null
             val iface = link.interfaceName ?: return@mapNotNull null
             val address = link.linkAddresses.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress } ?: return@mapNotNull null
-            val ssid = wifiSsid(caps, address.address)
+            val ssid = if (wifiNet) wifiSsid(caps, address.address) else null
+            val kind = if (wifiNet) androidLanKind(iface, hotspots, registeredWifi = true) else androidLanKind(iface, hotspots) ?: "usb_net"
             mapOf("interface" to iface, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
                 "network_handle" to network.networkHandle.toString(),
-                "kind" to androidLanKind(iface, hotspots, registeredWifi = true)) +
+                "kind" to kind) +
                 if (ssid != null) mapOf("ssid" to ssid) else emptyMap()
         }.toMutableList()
         // Detect local hotspot / Wi-Fi Direct group-owner interfaces that Android ConnectivityManager may not register as TRANSPORT_WIFI.
@@ -116,17 +119,17 @@ class LanCoordinator(
 
     /** The background service starts the agent itself when Android restarted Covey without
      *  its window (after a reboot, an update or a crash); before, the agent waited for the
-     *  app screen and the phone stayed unreachable. The approved network policy applies. */
+     *  app screen and the phone stayed unreachable. */
     fun activateIfNeeded() {
         if (!initialized) activate(null)
     }
 
     fun activate(saved: Map<String, Any?>?) {
         initialized = true
-        // Migrate a previously approved exact address without approving another network.
+        // Keep the link the app last used when it is still up.
         if (prefs.getString("policy", null) == null && saved != null) {
             val current = networks().firstOrNull { it["cidr"] == saved["cidr"] && it["interface"] == saved["interface"] }
-            if (current != null) approve(current + ("allow_wifi_roaming" to false))
+            if (current != null) use(current)
         }
         refresh()
     }
@@ -158,7 +161,8 @@ class LanCoordinator(
     private fun isDirectSubInterface(obj: JSONObject): Boolean =
         isDirectSubInterface(obj.optString("interface"), obj.optString("kind"))
 
-    fun approve(selected: Map<String, Any?>) {
+    /** Listens on [selected] while it is up; a direct link or a pick in Links calls this. */
+    fun use(selected: Map<String, Any?>) {
         val reqHandle = selected["network_handle"] as? String
         val actual = networks().firstOrNull {
             (reqHandle.isNullOrEmpty() || it["network_handle"] == reqHandle) &&
@@ -170,7 +174,7 @@ class LanCoordinator(
         // survives Stop, the link keeps its direct label, and resumable pulls can
         // still bind to the Android network handle.
         val direct = selected["direct"] == true
-        val value = actual + ("allow_wifi_roaming" to (selected["allow_wifi_roaming"] == true)) +
+        val value = actual +
             if (direct) {
                 mapOf("direct" to true, "kind" to (selected["kind"] as? String ?: "wifi_direct"))
             } else {
@@ -386,7 +390,9 @@ class LanCoordinator(
     private fun updateWatch() {
         val needed = visible || terminalActive
         if (needed && !watching) {
-            cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
+            cm.registerNetworkCallback(NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), callback)
             watching = true
             if (Build.VERSION.SDK_INT >= 36) {
                 tetheringWatcher = AndroidWifiTethering.watch(context) { wifiIfaces, allIfaces ->
@@ -466,7 +472,6 @@ class LanCoordinator(
             policyHandle = policy.optString("network_handle"),
             policyCidr = policy.optString("cidr"),
             policyInterface = policy.optString("interface"),
-            allowWifiRoaming = policy.optBoolean("allow_wifi_roaming"),
             options = options,
             activeHandle = cm.activeNetwork?.networkHandle?.toString(),
             policySsid = policy.optString("ssid"),
@@ -474,8 +479,8 @@ class LanCoordinator(
         )
     }
 
-    /** An approval saved before networks carried their name learns it while that exact network is up. */
-    private fun rememberApprovedSsid(policy: JSONObject?, selected: Map<String, Any?>?) {
+    /** A choice saved before networks carried their name learns it while that exact network is up. */
+    private fun rememberChosenSsid(policy: JSONObject?, selected: Map<String, Any?>?) {
         if (policy == null || selected == null || policy.optString("ssid").isNotBlank()) return
         if (policy.optString("kind") != "wifi" || policy.optBoolean("direct")) return
         val ssid = selected["ssid"] as? String ?: return
@@ -484,17 +489,18 @@ class LanCoordinator(
         prefs.edit().putString("policy", policy.put("ssid", ssid).toString()).apply()
     }
 
-    private fun defaultWifi(options: List<Map<String, Any?>>): Map<String, Any?>? =
-        defaultWifiNetwork(options, cm.activeNetwork?.networkHandle?.toString())
-
-    fun approvedPullLan(): Map<String, Any?>? {
-        val options = networks().filter { it["kind"] == "wifi" || isRegisteredWifiLink(it) }
-        val policy = prefs.getString("policy", null)?.let(::JSONObject) ?: return defaultWifi(options)
+    /** The joined network a resumable download binds to: the agent's link when it has a handle. */
+    fun pullLan(): Map<String, Any?>? {
+        val tetheredNow = tethered
+        val options = networks().filter {
+            !(it["network_handle"] as? String).isNullOrEmpty() && it["interface"] !in tetheredNow
+        }
+        val policy = prefs.getString("policy", null)?.let(::JSONObject)
         // A direct link hosted by the peer keeps this device on its station
         // interface, so it still owns a real Android network handle. Group-owner
         // interfaces have no handle and cannot be bound, so they stay excluded.
-        if (isDirectSubInterface(policy) && policy.optString("network_handle").isBlank()) return null
-        return matchPolicy(policy, options)
+        if (policy != null && isDirectSubInterface(policy) && policy.optString("network_handle").isBlank()) return null
+        return pickLanLink(matchPolicy(policy, options), options, emptySet(), cm.activeNetwork?.networkHandle?.toString())
     }
 
     private fun agentEnabled(): Boolean = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("agent_enabled", true)
@@ -580,21 +586,20 @@ class LanCoordinator(
                 policy = null
             }
         }
-        if (selected == null && policy == null) selected = defaultWifi(options)
-        rememberApprovedSsid(policy, selected)
-        // Links this phone hosts (hotspot, USB or other tethering, as Android
-        // reports them) are served without approval: the agent takes the first
-        // when no approved Wi-Fi is up, and the direct listener takes the next.
+        rememberChosenSsid(policy, selected)
+        // Every link is usable: the chosen one, else the default Wi-Fi, else any
+        // other joined network, else a link this phone hosts (hotspot, USB or
+        // other tethering, as Android reports them). The direct listener serves
+        // the next hosted link.
+        selected = pickLanLink(selected, options, tethered, cm.activeNetwork?.networkHandle?.toString())
         val hosted = hostedLinks(options, tethered).filterNot {
             it["interface"] == selected?.get("interface") && it["cidr"] == selected?.get("cidr")
-        }.toMutableList()
-        if (selected == null) selected = hosted.removeFirstOrNull()
+        }
         serveSecondHostedLink(hosted.firstOrNull())
         if (selected == null) {
             CoreRuntime.networkChanged()
-            val offlineOrUnselected = if (options.isEmpty()) "offline" else "approval_required"
-            emitState(offlineOrUnselected, mapOf("state" to offlineOrUnselected, "network" to null))
-            // Without an approved link the agent still serves the app's own screens,
+            emitState("offline", mapOf("state" to "offline", "network" to null))
+            // Without a local link the agent still serves the app's own screens,
             // ADB, Tailscale, WireGuard and the owner's Covey relay. On mobile data
             // the relay is the only way paired devices reach this phone, so the
             // agent keeps running while the app or the background service needs it.

@@ -55,7 +55,6 @@ func TestDiscoverSSHOverTsnetFiltersAlreadyPairedPeers(t *testing.T) {
 		Transport:       "tailnet",
 		Endpoint:        "100.100.78.99:8731",
 		TailnetEndpoint: "100.100.78.99:8731",
-		RemoteApproved:  true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +179,6 @@ func TestDiscoverSSHOverTsnetIncludesPairedWhenRequested(t *testing.T) {
 		Transport:       "tailnet",
 		Endpoint:        "100.100.78.99:8731",
 		TailnetEndpoint: "100.100.78.99:8731",
-		RemoteApproved:  true,
 	}); err != nil {
 		t.Fatal(err)
 	}

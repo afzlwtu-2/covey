@@ -20,11 +20,9 @@ internal fun androidLanKind(iface: String, tetheredWifi: Set<String>, registered
  * tethering), in the order the agent serves them: Wi-Fi hotspots first.
  * `tethered` is what Android reports as tethered right now (the tethering
  * callback on Android 16+, the tether-state broadcast before), so no
- * interface name is assumed. Each link reaches only the devices this phone
- * shares its connection with, as a Covey-made hotspot does, so the agent
- * serves it without a separate approval; peers still need pairing and
- * mutual TLS. Networks the phone joins are never in `tethered` and still
- * need Use for Direct TCP.
+ * interface name is assumed. Networks the phone joins are never in
+ * `tethered`; [pickLanLink] serves them first. Peers still need pairing and
+ * mutual TLS on every link.
  */
 internal fun hostedLinks(options: List<Map<String, Any?>>, tethered: Set<String>): List<Map<String, Any?>> =
     options.filter { it["interface"] in tethered }
@@ -41,7 +39,7 @@ internal fun isRegisteredWifiLink(link: Map<String, Any?>): Boolean =
         !(link["network_handle"] as? String).isNullOrEmpty()
 
 /**
- * Whether a helper process should bind itself to an approved network. A
+ * Whether a helper process should bind itself to the selected network. A
  * local-only network, such as this phone's own hotspot on Android 16, has no
  * internet: a process bound to it cannot reach a relay, Tailscale or DNS.
  * Android already routes the hotspot's subnet to it for unbound sockets, so
@@ -67,11 +65,37 @@ internal fun defaultWifiNetwork(options: List<Map<String, Any?>>, activeHandle: 
         ?: candidates.singleOrNull()
 }
 
+/** Networks this phone joined (Wi-Fi, Ethernet, USB to a computer), the active one first. */
+internal fun joinedLinks(options: List<Map<String, Any?>>, tethered: Set<String>, activeHandle: String?): List<Map<String, Any?>> =
+    options.filter { it["interface"] !in tethered && (it["kind"] == "wifi" || it["kind"] == "usb_net") }
+        .sortedBy {
+            when {
+                activeHandle != null && it["network_handle"] == activeHandle -> 0
+                it["kind"] == "wifi" -> 1
+                else -> 2
+            }
+        }
+
+/**
+ * The link the agent listens on. Every link is usable, so nothing waits for
+ * the user: the link the app chose (a direct link, or one picked in Links)
+ * while it is up, else the default Wi-Fi, else any other network this phone
+ * joined, else a link it hosts.
+ */
+internal fun pickLanLink(
+    chosen: Map<String, Any?>?,
+    options: List<Map<String, Any?>>,
+    tethered: Set<String>,
+    activeHandle: String?,
+): Map<String, Any?>? =
+    chosen ?: defaultWifiNetwork(options, activeHandle)
+        ?: joinedLinks(options, tethered, activeHandle).firstOrNull()
+        ?: hostedLinks(options, tethered).firstOrNull()
+
 internal fun matchWifiPolicy(
     policyHandle: String,
     policyCidr: String,
     policyInterface: String,
-    allowWifiRoaming: Boolean,
     options: List<Map<String, Any?>>,
     activeHandle: String?,
     policySsid: String = "",
@@ -84,10 +108,9 @@ internal fun matchWifiPolicy(
             network["interface"] == policyInterface
     }
     if (exact != null) return exact
-    if (allowWifiRoaming) return defaultWifiNetwork(options, activeHandle)
-    // Rejoining the approved Wi-Fi (a phone's hotspot that was turned off and on,
+    // Rejoining the chosen Wi-Fi (a phone's hotspot that was turned off and on,
     // or a router after a drop) gives Android a new network handle and often a
-    // new address. The same network name keeps that approval; other Wi-Fi does not.
+    // new address. The same network name keeps the choice.
     if (policySsid.isBlank() || policyKind != "wifi") return null
     val same = options.filter {
         it["kind"] == "wifi" && isRegisteredWifiLink(it) && it["ssid"] == policySsid

@@ -398,10 +398,6 @@ func (b *broker) handle(ctx context.Context, conn net.Conn) {
 			res.Path = &path
 		}
 		if req.Operation == "stream" {
-			if !req.RemoteApproved {
-				err = errors.New("explicit internet/relay data approval required")
-				break
-			}
 			if req.NetworkHandle != "" {
 				res.NetworkHandle = os.Getenv("COVEY_NETWORK_HANDLE")
 				if req.NetworkHandle != res.NetworkHandle {
@@ -442,7 +438,7 @@ func (b *broker) handle(ctx context.Context, conn net.Conn) {
 			host, _, e := net.SplitHostPort(req.Target)
 			ip, ie := netip.ParseAddr(host)
 			if e != nil || ie != nil || (!ip.IsPrivate() && !ip.IsLoopback()) {
-				err = errors.New("upstream must be an app-local approved address")
+				err = errors.New("upstream must be an app-local address")
 				break
 			}
 		}
@@ -468,7 +464,7 @@ func run() error {
 		return errors.New("--state required")
 	}
 	if os.Getenv("COVEY_EXTRA_INTERFACE") == "" {
-		if err := platform.BindApprovedNetwork(); err != nil {
+		if err := platform.BindNetwork(); err != nil {
 			return err
 		}
 	}

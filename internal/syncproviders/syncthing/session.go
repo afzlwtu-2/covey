@@ -193,9 +193,6 @@ func (p Profile) Run(ctx context.Context, plan syncproviders.Plan, approval sync
 func sessionRoute(plan syncproviders.Plan) (netip.AddrPort, netip.AddrPort, error) {
 	var zero netip.AddrPort
 	if plan.Route == "routed" || plan.Route == "tailscale" {
-		if !plan.RemoteApproved {
-			return zero, zero, errors.New("approve remote bulk sync on both endpoints before using a routed connection")
-		}
 		local, e1 := netip.ParseAddrPort(plan.Listen)
 		remote, e2 := netip.ParseAddrPort(plan.PeerEndpoint)
 		prefix, e3 := netip.ParsePrefix(plan.CIDR)
@@ -210,7 +207,7 @@ func sessionRoute(plan syncproviders.Plan) (netip.AddrPort, netip.AddrPort, erro
 		}
 		iface, err := net.InterfaceByName(plan.Interface)
 		if err != nil || iface.Flags&net.FlagUp == 0 {
-			return zero, zero, errors.New("the approved sync interface is unavailable")
+			return zero, zero, errors.New("the sync interface is unavailable")
 		}
 		addresses, err := iface.Addrs()
 		if err != nil {
@@ -236,14 +233,14 @@ func sessionRoute(plan syncproviders.Plan) (netip.AddrPort, netip.AddrPort, erro
 	}
 	remote, err := netip.ParseAddrPort(plan.PeerEndpoint)
 	if err != nil || remote == local || remote.Addr().IsLoopback() != local.Addr().IsLoopback() {
-		return zero, zero, errors.New("use a distinct peer endpoint on the same approved LAN")
+		return zero, zero, errors.New("use a distinct peer endpoint on the same LAN")
 	}
 	iface, err := net.InterfaceByName(plan.Interface)
 	if runtime.GOOS == "android" && os.Getenv("COVEY_SYNC_INTERFACE") == plan.Interface && os.Getenv("COVEY_SYNC_CIDR") == plan.CIDR {
 		return local, remote, nil
 	}
 	if err != nil || iface.Flags&net.FlagUp == 0 {
-		return zero, zero, errors.New("the approved network interface is unavailable")
+		return zero, zero, errors.New("the network interface is unavailable")
 	}
 	addresses, err := iface.Addrs()
 	if err != nil {
@@ -255,7 +252,7 @@ func sessionRoute(plan syncproviders.Plan) (netip.AddrPort, netip.AddrPort, erro
 			return local, remote, nil
 		}
 	}
-	return zero, zero, errors.New("the approved LAN address changed")
+	return zero, zero, errors.New("the LAN address changed")
 }
 
 func ValidateRoute(plan syncproviders.Plan) error { _, _, err := sessionRoute(plan); return err }
@@ -326,7 +323,7 @@ func (c *restClient) quiescent(ctx context.Context, entry Registration, remote n
 	address, err := netip.ParseAddrPort(peer.Address)
 	kind := strings.ToLower(peer.Type)
 	if err != nil || address.Addr() != remote || !strings.HasPrefix(kind, "tcp") {
-		return true, false, errors.New("Syncthing connected outside the approved direct TCP address")
+		return true, false, errors.New("Syncthing connected outside the expected direct TCP address")
 	}
 	query := url.Values{"folder": {entry.engineFolderID()}}
 	var local struct {

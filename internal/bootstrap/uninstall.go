@@ -25,7 +25,6 @@ type UninstallRequest struct {
 	ServiceUser     string         `json:"service_user,omitempty"`
 	SudoPassword    string         `json:"sudo_password,omitempty"`
 	Transport       string         `json:"transport,omitempty"`
-	RemoteApproved  bool           `json:"remote_approved,omitempty"`
 	Tailnet         TailnetOptions `json:"-"`
 }
 

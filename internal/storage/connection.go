@@ -21,8 +21,6 @@ type Connection struct {
 	PreferredLink      string   `json:"preferred_link,omitempty"`
 	ActiveLink         string   `json:"active_link,omitempty"`
 	Endpoint           string   `json:"endpoint,omitempty"`
-	RemoteApproved     bool     `json:"remote_approved"`
-	FallbackApproved   bool     `json:"fallback_approved"`
 	FallbackTransports []string `json:"fallback_transports"`
 	LanEndpoint        string   `json:"lan_endpoint,omitempty"`
 	TailnetEndpoint    string   `json:"tailnet_endpoint,omitempty"`
@@ -138,7 +136,7 @@ func (s *Store) recordEndpoint(peer, transport, endpoint, status string) error {
 	}
 	_, err := s.DB.Exec(`
 		INSERT INTO preferences(key,value)
-		SELECT ?, json_object('transport','lan','preferred_transport','auto','fallback_approved',json('true'),?,?)
+		SELECT ?, json_object('transport','lan','preferred_transport','auto',?,?)
 		WHERE EXISTS (SELECT 1 FROM peers WHERE id=? AND status=?)
 		ON CONFLICT(key) DO UPDATE SET value=json_set(preferences.value,?,?)
 		WHERE COALESCE(json_extract(preferences.value,?), '') != ?
@@ -149,7 +147,6 @@ func (s *Store) recordEndpoint(peer, transport, endpoint, status string) error {
 func (s *Store) Connection(peer string, update *Connection) (Connection, error) {
 	var out Connection
 	out.Transport, out.PreferredTransport = "lan", "auto"
-	out.FallbackApproved = true
 	p, err := s.Peer(peer)
 	if err != nil || p.Status == "revoked" {
 		return out, ErrDenied
@@ -243,8 +240,6 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 			PreferredLink:      update.PreferredLink,
 			ActiveLink:         update.ActiveLink,
 			Endpoint:           update.Endpoint,
-			RemoteApproved:     update.RemoteApproved,
-			FallbackApproved:   update.FallbackApproved,
 			FallbackTransports: cleanedFallback,
 			LanEndpoint:        update.LanEndpoint,
 			TailnetEndpoint:    tailnetEp,

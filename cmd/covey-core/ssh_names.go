@@ -439,9 +439,9 @@ func coveySSHExec(store *storage.Store, state string, a []string) error {
 	return syscall.Exec(sshBin, args, os.Environ())
 }
 
-// approvedLANContext is the network the app approved for direct LAN (state/network.json), which
-// the app passes as --interface and --lan-cidr; empty when none is approved.
-func approvedLANContext(state string) (string, string) {
+// savedLANContext is the network the app selected for direct LAN (state/network.json), which
+// the app passes as --interface and --lan-cidr; empty when none is saved.
+func savedLANContext(state string) (string, string) {
 	data, err := os.ReadFile(filepath.Join(state, "network.json"))
 	if err != nil {
 		return "", ""

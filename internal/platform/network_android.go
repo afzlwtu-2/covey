@@ -16,7 +16,7 @@ import (
 // Bind only this native process to the explicitly selected Android Network.
 // When Wi-Fi disappears sockets fail instead of moving bulk data to cellular.
 // This creates no VPN and changes no system network settings.
-func BindApprovedNetwork() error {
+func BindNetwork() error {
 	value := os.Getenv("COVEY_NETWORK_HANDLE")
 	if value == "" {
 		return nil
@@ -24,9 +24,9 @@ func BindApprovedNetwork() error {
 	return bindNetwork(value)
 }
 
-// RebindApprovedNetwork updates future sockets after the Android app selects
+// RebindNetwork updates future sockets after the Android app selects
 // a replacement through its LAN approval policy.
-func RebindApprovedNetwork(handle string) error {
+func RebindNetwork(handle string) error {
 	if err := bindNetwork(handle); err != nil {
 		return err
 	}
@@ -36,15 +36,15 @@ func RebindApprovedNetwork(handle string) error {
 func bindNetwork(value string) error {
 	handle, err := strconv.ParseUint(value, 10, 64)
 	if err != nil || handle == 0 {
-		return errors.New("invalid approved Android network handle")
+		return errors.New("invalid Android network handle")
 	}
 	if C.android_setprocnetwork(C.net_handle_t(handle)) != 0 {
-		return errors.New("approved Android network is unavailable")
+		return errors.New("the Android network is unavailable")
 	}
 	return nil
 }
 
-func BindApprovedSocket(fd uintptr) error {
+func BindSocket(fd uintptr) error {
 	value := os.Getenv("COVEY_NETWORK_HANDLE")
 	if value == "" {
 		return nil
@@ -55,10 +55,10 @@ func BindApprovedSocket(fd uintptr) error {
 func BindSocketToNetwork(fd uintptr, value string) error {
 	handle, err := strconv.ParseUint(value, 10, 64)
 	if err != nil || handle == 0 {
-		return errors.New("invalid approved Android network")
+		return errors.New("invalid Android network")
 	}
 	if C.android_setsocknetwork(C.net_handle_t(handle), C.int(fd)) != 0 {
-		return errors.New("cannot bind socket to approved Android network")
+		return errors.New("cannot bind socket to the Android network")
 	}
 	return nil
 }

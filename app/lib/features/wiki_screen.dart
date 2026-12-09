@@ -510,7 +510,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Overlays on local links',
-                        'Do not hide a usable overlay merely because a hotspot or Wi-Fi Direct exists. Prefer direct local TCP; show the real underlay, direct/relay status and costs. Cellular and relay bulk traffic still require per-device approval.',
+                        'Do not hide a usable overlay merely because a hotspot or Wi-Fi Direct exists. Prefer direct local TCP; show the real underlay, direct/relay status and costs. Every connection and link is usable for any transfer; nothing asks for approval or treats a network as metered.',
                       ),
                       (
                         'Standard hotspot setup',
@@ -558,19 +558,19 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Using a hotspot already on',
-                        'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. A device connected to that hotspot over Wi-Fi uses the link automatically and ignores Android’s metered flag; use Links only when you want to switch between multiple local interfaces. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
+                        'On Android 16 and later, Links identifies system Wi-Fi tethering from Android’s interface reports, even when the hotspot uses a Wi-Fi interface such as wlan2. Earlier versions recognize conventional hotspot interface names. A device connected to that hotspot over Wi-Fi uses the link automatically; use Links only to prefer one of several local links. Detection and direct transfer use the same APIs, speed and battery cost on Standard, Shizuku and Root.',
                       ),
                       (
                         'Hosting the hotspot and the relay',
-                        'A phone that hosts the hotspot keeps its relay, Tailscale and WireGuard on mobile data. Android 16 marks the phone’s own hotspot as a local-only network with no internet, so Covey does not tie its agent to that network, and Android still sends hotspot traffic to the hotspot. Other approved Wi-Fi networks and joined Wi-Fi Direct groups stay tied to their network. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
+                        'A phone that hosts the hotspot keeps its relay, Tailscale and WireGuard on mobile data. Android 16 marks the phone’s own hotspot as a local-only network with no internet, so Covey does not tie its agent to that network, and Android still sends hotspot traffic to the hotspot. Other Wi-Fi networks and joined Wi-Fi Direct groups stay tied to their network. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
                       ),
                       (
                         'Links this phone hosts',
-                        'When this phone shares its connection, over its hotspot, USB, Bluetooth or Ethernet tethering, the agent listens on that link by itself; you do not approve it in Links. Covey asks Android which interfaces it is tethering (the tethering callback on Android 16 and later, the tether-state broadcast before), so it does not depend on interface names, and it uses the address and subnet the link has at that moment, so any phone as hotspot and any subnet work. Devices on the link find each other by local discovery. A hosted link reaches only the devices this phone shares with, and they still need pairing and mutual TLS. With no approved Wi-Fi up, the agent serves the first hosted link, hotspots first; a second hosted link gets the direct listener for incoming connections. Wi-Fi and USB networks this phone joins still need Use for Direct TCP. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
+                        'When this phone shares its connection, over its hotspot, USB, Bluetooth or Ethernet tethering, the agent listens on that link by itself. Covey asks Android which interfaces it is tethering (the tethering callback on Android 16 and later, the tether-state broadcast before), so it does not depend on interface names, and it uses the address and subnet the link has at that moment, so any phone as hotspot and any subnet work. Devices on the link find each other by local discovery. A hosted link reaches only the devices this phone shares with, and they still need pairing and mutual TLS. Every link is used without asking. The agent listens on the link you last chose in Links while it is up, else the Wi-Fi in use, else any other network this phone joined (another Wi-Fi, Ethernet or USB to a computer), else the first hosted link, hotspots first; a second hosted link gets the direct listener for incoming connections. This works the same on Standard, Shizuku and Root, at the same speed and battery cost.',
                       ),
                       (
-                        'Rejoining an approved Wi-Fi',
-                        'Android gives a Wi-Fi a new network handle, and often a new address, each time you rejoin it, for example after a phone hotspot is turned off and on. Covey keeps a Use for Direct TCP approval for the same Wi-Fi name, so Direct TCP returns without approving the link again; a Wi-Fi with another name still needs approval, or Recover on Wi-Fi. Android reports the name only while Covey has location access, which works the same on Standard, Shizuku and Root; without it, only the exact network you approved is used.',
+                        'Rejoining a Wi-Fi',
+                        'Android gives a Wi-Fi a new network handle, and often a new address, each time you rejoin it, for example after a phone hotspot is turned off and on. Covey keeps a link you chose in Links for the same Wi-Fi name. Any other Wi-Fi is used at once as well. Android reports the name only while Covey has location access, which works the same on Standard, Shizuku and Root; without it, Covey uses the Wi-Fi in use.',
                       ),
                       (
                         'Setup permissions and efficiency',
@@ -650,11 +650,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Interrupted downloads',
-                        'An active download waits for the current connection or an approved alternate route, then resumes from saved bytes. The app keeps the partial download if the wait expires. Standard, Shizuku and Root use the same streaming and recovery code, with the same transfer efficiency.',
+                        'An active download waits for the current connection or another route, then resumes from saved bytes. The app keeps the partial download if the wait expires. Standard, Shizuku and Root use the same streaming and recovery code, with the same transfer efficiency.',
                       ),
                       (
                         'Tailscale and cellular bulk routes',
-                        'A paired device’s Allow internet, relay and mobile data for transfers setting governs Tailscale, Covey relay and cellular bulk transfers. Same-hotspot Wi-Fi transfers ignore Android’s metered flag and stay on Direct TCP without extra prompts. Let Wi-Fi return automatically or choose another connection during recovery to switch to Wi-Fi Direct or a hotspot. Standard, Shizuku and Root use the same approval and streaming path.',
+                        'Transfers use any route: direct Wi-Fi or LAN, Covey relay, Tailscale, WireGuard or mobile data, with no per-device approval and no metered-network handling. Let Wi-Fi return automatically or choose another connection during recovery to switch to Wi-Fi Direct or a hotspot. Standard, Shizuku and Root use the same streaming path.',
                       ),
                       (
                         'Connection setup',
@@ -718,7 +718,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Approval, badges and network binding',
-                        'Registered folders show a sync badge even while paused. Enable each paired controller in Files → Synced folders on the endpoint, or through Flutter SSH setup for a headless machine. Remote data routes require separate approval. Android endpoint-local socket adapters keep encrypted engine streams on the selected Network without a VPN or root; these are not controller relays. No idle background synchronization starts automatically.',
+                        'Registered folders show a sync badge even while paused. Enable each paired controller in Files → Synced folders on the endpoint, or through Flutter SSH setup for a headless machine. Remote routes need no separate approval. Android endpoint-local socket adapters keep encrypted engine streams on the selected Network without a VPN or root; these are not controller relays. No idle background synchronization starts automatically.',
                       ),
                       (
                         'Projects',
@@ -1051,7 +1051,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'On mobile data',
-                        'With no approved Wi-Fi, the agent keeps running for your Covey relay, Tailscale and WireGuard, '
+                        'With no local network, the agent keeps running for your Covey relay, Tailscale and WireGuard, '
                             'so paired devices still reach the phone through the relay. If the agent stops on its own, '
                             'for example when the phone’s power manager ends it, Covey starts it again after a few seconds, '
                             'waiting up to a minute between attempts. This works the same on Standard, Shizuku and Root.',

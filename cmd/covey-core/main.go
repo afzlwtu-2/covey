@@ -104,13 +104,13 @@ func (c *command) peer(name string) (storage.Peer, error) {
 	}
 	return found[0], nil
 }
-func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode string, remoteApproved bool) (transport.Provider, error) {
+func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode string) (transport.Provider, error) {
 	socket := controlSocket
 	if socket == "" {
 		socket = filepath.Join(stateDir, "tailnet", "control.sock")
 	}
 	if runtime.GOOS != "android" && tailnetMode != "app" {
-		sys := &tailscaled.Provider{RemoteApproved: remoteApproved}
+		sys := &tailscaled.Provider{}
 		st, e := sys.Status(ctx)
 		if e == nil && st.State == "Running" {
 			return sys, nil
@@ -118,7 +118,7 @@ func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode strin
 			return nil, errors.New("system Tailscale unavailable")
 		}
 	}
-	app := &tailnet.Provider{Control: tailnetipc.Client{Socket: socket}, RemoteApproved: remoteApproved}
+	app := &tailnet.Provider{Control: tailnetipc.Client{Socket: socket}}
 	if runtime.GOOS == "android" && tailnetMode == "auto" {
 		app.SystemVPN = tailnet.NewAndroidVPN(os.Getenv("COVEY_SYSTEM_TAILNET_HANDLE"), os.Getenv("COVEY_SYSTEM_TAILNET_IP"))
 	}
@@ -233,7 +233,7 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 	if last != nil {
 		return nil, transport.Candidate{}, last
 	}
-	return nil, transport.Candidate{}, errors.New("device not discovered on the approved LAN; no relay fallback")
+	return nil, transport.Candidate{}, errors.New("device not found on this LAN")
 }
 func isManualLAN(iface string) bool {
 	for _, prefix := range []string{"p2p", "cvp2p", "ap", "swlan", "rndis"} {
@@ -245,21 +245,24 @@ func isManualLAN(iface string) bool {
 }
 
 func run() error {
-	if err := platform.BindApprovedNetwork(); err != nil {
+	if err := platform.BindNetwork(); err != nil {
 		return err
 	}
 	state := flag.String("state", "", "private state directory (required)")
-	iface := flag.String("interface", "wlan0", "approved LAN interface")
-	cidr := flag.String("lan-cidr", "", "this device's approved local LAN IPv4/CIDR")
+	iface := flag.String("interface", "wlan0", "LAN interface")
+	cidr := flag.String("lan-cidr", "", "this device's local LAN IPv4/CIDR")
 	endpoint := flag.String("endpoint", "", "diagnostic explicit endpoint (normal use discovers by identity)")
 	transportID := flag.String("transport", "lan", "lan, adb, ssh, or explicitly selected tailnet")
 	controlSocket := flag.String("tailnet-socket", "", "private app-only tsnet control socket")
 	tailnetMode := flag.String("tailnet-mode", "auto", "auto prefers existing system tailscaled; app explicitly selects tsnet")
 	wgBackend := flag.String("wg-backend", wireguard.BackendAuto, "WireGuard backend: auto, userspace, or kernel")
 	wgTunnelOnly := flag.Bool("wireguard-tunnel-only", false, "use only the configured WireGuard tunnel")
-	remoteApproved := flag.Bool("approve-remote", false, "explicitly allow internet/relay data for this request")
-	syncApproved := flag.Bool("approve-sync", false, "explicitly approve this limited direct-LAN Sync session")
-	allowFallback := flag.Bool("allow-route-fallback", false, "allow approved alternate-route resume on disruption")
+	// Accepted and ignored: every route is allowed. Saved SSH configs and older
+	// apps still pass these.
+	for _, name := range []string{"approve-remote", "allow-route-fallback"} {
+		flag.Bool(name, false, "ignored; kept for older SSH configs")
+	}
+	syncApproved := flag.Bool("approve-sync", false, "the user started this Sync session")
 	manualLANContext := flag.Bool("manual-lan-context", false, "exclude a manual local link from alternate-route resume")
 	requirePullPolicy := flag.Bool("require-pull-network-policy", false, "require live Android policy for a download")
 	flag.Parse()
@@ -354,10 +357,10 @@ func run() error {
 		}
 		if conn == nil && err == nil {
 			_, conn, err = (tailnetipc.Client{Socket: socket}).Exchange(sigCtx, tailnetipc.Request{
-				Operation:      "stream",
-				Target:         targetAddr,
-				Purpose:        "termux",
-				RemoteApproved: true,
+				Operation:    "stream",
+				Target:       targetAddr,
+				Purpose:      "termux",
+				LegacyStream: true,
 			})
 		}
 		if err != nil {
@@ -613,15 +616,15 @@ func run() error {
 			return errors.New("paired peer not found for Covey agent SSH")
 		}
 		// From ssh_config (ssh NAME) no route flags are passed: race every allowed route
-		// (direct LAN on the approved network, then covey-relay) instead of the CLI's LAN default.
+		// (direct LAN on the current network, then covey-relay) instead of the CLI's LAN default.
 		explicit := map[string]bool{}
 		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 		if !explicit["transport"] {
 			*transportID = ""
 		}
 		if !explicit["interface"] && !explicit["lan-cidr"] {
-			if approvedIface, approvedCIDR := approvedLANContext(*state); approvedIface != "" {
-				*iface, *cidr = approvedIface, approvedCIDR
+			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
+				*iface, *cidr = savedIface, savedCIDR
 			}
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -735,11 +738,10 @@ func run() error {
 			} else {
 				change = &storage.Connection{Transport: a[2]}
 				if a[2] == "tailnet" {
-					if len(a) != 5 || a[4] != "allow-internet-and-relays" {
-						return errors.New("explicit internet/relay approval required")
+					if len(a) < 4 {
+						return errors.New("Tailscale connection requires an endpoint")
 					}
 					change.Endpoint = a[3]
-					change.RemoteApproved = true
 				} else if a[2] == "adb" || a[2] == "ssh" {
 					if len(a) < 4 {
 						return errors.New("ADB/SSH connection requires 127.0.0.1:port")
@@ -1239,7 +1241,6 @@ func run() error {
 	case "ssh-probe":
 		var pos []string
 		probeTransport := ""
-		remoteApproved := false
 		for i := 1; i < len(a); i++ {
 			switch a[i] {
 			case "--transport":
@@ -1248,8 +1249,7 @@ func run() error {
 				}
 				i++
 				probeTransport = a[i]
-			case "--remote-approved":
-				remoteApproved = true
+			case "--remote-approved": // ignored; older apps pass it
 			default:
 				pos = append(pos, a[i])
 			}
@@ -1262,11 +1262,10 @@ func run() error {
 			_, _ = fmt.Sscan(pos[1], &port)
 		}
 		opts, pe := sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:   probeTransport,
-			RemoteApproved: remoteApproved,
-			StateDir:       *state,
-			ControlSocket:  *controlSocket,
-			Mode:           *tailnetMode,
+			SSHTransport:  probeTransport,
+			StateDir:      *state,
+			ControlSocket: *controlSocket,
+			Mode:          *tailnetMode,
 		})
 		if pe != nil {
 			return pe
@@ -1302,7 +1301,7 @@ func run() error {
 			}
 			if req.Reinstall {
 				req.ServiceUser = host.ServiceUser
-				req.Transport, req.RemoteApproved = host.Transport, host.RemoteApproved
+				req.Transport = host.Transport
 			}
 			upgrade = &host
 		} else if req.Reinstall {
@@ -1314,11 +1313,10 @@ func run() error {
 		req.LocalIface = *iface
 		req.LocalCIDR = *cidr
 		req.Tailnet, re = sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:   req.Transport,
-			RemoteApproved: req.RemoteApproved,
-			StateDir:       *state,
-			ControlSocket:  *controlSocket,
-			Mode:           *tailnetMode,
+			SSHTransport:  req.Transport,
+			StateDir:      *state,
+			ControlSocket: *controlSocket,
+			Mode:          *tailnetMode,
 		})
 		if re != nil {
 			return re
@@ -1421,16 +1419,15 @@ func run() error {
 			}
 			req.Host, req.Port, req.User, req.ExpectedHostKey = host.Host, host.Port, host.User, host.Fingerprint
 			req.ServiceUser = host.ServiceUser
-			req.Transport, req.RemoteApproved = host.Transport, host.RemoteApproved
+			req.Transport = host.Transport
 		} else if _, err := s.Peer(a[1]); err != nil {
 			return err
 		}
 		req.Tailnet, re = sshOptions(context.Background(), s, bootstrap.TailnetOptions{
-			SSHTransport:   req.Transport,
-			RemoteApproved: req.RemoteApproved,
-			StateDir:       *state,
-			ControlSocket:  *controlSocket,
-			Mode:           *tailnetMode,
+			SSHTransport:  req.Transport,
+			StateDir:      *state,
+			ControlSocket: *controlSocket,
+			Mode:          *tailnetMode,
 		})
 		if re != nil {
 			return re
@@ -1808,10 +1805,9 @@ func run() error {
 				return errors.New("wireguard probe TUNNEL_IP:PORT")
 			}
 			wp := &wireguard.Provider{
-				StateDir:       *state,
-				Control:        tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
-				RemoteApproved: *remoteApproved,
-				BackendMode:    *wgBackend,
+				StateDir:    *state,
+				Control:     tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
+				BackendMode: *wgBackend,
 			}
 			cand, we := wp.Probe(context.Background(), transport.Candidate{Endpoint: a[2], Transport: wp.ID()})
 			if we != nil {
@@ -1868,17 +1864,8 @@ func run() error {
 		defer stopProbe()
 	}
 	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID}
-	overlayAllowed := *remoteApproved
-	switch a[0] {
-	case "resolve", "peer-caps", "roots", "list", "stat", "prepare-link", "restore-link", "send-text", "agent-actions", "action", "sync-control", "update-offer", "relay-offer", "terminal-files":
-		// Peer authentication and bounded control requests precede bulk consent.
-		overlayAllowed = true
-	}
 	if *transportID == "tailnet" {
-		if !overlayAllowed {
-			return errors.New("allow internet and relay transfers for this device before sending file data over Tailscale")
-		}
-		c.overlay, err = openOverlay(ctx, *state, *controlSocket, *tailnetMode, overlayAllowed)
+		c.overlay, err = openOverlay(ctx, *state, *controlSocket, *tailnetMode)
 		if err != nil {
 			return err
 		}
@@ -1886,14 +1873,6 @@ func run() error {
 			return err
 		}
 	} else if *transportID == "relay" && a[0] != "pair" {
-		// A device the relay already serves (any class but off, or an owner) needs no
-		// second approval for file data: the owner's relay choice is the approval.
-		if !overlayAllowed && len(a) >= 2 {
-			overlayAllowed = relayServesPeer(s, a[1])
-		}
-		if !overlayAllowed {
-			return errors.New("allow internet and relay transfers for this device before sending file data over covey-relay")
-		}
 		rp, ok := relayProvider(s, id)
 		if !ok {
 			return errors.New("covey-relay is not set up on this device")
@@ -1904,11 +1883,10 @@ func run() error {
 		}
 	} else if *transportID == "wireguard" {
 		c.overlay = &wireguard.Provider{
-			StateDir:       *state,
-			Control:        tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
-			RemoteApproved: overlayAllowed,
-			BackendMode:    *wgBackend,
-			TunnelOnly:     *wgTunnelOnly,
+			StateDir:    *state,
+			Control:     tailnetipc.Client{Socket: filepath.Join(*state, "wireguard", "control.sock")},
+			BackendMode: *wgBackend,
+			TunnelOnly:  *wgTunnelOnly,
 		}
 		if err = reg.Register(c.overlay); err != nil {
 			return err
@@ -2020,7 +1998,7 @@ func run() error {
 		}
 		return c.runPull(a, peer.ID, pullRoutes{
 			stateDir: *state, iface: *iface, cidr: *cidr, controlSocket: *controlSocket,
-			tailnetMode: *tailnetMode, wgBackend: *wgBackend, allowFallback: *allowFallback,
+			tailnetMode: *tailnetMode, wgBackend: *wgBackend,
 			manualLAN: *manualLANContext || isManualLAN(*iface), wgTunnelOnly: *wgTunnelOnly,
 			policy: pullPolicy{snapshot: snapshot},
 		})
@@ -2130,7 +2108,7 @@ func run() error {
 		return output(map[string]string{"status": status, "id": peer.ID})
 	case "file-push", "file-remove":
 		if c.selectedTransport != "lan" || !candidate.Direct {
-			return errors.New("Termux file management needs the approved local Wi-Fi connection")
+			return errors.New("Termux file management needs a local network connection")
 		}
 		if !slices.Contains(c.verifiedDevice.Features, protocol.TermuxFilesFeature) {
 			return errors.New("update the Termux companion to enable copying and moving files")

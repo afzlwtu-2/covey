@@ -190,15 +190,7 @@ class _SyncScreenState extends State<SyncScreen> {
           'sync-control-access',
           '${peer['id']}',
         ]) as Map;
-        final remote = await widget.core.run([
-          'sync-remote-access',
-          '${peer['id']}',
-        ]) as Map;
-        controllers.add({
-          ...peer,
-          'allowed': access['allowed'] == true,
-          'remote': remote['allowed'] == true,
-        });
+        controllers.add({...peer, 'allowed': access['allowed'] == true});
       }
       if (mounted) setState(() => _controllers = controllers);
       if (_profile case final profile?) {
@@ -216,15 +208,11 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
-  Future<void> _controllerAccess(
-    Map peer,
-    bool value, {
-    bool remote = false,
-  }) async {
+  Future<void> _controllerAccess(Map peer, bool value) async {
     setState(() => _busy = true);
     try {
       await widget.core.run([
-        remote ? 'sync-remote-access' : 'sync-control-access',
+        'sync-control-access',
         '${peer['id']}',
         value ? 'allow' : 'deny',
       ]);
@@ -977,18 +965,6 @@ class _SyncScreenState extends State<SyncScreen> {
                       ? null
                       : (value) => _controllerAccess(peer, value),
                 ),
-                if (peer['allowed'] == true)
-                  SwitchListTile(
-                    title: Text('Remote sync routes · ${peer['name']}'),
-                    subtitle: const Text(
-                      'Allow approved Tailscale or routed data sessions.',
-                    ),
-                    value: peer['remote'] == true,
-                    onChanged: _busy
-                        ? null
-                        : (value) =>
-                              _controllerAccess(peer, value, remote: true),
-                  ),
               ],
             ],
           ),

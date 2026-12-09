@@ -11,13 +11,13 @@ import (
 const termuxCompanionPort = 18733
 
 // Termux denies unprivileged netlink on recent Android versions. The address
-// observed by SSH is usable when it belongs to the controller's approved LAN.
+// observed by SSH is usable when it belongs to the controller's LAN.
 func termuxLAN(localCIDR, remoteAddress string) (string, error) {
 	prefix, e1 := netip.ParsePrefix(localCIDR)
 	remote, e2 := netip.ParseAddr(remoteAddress)
 	if e1 != nil || e2 != nil || !remote.Is4() || !remote.IsPrivate() ||
 		!prefix.Addr().Is4() || !prefix.Contains(remote) {
-		return "", errors.New("connect to Termux SSH using its Wi-Fi address on the approved LAN")
+		return "", errors.New("connect to Termux SSH using its address on this LAN")
 	}
 	return netip.PrefixFrom(remote, prefix.Bits()).String(), nil
 }

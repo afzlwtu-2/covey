@@ -62,7 +62,7 @@ func (s *Server) hintIntroducedEndpoints(req protocol.IntroduceRequest) {
 		_, port, err := net.SplitHostPort(hostport)
 		return err == nil && port != "" && len(hostport) <= 255
 	}
-	conn := storage.Connection{Transport: "lan", PreferredTransport: "auto", FallbackApproved: true, FallbackTransports: []string{"lan"}}
+	conn := storage.Connection{Transport: "lan", PreferredTransport: "auto", FallbackTransports: []string{"lan"}}
 	if valid(req.LAN) {
 		conn.LanEndpoint = req.LAN
 	}

@@ -18,7 +18,7 @@ import (
 	"unsafe"
 )
 
-// Android denies app UIDs netlink enumeration. Supply the OS-approved Wi-Fi
+// Android denies app UIDs netlink enumeration. Supply the selected Wi-Fi
 // LinkProperties through tsnet's public interface adapter, without root/TUN.
 func configureNetworkMonitor() error {
 	extraIface, extraCidr := os.Getenv("COVEY_EXTRA_INTERFACE"), os.Getenv("COVEY_EXTRA_CIDR")
@@ -28,11 +28,11 @@ func configureNetworkMonitor() error {
 				return nil
 			}
 		}
-		return platform.BindApprovedSocket(uintptr(fd))
+		return platform.BindSocket(uintptr(fd))
 	})
 	name, cidr := os.Getenv("COVEY_INTERFACE"), os.Getenv("COVEY_LAN_CIDR")
 	if name == "" || cidr == "" {
-		return errors.New("Android tsnet requires an approved Wi-Fi network")
+		return errors.New("Android tsnet requires a Wi-Fi network")
 	}
 	ip, prefix, err := net.ParseCIDR(cidr)
 	if err != nil {
@@ -43,7 +43,7 @@ func configureNetworkMonitor() error {
 	defer C.free(unsafe.Pointer(n))
 	index := C.if_nametoindex(n)
 	if index == 0 {
-		return errors.New("approved Wi-Fi interface unavailable")
+		return errors.New("the Wi-Fi interface is unavailable")
 	}
 	ifaces := []netmon.Interface{
 		{Interface: &net.Interface{Index: 1, Name: "lo", MTU: 65536, Flags: net.FlagUp | net.FlagLoopback}, AltAddrs: []net.Addr{&net.IPNet{IP: net.IPv4(127, 0, 0, 1), Mask: net.CIDRMask(8, 32)}}},

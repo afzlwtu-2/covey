@@ -782,21 +782,3 @@ func relayOwnerCommand(ctx context.Context, s *storage.Store, id *auth.Identity,
 	}
 	return output(map[string]any{"owners": cfg.OwnerList(), "owner": cfg.IsOwner(id.ID), "policy": res})
 }
-
-// relayServesPeer reports whether covey-relay is on and this device lets the named peer
-// (full ID or unambiguous prefix) use it, as a trusted or limited device or as an owner.
-func relayServesPeer(s *storage.Store, ref string) bool {
-	cfg, err := s.RelaySettings(context.Background())
-	if err != nil || !cfg.Enabled {
-		return false
-	}
-	peer, err := s.Peer(ref)
-	if err != nil {
-		return false
-	}
-	if cfg.IsOwner(peer.ID) {
-		return true
-	}
-	class := cfg.Peers[peer.ID]
-	return class == "trusted" || class == "limited"
-}
