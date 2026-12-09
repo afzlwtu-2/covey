@@ -74,6 +74,12 @@
   - The two instances paired over direct LAN via the CLI. The reconnect pane script under `/system/bin/sh` (mksh) retried a dropped working connection after 2 s and 4 s, then exited 0.
 - Not exercised: a full Agent SSH session dropped and reconnected between instances (needs the Termux bootstrap on both), the `relay_awake` lock with a real push relay, and hardware Doze or vendor power managers (no phones available).
 
+**2026-12-09T08:00:00Z — 0.1.7 released and installed on the laptop.**
+
+- `3d93e2e` (0.1.7+2001007) passed `scripts/check.sh`. The feature commits it releases (`093ce17` to `9564727`) passed `flutter analyze`, 183 Flutter tests and the offline Gradle compile and unit tests. `main` and the annotated tag `v0.1.7` were pushed on user request. The GitHub release workflow was not monitored.
+- Laptop: the local Linux release bundle and agent core are installed (`covey-core` XXH64 `b1eb9a0d3e8cc975`, core 0.1.7 at `3d93e2e`; the build reports `modified` only because of the untracked root `covey-core`). All 31 bundle files were XXH64-verified after copying, and `migrate` reported 0.1.6 → 0.1.7. The agent restarted at 07:59:36Z, active on `wlan0` with dxb and sin connected, and the running process is the new binary. Rollback: `~/.local/share/covey/.release-0.1.7.rollback.Ovpm`.
+- Phones: not reinstalled (no ADB connected). The Agents tab and the 0.1.7 Android changes reach a phone only after it installs the 0.1.7 APK.
+
 **2026-12-09T05:04:46Z — 0.1.6 released and installed on the laptop.**
 
 - `0365d4b` (0.1.6+2001006) passed `scripts/check.sh`, the `spikes/tsnet` and `spikes/wireguard` vet and race tests, `flutter analyze` and 178 Flutter tests. `main` and the annotated tag `v0.1.6` were pushed at 05:02:40Z on user request. The GitHub release workflow was not monitored.
