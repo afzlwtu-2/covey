@@ -76,6 +76,13 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.8
+
+- Terminal font: JetBrainsMono Nerd Font in four styles, replacing MesloLGS.
+- Keyboard decoration lights the terminal window's border in step with the keys.
+- The terminal window lines up with the keyboard, has key-thin borders and a more transparent background.
+- The built-in Termux's tmux shows a compact status bar on the window's bottom edge, and fastfetch keeps the kernel on one line.
+
 ## What's new in 0.1.7
 
 - The Agents tab subscribes to a paired device's coding-agent alerts with one tap; that device installs the Claude Code and Codex hooks itself. Only subscribed devices get alerts, and a subscription can be paused. The tab shows each agent as waiting, working or done, and you can answer a waiting agent from the tab or from the Android notification's buttons and reply.

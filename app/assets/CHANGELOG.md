@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.8
+
+- The terminal uses JetBrainsMono Nerd Font (Regular, Bold, Italic and Bold Italic), the same font as a typical Alacritty setup, in place of MesloLGS.
+- Keyboard decoration now also lights the terminal window's border, in step with the keys. Settings → Keyboard decoration → Terminal window turns it off.
+- The terminal window lines up with the keyboard's outer keys, its border is as thin as a key border, and its background is a little more transparent.
+- The built-in Termux's tmux shows a compact status bar with its windows. The bar sits right on the window's bottom edge, with no empty row under it.
+- fastfetch shortens a long kernel name so it stays on one line.
+
 ## 0.1.7
 
 - No more approving networks: every Wi-Fi, Ethernet, hotspot and USB link is used for direct connections as soon as it appears, and Tailscale, WireGuard and the relay need no separate consent for SSH, files or sync. The "approved LAN", "Allow remote route", "Remote sync routes" and "Recover on Wi-Fi" switches are gone. Networks → Links still lets you pick the link Covey prefers. Pairing, per-device access and the SSH grant are unchanged.
