@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import '../core/dev_server.dart';
 import '../core/linux_shell.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
@@ -843,6 +844,28 @@ class _SettingsScreenState extends State<SettingsScreen>
                       onTap: () => shareAppPackage(context, widget.core),
                     ),
                   if (android) ...[
+                    SwitchListTile.adaptive(
+                      key: const ValueKey('uninstall-protection'),
+                      secondary: const Icon(Icons.lock_person_outlined),
+                      title: const Text('Protect from uninstall'),
+                      subtitle: const Text(
+                        'Android refuses to uninstall Covey, and with it Termux, its packages and your code, '
+                        'until you turn this off. Covey uses no device-admin powers. '
+                        'Shizuku and Root turn it on directly; Standard asks Android.',
+                      ),
+                      value: permissions['uninstall_protection'] == true,
+                      onChanged: saving
+                          ? null
+                          : (on) => action(() async {
+                              final next = await widget.core
+                                  .requestAppPermission(
+                                    on
+                                        ? 'uninstall_protection'
+                                        : 'uninstall_protection_off',
+                                  );
+                              if (mounted) setState(() => permissions = next);
+                            }),
+                    ),
                     const Divider(height: 1),
                     if (_backupBusy || _backupNotice != null)
                       _termuxBackupStatus(),
@@ -926,6 +949,38 @@ class _SettingsScreenState extends State<SettingsScreen>
                     'debug_mode',
                     'Debug & flow tracker',
                     'Record errors, screens and connection flows',
+                  ),
+                  const Divider(height: 1),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: DevServer.active,
+                    builder: (context, on, _) => SwitchListTile.adaptive(
+                      key: const ValueKey('developer-mode'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      secondary: const Icon(Icons.developer_mode_outlined),
+                      title: const Text('Developer mode'),
+                      subtitle: const Text(
+                        'Lets this device\'s Termux and paired devices with Terminal and commands '
+                        'read the app\'s logs and errors, see its screens and tap, type and scroll in it '
+                        '(covey dev). Works in release builds. Turn off when you are done.',
+                      ),
+                      value: on,
+                      onChanged: saving
+                          ? null
+                          : (value) => action(() async {
+                              await DevServer.setMode(
+                                widget.core.run,
+                                value,
+                              );
+                              if (value && !DevServer.active.value) {
+                                throw StateError(
+                                  'The developer server did not start; see Debug & flow log.',
+                                );
+                              }
+                            }),
+                    ),
                   ),
                   const Divider(height: 1),
                   toggle(

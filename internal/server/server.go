@@ -6,6 +6,7 @@ import (
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/auth"
+	"covey/internal/devmode"
 	"covey/internal/features"
 	"covey/internal/files"
 	"covey/internal/filesproviders"
@@ -163,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+agentwatch.ListPath, s.listAgents)
 	mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
 	mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
+	mux.HandleFunc("POST "+devmode.Path, s.developer)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})

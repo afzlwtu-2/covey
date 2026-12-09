@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Android: Covey now installs as com.termux, and its built-in Termux uses Termux's own folders, so packages from the Termux repositories run unmodified. It replaces the official Termux app (both cannot be installed together). Move from the old app with Back up Covey data and Back up Termux Home, then restore both in the new one. Why: docs/WHY_COM_TERMUX.md.
+- shudo runs a command as Android's shell user (ADB rights) from Termux, through Shizuku or Root, and Android programs started from Termux no longer receive Termux's libraries.
+- Settings → Diagnostics → Developer mode: this device's Termux and paired devices with Terminal and commands can read Covey's logs and errors, list what is on screen, tap, type, scroll, go back and take screenshots (covey dev), in release builds too. Home shows a reminder while it is on.
+- Settings → Data → Protect from uninstall keeps Android from uninstalling Covey (and its Termux and code) until you turn it off. Android 10 and later also ask whether to keep Covey's data when it is uninstalled.
+- Home no longer shows the live traffic card; a transfer appears there only while it runs, and Networks → Live traffic has the details. Stay reachable offline is now one compact row.
+- Covey is open source under GPL-3.0-or-later.
+
 ## 0.1.8
 
 - The terminal uses JetBrainsMono Nerd Font (Regular, Bold, Italic and Bold Italic), the same font as a typical Alacritty setup, in place of MesloLGS.

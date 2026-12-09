@@ -175,6 +175,7 @@ internal class PermissionManager(
             "all_essential_granted" to allEssential,
             "all_granted" to allGranted,
             "has_missing_runtime" to missingRuntime.isNotEmpty(),
+            "uninstall_protection" to UninstallGuard.active(activity),
             "permissions" to items,
         )
     }
@@ -315,6 +316,15 @@ internal class PermissionManager(
             "install_packages" -> {
                 if (!hasInstallPackagesPermission()) openInstallPackagesSettings()
                 reply.success(status())
+            }
+            "uninstall_protection" -> {
+                // Shizuku and Root switch it on silently; Standard shows Android's screen.
+                UninstallGuard.request(activity) { runPrivileged(it) }
+                reply.success(status())
+            }
+            "uninstall_protection_off" -> {
+                UninstallGuard.disable(activity)
+                reply.success(status() + ("uninstall_protection" to false))
             }
             "runtime_batch" -> {
                 val missing = missingRuntimePermissions()

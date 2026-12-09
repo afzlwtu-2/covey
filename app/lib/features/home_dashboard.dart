@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/dev_server.dart';
 import 'connections_hub.dart';
 import 'device_software.dart';
 import 'device_status.dart';
@@ -98,12 +98,6 @@ class _HomeDashboardState extends State<HomeDashboard>
   Map<String, dynamic>? _awakeSettings;
   bool _savingAwake = false;
 
-  int? _prevRx;
-  int? _prevTx;
-  int? _prevTsMs;
-  double _rxRateBps = 0;
-  double _txRateBps = 0;
-  final List<double> _rateHistory = <double>[];
 
   Map<String, dynamic>? _activeTransfer;
   StreamSubscription<Map<String, dynamic>>? _transferSub;
@@ -122,6 +116,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
     _lifecycleState = WidgetsBinding.instance.lifecycleState;
     WidgetsBinding.instance.addObserver(this);
+    DevServer.active.addListener(_developerChanged);
     _transferSub = widget.core.transferProgress.listen((p) {
       if (!mounted) return;
       final state = '${p['transfer_state'] ?? ''}';
@@ -209,7 +204,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (visible == _monitoring) return;
     _monitoring = visible;
     _pollTimer?.cancel();
-    _prevTsMs = null;
     _inboxCheckedAt = null;
     if (!visible) return;
     unawaited(_refresh());
@@ -223,10 +217,15 @@ class _HomeDashboardState extends State<HomeDashboard>
   void dispose() {
     PublicShareState.data.removeListener(_sharesChanged);
     WidgetsBinding.instance.removeObserver(this);
+    DevServer.active.removeListener(_developerChanged);
     _pollTimer?.cancel();
     unawaited(_transferSub?.cancel());
     unawaited(_networkSub?.cancel());
     super.dispose();
+  }
+
+  void _developerChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Alerts paired devices sent when a program needed input or finished (`covey notify`).
@@ -255,32 +254,110 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
   }
 
+  /// One compact row: the switch plus a short state. The long explanation
+  /// is the switch's tooltip and lives in the wiki.
   Widget _keepAwakeCard() {
     final settings = _awakeSettings!;
     final on = settings['keep_awake_offline'] == true;
-    final subtitle = switch ('${settings['keep_awake_reason'] ?? ''}') {
-      'offline' =>
-        'No internet: keeping this phone awake for the local network',
-      'wake' => 'Awake for a connection; sleeps after 5 idle minutes',
-      _ when on =>
-        'Keeps the phone awake for the local network when there is no internet. '
-            'With internet it sleeps and wakes for a connection.',
-      _ =>
-        'Off: without internet the phone may sleep and miss local connections',
+    final reason = '${settings['keep_awake_reason'] ?? ''}';
+    final state = switch (reason) {
+      'offline' => 'Awake · no internet',
+      'wake' => 'Awake for a connection',
+      _ when on => 'Sleeps until a connection wakes it',
+      _ => 'Off',
     };
+    final theme = Theme.of(context);
     return Card(
       key: const ValueKey('home-keep-awake'),
-      child: SwitchListTile.adaptive(
-        key: const ValueKey('keep-awake-offline'),
-        secondary: Icon(
-          settings['keep_awake_reason'] == 'offline'
-              ? Icons.wifi_tethering
-              : Icons.bedtime_outlined,
+      child: Tooltip(
+        message:
+            'Keeps this phone awake for the local network when there is no internet. '
+            'With internet it sleeps and wakes for a connection.',
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+          child: Row(
+            children: [
+              Icon(
+                reason == 'offline'
+                    ? Icons.wifi_tethering
+                    : Icons.bedtime_outlined,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: 'Stay reachable offline',
+                    style: theme.textTheme.titleSmall,
+                    children: [
+                      TextSpan(
+                        text: '  $state',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Switch.adaptive(
+                key: const ValueKey('keep-awake-offline'),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                value: on,
+                onChanged: _savingAwake ? null : _setKeepAwakeOffline,
+              ),
+            ],
+          ),
         ),
-        title: const Text('Stay reachable offline'),
-        subtitle: Text(subtitle),
-        value: on,
-        onChanged: _savingAwake ? null : _setKeepAwakeOffline,
+      ),
+    );
+  }
+
+  Widget _activeTransferCard(ThemeData theme, double transferMiB) {
+    final t = _activeTransfer!;
+    final total = (t['total_bytes'] as num?) ?? 0;
+    final done = (t['verified_bytes'] ?? t['sent_bytes']) as num? ?? 0;
+    return Card(
+      key: const ValueKey('home-active-transfer'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => TrafficDetails(core: widget.core)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.swap_vert_circle_outlined, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Transferring${transferMiB > 0 ? ' · ${transferMiB.toStringAsFixed(2)} MiB/s' : ''}',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  TrafficLightPill(
+                    level: t['transfer_state'] == 'waiting'
+                        ? TrafficLightLevel.amber
+                        : TrafficLightLevel.green,
+                    label: '${t['transfer_state'] ?? 'active'}',
+                    compact: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(
+                value: total > 0 ? (done / total).clamp(0.0, 1.0) : null,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -416,45 +493,9 @@ class _HomeDashboardState extends State<HomeDashboard>
       ConnectionsHub.rememberRuntime(widget.core, snap);
       final inboxCount = results[1] as int;
 
-      final traffic = snap['traffic'] is Map
-          ? Map<String, dynamic>.from(snap['traffic'] as Map)
-          : const <String, dynamic>{};
-      final rx = (traffic['uid_rx_bytes'] as num?)?.toInt() ?? 0;
-      final tx = (traffic['uid_tx_bytes'] as num?)?.toInt() ?? 0;
-      final tsMs =
-          (snap['timestamp_ms'] as num?)?.toInt() ??
-          DateTime.now().millisecondsSinceEpoch;
-
-      double nextRxRate = _rxRateBps;
-      double nextTxRate = _txRateBps;
-      if (_prevTsMs != null && tsMs > _prevTsMs!) {
-        final dtSec = (tsMs - _prevTsMs!) / 1000.0;
-        if (dtSec >= 0.2) {
-          final dRx = math.max(0, rx - (_prevRx ?? rx));
-          final dTx = math.max(0, tx - (_prevTx ?? tx));
-          nextRxRate = dRx / dtSec;
-          nextTxRate = dTx / dtSec;
-          _rateHistory.add(nextRxRate + nextTxRate);
-          if (_rateHistory.length > 20) {
-            _rateHistory.removeAt(0);
-          }
-          _prevRx = rx;
-          _prevTx = tx;
-          _prevTsMs = tsMs;
-        }
-      } else {
-        _prevRx = rx;
-        _prevTx = tx;
-        _prevTsMs = tsMs;
-        nextRxRate = 0;
-        nextTxRate = 0;
-      }
-
       setState(() {
         _runtime = snap;
         _shareInboxCount = inboxCount;
-        _rxRateBps = nextRxRate;
-        _txRateBps = nextTxRate;
         _loading = false;
       });
     } finally {
@@ -489,24 +530,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final ssh = _map('ssh');
     final tailnet = _map('tailnet_status');
-    final traffic = _map('traffic');
-    final totalRxBytes = (traffic['uid_rx_bytes'] as num?)?.toInt() ?? 0;
-    final totalTxBytes = (traffic['uid_tx_bytes'] as num?)?.toInt() ?? 0;
     final transferMiB =
         (_activeTransfer?['mib_per_second'] as num?)?.toDouble() ?? 0;
-    final liveTotalBps = _rxRateBps + _txRateBps;
-    final trafficLight = switch (_activeTransfer?['transfer_state']) {
-      'waiting' => TrafficLightLevel.amber,
-      _ when _activeTransfer != null || liveTotalBps > 512 =>
-        TrafficLightLevel.green,
-      _ => TrafficLightLevel.off,
-    };
-    final maxRate = _rateHistory.isEmpty
-        ? 1.0
-        : math.max(1024.0, _rateHistory.reduce(math.max));
     final tailnetRunning = tailnet['state'] == 'Running';
     final tailnetSshEnabled =
         (tailnet['tailscale_ssh_enabled'] ?? ssh['tailscale_ssh_enabled']) ==
@@ -519,6 +546,17 @@ class _HomeDashboardState extends State<HomeDashboard>
         .length;
 
     final alerts = <_HomeAlert>[
+      if (DevServer.active.value)
+        _HomeAlert(
+          level: TrafficLightLevel.amber,
+          title: 'Developer mode is on',
+          detail:
+              'This device\'s Termux and paired devices with Terminal and commands can read Covey\'s logs and control its screens.',
+          actionLabel: 'Turn off',
+          onAction: () => unawaited(
+            DevServer.setMode(widget.core.run, false).catchError((_) {}),
+          ),
+        ),
       if (widget.permissionsStatus?['all_essential_granted'] == false &&
           widget.onOpenPermissions != null)
         _HomeAlert(
@@ -613,135 +651,16 @@ class _HomeDashboardState extends State<HomeDashboard>
               ),
             ),
           ),
-          Card(
-            key: const ValueKey('home-traffic-monitor'),
-            child: InkWell(
-              key: const ValueKey('open-live-traffic'),
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TrafficDetails(core: widget.core),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.swap_vert_circle_outlined, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Live traffic & bandwidth',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        TrafficLightPill(
-                          level: trafficLight,
-                          label: _activeTransfer != null
-                              ? '${_activeTransfer!['transfer_state'] ?? 'active'}'
-                              : (_loading
-                                    ? 'Checking'
-                                    : (liveTotalBps > 512 ? 'Active' : 'Idle')),
-                          compact: true,
-                        ),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    ),
-                    if (_activeTransfer != null) ...[
-                      const SizedBox(height: 10),
-                      LinearProgressIndicator(
-                        value:
-                            (_activeTransfer!['total_bytes'] as num? ?? 0) > 0
-                            ? (((_activeTransfer!['verified_bytes'] ??
-                                                  _activeTransfer!['sent_bytes'])
-                                              as num? ??
-                                          0) /
-                                      (_activeTransfer!['total_bytes'] as num))
-                                  .clamp(0.0, 1.0)
-                            : null,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Transferring${transferMiB > 0 ? ' · ${transferMiB.toStringAsFixed(2)} MiB/s' : ''}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _TrafficStatBox(
-                            icon: Icons.arrow_downward_rounded,
-                            label: 'RX rate',
-                            rate: formatRateCompact(_rxRateBps),
-                            total: 'Total ${formatBytesCompact(totalRxBytes)}',
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _TrafficStatBox(
-                            icon: Icons.arrow_upward_rounded,
-                            label: 'TX rate',
-                            rate: formatRateCompact(_txRateBps),
-                            total: 'Total ${formatBytesCompact(totalTxBytes)}',
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_rateHistory.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 28,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            for (var i = 0; i < 20; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 1,
-                                  ),
-                                  child: Container(
-                                    height: i < _rateHistory.length
-                                        ? math.max(
-                                            3.0,
-                                            28.0 *
-                                                (_rateHistory[i] / maxRate)
-                                                    .clamp(0.0, 1.0),
-                                          )
-                                        : 3.0,
-                                    decoration: BoxDecoration(
-                                      color:
-                                          (i < _rateHistory.length &&
-                                              _rateHistory[i] > 512)
-                                          ? scheme.primary
-                                          : scheme.outlineVariant.withValues(
-                                              alpha: 0.45,
-                                            ),
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (_awakeSettings != null) ...[
+          // Home shows a transfer only while one runs; Networks → Live
+          // traffic has the bandwidth details.
+          if (_activeTransfer != null) ...[
+            _activeTransferCard(theme, transferMiB),
             const SizedBox(height: 8),
-            _keepAwakeCard(),
           ],
-          const SizedBox(height: 8),
+          if (_awakeSettings != null) ...[
+            _keepAwakeCard(),
+            const SizedBox(height: 8),
+          ],
           Card(
             key: const ValueKey('home-signal-ssh'),
             child: Padding(
@@ -1199,62 +1118,6 @@ class _ProxyUsageCard extends StatelessWidget {
                 '↓ ${_bytes(item['rx_bytes'])} · ↑ ${_bytes(item['tx_bytes'])}',
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TrafficStatBox extends StatelessWidget {
-  const _TrafficStatBox({
-    required this.icon,
-    required this.label,
-    required this.rate,
-    required this.total,
-  });
-
-  final IconData icon;
-  final String label;
-  final String rate;
-  final String total;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: scheme.primary),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            rate,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          Text(
-            total,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
         ],
       ),
     );

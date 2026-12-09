@@ -14,6 +14,7 @@ import 'network_setup_settings.dart';
 import 'remote_desktop.dart';
 import 'ssh_names.dart';
 import 'tailnet_panel.dart';
+import 'traffic_details.dart';
 import 'traffic_light.dart';
 
 enum _LinkKind {
@@ -1293,6 +1294,17 @@ class _ConnectionsHubState extends State<ConnectionsHub>
       appBar: AppBar(
         title: const Text('Networks'),
         actions: [
+          IconButton(
+            key: const ValueKey('open-live-traffic'),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TrafficDetails(core: widget.core),
+              ),
+            ),
+            tooltip: 'Live traffic',
+            icon: const Icon(Icons.swap_vert_circle_outlined),
+          ),
           IconButton(
             key: const ValueKey('network-settings-button'),
             onPressed: _busy ? null : _openNetworkSettings,

@@ -1007,6 +1007,59 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Protect from uninstall',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Opt-in', true),
+                    ],
+                    summary:
+                        'Settings → Data → Protect from uninstall makes Covey a device admin with no policies, so Android '
+                        'refuses to uninstall it, and with it Termux, its packages and your code, until you turn the switch off.',
+                    rows: const [
+                      (
+                        'Tiers',
+                        'Standard shows Android’s device-admin screen once. Shizuku and Root turn it on directly with '
+                            'dpm set-active-admin. Turning it off needs no privileges: the switch, or Android Settings → Security → '
+                            'Device admin apps. The protection itself is identical in '
+                            'every tier and costs no battery.',
+                      ),
+                      (
+                        'Keep data on uninstall',
+                        'On Android 10 and later the uninstall dialog also offers to keep Covey’s data, so a reinstall finds '
+                            'Termux and your settings again. Backups (below) remain the safe way to move.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Developer mode',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Off by default', true),
+                    ],
+                    summary:
+                        'Settings → Diagnostics → Developer mode lets this device’s Termux and paired devices with Terminal and '
+                        'commands read Covey’s logs and errors and drive its screens, in release builds too: covey dev status, '
+                        'logs, errors, tree, tap, text, scroll, back, screenshot.',
+                    rows: const [
+                      (
+                        'How it works',
+                        'The app serves a private socket in its state folder that only Covey’s own user (its Termux included) can '
+                            'open. It reads the screen through the accessibility (semantics) tree and taps with synthetic touches, '
+                            'so it needs no debug build and no driver extension. Paired devices go through the agent, which '
+                            'refuses them unless they have Terminal and commands. Logs come from logcat, which shows the app, its '
+                            'agent and Termux.',
+                      ),
+                      (
+                        'Limits',
+                        'The app must be open (its screen may be off). Hot reload needs a debug build. The terminal browser’s '
+                            'web page is not in screenshots. The accessibility tree costs a little CPU, so turn Developer mode off '
+                            'when you are done. It works the same in every tier.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Backing up and moving Covey',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

@@ -43,7 +43,8 @@ through the allowlist in `DeviceSettings.kt`.
 | Remote desktop | `remote_desktop.dart` | `internal/remotedesk`, `cmd/covey-core/desktop*.go` | `Desktop*.kt`, `InputServer.kt`, `OpusPlayer.kt` |
 | Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
 | Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
-| Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt` |
+| Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt`, `UninstallGuard.kt` (Protect from uninstall) |
+| Developer Mode (logs, errors, screen control in any build) | `../core/dev_server.dart` (socket `STATE/dev.sock`, semantics tree, synthetic touches, screenshots), `settings_screen.dart` (switch), `home_dashboard.dart` (reminder) | `internal/devmode` (switch file, logcat, forwarding), `internal/server/devmode.go` (`POST /v1/dev`, Terminal grant), `cmd/covey-core/dev_cmd.go` (`covey dev`) | — |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agents tab, agent alerts and answers | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
 | Wake on demand (push wakes) | `relay_screen.dart` (switch), `wiki_screen.dart` (device behavior) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (Firebase service and partial wake lock), `LanCoordinator.kt` (agent relay connection event) |
@@ -156,6 +157,7 @@ first comment does not describe it yet; adding one improves this map.
 - `TermuxBootstrap.kt` — Ensures the app-private Termux environment has a verified base bootstrap, default shells/tools (fish, tmux, openssh, starship, fastfetch), and configs. · TermuxBootstrap
 - `TermuxPaths.kt` — Termux's folders inside Covey, which installs as com.termux so they match the paths compiled into Termux packages. · TermuxPaths
 - `TransferService.kt` — Foreground lifetime for user-started file transfers. · TransferService
+- `UninstallGuard.kt` — Protect from uninstall: an opt-in device admin with no policies, so Android refuses to uninstall Covey (and its Termux, packages and code) until the owner turns it off. · CoveyDeviceAdmin, UninstallGuard
 - `WireguardCoordinator.kt` — Own app-only WireGuard tunnel (netstack userspace, never VpnService / system default route). · WireguardCoordinator
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
@@ -178,6 +180,7 @@ first comment does not describe it yet; adding one improves this map.
 
 - `bridge.dart` — (no header) · TerminalDirectories, CoreBridge, LocalTerminalLink, LocalCore
 - `debug_trace.dart` — (no header) · DebugTraceEntry, DebugTrace, DebugNavigatorObserver
+- `dev_server.dart` — Developer Mode's in-app server: on a private Unix socket in Covey's state folder it reports errors and console output and inspects and drives the screens through the sem… · DevServer
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
 
@@ -251,7 +254,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -274,6 +277,7 @@ first comment does not describe it yet; adding one improves this map.
 - `desktop_render_linux.go` — (no header) · newFrameRenderer
 - `desktop_render_other.go` — (no header) · newFrameRenderer
 - `detached_terminal.go` — (no header) · detachedTerminalCommand
+- `dev_cmd.go` — `covey dev`: Developer Mode from the command line — switch it, read the app's logs and errors, inspect and drive its screens and take screenshots, on this device or on a… · devTarget, devPoint, parseDevRequest, devCommand, peerDeveloper, saveDevScreenshot
 - `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
@@ -312,7 +316,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -412,6 +416,13 @@ Package client uses an injected byte-stream transport, never feature-specific so
 - `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialDesktop
 - `sync.go` — (no header)
 - tests: `download_test.go`
+
+### `internal/devmode/`
+
+Package devmode is Covey's Developer Mode: an owner switch that lets this device's own Termux and paired devices with terminal access read the app's logs and errors and…
+
+- `devmode.go` — Flag is the stored switch. · Flag, Read, Enabled, Set, Request, Handle, Logs
+- tests: `devmode_test.go`
 
 ### `internal/discovery/`
 
@@ -552,6 +563,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `agents.go` — Serves a paired device's Agents tab: its alert subscription (on, paused, off), the status of each coding agent here and answers typed into their panes. · AgentWatch
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to (POST /v1/alerts).
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
+- `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
@@ -566,7 +578,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `terminal_files.go` — (no header)
 - `termux_files.go` — (no header) · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `link_lease_test.go`, `main_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -774,4 +786,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_560 files indexed, 99 without a descriptive header._
+_569 files indexed, 99 without a descriptive header._

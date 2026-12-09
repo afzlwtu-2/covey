@@ -1,5 +1,33 @@
 # Implementation status
 
+**2026-12-09T18:24:08Z — Developer Mode, Protect from uninstall, Home without the traffic card.**
+
+- **Developer Mode.**
+  - Switch: `STATE/developer-mode.json` (`covey dev mode on|off`, Settings → Diagnostics → Developer mode, default off). It is separate from `debug_mode`, which defaults on.
+  - App side: `dev_server.dart` serves `STATE/dev.sock` while the switch is on and watches the switch file. It offers `ping`, `errors`, `console`, `trace`, `tree`/`find` (semantics nodes with label, value, flags, actions and logical rect), `tap` (semantics action, else a synthetic touch; `--long`), `text` (focus, then `EditableTextState.userUpdateTextEditingValue`), `submit`, `scroll`, `drag`, `back` (root `maybePop`; never closes the app) and `screenshot` (`RepaintBoundary` above the navigator, so dialogs are included). Lookups retry for 2 s while pages animate.
+  - Core side: `internal/devmode` answers `status` and `logs` (logcat as the app's UID; the user journal on Linux) and forwards the rest. `POST /v1/dev` requires pairing plus the Terminal and commands grant, and the switch on. `covey dev [--peer P] …` is the client.
+  - Home shows an amber reminder with Turn off while the mode is on.
+  - Tests:
+    - `internal/devmode` (switch, off/no-app errors);
+    - `internal/server` `TestDeveloperModeRoute` over mTLS loopback: no grant, mode off, no app, forwarding, app error, grant revoked;
+    - `cmd/covey-core` `TestParseDevRequest`;
+    - Flutter `dev_server_test.dart`: tree, find, text, scroll, semantic and coordinate taps, back, screenshot, errors, unknown target and op.
+  - Waydroid evidence (disposable `claude-devmode`, debug launch as `com.termux`, run as the app UID like Termux):
+    - off refuses;
+    - `dev mode on`/`off` starts and stops the server through the file watcher (the core renames the flag file, so the watcher follows the rename's destination);
+    - `tree` lists the permission dialog;
+    - `tap` worked on "Skip for now", the Settings tooltip, the Devices tab and Add Device;
+    - `text` filled "Invitation code" (value read back);
+    - `scroll`, `back` and `back` on the first screen (reports instead of closing);
+    - `screenshot` returned a 1138×640 PNG including a bottom sheet;
+    - `logs --grep Covey.Core` returned logcat lines;
+    - Home's Turn off removed the socket.
+  - Not exercised live: `--peer` from a paired laptop (covered by the loopback mTLS test) and a release APK (same code; no `kDebugMode` paths).
+- **Protect from uninstall.** `CoveyDeviceAdmin` (no policies, `res/xml/device_admin.xml`) and `UninstallGuard.kt`. Shizuku and Root run `dpm set-active-admin`; Standard opens Android's screen. Off is `removeActiveAdmin` by the app (shell cannot remove a non-test admin). The manifest has `hasFragileUserData` (Android 10+ offers to keep data on uninstall). The switch is under Settings → Data, with a wiki card.
+  - Waydroid: Android's screen listed no operations. After Activate, `pm uninstall com.termux` → `DELETE_FAILED_DEVICE_POLICY_MANAGER` and the package stayed; the switch read on, and off removed the admin. `dpm set-active-admin` as the shell UID (Shizuku's) succeeded without a prompt.
+- **Home.** The Live traffic card and its 3 s rate sampling are gone. A transfer card appears only while a transfer runs, and Networks has a Live traffic button. Stay reachable offline is one compact row (its explanation is the tooltip). Widget tests updated.
+- **Checks.** `scripts/check.sh`, Kotlin unit tests, `flutter analyze`, and 184 Flutter tests plus `dev_server_test.dart` pass.
+
 **2026-12-09T17:51:53Z — Android app installs as `com.termux`; built-in Termux uses Termux's own folders; GPL-3.0-or-later.**
 
 - **Why.** Termux packages are compiled for `/data/data/com.termux` (paths, shebangs, `RUNPATH`). Under `com.afzaltahir.covey` Covey needed `LD_LIBRARY_PATH`, the translation shim and file rewrites, which broke Android programs. See `docs/WHY_COM_TERMUX.md`.

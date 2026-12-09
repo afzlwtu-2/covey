@@ -26,6 +26,7 @@
     <application
         android:label="Covey"
         android:allowBackup="false"
+        android:hasFragileUserData="true"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:extractNativeLibs="true"
@@ -162,6 +163,14 @@
         </receiver>
         <!-- Answers from agent alert buttons and inline replies (explicit intents only). -->
         <receiver android:name=".AgentAnswerReceiver" android:exported="false" />
+        <!-- Protect from uninstall (opt-in, no device policies). -->
+        <receiver android:name=".CoveyDeviceAdmin" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".BackgroundService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

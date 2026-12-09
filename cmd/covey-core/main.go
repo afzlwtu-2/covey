@@ -605,6 +605,17 @@ func run() error {
 			return nil
 		}
 		os.Exit(1)
+	case "dev":
+		return devCommand(s, *state, a, os.Stdin, func() alertPeerDialer {
+			if savedIface, savedCIDR := savedLANContext(*state); !explicitRouteFlag("interface") && savedIface != "" {
+				*iface, *cidr = savedIface, savedCIDR
+			}
+			transport := ""
+			if explicitRouteFlag("transport") {
+				transport = *transportID
+			}
+			return newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint)
+		})
 	case "agents":
 		if !explicitRouteFlag("interface") && !explicitRouteFlag("lan-cidr") {
 			// From a notification button nobody passes the link: use the app's saved one, else

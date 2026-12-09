@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
+import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
 import 'features/agents_tab.dart';
 import 'features/covey_keyboard.dart';
@@ -47,8 +48,14 @@ void main() {
     enableFlutterDriverExtension();
   }
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  DevServer.install();
   final prevFlutterErr = FlutterError.onError;
   FlutterError.onError = (details) {
+    DevServer.noteError(
+      'FlutterError',
+      details.exceptionAsString(),
+      details.stack,
+    );
     DebugTrace.logError(
       'FlutterError',
       details.exceptionAsString(),
@@ -61,6 +68,7 @@ void main() {
     }
   };
   PlatformDispatcher.instance.onError = (err, stack) {
+    DevServer.noteError('Uncaught', '$err', stack);
     DebugTrace.logError('Uncaught', '$err', error: stack);
     return false;
   };
@@ -181,33 +189,37 @@ class _CoveyAppState extends State<CoveyApp> {
               useMaterial3: true,
             ),
       darkTheme: dark,
-      builder: (context, child) => AppearanceSurface(
-        appearance: appearance,
-        matteItems: matteItems,
-        matteNight: matteNight,
-        amoledConfig: amoledConfig,
-        circuitConfig: circuitConfig,
-        child: TerminalWorkspaceScope(
-          openRemote: (target) =>
-              _homeKey.currentState?._openRemoteTerminal(target),
-          openLocalDirectory: (root, path) async {
-            await _homeKey.currentState?._openLocalTerminalDirectory(
-              root,
-              path,
-            );
-          },
-          openRemoteDirectory: (peer, root, path) async {
-            await _homeKey.currentState?._openRemoteTerminalDirectory(
-              peer,
-              root,
-              path,
-            );
-          },
-          child: CoveyKeyboardScope(
-            core: widget.core,
-            appearance: appearance,
-            amoled: amoledConfig,
-            child: child ?? const SizedBox.shrink(),
+      // The boundary lets Developer Mode capture screenshots, dialogs included.
+      builder: (context, child) => RepaintBoundary(
+        key: DevServer.boundaryKey,
+        child: AppearanceSurface(
+          appearance: appearance,
+          matteItems: matteItems,
+          matteNight: matteNight,
+          amoledConfig: amoledConfig,
+          circuitConfig: circuitConfig,
+          child: TerminalWorkspaceScope(
+            openRemote: (target) =>
+                _homeKey.currentState?._openRemoteTerminal(target),
+            openLocalDirectory: (root, path) async {
+              await _homeKey.currentState?._openLocalTerminalDirectory(
+                root,
+                path,
+              );
+            },
+            openRemoteDirectory: (peer, root, path) async {
+              await _homeKey.currentState?._openRemoteTerminalDirectory(
+                peer,
+                root,
+                path,
+              );
+            },
+            child: CoveyKeyboardScope(
+              core: widget.core,
+              appearance: appearance,
+              amoled: amoledConfig,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

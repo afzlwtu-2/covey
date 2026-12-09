@@ -1127,11 +1127,10 @@ void main() {
     expect(find.text('Local storage & readiness'), findsNothing);
     expect(find.textContaining('paired ·'), findsNothing);
     expect(find.textContaining('Approved LAN'), findsNothing);
-    final traffic = find.byKey(const ValueKey('home-traffic-monitor'));
-    final ssh = find.byKey(const ValueKey('home-signal-ssh'));
-    expect(traffic, findsOneWidget);
-    expect(ssh, findsOneWidget);
-    expect(tester.getTopLeft(traffic).dy, lessThan(tester.getTopLeft(ssh).dy));
+    // Home has no bandwidth card; Networks → Live traffic has the details.
+    expect(find.byKey(const ValueKey('home-traffic-monitor')), findsNothing);
+    expect(find.text('RX rate'), findsNothing);
+    expect(find.byKey(const ValueKey('home-signal-ssh')), findsOneWidget);
     expect(find.text('OpenSSH :8022'), findsOneWidget);
     expect(find.text('Tailscale :22'), findsOneWidget);
     expect(find.text('SSH status & connections'), findsNothing);
@@ -1162,6 +1161,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-dashboard')), findsOneWidget);
 
+    await tester.tap(find.byTooltip('Networks'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('open-live-traffic')));
     await tester.pumpAndSettle();
     expect(find.text('Covey app & agents'), findsOneWidget);
@@ -1186,6 +1187,8 @@ void main() {
       expect(find.text(section), findsOneWidget);
     }
     await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Devices').last);
@@ -1941,18 +1944,7 @@ void main() {
     expect(find.text('Mobile data active (metered)'), findsNothing);
     expect(find.text('SSH status & connections'), findsNothing);
     expect(find.text('Agent & app connections'), findsNothing);
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('home-traffic-monitor')),
-      -120,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const ValueKey('home-dashboard')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(find.text('RX rate'), findsOneWidget);
-    expect(find.text('TX rate'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-traffic-monitor')), findsNothing);
 
     await tester.tap(find.text('Devices').last);
     await tester.pumpAndSettle();

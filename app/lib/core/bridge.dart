@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 
 import 'debug_trace.dart';
+import 'dev_server.dart';
 
 typedef TerminalDirectories = ({
   String? current,
@@ -1114,6 +1115,7 @@ class LocalCore implements CoreBridge {
           : Platform.localHostname,
     ]);
     unawaited(DebugTrace.configureStateDir(_state));
+    unawaited(DevServer.configure(_state));
     await Directory(downloads).create(recursive: true);
     if (!Platform.isAndroid) {
       await Future.wait([

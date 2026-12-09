@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Covey asks for no device policies: being an active admin only makes Android refuse to uninstall it until the owner turns the protection off. -->
+<device-admin>
+    <uses-policies />
+</device-admin>
