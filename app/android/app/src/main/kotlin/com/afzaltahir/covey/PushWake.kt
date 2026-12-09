@@ -1,6 +1,9 @@
 package com.afzaltahir.covey
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -85,7 +88,37 @@ internal object PushWake {
 
     /** A push wake: the agent reconnects its relays at once (STATE/wake/push). */
     fun wake(context: Context) {
+        holdUntilConnected(context)
         touch(CoreRuntime.stateDir(context), "push")
+    }
+
+    // Firebase releases its wake lock as soon as onMessageReceived returns, and a phone in
+    // deep Doze suspends about a second later: too soon for the agent to resolve the relay
+    // and finish its TLS and WebSocket dial (seen on the Vivo, 2026-12-08). The lock lasts
+    // until the agent reports a relay connection, plus time for its parked connections.
+    private const val HOLD_MS = 30_000L
+    private const val AFTER_CONNECT_MS = 5_000L
+    private var lock: PowerManager.WakeLock? = null
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val release = Runnable { synchronized(this) { lock?.takeIf { it.isHeld }?.release() } }
+
+    private fun holdUntilConnected(context: Context) {
+        synchronized(this) {
+            val l = lock ?: context.applicationContext.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "covey:push-wake")
+                .also { it.setReferenceCounted(false); lock = it }
+            main.removeCallbacks(release)
+            l.acquire(HOLD_MS)
+        }
+    }
+
+    /** The agent printed {"relay_connected":…}; ends a push wake lock shortly after. */
+    fun relayConnected() {
+        synchronized(this) {
+            if (lock?.isHeld != true) return
+            main.removeCallbacks(release)
+            main.postDelayed(release, AFTER_CONNECT_MS)
+        }
     }
 
     private fun touch(state: File, name: String) {

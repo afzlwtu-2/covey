@@ -168,6 +168,9 @@ type Client struct {
 	// PushToken is this device's push (FCM) token. A listening device registers it with
 	// every relay that can wake devices, or clears it there when empty.
 	PushToken string
+	// OnConnected, when set, is called each time a listener's control connection to a
+	// relay is up (the Android app holds a wake lock from a push wake until then).
+	OnConnected func(relay string)
 
 	preferFallback sync.Map // relay name -> time.Time
 }
@@ -867,6 +870,9 @@ func (l *Listener) control(ep Endpoint) {
 			l.push = slices.Clone(ready.Push)
 		}
 		l.mu.Unlock()
+		if l.client.OnConnected != nil {
+			l.client.OnConnected(ep.Name)
+		}
 		if len(ready.Push) > 0 {
 			// Only relays that can wake devices understand push_register.
 			msg, _ := json.Marshal(map[string]string{"t": "push_register", "token": l.client.PushToken})

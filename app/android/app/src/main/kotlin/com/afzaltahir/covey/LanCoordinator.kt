@@ -31,10 +31,12 @@ class LanCoordinator(
     private val wifi = context.getSystemService(WifiManager::class.java)
     private val lock = wifi.createMulticastLock("Covey visible discovery").apply { setReferenceCounted(false) }
 
-    /** Wake on demand: the main agent reports {"relay_dozing":true|false} on stderr. */
+    /** Wake on demand: the main agent reports {"relay_dozing":true|false} on stderr, and
+     *  {"relay_connected":"<relay>"}, which ends a push wake lock. */
     @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
 
     private fun agentLine(line: String) {
+        if (line.startsWith("{\"relay_connected\":")) PushWake.relayConnected()
         if (!line.startsWith("{\"relay_dozing\":")) return
         dozingChanged?.invoke(line.contains("true"))
     }

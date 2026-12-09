@@ -104,12 +104,17 @@ func TestListenerReconnectsAfterRelayRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	pushPolicy(t, ctx, owner, relays, map[string]string{peer.ID: ClassTrusted}, 1)
-	ol := (&Client{Signer: owner, Fleet: owner.ID, Relays: relays}).Listen(ctx)
+	// OnConnected reports each control connection (the Android app ends a push wake lock on it).
+	connected := make(chan string, 8)
+	ol := (&Client{Signer: owner, Fleet: owner.ID, Relays: relays, OnConnected: func(r string) { connected <- r }}).Listen(ctx)
 	defer ol.Close()
 	go echo(ol)
 	pc := &Client{Signer: peer, Fleet: owner.ID, Relays: relays}
 	conn := dialRetry(t, ctx, pc, owner.ID)
 	roundTrip(t, conn, 1024)
+	if r := <-connected; r != "dxb" {
+		t.Fatalf("OnConnected reported %q", r)
+	}
 
 	stop()
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -123,6 +128,11 @@ func TestListenerReconnectsAfterRelayRestart(t *testing.T) {
 	t.Logf("listener back %v after restart", time.Since(start).Round(time.Millisecond))
 	roundTrip(t, conn, 1024)
 	_ = conn.Close()
+	select {
+	case <-connected:
+	case <-ctx.Done():
+		t.Fatal("OnConnected was not called after the relay came back")
+	}
 }
 
 func TestFailoverWhenOneRelayDies(t *testing.T) {

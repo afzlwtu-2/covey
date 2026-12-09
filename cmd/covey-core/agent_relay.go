@@ -159,6 +159,8 @@ func runRelayListenerEvery(ctx context.Context, stateDir string, s *storage.Stor
 			if key != "" {
 				if c, _, err := relayClient(s, id); err == nil {
 					c.PushToken = token
+					// The Android app keeps the CPU awake after a push wake until this line.
+					c.OnConnected = func(name string) { fmt.Fprintf(os.Stderr, "{\"relay_connected\":%q}\n", name) }
 					lctx, cancel := context.WithCancel(ctx)
 					stop, ln = cancel, c.Listen(lctx)
 					l := ln
