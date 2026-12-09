@@ -161,9 +161,11 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 		name = tmuxWindowName(remote.Name)
 		var program string
 		var args []string
+		script := runSSHInPane
 		if remote.SSHHost != "" || remote.GuestSession != "" {
 			program, args, delivered, cleanup, err = prepareSavedTerminal(stateDir, *remote)
 		} else {
+			script = reconnectSSHInPane
 			// Host keys stay with the Covey terminal's, under db.<id>.
 			terminalHome := filepath.Join(filepath.Clean(stateDir), "terminal", "home")
 			if err = os.MkdirAll(filepath.Join(terminalHome, ".ssh"), 0o700); err == nil {
@@ -173,7 +175,7 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 		if err != nil {
 			return result, err
 		}
-		command = append([]string{"/bin/sh", "-c", runSSHInPane, "covey", "/bin/sh", program}, args...)
+		command = append([]string{"/bin/sh", "-c", script, "covey", "/bin/sh", program}, args...)
 	}
 
 	place := func(args ...string) []string {

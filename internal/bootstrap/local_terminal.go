@@ -1728,7 +1728,7 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if err != nil {
 		return "", nil, err
 	}
-	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs)
+	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs, reconnectSSHInPane)
 }
 
 // agentSSHCommand is the OpenSSH invocation for a paired device's Agent SSH, through
@@ -1772,8 +1772,9 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 		"-o", "ProxyCommand=" + strings.Join(proxy, " "),
 		"-o", "UserKnownHostsFile=" + strconv.Quote(filepath.Join(home, ".ssh", "known_hosts")),
 		"-o", "HostKeyAlias=db." + target.Peer, "-o", "StrictHostKeyChecking=accept-new",
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "db." + target.Peer,
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=12",
 	}
+	args = append(append(args, agentSSHKeepalive...), "db."+target.Peer)
 	if target.Workspace {
 		args = append(args, sshserver.WorkspaceExec)
 	}
@@ -1798,7 +1799,35 @@ func tmuxWindowName(name string) string {
 // the attached workspace back to its previous window.
 const runSSHInPane = `SHELL=$1; export SHELL; shift; "$@"; code=$?; if [ "$code" -ne 0 ]; then printf '\nSSH exited (%s). Press Enter to close this window.\n' "$code"; read -r reply; fi; exit "$code"`
 
-func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, executable string, commandArgs []string) (string, []string, error) {
+// reconnectSSHInPane runs Agent SSH and reconnects it when a working connection drops (OpenSSH
+// exits 255), for example when the other device dozes or changes network. The remote side
+// reattaches its tmux session, so the shell continues where it was. Retries back off to a
+// minute and pause after about half an hour so a forgotten tab does not keep waking a phone.
+// A first attempt that fails, or any other exit status, keeps the old prompt.
+const reconnectSSHInPane = `SHELL=$1; export SHELL; shift
+delay=2; tries=0; connected=0
+while :; do
+  started=$(date +%s); "$@"; code=$?; ran=$(( $(date +%s) - started ))
+  [ "$code" -eq 0 ] && exit 0
+  [ "$ran" -ge 10 ] && { connected=1; delay=2; tries=0; }
+  if [ "$code" -ne 255 ] || [ "$connected" -eq 0 ]; then
+    printf '\nSSH exited (%s). Press Enter to close this window.\n' "$code"; read -r reply; exit "$code"
+  fi
+  tries=$((tries + 1))
+  if [ "$tries" -gt 40 ]; then
+    printf '\r\nStill no connection. Press Enter to try again, or close this tab.\r\n'; read -r reply || exit "$code"
+    tries=0; delay=2; continue
+  fi
+  printf '\r\nConnection lost. Reconnecting in %ss (Ctrl-C stops)...\r\n' "$delay"
+  sleep "$delay" || exit "$code"
+  delay=$((delay * 2)); [ "$delay" -gt 60 ] && delay=60
+done`
+
+// agentSSHKeepalive notices a dead connection within about two minutes, so the pane can
+// reconnect; a doze shorter than that keeps the same connection.
+var agentSSHKeepalive = []string{"-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=6"}
+
+func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, executable string, commandArgs []string, paneScript string) (string, []string, error) {
 	tmuxBin, _ := exec.LookPath("tmux")
 	tmuxConfig := []string{"-L", "covey"}
 	if runtime.GOOS == "android" {
@@ -1835,7 +1864,7 @@ func tmuxRemoteWindow(ctx context.Context, home string, env []string, name, exec
 		}
 	}
 	args := append([]string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=main:", "-n", name}, paneEnv...)
-	args = append(args, "--", shell, "-c", runSSHInPane, "covey", shell, executable)
+	args = append(args, "--", shell, "-c", paneScript, "covey", shell, executable)
 	args = append(args, commandArgs...)
 	output, err := tmux(args...).CombinedOutput()
 	if err != nil {

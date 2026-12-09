@@ -1200,6 +1200,15 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Recycle Bin uses atomic same-filesystem moves when possible and refuses to overwrite existing files on restore.',
                       ),
                     ],
+                      (
+                        'Dropped connections reconnect',
+                        'A paired-device terminal that loses its connection (Wi-Fi change, doze, relay restart) '
+                            'reconnects by itself, waiting 2 s, then up to a minute between attempts, and attaches '
+                            'the same tmux session again, so programs keep running on the far side. It retries '
+                            'only a connection that had worked, and pauses after about 40 attempts until you press '
+                            'Enter. Ctrl-C stops it. Saved SSH hosts with a password close instead. The same on '
+                            'Standard, Shizuku and Root.',
+                      ),
                   ),
                   _infoCard(
                     context,

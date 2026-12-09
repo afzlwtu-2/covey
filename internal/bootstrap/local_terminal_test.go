@@ -616,3 +616,51 @@ func TestTermuxFastfetchMigrationKeepsUserLauncher(t *testing.T) {
 		}
 	}
 }
+
+func TestReconnectPaneOnlyRetriesAConnectionThatWorked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script")
+	}
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "ssh")
+	run := func(body string) (string, int) {
+		t.Helper()
+		if err := os.WriteFile(fake, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("/bin/sh", "-c", reconnectSSHInPane, "covey", "/bin/sh", fake)
+		cmd.Stdin = strings.NewReader("")
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	// A clean exit (the remote shell ended or detached) closes the tab.
+	if out, code := run("exit 0"); code != 0 || strings.Contains(out, "Reconnecting") {
+		t.Fatalf("clean exit: %d %q", code, out)
+	}
+	// A first attempt that never connects keeps the diagnostic instead of looping.
+	if out, code := run("exit 255"); code != 255 || strings.Contains(out, "Reconnecting") || !strings.Contains(out, "SSH exited (255)") {
+		t.Fatalf("failed first connection: %d %q", code, out)
+	}
+	// A remote command's own status is not a lost connection.
+	if out, code := run("exit 3"); code != 3 || strings.Contains(out, "Reconnecting") {
+		t.Fatalf("remote status: %d %q", code, out)
+	}
+}
+
+func TestAgentSSHKeepsConnectionsAliveBrieflyAndPeerLast(t *testing.T) {
+	if runtime.GOOS == "android" {
+		t.Skip("uses the host OpenSSH")
+	}
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no OpenSSH")
+	}
+	peer := strings.Repeat("a", 64)
+	_, args, err := agentSSHCommand(t.TempDir(), t.TempDir(), RemoteTerminalTarget{Peer: peer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "ServerAliveInterval=20") || !strings.Contains(joined, "ServerAliveCountMax=6") || args[len(args)-1] != "db."+peer {
+		t.Fatalf("unexpected ssh args: %v", args)
+	}
+}

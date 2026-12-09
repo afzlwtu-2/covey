@@ -34,7 +34,7 @@ func savedTerminalCommand(ctx context.Context, state, home string, env []string,
 			return cli, args, nil
 		}
 	}
-	program, tmuxArgs, err := tmuxRemoteWindow(ctx, home, env, target.Name, cli, args)
+	program, tmuxArgs, err := tmuxRemoteWindow(ctx, home, env, target.Name, cli, args, runSSHInPane)
 	if err == nil && program != cli {
 		err = waitSavedTerminal(ctx, delivered)
 	}
