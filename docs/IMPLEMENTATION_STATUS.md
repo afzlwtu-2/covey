@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-09T05:04:46Z — 0.1.6 released and installed on the laptop.**
+
+- `0365d4b` (0.1.6+2001006) passed `scripts/check.sh`, the `spikes/tsnet` and `spikes/wireguard` vet and race tests, `flutter analyze` and 178 Flutter tests. `main` and the annotated tag `v0.1.6` were pushed at 05:02:40Z on user request. The GitHub release workflow was not monitored.
+- Laptop: the local Linux release bundle and agent core are installed (`covey-core` XXH64 `b09b6055fdb4d800`, core 0.1.6 at `0365d4b`; the build reports `modified` only because of the untracked root `covey-core`). Every bundle file was XXH64-verified after copying. The agent restarted active with dxb and sin connected. Rollback: `~/.local/share/covey/.release-0.1.6.rollback.GeyfBt`.
+- Phones: not reinstalled (no ADB). The Vivo and POCO run the `7531361` signed APK, which has the same code but reports 0.1.5.
+
 **2026-12-08T17:45:00Z — Wake on demand through relay push wakes (Phase C of `docs/ALERTS_AND_BATTERY_PLAN.md`).**
 
 - User direction ("use gymfiapp fcm things"): Android app `com.afzaltahir.covey` registered in Firebase project `gymfi-app`; the existing FCM-only service account sends (DECISSIONS.md 17:05Z). `d8b2d1f` relay token registry, wake on dial, `covey-core push-gateway`, agent dozing (`relay doze on|off`); `b3a2017` Android `PushWake.kt`/`CoveyPushService`, Relays switch, Wiki, changelog.
