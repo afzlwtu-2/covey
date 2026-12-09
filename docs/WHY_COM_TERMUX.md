@@ -27,7 +27,14 @@ The official Termux app needs none of this, because its data folder is `/data/da
 | Cache | `/data/data/com.termux/cache` |
 | Covey state | `/data/data/com.termux/files/covey` |
 
-The shim stays as a safety net (for secondary Android users, whose folder is `/data/user/<n>/com.termux`), but on the primary user its path translations change nothing.
+The shell environment now matches the Termux app (`termux-app`'s `TermuxShellEnvironment` and `termux-tools`' `login`):
+
+- no `LD_LIBRARY_PATH`, because Termux binaries find their libraries through `DT_RUNPATH`;
+- `LD_PRELOAD=$PREFIX/lib/libtermux-exec-ld-preload.so` (Termux's own `termux-exec`), which runs scripts without a `#!` line through `$PREFIX/bin/sh` and clears `LD_PRELOAD`/`LD_LIBRARY_PATH` for Android's own programs under `/system`;
+- apt and dpkg use their compiled-in configuration, with no Covey `apt.conf` and no post-install rewriting;
+- OpenSSH binaries are left as packaged.
+
+The shim, its `apt` hook, the file rewriting and the OpenSSH string patches were removed. Like the Termux app, Covey's Termux works for the primary Android user only.
 
 ## Alternatives that were rejected
 

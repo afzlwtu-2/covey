@@ -326,7 +326,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Package-adaptive Termux & sudo/tsu',
-                        'sudo and tsu request Android superuser access and restore the app’s Termux environment for the requested command. sudo su opens a root shell with the same tools. Use pkg, apt and dpkg as the regular Termux user. Android’s own programs (am, pm, cmd, app_process, dumpsys) start from Termux without Termux’s libraries: Covey hides LD_LIBRARY_PATH from them and gives it back to Termux programs they start, so tools such as Shizuku’s rish work.',
+                        'sudo and tsu request Android superuser access and restore the app’s Termux environment for the requested command. sudo su opens a root shell with the same tools. Use pkg, apt and dpkg as the regular Termux user. As in the Termux app, the shell sets no LD_LIBRARY_PATH and preloads Termux’s own termux-exec, which runs scripts that have no #! line and starts Android’s own programs (am, pm, cmd, app_process, dumpsys) without Termux’s libraries, so tools such as Shizuku’s rish work.',
                       ),
                     ],
                   ),
@@ -594,7 +594,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Termux by privilege tier',
-                        'Standard, Shizuku and Root run ordinary Termux commands directly at the same speed and power cost. The app translates legacy Termux paths and script interpreters in the local shell. APT keeps packages in the app-private prefix. Termux installs Fish, tmux, OpenSSH, Starship, Fastfetch and zoxide when it opens. All three modes can leave tmux running without a wake lock.',
+                        'Standard, Shizuku and Root run ordinary Termux commands directly at the same speed and power cost. Packages run unmodified from Termux’s own folders, with Termux’s termux-exec preloaded as in the Termux app. APT keeps packages in the app-private prefix. Termux installs Fish, tmux, OpenSSH, Starship, Fastfetch and zoxide when it opens. All three modes can leave tmux running without a wake lock.',
                       ),
                       (
                         'SOCKS5 usage',
@@ -1258,7 +1258,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'configuration and scripts there. Under its own package name Covey had to steer them with '
                             'library paths and a path-translation shim, and Android’s own programs (am, pm, cmd) could '
                             'break when those settings reached them. As com.termux the paths are real, so packages from the '
-                            'official Termux repositories run unmodified, the same in Standard, Shizuku and Root. '
+                            'official Termux repositories run unmodified, the same in Standard, Shizuku and Root. The shell '
+                            'environment matches the Termux app: no LD_LIBRARY_PATH, and Termux’s termux-exec preloaded. '
                             'Covey replaces the official Termux app: both cannot be installed together, and Termux add-ons '
                             '(Termux:API, Termux:Widget) do not work because they must be signed with the Termux key. '
                             'Moving from the old com.afzaltahir.covey app: back up Covey data and Termux Home, install the new '

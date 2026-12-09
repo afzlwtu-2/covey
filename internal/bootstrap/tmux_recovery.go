@@ -113,17 +113,26 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
+// legacyTmuxEnvironment lists variables from com.afzaltahir.covey builds that a
+// surviving tmux server must not hand to new panes.
+var legacyTmuxEnvironment = []string{"COVEY_TERMUX_ADAPT_SO", "LD_LIBRARY_PATH", "APT_CONFIG", "DPKG_ADMINDIR"}
+
 // refreshTmuxServerEnvironment updates a running server's global environment
-// after an app update, so new windows and panes get the current adapter and
-// CLI paths. It does nothing when no server is running.
+// after an app update, so new windows and panes get termux-exec and the
+// current CLI path. It does nothing when no server is running.
 func refreshTmuxServerEnvironment(tmuxBin string, tmuxArgs, env []string, dir string) {
-	for _, key := range []string{"LD_PRELOAD", "COVEY_TERMUX_ADAPT_SO", "LD_LIBRARY_PATH", "COVEY_CLI", "PATH"} {
-		value := envValue(env, key)
-		if value == "" {
-			continue
+	var updates [][]string
+	for _, key := range []string{"LD_PRELOAD", "COVEY_CLI", "PATH"} {
+		if value := envValue(env, key); value != "" {
+			updates = append(updates, []string{"set-environment", "-g", key, value})
 		}
+	}
+	for _, key := range legacyTmuxEnvironment {
+		updates = append(updates, []string{"set-environment", "-gu", key})
+	}
+	for _, args := range updates {
 		ctx, cancel := context.WithTimeout(context.Background(), tmuxProbeTimeout)
-		cmd := exec.CommandContext(ctx, tmuxBin, append(append([]string{}, tmuxArgs...), "set-environment", "-g", key, value)...)
+		cmd := exec.CommandContext(ctx, tmuxBin, append(append([]string{}, tmuxArgs...), args...)...)
 		cmd.Env, cmd.Dir = env, dir
 		cmd.WaitDelay = time.Second
 		err := cmd.Run()

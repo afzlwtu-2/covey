@@ -75,7 +75,6 @@ android {
             useLegacyPackaging = true
             // These executables are stripped by their Go/NDK build scripts.
             keepDebugSymbols += "**/libcovey_*.so"
-            keepDebugSymbols += "**/libcovey_termux_adapt.so"
         }
     }
     lint {

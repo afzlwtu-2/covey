@@ -23,8 +23,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const androidNativeShellCommand = `unset LD_LIBRARY_PATH LD_PRELOAD; exec "$@"`
@@ -147,14 +145,14 @@ func extractTermuxBootstrap(ctx context.Context, zr *zip.Reader, prefix, install
 	return nil
 }
 
-type termuxAdaptContext struct {
-	AppRoot  string
-	AppPkg   string
-	TermRoot string
-	Prefix   string
-	Home     string
-	CacheDir string
-	AdaptSo  string
+type termuxContext struct {
+	AppRoot     string
+	AppPkg      string
+	TermRoot    string
+	Prefix      string
+	Home        string
+	CacheDir    string
+	ExecPreload string
 }
 
 // androidAppDataDir returns the app's data folder for an Android state
@@ -178,7 +176,22 @@ func androidTermuxDirs(stateDir string) (termRoot, prefix, home, cacheDir string
 	return data, filepath.Join(data, "files", "usr"), filepath.Join(data, "files", "home"), filepath.Join(data, "cache")
 }
 
-func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir string) termuxAdaptContext {
+// termuxExecPreload returns termux-exec's LD_PRELOAD library, as Termux's
+// login script picks it: the v2 name first, then the v1 name. termux-exec runs
+// scripts without a shebang through $PREFIX/bin/sh and clears LD_PRELOAD and
+// LD_LIBRARY_PATH for Android's own programs. Termux binaries find their
+// libraries through DT_RUNPATH, so Covey sets no LD_LIBRARY_PATH.
+func termuxExecPreload(prefix string) string {
+	for _, name := range []string{"libtermux-exec-ld-preload.so", "libtermux-exec.so"} {
+		path := filepath.Join(prefix, "lib", name)
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return path
+		}
+	}
+	return ""
+}
+
+func resolveTermuxContext(stateDir, cliBin, termRoot, prefix, home, cacheDir string) termuxContext {
 	appRoot := filepath.Clean(termRoot)
 	appPkg := strings.TrimSpace(os.Getenv("COVEY_APP_PACKAGE"))
 	if strings.Contains(appPkg, "/") {
@@ -190,71 +203,15 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 			appPkg = base
 		}
 	}
-	adaptSo := ""
-	var candidates []string
-	if nativeDir := strings.TrimSpace(os.Getenv("COVEY_NATIVE_LIB_DIR")); nativeDir != "" {
-		candidates = append(candidates, filepath.Join(nativeDir, "libcovey_termux_adapt.so"))
+	return termuxContext{
+		AppRoot:     appRoot,
+		AppPkg:      appPkg,
+		TermRoot:    termRoot,
+		Prefix:      prefix,
+		Home:        home,
+		CacheDir:    cacheDir,
+		ExecPreload: termuxExecPreload(prefix),
 	}
-	if cliBin != "" {
-		candidates = append(candidates, filepath.Join(filepath.Dir(cliBin), "libcovey_termux_adapt.so"))
-	}
-	if inherited := os.Getenv("COVEY_TERMUX_ADAPT_SO"); filepath.IsAbs(inherited) {
-		candidates = append(candidates, inherited)
-	}
-	candidates = append(candidates, filepath.Join(prefix, "lib", "libcovey_termux_adapt.so"))
-	for _, cand := range candidates {
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-			adaptSo = cand
-			break
-		}
-	}
-	if adaptSo != "" {
-		adaptSo = stableTermuxAdapter(termRoot, adaptSo)
-	}
-	return termuxAdaptContext{
-		AppRoot:  appRoot,
-		AppPkg:   appPkg,
-		TermRoot: termRoot,
-		Prefix:   prefix,
-		Home:     home,
-		CacheDir: cacheDir,
-		AdaptSo:  adaptSo,
-	}
-}
-
-// stableTermuxAdapter copies the LD_PRELOAD adapter from the APK's native
-// library directory, whose path changes on every app update, to a fixed path
-// in the app's files. Shells and tmux servers that outlive an update keep a
-// path that still exists. The copy is replaced atomically, so running
-// processes keep their mapped version. On failure the source path is used.
-func stableTermuxAdapter(termRoot, source string) string {
-	// Not <data>/lib: Android links that to the APK's native libraries.
-	dir := filepath.Join(termRoot, "files", "covey-lib")
-	stable := filepath.Join(dir, "libcovey_termux_adapt.so")
-	if filepath.Clean(source) == stable {
-		return stable
-	}
-	want, err := os.ReadFile(source)
-	if err != nil || len(want) == 0 {
-		return source
-	}
-	if have, err := os.ReadFile(stable); err == nil && bytes.Equal(have, want) {
-		return stable
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return source
-	}
-	tmp, err := os.CreateTemp(dir, ".libcovey_termux_adapt-*.so")
-	if err != nil {
-		return source
-	}
-	defer os.Remove(tmp.Name())
-	_, werr := tmp.Write(want)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o755) != nil || os.Rename(tmp.Name(), stable) != nil {
-		return source
-	}
-	return stable
 }
 
 func parseConfiguredSentinel(path string) (prefix, home, cacheDir, pkg, cli string, ok bool) {
@@ -287,76 +244,22 @@ func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
-func termuxFishAdapterBlock(adapter string) string {
-	return fmt.Sprintf(`if not set -q COVEY_TERMUX_ADAPT_SO; or not test -r "$COVEY_TERMUX_ADAPT_SO"
-    set -gx COVEY_TERMUX_ADAPT_SO %q
-end
-if test -r "$COVEY_TERMUX_ADAPT_SO"
-    set -gx LD_PRELOAD "$COVEY_TERMUX_ADAPT_SO"
-end
-`, adapter)
-}
+// Keep the marker version in sync with TermuxBootstrap on Android. v7 drops the
+// com.afzaltahir.covey compatibility layer (path-translation preload,
+// LD_LIBRARY_PATH, Covey apt.conf and its termux-adapt hook), so every shell
+// configuration is written again once.
+const termuxConfiguredMarker = ".covey-configured-v7"
 
-func refreshTermuxFishConfig(path string, existing []byte, adapter string) error {
-	original := string(existing)
-	updated := strings.ReplaceAll(original, `set -gx APT_CONFIG "$PREFIX/etc/apt/apt.conf"`, `set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"`)
-	if strings.HasPrefix(updated, "# Covey integrated Terminal") {
-		updated = strings.ReplaceAll(updated,
-			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxSystemLibDir()+":$PREFIX/lib"),
-			fmt.Sprintf("set -gx LD_LIBRARY_PATH %q", termuxLDLibraryPath("$PREFIX")))
-		updated = strings.ReplaceAll(updated, "if command -q fastfetch", `if test -x "$PREFIX/bin/fastfetch"`)
-		updated = refreshFastfetchCommand(updated, "            ")
+// removeLegacyTermuxFiles deletes what the com.afzaltahir.covey builds left in
+// the prefix: their configured markers, the Covey apt.conf that apt read
+// through APT_CONFIG, and the copy of the old preload library.
+func removeLegacyTermuxFiles(termRoot, prefix string) {
+	for _, name := range []string{".covey-configured-v4", ".covey-configured-v5", ".covey-configured-v6", ".covey-configured-v6.apk"} {
+		_ = os.Remove(filepath.Join(prefix, name))
 	}
-	if strings.HasPrefix(updated, "# Covey integrated Terminal") && adapter != "" {
-		lines := strings.SplitAfter(updated, "\n")
-		for i, line := range lines {
-			if strings.HasPrefix(line, "    set -gx COVEY_TERMUX_ADAPT_SO ") {
-				lines[i] = fmt.Sprintf("    set -gx COVEY_TERMUX_ADAPT_SO %q\n", adapter)
-				break
-			}
-			if strings.HasPrefix(line, "set -gx LD_PRELOAD ") &&
-				i+1 < len(lines) && strings.HasPrefix(lines[i+1], "set -gx COVEY_TERMUX_ADAPT_SO ") {
-				lines[i], lines[i+1] = termuxFishAdapterBlock(adapter), ""
-				break
-			}
-		}
-		updated = strings.Join(lines, "")
-	}
-	if updated == original {
-		return nil
-	}
-	return writeTermuxConfig(path, []byte(updated), 0o644)
-}
-
-func refreshTmuxAdapter(config, adapter string) string {
-	for _, name := range []string{"LD_PRELOAD", "COVEY_TERMUX_ADAPT_SO"} {
-		prefix := "set-environment -g " + name + " "
-		lines := strings.SplitAfter(config, "\n")
-		for index, line := range lines {
-			if !strings.HasPrefix(line, prefix) {
-				continue
-			}
-			lines[index] = ""
-			if adapter != "" {
-				lines[index] = prefix + fmt.Sprintf("%q\n", adapter)
-			}
-		}
-		config = strings.Join(lines, "")
-	}
-	return config
-}
-
-// Keep the marker version in sync with TermuxBootstrap on Android.
-const termuxConfiguredMarker = ".covey-configured-v6"
-
-func previousTermuxConfiguration(prefix string) (oldPrefix, home, cacheDir, pkg, cli string, ok bool) {
-	for _, marker := range []string{".covey-configured-v5", ".covey-configured-v4"} {
-		oldPrefix, home, cacheDir, pkg, cli, ok = parseConfiguredSentinel(filepath.Join(prefix, marker))
-		if ok {
-			break
-		}
-	}
-	return
+	_ = os.Remove(filepath.Join(prefix, "etc", "covey", "apt.conf"))
+	_ = os.Remove(filepath.Join(prefix, "etc", "covey"))
+	_ = os.RemoveAll(filepath.Join(termRoot, "files", "covey-lib"))
 }
 
 func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir string) error {
@@ -369,11 +272,11 @@ func configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir st
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "empty"), 0o755)
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "run"), 0o755)
 
-	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
+	ctx := resolveTermuxContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 	sentinel := filepath.Join(prefix, termuxConfiguredMarker)
 	prevPrefix, prevHome, prevCache, prevPkg, prevCLI, current := parseConfiguredSentinel(sentinel)
 	if !current {
-		prevPrefix, prevHome, prevCache, prevPkg, prevCLI, _ = previousTermuxConfiguration(prefix)
+		removeLegacyTermuxFiles(termRoot, prefix)
 	}
 	pathChanged := prevPrefix != prefix || prevHome != home || prevCache != cacheDir || (ctx.AppPkg != "" && prevPkg != ctx.AppPkg)
 
@@ -453,7 +356,7 @@ exec %q shell-user -- "$@"
 `, filepath.Join(prefix, "bin", "covey"))
 	_ = os.WriteFile(filepath.Join(prefix, "bin", "shudo"), []byte(shudoScript), 0o755)
 
-	// Install package-adaptive sudo and tsu wrappers that preserve the current app's $PREFIX, $HOME, and LD_PRELOAD across Android su.
+	// sudo and tsu wrappers that keep the Termux environment across Android su.
 	installTermuxRootWrappers(ctx)
 
 	// Configure shared OpenSSH client/server; only run Termux sshd on 127.0.0.1:8022 when explicitly enabled.
@@ -477,14 +380,14 @@ exec %q shell-user -- "$@"
 	tmpDir := filepath.Join(prefix, "tmp")
 	ldPreloadLine := ""
 	fishLdPreloadLine := ""
-	if ctx.AdaptSo != "" {
-		ldPreloadLine = fmt.Sprintf("set-environment -g LD_PRELOAD %q\nset-environment -g COVEY_TERMUX_ADAPT_SO %q\n", ctx.AdaptSo, ctx.AdaptSo)
-		fishLdPreloadLine = termuxFishAdapterBlock(ctx.AdaptSo)
+	if ctx.ExecPreload != "" {
+		ldPreloadLine = fmt.Sprintf("set-environment -g LD_PRELOAD %q\n", ctx.ExecPreload)
+		fishLdPreloadLine = fmt.Sprintf("set -gx LD_PRELOAD %q\n", ctx.ExecPreload)
 	}
 	existingTmux, tmuxErr := os.ReadFile(tmuxCfgPath)
 	expectedDefaultShellLine := fmt.Sprintf("set -g default-shell %q", defaultShell)
-	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V9") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
-		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V9 (ported from laptop ~/.tmux.conf for Android touchscreen)
+	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V10") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
+		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V10 (ported from laptop ~/.tmux.conf for Android touchscreen)
 # -------------------------------------------------------------------
 # 0. Covey / Termux Environment Propagation
 # -------------------------------------------------------------------
@@ -496,7 +399,6 @@ set-environment -g STARSHIP_CONFIG "%s/.config/starship.toml"
 set-environment -g TMPDIR %q
 set-environment -g TMUX_TMPDIR %q
 set-environment -g TERMINFO "%s/share/terminfo"
-set-environment -g LD_LIBRARY_PATH %q
 %sset-environment -g TERMUX_CACHE_DIR %q
 set-environment -g TERMUX__CACHE_DIR %q
 set-environment -g TERMUX__PREFIX %q
@@ -504,8 +406,6 @@ set-environment -g TERMUX__HOME %q
 set-environment -g TERMUX__ROOTFS %q
 set-environment -g TERMUX_APP__DATA_DIR %q
 set-environment -g TERMUX_APP__PACKAGE_NAME %q
-set-environment -g APT_CONFIG %q
-set-environment -g DPKG_ADMINDIR "%s/var/lib/dpkg"
 set-environment -g SSL_CERT_FILE "%s/etc/tls/cert.pem"
 set-environment -g CURL_CA_BUNDLE "%s/etc/tls/cert.pem"
 set-environment -g PKG_CONFIG_PATH "%s/lib/pkgconfig:%s/share/pkgconfig"
@@ -621,25 +521,10 @@ bind-key f display-popup -w 85%% -h 85%% -E "tmux new-session -A -s scratch"
 set -g bell-action any
 set -g visual-bell off
 setw -g monitor-bell on
-`, defaultShell, defaultCmd, prefix, home, home, tmpDir, tmpDir, prefix, termuxLDLibraryPath(prefix), ldPreloadLine,
+`, defaultShell, defaultCmd, prefix, home, home, tmpDir, tmpDir, prefix, ldPreloadLine,
 			cacheDir, cacheDir, prefix, home, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg,
-			termuxAPTConfig(prefix), prefix, prefix, prefix, prefix, prefix, home, home, cacheDir, stateDir, tailnetSock, home, prefix)
+			prefix, prefix, prefix, prefix, home, home, cacheDir, stateDir, tailnetSock, home, prefix)
 		_ = os.WriteFile(tmuxCfgPath, []byte(tmuxCfg), 0o644)
-	} else {
-		oldLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", filepath.Join(prefix, "etc", "apt", "apt.conf"))
-		newLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", termuxAPTConfig(prefix))
-		updated := strings.ReplaceAll(string(existingTmux), oldLine, newLine)
-		if strings.HasPrefix(updated, "# COVEY_TMUX_V9") {
-			updated = strings.ReplaceAll(updated,
-				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxSystemLibDir()+":"+filepath.Join(prefix, "lib")),
-				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxLDLibraryPath(prefix)))
-			updated = refreshTmuxAdapter(updated, ctx.AdaptSo)
-		}
-		if updated != string(existingTmux) {
-			if err := writeTermuxConfig(tmuxCfgPath, []byte(updated), 0o644); err != nil {
-				return err
-			}
-		}
 	}
 
 	if err := installTermuxFastfetchLauncher(prefix, home); err != nil {
@@ -651,15 +536,14 @@ setw -g monitor-bell on
 
 	fishCfg := filepath.Join(home, ".config", "fish", "config.fish")
 	existingFish, fishErr := os.ReadFile(fishCfg)
-	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q COVEY_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (strings.HasPrefix(string(existingFish), "# Covey integrated Terminal") && !strings.Contains(string(existingFish), "COVEY_FISH_V3")) {
-		cfg := fmt.Sprintf(`# Covey integrated Terminal (COVEY_FISH_V3: fish + starship + tmux + Nerd Fonts + shared tsnet & OpenSSH)
+	if os.IsNotExist(fishErr) || pathChanged || strings.Contains(string(existingFish), "# Commands to run in interactive sessions can go here") || !strings.Contains(string(existingFish), "TMUX_TMPDIR") || !strings.Contains(string(existingFish), "if not set -q COVEY_CLI") || !strings.Contains(string(existingFish), "TERMUX_APP__PACKAGE_NAME") || (strings.HasPrefix(string(existingFish), "# Covey integrated Terminal") && !strings.Contains(string(existingFish), "COVEY_FISH_V4")) {
+		cfg := fmt.Sprintf(`# Covey integrated Terminal (COVEY_FISH_V4: fish + starship + tmux + Nerd Fonts + shared tsnet & OpenSSH)
 set -gx PREFIX %q
 set -gx HOME %q
 set -gx TMPDIR %q
 set -gx TMUX_TMPDIR %q
 set -gx TERMINFO "$PREFIX/share/terminfo"
 set -gx SHELL "$PREFIX/bin/fish"
-set -gx LD_LIBRARY_PATH %q
 %sset -gx TERMUX_CACHE_DIR %q
 set -gx TERMUX__CACHE_DIR %q
 set -gx TERMUX__PREFIX "$PREFIX"
@@ -667,8 +551,6 @@ set -gx TERMUX__HOME "$HOME"
 set -gx TERMUX__ROOTFS %q
 set -gx TERMUX_APP__DATA_DIR %q
 set -gx TERMUX_APP__PACKAGE_NAME %q
-set -gx APT_CONFIG "$PREFIX/etc/covey/apt.conf"
-set -gx DPKG_ADMINDIR "$PREFIX/var/lib/dpkg"
 set -gx SSL_CERT_FILE "$PREFIX/etc/tls/cert.pem"
 set -gx CURL_CA_BUNDLE "$PREFIX/etc/tls/cert.pem"
 set -gx PKG_CONFIG_PATH "$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
@@ -730,32 +612,25 @@ if not command -q starship
         set_color normal
     end
 end
-`, prefix, home, tmpDir, tmpDir, termuxLDLibraryPath("$PREFIX"), fishLdPreloadLine, cacheDir, cacheDir, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg, cacheDir, stateDir, cliBin, tailnetSock)
+`, prefix, home, tmpDir, tmpDir, fishLdPreloadLine, cacheDir, cacheDir, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg, cacheDir, stateDir, cliBin, tailnetSock)
 		_ = os.WriteFile(fishCfg, []byte(cfg), 0o644)
-	} else if fishErr == nil {
-		if err := refreshTermuxFishConfig(fishCfg, existingFish, ctx.AdaptSo); err != nil {
-			return err
-		}
 	}
 
-	if err := configureTermuxAPT(stateDir, cliBin, ctx); err != nil {
+	if err := configureTermuxAPT(ctx); err != nil {
 		return err
 	}
 	if current && !pathChanged && prevCLI == cliBin {
 		return nil
 	}
-	if pathChanged {
-		adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
-	}
 	sentinelContent := fmt.Sprintf("prefix=%s\nhome=%s\ncache=%s\npkg=%s\ncli=%s\n", prefix, home, cacheDir, ctx.AppPkg, cliBin)
 	return writeTermuxConfig(sentinel, []byte(sentinelContent), 0o644)
 }
 
-func installTermuxRootWrappers(ctx termuxAdaptContext) {
+func installTermuxRootWrappers(ctx termuxContext) {
 	localBin := filepath.Join(ctx.Home, ".local", "bin")
 	_ = os.MkdirAll(localBin, 0o755)
 	wrapper := fmt.Sprintf(`#!/system/bin/sh
-# Covey adaptive sudo/tsu wrapper for non-com.termux package names.
+# Covey sudo/tsu wrapper (managed by Covey).
 set -u
 
 TARGET_USER="root"
@@ -844,7 +719,7 @@ if [ "$PRESERVE_HOME" -eq 0 ]; then
 fi
 REAL_TMP=${TMPDIR:-"$REAL_PREFIX/tmp"}
 REAL_CACHE=${TERMUX_CACHE_DIR:-%s}
-REAL_ADAPT=${COVEY_TERMUX_ADAPT_SO:-%s}
+REAL_PRELOAD=%s
 REAL_TERM=${TERM:-xterm-256color}
 REAL_PWD=$(pwd 2>/dev/null || printf '%%s' "$REAL_HOME")
 
@@ -861,30 +736,20 @@ append_quoted() {
 
 INNER="export"
 append_quoted "PREFIX=$REAL_PREFIX" "HOME=$REAL_HOME" "TMPDIR=$REAL_TMP" "TMUX_TMPDIR=$REAL_TMP" \
-  "TERMINFO=$REAL_PREFIX/share/terminfo" "TERM=$REAL_TERM" "LD_LIBRARY_PATH=`+termuxLDLibraryPath("$REAL_PREFIX")+`" \
+  "TERMINFO=$REAL_PREFIX/share/terminfo" "TERM=$REAL_TERM" \
   "TERMUX_CACHE_DIR=$REAL_CACHE" "TERMUX__CACHE_DIR=$REAL_CACHE" "TERMUX__PREFIX=$REAL_PREFIX" \
   "TERMUX__HOME=$TERMINAL_HOME" "TERMUX__ROOTFS=${REAL_PREFIX%%/*}" \
   TERMUX_APP__DATA_DIR=%s TERMUX_APP__PACKAGE_NAME=%s \
-  "APT_CONFIG=$REAL_PREFIX/etc/covey/apt.conf" "DPKG_ADMINDIR=$REAL_PREFIX/var/lib/dpkg" \
   "SSL_CERT_FILE=$REAL_PREFIX/etc/tls/cert.pem" "CURL_CA_BUNDLE=$REAL_PREFIX/etc/tls/cert.pem" \
   "PKG_CONFIG_PATH=$REAL_PREFIX/lib/pkgconfig:$REAL_PREFIX/share/pkgconfig" \
   "PATH=$TERMINAL_HOME/.local/bin:$REAL_PREFIX/bin:/system/bin:/system/xbin"
-if [ -n "$REAL_ADAPT" ] && [ -r "$REAL_ADAPT" ]; then
-  append_quoted "LD_PRELOAD=$REAL_ADAPT" "COVEY_TERMUX_ADAPT_SO=$REAL_ADAPT"
+# termux-exec, as Termux's login sets it.
+if [ -n "$REAL_PRELOAD" ] && [ -r "$REAL_PRELOAD" ]; then
+  append_quoted "LD_PRELOAD=$REAL_PRELOAD"
 fi
 INNER="$INNER; cd"
 append_quoted "$REAL_PWD"
 INNER="$INNER 2>/dev/null || true; exec"
-# Android su starts a clean shell. Replace it with a shell that loaded the
-# adapter so the first command path and its shebang can be translated too.
-if [ -n "$REAL_ADAPT" ] && [ -r "$REAL_ADAPT" ]; then
-  for command_shell in "$REAL_PREFIX/bin/sh" "$REAL_PREFIX/bin/bash"; do
-    if [ -x "$command_shell" ]; then
-      append_quoted "$command_shell" -c 'exec "$@"' sh
-      break
-    fi
-  done
-fi
 
 if [ "$#" -eq 1 ] && [ "$1" = su ]; then
   INTERACTIVE_SHELL=1
@@ -915,72 +780,25 @@ if [ "$USER_SET" -eq 1 ] && [ "$TARGET_USER" != "root" ] && [ "$TARGET_USER" != 
 fi
 exec "$SU_BIN" -c "$INNER"
 `, shellSingleQuote(ctx.Prefix), shellSingleQuote(ctx.Home), shellSingleQuote(ctx.CacheDir),
-		shellSingleQuote(ctx.AdaptSo), shellSingleQuote(ctx.AppRoot), shellSingleQuote(ctx.AppPkg))
+		shellSingleQuote(ctx.ExecPreload), shellSingleQuote(ctx.AppRoot), shellSingleQuote(ctx.AppPkg))
 	for _, name := range []string{"sudo", "tsu"} {
 		localTarget := filepath.Join(localBin, name)
 		existing, err := os.ReadFile(localTarget)
-		if os.IsNotExist(err) || strings.Contains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
+		if os.IsNotExist(err) || isCoveySudoWrapper(existing) {
 			_ = writeTermuxConfig(localTarget, []byte(wrapper), 0o755)
 		}
 		// Also provide in $PREFIX/bin when not already installed by a Termux package.
 		prefixTarget := filepath.Join(ctx.Prefix, "bin", name)
 		existing, err = os.ReadFile(prefixTarget)
-		if os.IsNotExist(err) || strings.Contains(string(existing), "# Covey adaptive sudo/tsu wrapper ") {
+		if os.IsNotExist(err) || isCoveySudoWrapper(existing) {
 			_ = writeTermuxConfig(prefixTarget, []byte(wrapper), 0o755)
 		}
 	}
 }
 
-func relocateNestedTermuxTree(srcDir, dstDir string) {
-	info, err := os.Lstat(srcDir)
-	if err != nil || !info.IsDir() {
-		return
-	}
-	src, err := os.OpenRoot(srcDir)
-	if err != nil {
-		return
-	}
-	defer src.Close()
-	dst, err := os.OpenRoot(dstDir)
-	if err != nil {
-		return
-	}
-	defer dst.Close()
-	var dirs []string
-	_ = filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, werr error) error {
-		rel, rerr := filepath.Rel(srcDir, path)
-		if werr != nil || rerr != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if rel != "." && dst.MkdirAll(rel, 0o755) != nil {
-				return filepath.SkipDir
-			}
-			dirs = append(dirs, path)
-			return nil
-		}
-		parent, name := filepath.Dir(rel), filepath.Base(rel)
-		from, err := src.Open(parent)
-		if err != nil {
-			return nil
-		}
-		defer from.Close()
-		to, err := dst.Open(parent)
-		if err != nil {
-			return nil
-		}
-		defer to.Close()
-		// Conflicting or failed moves stay in the legacy tree for recovery.
-		_ = unix.Renameat2(int(from.Fd()), name, int(to.Fd()), name, unix.RENAME_NOREPLACE)
-		return nil
-	})
-	for i := len(dirs) - 1; i >= 0; i-- {
-		_ = unix.Rmdir(dirs[i])
-	}
-}
-
-func termuxAPTConfig(prefix string) string {
-	return filepath.Join(prefix, "etc", "covey", "apt.conf")
+func isCoveySudoWrapper(script []byte) bool {
+	return bytes.Contains(script, []byte("# Covey sudo/tsu wrapper (managed by Covey).")) ||
+		bytes.Contains(script, []byte("# Covey adaptive sudo/tsu wrapper "))
 }
 
 func writeTermuxConfig(path string, data []byte, mode fs.FileMode) error {
@@ -1003,12 +821,12 @@ func writeTermuxConfig(path string, data []byte, mode fs.FileMode) error {
 	return os.Rename(file.Name(), path)
 }
 
-func configureTermuxAPT(stateDir, cliBin string, ctx termuxAdaptContext) error {
+// configureTermuxAPT makes sure apt's folders and a package source exist. apt
+// and dpkg use Termux's compiled-in configuration, as in the Termux app.
+func configureTermuxAPT(ctx termuxContext) error {
 	prefix := ctx.Prefix
 	cacheDir := ctx.CacheDir
-	aptConf := termuxAPTConfig(prefix)
 	for _, dir := range []string{
-		filepath.Dir(aptConf),
 		filepath.Join(prefix, "etc", "apt", "sources.list.d"),
 		filepath.Join(prefix, "etc", "apt", "apt.conf.d"),
 		filepath.Join(prefix, "var", "lib", "dpkg", "info"),
@@ -1040,176 +858,13 @@ func configureTermuxAPT(stateDir, cliBin string, ctx termuxAdaptContext) error {
 		_ = os.WriteFile(rootList, []byte("deb https://mirror.autkin.net/termux/termux-root root stable\n"), 0o644)
 	}
 
-	postInvoke := ""
-	if cliBin != "" && stateDir != "" {
-		// Android's extracted native library paths can contain '='. Invoke the
-		// executable through the hook shell so env(1) cannot parse it as NAME=VALUE.
-		command := "unset LD_LIBRARY_PATH LD_PRELOAD; exec " + shellSingleQuote(cliBin) +
-			" --state " + shellSingleQuote(stateDir) + " termux-adapt"
-		command = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(command)
-		postInvoke = fmt.Sprintf("DPkg::Post-Invoke { \"%s\"; };\n", command)
-	}
-	aptConfContent := fmt.Sprintf(`Dir "%s";
-Dir::State "%s/var/lib/apt";
-Dir::State::status "%s/var/lib/dpkg/status";
-Dir::Cache "%s/apt";
-Dir::Etc "%s/etc/apt";
-Dir::Etc::trusted "%s/etc/apt/trusted.gpg";
-Dir::Etc::trustedparts "%s/etc/apt/trusted.gpg.d";
-Dir::Bin::dpkg "%s/bin/dpkg";
-Dir::Bin::gpg "%s/bin/gpgv";
-Dir::Bin::apt-key "%s/bin/apt-key";
-Dir::Bin::Methods "%s/lib/apt/methods";
-Dir::Log "%s/var/log/apt";
-DPkg::Path "%s/bin:/system/bin";
-Acquire::https::CaInfo "%s/etc/tls/cert.pem";
-Acquire::AllowInsecureRepositories "false";
-%s`, prefix, prefix, prefix, cacheDir, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, postInvoke)
-	if err := writeTermuxConfig(aptConf, []byte(aptConfContent), 0o644); err != nil {
-		return err
-	}
-	// Preserve user directives while removing the hook installed by older builds.
-	legacy := filepath.Join(prefix, "etc", "apt", "apt.conf")
-	if raw, err := os.ReadFile(legacy); err == nil {
-		lines := strings.Split(string(raw), "\n")
-		kept := lines[:0]
-		for _, line := range lines {
-			if !strings.HasPrefix(line, `DPkg::Post-Invoke { "env -u LD_LIBRARY_PATH -u LD_PRELOAD `) ||
-				!strings.HasSuffix(line, ` termux-adapt || true"; };`) {
-				kept = append(kept, line)
-			}
-		}
-		return writeTermuxConfig(legacy, []byte(strings.Join(kept, "\n")), 0o644)
-	} else if !os.IsNotExist(err) {
-		return err
-	}
 	return nil
-}
-
-func adaptTermuxInstallation(ctx termuxAdaptContext, prevPrefix, prevHome, prevCache string) {
-	prefix, home, cacheDir := ctx.Prefix, ctx.Home, ctx.CacheDir
-	for _, base := range []string{"/data/data/com.termux", "/data/user/0/com.termux"} {
-		relocateNestedTermuxTree(filepath.Join(prefix, strings.TrimPrefix(base, "/"), "files", "usr"), prefix)
-		relocateNestedTermuxTree(filepath.Join(prefix, strings.TrimPrefix(base, "/"), "files", "home"), home)
-	}
-
-	// Rewrite hardcoded /data/{data,user/0}/com.termux and any previous package paths in symlinks and text files across $PREFIX.
-	replacements := [][2]string{
-		{"/data/data/com.termux/files/usr", prefix},
-		{"/data/user/0/com.termux/files/usr", prefix},
-		{"/data/data/com.termux/files/home", home},
-		{"/data/user/0/com.termux/files/home", home},
-		{"/data/data/com.termux/cache", cacheDir},
-		{"/data/user/0/com.termux/cache", cacheDir},
-	}
-	if prevPrefix != "" && prevPrefix != prefix {
-		replacements = append(replacements, [2]string{prevPrefix, prefix})
-	}
-	if prevHome != "" && prevHome != home {
-		replacements = append(replacements, [2]string{prevHome, home})
-	}
-	if prevCache != "" && prevCache != cacheDir {
-		replacements = append(replacements, [2]string{prevCache, cacheDir})
-	}
-
-	rewriteString := func(in string) string {
-		out := in
-		for _, pair := range replacements {
-			if pair[0] != "" && pair[0] != pair[1] {
-				out = strings.ReplaceAll(out, pair[0], pair[1])
-			}
-		}
-		return out
-	}
-
-	for _, sub := range []string{"bin", "libexec", "lib", "etc", "share", "include", "var/lib/dpkg/info"} {
-		root := filepath.Join(prefix, sub)
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
-			if werr != nil {
-				return nil
-			}
-			if d.Type()&os.ModeSymlink != 0 {
-				if target, lerr := os.Readlink(p); lerr == nil {
-					if updated := rewriteString(target); updated != target {
-						_ = os.Remove(p)
-						_ = os.Symlink(updated, p)
-					}
-				}
-				return nil
-			}
-			if !d.Type().IsRegular() {
-				return nil
-			}
-			if sub == "var/lib/dpkg/info" {
-				switch filepath.Ext(p) {
-				case ".preinst", ".postinst", ".prerm", ".postrm", ".config":
-				default:
-					return nil
-				}
-			}
-			if p == termuxAPTConfig(prefix) {
-				return nil
-			}
-			info, ierr := d.Info()
-			if ierr != nil || info.Size() == 0 || info.Size() > 1<<20 {
-				return nil
-			}
-			// Avoid touching binary files outside known text scripts/configs/maintainer files.
-			raw, rerr := os.ReadFile(p)
-			if rerr != nil || len(raw) == 0 || bytes.HasPrefix(raw, []byte("\x7fELF")) || bytes.IndexByte(raw, 0) >= 0 {
-				return nil
-			}
-			text := string(raw)
-			if !strings.Contains(text, "com.termux") && (prevPrefix == "" || !strings.Contains(text, prevPrefix)) && (prevHome == "" || !strings.Contains(text, prevHome)) {
-				return nil
-			}
-			if updated := rewriteString(text); updated != text {
-				_ = os.WriteFile(p, []byte(updated), info.Mode())
-			}
-			return nil
-		})
-	}
-}
-
-// EnsureTermuxAdapted adapts the isolated Termux prefix (including newly installed apt/dpkg packages and sudo/tsu)
-// to the current app package name.
-func EnsureTermuxAdapted(stateDir, cliBin string) error {
-	if strings.TrimSpace(stateDir) == "" {
-		return errors.New("state directory required")
-	}
-	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
-	if st, err := os.Stat(prefix); err != nil || !st.IsDir() {
-		return nil
-	}
-	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-	prevPrefix, prevHome, prevCache, _, _, ok := parseConfiguredSentinel(filepath.Join(prefix, termuxConfiguredMarker))
-	if !ok {
-		prevPrefix, prevHome, prevCache, _, _, _ = previousTermuxConfiguration(prefix)
-	}
-	adaptTermuxInstallation(ctx, prevPrefix, prevHome, prevCache)
-	return configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir)
-}
-
-func patchFixedCString(filePath, oldStr, newStr string) {
-	if len(newStr) > len(oldStr) {
-		return
-	}
-	raw, err := os.ReadFile(filePath)
-	if err != nil || !bytes.Contains(raw, []byte(oldStr)) {
-		return
-	}
-	padded := make([]byte, len(oldStr))
-	copy(padded, []byte(newStr))
-	updated := bytes.ReplaceAll(raw, []byte(oldStr), padded)
-	if info, stErr := os.Stat(filePath); stErr == nil {
-		_ = os.WriteFile(filePath, updated, info.Mode())
-	}
 }
 
 func configureTermuxSSH(stateDir, cliBin, termRoot, prefix, home, tsnetBin string, forceRewrite bool) error {
 	tailnetSock := filepath.Join(stateDir, "tailnet", "control.sock")
 	cacheDir := filepath.Join(termRoot, "cache")
-	ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
+	ctx := resolveTermuxContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 	_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
 	_ = os.MkdirAll(filepath.Join(prefix, "etc", "ssh"), 0o755)
 	_ = os.MkdirAll(filepath.Join(prefix, "var", "empty"), 0o755)
@@ -1274,13 +929,10 @@ Host *
 		_ = os.WriteFile(globalSSHConfig, []byte(globalCfg), 0o644)
 	}
 
-	coveyShellPreload := fmt.Sprintf(`adapt=%q
-adapt="${COVEY_SSH_ADAPT_SO:-$adapt}"
-if [ -r "$adapt" ]; then
-  export LD_PRELOAD="$adapt"
-  export COVEY_TERMUX_ADAPT_SO="$adapt"
-fi
-`, ctx.AdaptSo)
+	coveyShellPreload := ""
+	if ctx.ExecPreload != "" {
+		coveyShellPreload = fmt.Sprintf("export LD_PRELOAD=%q\n", ctx.ExecPreload)
+	}
 	coveyShellPath := filepath.Join(prefix, "bin", "covey-ssh-shell")
 	coveyShell := fmt.Sprintf(`#!/system/bin/sh
 export PREFIX=%q
@@ -1288,7 +940,6 @@ export HOME=%q
 export TMPDIR="%s/tmp"
 export TMUX_TMPDIR="%s/tmp"
 export TERMINFO="%s/share/terminfo"
-export LD_LIBRARY_PATH=%q
 %sexport TERMUX_CACHE_DIR=%q
 export TERMUX__CACHE_DIR=%q
 export TERMUX__PREFIX=%q
@@ -1296,8 +947,6 @@ export TERMUX__HOME=%q
 export TERMUX__ROOTFS=%q
 export TERMUX_APP__DATA_DIR=%q
 export TERMUX_APP__PACKAGE_NAME=%q
-export APT_CONFIG=%q
-export DPKG_ADMINDIR="%s/var/lib/dpkg"
 export SSL_CERT_FILE="%s/etc/tls/cert.pem"
 export CURL_CA_BUNDLE="%s/etc/tls/cert.pem"
 export PKG_CONFIG_PATH="%s/lib/pkgconfig:%s/share/pkgconfig"
@@ -1323,87 +972,19 @@ if [ -n "$SSH_ORIGINAL_COMMAND" ]; then
   exec "$PREFIX/bin/bash" -c "$SSH_ORIGINAL_COMMAND"
 fi
 exec "$SHELL" -l
-`, prefix, home, prefix, prefix, prefix, termuxLDLibraryPath(prefix), coveyShellPreload,
+`, prefix, home, prefix, prefix, prefix, coveyShellPreload,
 		cacheDir, cacheDir, prefix, home, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg,
-		termuxAPTConfig(prefix), prefix, prefix, prefix, prefix, prefix, home, home, cacheDir,
+		prefix, prefix, prefix, prefix, home, home, cacheDir,
 		stateDir, cliBin, tailnetSock, home, prefix, prefix)
 	if err := writeTermuxConfig(coveyShellPath, []byte(coveyShell), 0o755); err != nil {
 		return err
 	}
 
-	sshdCfgPath := filepath.Join(prefix, "etc", "ssh", "sshd_config")
-
-	// Ensure `ssh` in $HOME/.local/bin always applies globalSSHConfig even if OpenSSH is upgraded or appRoot is long.
-	localBinDir := filepath.Join(home, ".local", "bin")
-	_ = os.MkdirAll(localBinDir, 0o755)
-	sshWrapperPath := filepath.Join(localBinDir, "ssh")
-	sshWrapper := fmt.Sprintf(`#!/system/bin/sh
-CFG=%q
-REAL_SSH=%q
-HAS_F=0
-for arg in "$@"; do
-  case "$arg" in
-    -F|-F*) HAS_F=1; break ;;
-  esac
-done
-if [ "$HAS_F" -eq 0 ] && [ -r "$CFG" ] && [ -x "$REAL_SSH" ]; then
-  exec "$REAL_SSH" -F "$CFG" "$@"
-fi
-exec "$REAL_SSH" "$@"
-`, globalSSHConfig, filepath.Join(prefix, "bin", "ssh"))
-	_ = os.WriteFile(sshWrapperPath, []byte(sshWrapper), 0o755)
-
-	// Patch hardcoded /data/data/com.termux paths in OpenSSH binaries using short symlinks in appRoot.
-	// Re-check dynamically in case OpenSSH packages were installed or upgraded after initial setup.
-	// Installed as com.termux, the compiled-in paths are already right.
-	appRoot := filepath.Clean(termRoot)
-	native := filepath.Clean(prefix) == "/data/data/com.termux/files/usr"
-	linkTargets := map[string]string{
-		"s": filepath.Join(prefix, "libexec", "sshd-session"),
-		"a": filepath.Join(prefix, "libexec", "sshd-auth"),
-		"c": globalSSHConfig,
-		"d": sshdCfgPath,
-		"m": filepath.Join(prefix, "etc", "ssh", "moduli"),
-		"p": filepath.Join(prefix, "var", "run", "sshd.pid"),
-	}
-	for shortName, dest := range linkTargets {
-		if native {
-			break
-		}
-		linkPath := filepath.Join(appRoot, shortName)
-		if cur, rErr := os.Readlink(linkPath); rErr != nil || cur != dest {
-			_ = os.Remove(linkPath)
-			_ = os.Symlink(dest, linkPath)
-		}
-	}
-	replacements := [][2]string{
-		{"/data/data/com.termux/files/usr/bin/bash", "/system/bin/sh"},
-		{"/data/data/com.termux/files/usr/bin/sh", "/system/bin/sh"},
-		{"/data/data/com.termux/files/usr/bin/login", "/system/bin/sh"},
-		{"/data/data/com.termux/files/home", "/"},
-	}
-	if !native && len(appRoot)+2 <= 46 {
-		replacements = append(replacements,
-			[2]string{"/data/data/com.termux/files/usr/libexec/sshd-session", filepath.Join(appRoot, "s")},
-			[2]string{"/data/data/com.termux/files/usr/libexec/sshd-auth", filepath.Join(appRoot, "a")},
-			[2]string{"/data/data/com.termux/files/usr/etc/ssh/ssh_config", filepath.Join(appRoot, "c")},
-			[2]string{"/data/data/com.termux/files/usr/etc/ssh/sshd_config", filepath.Join(appRoot, "d")},
-			[2]string{"/data/data/com.termux/files/usr/etc/ssh/moduli", filepath.Join(appRoot, "m")},
-			[2]string{"/data/data/com.termux/files/usr/var/run/sshd.pid", filepath.Join(appRoot, "p")},
-		)
-	}
-	sshBins := []string{
-		filepath.Join(prefix, "bin", "ssh"),
-		filepath.Join(prefix, "bin", "scp"),
-		filepath.Join(prefix, "bin", "sftp"),
-		filepath.Join(prefix, "bin", "sshd"),
-		filepath.Join(prefix, "libexec", "sshd-session"),
-		filepath.Join(prefix, "libexec", "sshd-auth"),
-	}
-	for _, bin := range sshBins {
-		for _, rep := range replacements {
-			patchFixedCString(bin, rep[0], rep[1])
-		}
+	// Termux's ssh reads $PREFIX/etc/ssh/ssh_config itself. Remove the -F
+	// wrapper older builds installed for their patched binaries.
+	sshWrapperPath := filepath.Join(home, ".local", "bin", "ssh")
+	if raw, err := os.ReadFile(sshWrapperPath); err == nil && bytes.Contains(raw, []byte("\nREAL_SSH=")) && bytes.Contains(raw, []byte("HAS_F=0")) {
+		_ = os.Remove(sshWrapperPath)
 	}
 	return nil
 }
@@ -1504,7 +1085,7 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 	if runtime.GOOS != "android" {
 		return nil
 	}
-	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
+	_, prefix, home, _ := androidTermuxDirs(stateDir)
 	wantSSHD := isOpenSSHEnabled(stateDir)
 	if enableSSHD != nil {
 		wantSSHD = *enableSSHD
@@ -1537,17 +1118,15 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sshdBin, "-f", configPath)
-	adapt := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 	cmd.Env = []string{
 		"HOME=" + home,
 		"PREFIX=" + prefix,
 		"TMPDIR=" + filepath.Join(prefix, "tmp"),
-		"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 		"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin",
 		"COVEY_TERMUX_SSH_ALIAS=1",
 	}
-	if adapt.AdaptSo != "" {
-		cmd.Env = append(cmd.Env, "LD_PRELOAD="+adapt.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adapt.AdaptSo)
+	if preload := termuxExecPreload(prefix); preload != "" {
+		cmd.Env = append(cmd.Env, "LD_PRELOAD="+preload)
 	}
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("start LAN OpenSSH on %s: %w", address, err)
@@ -1579,7 +1158,7 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 		if err := configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir); err != nil {
 			return "", nil, "", nil, fmt.Errorf("configure Termux prefix: %w", err)
 		}
-		ctx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
+		ctx := resolveTermuxContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 
 		fishBin := filepath.Join(prefix, "bin", "fish")
 		tmuxBin := filepath.Join(prefix, "bin", "tmux")
@@ -1592,7 +1171,6 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 			"TMUX_TMPDIR=" + tmpDir,
 			"TERMINFO=" + filepath.Join(prefix, "share", "terminfo"),
 			"SHELL=" + fishBin,
-			"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 			"TERMUX_CACHE_DIR=" + cacheDir,
 			"TERMUX__CACHE_DIR=" + cacheDir,
 			"TERMUX__PREFIX=" + prefix,
@@ -1600,8 +1178,6 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 			"TERMUX__ROOTFS=" + filepath.Join(termRoot, "files"),
 			"TERMUX_APP__DATA_DIR=" + ctx.AppRoot,
 			"TERMUX_APP__PACKAGE_NAME=" + ctx.AppPkg,
-			"APT_CONFIG=" + termuxAPTConfig(prefix),
-			"DPKG_ADMINDIR=" + filepath.Join(prefix, "var", "lib", "dpkg"),
 			"SSL_CERT_FILE=" + filepath.Join(prefix, "etc", "tls", "cert.pem"),
 			"CURL_CA_BUNDLE=" + filepath.Join(prefix, "etc", "tls", "cert.pem"),
 			"PKG_CONFIG_PATH=" + filepath.Join(prefix, "lib", "pkgconfig") + ":" + filepath.Join(prefix, "share", "pkgconfig"),
@@ -1617,8 +1193,8 @@ func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath
 			"COLORTERM=truecolor",
 			"LANG=en_US.UTF-8",
 		}
-		if ctx.AdaptSo != "" {
-			env = append(env, "LD_PRELOAD="+ctx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+ctx.AdaptSo)
+		if ctx.ExecPreload != "" {
+			env = append(env, "LD_PRELOAD="+ctx.ExecPreload)
 		}
 
 		type shellCandidate struct {
@@ -2101,7 +1677,7 @@ func ManageAndroidTerminalWorkspace(ctx context.Context, stateDir string, stop b
 	ctx, cancel := context.WithTimeout(ctx, tmuxProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(prefix, "bin", "tmux"), command)
-	cmd.Env = []string{"TMUX_TMPDIR=" + tmp, "TMPDIR=" + tmp, "LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix)}
+	cmd.Env = []string{"TMUX_TMPDIR=" + tmp, "TMPDIR=" + tmp}
 	cmd.WaitDelay = time.Second
 	return cmd.Run()
 }

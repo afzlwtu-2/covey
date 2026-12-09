@@ -25,7 +25,7 @@ import (
 const (
 	termuxStarshipSentinel  = "# COVEY_STARSHIP_V2"
 	termuxFastfetchSentinel = "// COVEY_FASTFETCH_V2"
-	termuxBashSentinel      = "# COVEY_BASH_V2"
+	termuxBashSentinel      = "# COVEY_BASH_V3"
 	termuxFastfetchWrapper  = "# COVEY_FASTFETCH_LAUNCHER"
 )
 
@@ -36,11 +36,6 @@ func termuxSystemLibDir() string {
 	default:
 		return "/system/lib"
 	}
-}
-
-func termuxLDLibraryPath(prefix string) string {
-	// Termux and Android can ship different versions of the same library.
-	return filepath.Join(prefix, "lib") + ":" + termuxSystemLibDir()
 }
 
 // fastfetch loads Android media libraries. Their libunwindstack needs Android's
@@ -68,14 +63,6 @@ func installTermuxFastfetchLauncher(prefix, home string) error {
 	}
 	script = "#!/system/bin/sh\n" + termuxFastfetchWrapper + "\nexec " + shellSingleQuote(launcher) + " \"$@\"\n"
 	return writeTermuxConfig(shortcut, []byte(script), 0o755)
-}
-
-func refreshFastfetchCommand(config, indent string) string {
-	for _, args := range []string{"", ` --config "$HOME/.config/fastfetch/config.jsonc"`} {
-		config = strings.ReplaceAll(config, "\n"+indent+"fastfetch"+args+"\n",
-			"\n"+indent+`"$PREFIX/bin/covey-fastfetch"`+args+"\n")
-	}
-	return config
 }
 
 func termuxStarshipConfig() string {
@@ -297,22 +284,9 @@ func configureTermuxShellExperience(prefix, home string) error {
 	if prefix != "" {
 		bashrcPath := filepath.Join(home, ".bashrc")
 		existing, err := os.ReadFile(bashrcPath)
-		if strings.HasPrefix(string(existing), termuxBashSentinel+"\n") {
-			old := fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxSystemLibDir()+":$PREFIX/lib")
-			updated := strings.ReplaceAll(string(existing), old, fmt.Sprintf("export LD_LIBRARY_PATH=%q", termuxLDLibraryPath("$PREFIX")))
-			updated = strings.ReplaceAll(updated, "if command -v fastfetch >/dev/null 2>&1; then", `if [ -x "$PREFIX/bin/fastfetch" ]; then`)
-			updated = refreshFastfetchCommand(updated, "        ")
-			if updated != string(existing) {
-				if err := writeTermuxConfig(bashrcPath, []byte(updated), 0o644); err != nil {
-					return err
-				}
-			}
-		} else if os.IsNotExist(err) || strings.HasPrefix(string(existing), "# COVEY_BASH_V") {
+		if os.IsNotExist(err) || (strings.HasPrefix(string(existing), "# COVEY_BASH_V") && !strings.HasPrefix(string(existing), termuxBashSentinel+"\n")) {
 			bashrc := fmt.Sprintf(`%s
 export PREFIX=%q
-export LD_LIBRARY_PATH=%q
-export APT_CONFIG="$PREFIX/etc/covey/apt.conf"
-export DPKG_ADMINDIR="$PREFIX/var/lib/dpkg"
 export SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"
 export CURL_CA_BUNDLE="$PREFIX/etc/tls/cert.pem"
 export STARSHIP_CONFIG="$HOME/.config/starship.toml"
@@ -342,7 +316,7 @@ case $- in
     fi
     ;;
 esac
-`, termuxBashSentinel, prefix, termuxLDLibraryPath("$PREFIX"))
+`, termuxBashSentinel, prefix)
 			if err := writeTermuxConfig(bashrcPath, []byte(bashrc), 0o644); err != nil {
 				return err
 			}
@@ -507,7 +481,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 
 	aptGet := filepath.Join(prefix, "bin", "apt-get")
 	if (len(missingPkgs) > 0 || freshBase) && isExecutableFile(aptGet) {
-		adaptCtx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
+		tctx := resolveTermuxContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 		aptEnv := []string{
 			"HOME=" + home,
 			"PREFIX=" + prefix,
@@ -517,19 +491,16 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 			"TERMUX__PREFIX=" + prefix,
 			"TERMUX__HOME=" + home,
 			"TERMUX__ROOTFS=" + filepath.Join(termRoot, "files"),
-			"TERMUX_APP__DATA_DIR=" + adaptCtx.AppRoot,
-			"TERMUX_APP__PACKAGE_NAME=" + adaptCtx.AppPkg,
-			"APT_CONFIG=" + termuxAPTConfig(prefix),
-			"DPKG_ADMINDIR=" + filepath.Join(prefix, "var", "lib", "dpkg"),
+			"TERMUX_APP__DATA_DIR=" + tctx.AppRoot,
+			"TERMUX_APP__PACKAGE_NAME=" + tctx.AppPkg,
 			"SSL_CERT_FILE=" + filepath.Join(prefix, "etc", "tls", "cert.pem"),
 			"CURL_CA_BUNDLE=" + filepath.Join(prefix, "etc", "tls", "cert.pem"),
 			"DEBIAN_FRONTEND=noninteractive",
-			"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 			"PATH=" + filepath.Join(home, ".local", "bin") + ":" + filepath.Join(prefix, "bin") + ":/system/bin",
 			"LANG=en_US.UTF-8",
 		}
-		if adaptCtx.AdaptSo != "" {
-			aptEnv = append(aptEnv, "LD_PRELOAD="+adaptCtx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
+		if tctx.ExecPreload != "" {
+			aptEnv = append(aptEnv, "LD_PRELOAD="+tctx.ExecPreload)
 		}
 
 		runAPT := func(desc string, args ...string) error {
@@ -606,17 +577,15 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 	if (mode == "tools" || mode == "openssh") && isExecutableFile(sshKeygen) {
 		if _, err := os.Stat(hostKey); os.IsNotExist(err) {
 			emit("Generating OpenSSH host keys...")
-			adaptCtx := resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir)
 			kg := exec.CommandContext(ctx, sshKeygen, "-A")
 			kg.Dir = home
 			kg.Env = []string{
 				"PREFIX=" + prefix,
 				"HOME=" + home,
-				"LD_LIBRARY_PATH=" + termuxLDLibraryPath(prefix),
 				"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin",
 			}
-			if adaptCtx.AdaptSo != "" {
-				kg.Env = append(kg.Env, "LD_PRELOAD="+adaptCtx.AdaptSo, "COVEY_TERMUX_ADAPT_SO="+adaptCtx.AdaptSo)
+			if preload := termuxExecPreload(prefix); preload != "" {
+				kg.Env = append(kg.Env, "LD_PRELOAD="+preload)
 			}
 			if err := kg.Run(); err != nil {
 				return fmt.Errorf("generate OpenSSH host keys: %w", err)
@@ -624,9 +593,6 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 		}
 	}
 
-	if err := EnsureTermuxAdapted(stateDir, cliBin); err != nil {
-		return fmt.Errorf("adapt Termux installation: %w", err)
-	}
 	if err := configureTermuxPrefix(stateDir, cliBin, termRoot, prefix, home, cacheDir); err != nil {
 		return fmt.Errorf("finalize Termux config: %w", err)
 	}

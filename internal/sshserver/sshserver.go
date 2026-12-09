@@ -291,20 +291,6 @@ func ServeSessionChannel(
 		if origCmd != "" || filepath.Base(shellPath) == "covey-ssh-shell" {
 			env = append(env, "SSH_ORIGINAL_COMMAND="+origCmd)
 		}
-		if runtime.GOOS == "android" && filepath.Base(shellPath) == "covey-ssh-shell" {
-			nativeDir := os.Getenv("COVEY_NATIVE_LIB_DIR")
-			if nativeDir == "" {
-				if exe, err := os.Executable(); err == nil {
-					nativeDir = filepath.Dir(exe)
-				}
-			}
-			if nativeDir != "" {
-				adapter := filepath.Join(nativeDir, "libcovey_termux_adapt.so")
-				if st, err := os.Stat(adapter); err == nil && st.Mode().IsRegular() {
-					env = append(env, "COVEY_SSH_ADAPT_SO="+adapter)
-				}
-			}
-		}
 		cmd.Env = env
 		if hasPTY {
 			master, slave, pErr := pty.Open(cols, rows)

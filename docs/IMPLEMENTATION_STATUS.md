@@ -60,6 +60,36 @@
 - **Home.** The Live traffic card and its 3 s rate sampling are gone. A transfer card appears only while a transfer runs, and Networks has a Live traffic button. Stay reachable offline is one compact row (its explanation is the tooltip). Widget tests updated.
 - **Checks.** `scripts/check.sh`, Kotlin unit tests, `flutter analyze`, and 184 Flutter tests plus `dev_server_test.dart` pass.
 
+**2026-12-09T21:40Z — Built-in Termux behaves like the Termux app; the `com.afzaltahir.covey` compatibility layer is removed.**
+
+- **Why.** After the move to `com.termux`, Covey still ran its own layer.
+  - The `libcovey_termux_adapt.so` preload ran on every shell. Its `execve` had no ENOEXEC fallback, so `openjdk-21`'s preinst (a script with no `#!` line) failed with "Exec format error", and `kotlinc` aborted ("Pointer tag … was truncated").
+  - `LD_LIBRARY_PATH` was set.
+  - A Covey `apt.conf` was read through `APT_CONFIG`, and its `DPkg::Post-Invoke` hook ran `covey-core termux-adapt` after every dpkg run.
+  - Path relocation code rewrote package files.
+  - `ssh`/`sshd`/`scp`/`sftp`/`sshd-session`/`sshd-auth` were string-patched even when native: `dpkg --verify` reported modified files on the POCO.
+- **Upstream reference.** `termux-app` `TermuxShellEnvironment` (no `LD_LIBRARY_PATH` on Android 7+), `termux-tools` `login` (`LD_PRELOAD=$PREFIX/lib/libtermux-exec-ld-preload.so`) and `termux-exec` `ExecIntercept.c` (shebang-less scripts through `$PREFIX/bin/sh`; LD variables cleared for `/system` programs). Git-ignored clones are in `.work/termux-ref/` together with PickleHik3/termux-launcher.
+- **Change.**
+  - Go `termuxExecPreload` picks termux-exec. Every Termux environment uses it with no `LD_LIBRARY_PATH`: the terminal, tmux, fish, bash, `covey-ssh-shell`, sudo/tsu, sshd, apt and `ssh-keygen`.
+  - Removed:
+    - the shim source, its test and the `jniLibs` copies;
+    - the build step and the APK verifier entry;
+    - `stableTermuxAdapter`, `adaptTermuxInstallation`/`EnsureTermuxAdapted` and the `termux-adapt` command;
+    - `patchFixedCString` and the `-F` ssh wrapper;
+    - the Covey `apt.conf`, `APT_CONFIG` and `DPKG_ADMINDIR`;
+    - the SSH server's `COVEY_SSH_ADAPT_SO`.
+  - The configured marker moves to `.covey-configured-v7` (Go and Kotlin). When it is absent, `removeLegacyTermuxFiles` deletes the v4–v6 markers, `etc/covey/apt.conf` and `files/covey-lib`, and tmux (`COVEY_TMUX_V10`), fish (`COVEY_FISH_V4`) and bash (`COVEY_BASH_V3`) configs are written again. Mirror choice (`etc/covey/mirrors.json`) is kept.
+  - A surviving tmux server drops `COVEY_TERMUX_ADAPT_SO`, `LD_LIBRARY_PATH`, `APT_CONFIG` and `DPKG_ADMINDIR` (`legacyTmuxEnvironment`).
+  - Wiki, `docs/WHY_COM_TERMUX.md`, README and AGENTS.md updated.
+- **Checks.** `go vet` and `go test` for `./internal/bootstrap`, `./internal/sshserver` and `./cmd/covey-core` pass. New tests: `TestConfigureTermuxPrefixDropsTheOldPackageLayer` and `TestTermuxEnvironmentLeavesLibrariesToRunpath`.
+- **Physical evidence (POCO X6 Pro and Vivo V50, signed arm64 release APK XXH64 `91b3109509c4aedc`, signer matches `RELEASE_SIGNER`).**
+  - The SSH shell has `LD_PRELOAD=$PREFIX/lib/libtermux-exec-ld-preload.so` and no `LD_LIBRARY_PATH`/`APT_CONFIG`.
+  - The v7 marker is written, `covey-lib` and the Covey `apt.conf` are gone, and regenerated configs carry no legacy variables.
+  - A shebang-less script runs through `env`, `cmd package` works, and `kotlinc` compiles and `java -jar` runs (`kt-ok`).
+  - `apt-get install --reinstall openssh` (from the apt cache) made `dpkg --verify openssh` clean on both phones.
+  - A fresh `flutter create` app builds with `flutter build apk --debug` on the POCO and with `./gradlew --offline assembleDebug` on the Vivo.
+- **Not covered.** Waydroid; Shizuku `rish` from the new environment.
+
 **2026-12-09T17:51:53Z — Android app installs as `com.termux`; built-in Termux uses Termux's own folders; GPL-3.0-or-later.**
 
 - **Why.** Termux packages are compiled for `/data/data/com.termux` (paths, shebangs, `RUNPATH`). Under `com.afzaltahir.covey` Covey needed `LD_LIBRARY_PATH`, the translation shim and file rewrites, which broke Android programs. See `docs/WHY_COM_TERMUX.md`.

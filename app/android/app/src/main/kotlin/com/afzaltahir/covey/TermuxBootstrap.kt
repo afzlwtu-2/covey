@@ -24,7 +24,7 @@ internal object TermuxBootstrap {
     private const val RELEASES_LATEST = "https://github.com/termux/termux-packages/releases/latest"
     private const val MAX_BOOTSTRAP_BYTES = 128L * 1024L * 1024L
     // Keep in sync with termuxConfiguredMarker in the Go core.
-    private const val CONFIGURED_MARKER = ".covey-configured-v6"
+    private const val CONFIGURED_MARKER = ".covey-configured-v7"
 
     private fun termuxArch(): String {
         val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()

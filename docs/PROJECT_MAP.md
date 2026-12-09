@@ -390,7 +390,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `discover.go` — (no header) · DiscoverNetworkInput, DiscoverRequest, DiscoveredTarget, DiscoverSSH
 - `external_terminal.go` — ExternalTerminalRequest opens a shell, or a paired or saved device's SSH, in the user's own tmux instead of inside the Covey window. · ExternalTerminalRequest, ExternalTerminalResult, OpenExternalTerminal
 - `guest.go` — (no header) · GuestCredentials, GuestOpenRequest, GuestRequest, GuestReceipt, OpenGuest, ListGuest, PullGuest
-- `local_terminal.go` — androidAppDataDir returns the app's data folder for an Android state directory (<data>/files/covey). · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxAdapted, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
+- `local_terminal.go` — androidAppDataDir returns the app's data folder for an Android state directory (<data>/files/covey). · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
 - `maintain.go` — Maintain upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, with no saved SSH lo… · MaintainRequest, MaintainResult, Maintain, AgentRestarted
 - `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +2
 - `ssh_privileged.go` — Elevation only prepares systemd's persistent user manager. · validServiceAccount, commandAsSSHAccount, enableSSHAgentUserManager, sshPairRoute
@@ -405,7 +405,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
 - `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
 - `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
-- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_adapt_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
+- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
 
 ### `internal/client/`
 
@@ -786,4 +786,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_569 files indexed, 99 without a descriptive header._
+_568 files indexed, 99 without a descriptive header._

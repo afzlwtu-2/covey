@@ -12,6 +12,7 @@ these notes after an update and when a newer release is offered.
 - Home no longer shows the live traffic card; a transfer appears there only while it runs, and Networks → Live traffic has the details. Stay reachable offline is now one compact row.
 - Covey is open source under GPL-3.0-or-later.
 - A fresh install starts with the Circuit theme.
+- Termux in Covey now runs exactly like the Termux app: Termux's own termux-exec instead of Covey's path shim, no LD_LIBRARY_PATH, apt's normal configuration and unmodified OpenSSH programs. Scripts without a #! line (such as some package installers) and Java/Kotlin tools now work. Shell settings are rewritten once after the update.
 - Restoring a backup made with `covey app-backup create` (which carries no app settings) no longer leaves the agent and Tailscale switched off afterwards.
 
 ## 0.1.8

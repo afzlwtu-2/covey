@@ -203,7 +203,7 @@ The full notes are in [app/assets/CHANGELOG.md](app/assets/CHANGELOG.md) and app
 | **Core & Agent** | Go (`cmd/covey-core`; `covey-core agent` runs the agent) | Ed25519 identity, TLS 1.3 mTLS, SQLite WAL state, scoped `os.Root` filesystem, streaming tar/XXH64 transfers, mDNS, ACLs, SSH server |
 | **Sidecars** | Go (`spikes/tsnet`, `spikes/wireguard`, Syncthing v2.1.7) | App-private Tailscale (`tsnet`) + SOCKS5, userspace/kernel WireGuard, supervised external folder sync |
 | **App UI** | Flutter / Dart (`app/`) | Shared Android & Linux presentation (`Home`, `Devices`, `Share`, `Files`, `Workspace`, `Networks`, `ACL & Groups`, `Wiki`) |
-| **Platform Adapters** | Kotlin (`app/android/...`) & C (`libcovey_termux_adapt.so`) | Android ConnectivityManager/NSD, SAF, Foreground services, Wi-Fi Direct/Hotspot, Shizuku/Root tiers, Termux `LD_PRELOAD` |
+| **Platform Adapters** | Kotlin (`app/android/...`) | Android ConnectivityManager/NSD, SAF, Foreground services, Wi-Fi Direct/Hotspot, Shizuku/Root tiers |
 | **Agent host** | Go (`internal/agents`) | Agent Client Protocol (JSON-RPC over stdio) client, per-device setup and installs, session journals, alerts |
 | **Relay** | Rust (`relay/`, tokio + WebSocket) | Optional self-hosted rendezvous: Ed25519-signed hellos, owner-signed fleet policy, parked connections, LAN address exchange |
 

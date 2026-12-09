@@ -13,7 +13,7 @@ PACKAGE_ID = "com.termux"  # see docs/WHY_COM_TERMUX.md
 RELEASE_SIGNER = "43d1ccff372887ac36d354827666feffcb0c1a459bd2e7064571ed1fe50051f6"
 ABIS = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "x86_64": "amd64"}
 NATIVE = {f"libcovey_{role}.so" for role in ("core", "sync", "tailnet", "wg")}
-NATIVE.update(("libcovey_termux_adapt.so", "libflutter.so", "libapp.so"))
+NATIVE.update(("libflutter.so", "libapp.so"))
 ASSETS = "assets/flutter_assets/assets/bin/"
 
 

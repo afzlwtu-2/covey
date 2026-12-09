@@ -397,11 +397,6 @@ func run() error {
 		return bootstrap.EnsureTermuxSSHWithMode(*state, exe, enableSSHD, *iface, *cidr)
 	}
 
-	if a[0] == "termux-adapt" {
-		exe, _ := os.Executable()
-		return bootstrap.EnsureTermuxAdapted(*state, exe)
-	}
-
 	if a[0] == "termux-setup" {
 		setup := flag.NewFlagSet("termux-setup", flag.ContinueOnError)
 		mode := setup.String("mode", "base", "base, tools, ssh-client, or openssh")
