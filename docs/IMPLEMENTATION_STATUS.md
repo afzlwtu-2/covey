@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-09T14:48:49Z — 0.1.8 released and installed locally.**
+
+- `675d912` `[claude] chore: release 0.1.8` (pubspec 0.1.8+2001008, CHANGELOG, README). Before tagging, `scripts/check.sh` passed (race), `flutter analyze` was clean and 183 Flutter tests passed. `main` and the annotated tag `v0.1.8` were pushed at 14:41:25Z. The workflow was not monitored.
+- Phones (Wi-Fi ADB): the signed `artifacts/android-arm64/covey-0.1.8-675d912-arm64-v8a.apk` (XXH64 `98d2d7a606ce1a2c`, release signer verified) was installed in place on the Vivo and the POCO. Both report versionName 0.1.8, their installed APKs match by XXH64, and both agents are running again.
+- Laptop: the Linux release bundle (35 files, XXH64-verified after copying) and `covey-core` (XXH64 `746e55aebcb4764b`) are installed. `migrate` reported 0.1.7 → 0.1.8. `covey-agent.service` is active on the new binary, with dxb and sin connected. Rollback: `~/.local/share/covey/.release-0.1.8.rollback.ffsz`.
+
 **2026-12-09T14:19:22Z — Terminal window polish on the POCO (physical, release signer, XXH64 `574f0a6cfdf1520b`).**
 
 - **Border.** The window border uses the keys' width (`palette.borderWidth`). It drops its own border while the light replaces it, as the keys do. Measured on the POCO: 3 device px at x=12–14, the same as the q key.
