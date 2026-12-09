@@ -60,7 +60,7 @@
 - **Home.** The Live traffic card and its 3 s rate sampling are gone. A transfer card appears only while a transfer runs, and Networks has a Live traffic button. Stay reachable offline is one compact row (its explanation is the tooltip). Widget tests updated.
 - **Checks.** `scripts/check.sh`, Kotlin unit tests, `flutter analyze`, and 184 Flutter tests plus `dev_server_test.dart` pass.
 
-**2026-12-09T21:40Z — Built-in Termux behaves like the Termux app; the `com.afzaltahir.covey` compatibility layer is removed.**
+**2026-12-09T21:39Z — Built-in Termux behaves like the Termux app; the `com.afzaltahir.covey` compatibility layer is removed.**
 
 - **Why.** After the move to `com.termux`, Covey still ran its own layer.
   - The `libcovey_termux_adapt.so` preload ran on every shell. Its `execve` had no ENOEXEC fallback, so `openjdk-21`'s preinst (a script with no `#!` line) failed with "Exec format error", and `kotlinc` aborted ("Pointer tag … was truncated").
