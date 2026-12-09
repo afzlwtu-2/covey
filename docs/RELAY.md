@@ -173,8 +173,11 @@ only store URLs.
 ### Push wakes (wake on demand)
 
 A relay started with `--push-gateway 127.0.0.1:4318 --push-client FILE` wakes dozing devices.
-`FILE` holds the Firebase client options (`project_id`, `sender_id`, `app_id`, `api_key`),
-which the relay announces in `ready` so the app configures Firebase at runtime. The sender is
+`FILE` holds the Firebase client options (`project_id`, `sender_id`, `app_id`, `api_key`, and
+optionally `app_ids`, a map from Android package name to Firebase app ID that the app prefers
+over `app_id`), which the relay announces in `ready` so the app configures Firebase at runtime.
+The owner's relays use Firebase project `gymfi-app` with apps for `com.termux` and
+`com.afzaltahir.covey`. The sender is
 `covey-core push-gateway --key SERVICE_ACCOUNT.json` (loopback only; the key file must be
 0600) as a second user service on the same host. Devices register their FCM token with
 `{"t":"push_register","token":…}` on their control connection; the relay keeps tokens in

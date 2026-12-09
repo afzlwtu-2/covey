@@ -1,5 +1,15 @@
 # Implementation status
 
+**2026-12-09T19:38:33Z — Push wake for `com.termux` (Firebase app + relay `app_ids`), live on both phones.**
+
+- **Firebase.** Registered Android app `com.termux` ("Covey (com.termux)", app ID `1:258694821602:android:84a83cc6ded3564a4f10bb`) in project `gymfi-app`, next to `com.afzaltahir.covey`. Both share the auto-created Android API key, which has no package restriction.
+- **Relay.** `load_client` passes an optional `app_ids` map (package → app ID, at most 16 entries, package names checked), so `ready` carries it; the Go client already forwards `push` raw and `PushWake.appId` prefers `app_ids[packageName]`. Test `client_options_keep_valid_app_ids`; `cargo test` 11/11, clippy clean.
+- **Deploy.** Built in `rust:1-bookworm` on Dubai (`~/.cache/covey-relay-build/appids-20261209T193003Z`) and installed on dxb (19:32Z) and sin (19:33Z). Rollback files: `~/.local/bin/covey-relay.pre-appids-20261209T193202Z` and `~/.config/covey-relay/push-client.json.pre-appids-20261209T193202Z`. `push-client.json` comes from `~/.config/covey-secrets/fcm-client.json`, which now also holds `app_ids`. Both relays restarted and reloaded their policy, and the phones reconnected.
+- **Evidence.** Both phones' `relay-status.json` carry `app_ids` for both packages. A wake sent through Dubai's push gateway (FCM answered 200):
+  - Vivo: sent 19:38:06–11Z, `wake/push/changed` touched 19:38:15Z (an earlier send at 19:36:55Z woke it at 19:36:57Z).
+  - POCO: sent 19:38:28Z, woke 19:38:33Z.
+  - The FCM tokens are the ones registered before the change (tokens are per sender, so they did not change). The POCO process still runs Firebase initialised with the old app ID until its next start; delivery works either way.
+
 **2026-12-09T19:24:12Z — Both phones moved to `com.termux`; old app uninstalled (physical Android evidence).**
 
 - **Build.** Signed arm64 release APK, versionName 0.1.8 (versionCode 2001008), from the working tree after `2dff8f8` plus this entry's fixes. Signer is `RELEASE_SIGNER`; APK XXH64 `5dd63a307754a15c`. Installed with `adb install` / `install -r` on the POCO (10.83.179.201:5555, root via KernelSU) and the Vivo (Wi-Fi ADB, shell UID, no root).
@@ -19,7 +29,7 @@
 - **Old app.** `pm uninstall com.afzaltahir.covey` succeeded on both phones. The migration backups on `/sdcard/Download` and `/data/local/tmp` were deleted.
 - **Not exercised.**
   - The in-app restore of a CLI-made backup with the fixed `AppBackup` (the Vivo's second restore used an in-app backup).
-  - Push wake for `com.termux` (needs the owner's Firebase app and relay `app_ids`).
+  - Push wake for `com.termux`: done later the same day (entry above).
   - `covey dev --peer` against the phones.
 
 **2026-12-09T18:24:08Z — Developer Mode, Protect from uninstall, Home without the traffic card.**

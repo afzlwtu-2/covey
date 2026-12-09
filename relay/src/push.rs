@@ -19,8 +19,9 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 
 pub struct Push {
     pub gateway: String,
-    /// Firebase client options the relay hands to devices: project_id, sender_id, app_id
-    /// and api_key. They are public app settings, not the sender's secret.
+    /// Firebase client options the relay hands to devices: project_id, sender_id, app_id,
+    /// api_key and the optional app_ids map. They are public app settings, not the
+    /// sender's secret.
     pub client: Value,
 }
 
@@ -37,7 +38,33 @@ pub fn load_client(path: &Path) -> Result<Value, String> {
             _ => return Err(format!("missing or invalid {k}")),
         }
     }
+    // Optional map from Android package name to its Firebase app ID, so one relay wakes
+    // both com.termux and older com.afzaltahir.covey installs.
+    if let Some(raw) = v.get("app_ids") {
+        let map = raw.as_object().ok_or("app_ids must be an object")?;
+        if map.len() > 16 {
+            return Err("app_ids has too many entries".into());
+        }
+        let mut ids = serde_json::Map::new();
+        for (pkg, id) in map {
+            let id = id.as_str().unwrap_or_default();
+            if !valid_package(pkg) || id.is_empty() || id.len() > 256 {
+                return Err(format!("invalid app_ids entry {pkg:?}"));
+            }
+            ids.insert(pkg.clone(), json!(id));
+        }
+        out.insert("app_ids".into(), Value::Object(ids));
+    }
     Ok(Value::Object(out))
+}
+
+/// An Android package name: dot-separated letters, digits and underscores.
+fn valid_package(p: &str) -> bool {
+    (3..=255).contains(&p.len())
+        && p.contains('.')
+        && p.split('.').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
 }
 
 /// FCM registration tokens are URL-safe text of a few hundred characters.
@@ -155,6 +182,34 @@ mod tests {
         let later = t0 + PAIR_GAP * (DAILY_LIMIT + 2);
         assert_eq!(l.decide("f", "a", "p", later), Decision::Limited);
         assert_eq!(l.decide("f", "a", "p", t0 + DAY + PAIR_GAP), Decision::Send);
+    }
+
+    #[test]
+    fn client_options_keep_valid_app_ids() {
+        let dir = std::env::temp_dir().join(format!("covey-push-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("client.json");
+        let base = r#""project_id":"p","sender_id":"1","app_id":"1:1:android:a","api_key":"k""#;
+        std::fs::write(&path, format!(r#"{{{base},"extra":"x"}}"#)).unwrap();
+        let v = load_client(&path).unwrap();
+        assert!(v.get("app_ids").is_none() && v.get("extra").is_none());
+        std::fs::write(
+            &path,
+            format!(r#"{{{base},"app_ids":{{"com.termux":"1:1:android:b","com.afzaltahir.covey":"1:1:android:a"}}}}"#),
+        )
+        .unwrap();
+        let v = load_client(&path).unwrap();
+        assert_eq!(v["app_ids"]["com.termux"], "1:1:android:b");
+        assert_eq!(v["app_ids"]["com.afzaltahir.covey"], "1:1:android:a");
+        for bad in [
+            r#""app_ids":[]"#,
+            r#""app_ids":{"com.termux":""}"#,
+            r#""app_ids":{"../x":"1"}"#,
+        ] {
+            std::fs::write(&path, format!("{{{base},{bad}}}")).unwrap();
+            assert!(load_client(&path).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
