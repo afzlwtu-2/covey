@@ -20,6 +20,7 @@ import 'terminal_bell_scanner.dart';
 import 'terminal_copy_mode.dart';
 import 'appearance.dart';
 import 'circuit_theme.dart';
+import 'terminal_font.dart';
 
 class _TerminalVisualPalette {
   const _TerminalVisualPalette({
@@ -3166,7 +3167,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                 child: Text(
                   'Clipboard & Quick Actions',
                   style: TextStyle(
-                    fontFamily: 'MesloLGS NF',
+                    fontFamily: kTerminalFontFamily,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: palette.labelColor,
@@ -3207,7 +3208,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                     child: Text(
                       'Tap "Paste now" to paste system clipboard, or "Copy output" to copy scrollback.',
                       style: TextStyle(
-                        fontFamily: 'MesloLGS NF',
+                        fontFamily: kTerminalFontFamily,
                         fontSize: 11.5,
                         color: palette.subLabelColor,
                       ),
@@ -3247,7 +3248,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontFamily: 'MesloLGS NF',
+                              fontFamily: kTerminalFontFamily,
                               fontSize: 12,
                               color: palette.labelColor,
                             ),
@@ -3338,98 +3339,120 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       });
     }
 
+    final coveyKeyboardShown =
+        !(_clipboardPanelOpen && !browser.editing && !browser.fullscreen) &&
+        (browser.editing || (_keyboardVisible && !browser.fullscreen)) &&
+        !_config.useSystemKeyboard;
+
     return Stack(
       key: _stackRootKey,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: TerminalBrowserSplit(
-                controller: _workspace.browser,
-                child: Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: _handleTerminalPointerDown,
-                  onPointerMove: _handleTerminalPointerMove,
-                  onPointerUp: _handleTerminalPointerEnd,
-                  onPointerCancel: _handleTerminalPointerEnd,
-                  child: Container(
-                    margin: palette.terminalCardMargin,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.terminalCardColor,
-                      borderRadius: palette.terminalCardRadius,
-                      border: palette.terminalCardBorder,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!current.ready && current.setupMessage != null)
-                          _buildSetupBanner(context, current),
-                        if (current.stalled)
-                          _buildStalledBanner(context, current),
-                        Expanded(
-                          child: Stack(
+        // One decoration frame for the window and the keyboard, so their light stays in step.
+        KeyboardDecorFrame(
+          terminalKeyboard: !browser.editing,
+          appearance: widget.appearance,
+          enabled: coveyKeyboardShown,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: TerminalBrowserSplit(
+                  controller: _workspace.browser,
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: _handleTerminalPointerDown,
+                    onPointerMove: _handleTerminalPointerMove,
+                    onPointerUp: _handleTerminalPointerEnd,
+                    onPointerCancel: _handleTerminalPointerEnd,
+                    child: Padding(
+                      padding: palette.terminalCardMargin,
+                      child: TerminalWindowDecoration(
+                        radius: palette.terminalCardRadius.topLeft.x,
+                        borderColor: palette.terminalCardBorder?.top.color,
+                        borderWidth:
+                            palette.terminalCardBorder?.top.width ?? 1.0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.terminalCardColor,
+                            borderRadius: palette.terminalCardRadius,
+                            border: palette.terminalCardBorder,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Positioned.fill(
-                                child: TerminalView(
-                                  key: current.viewKey,
-                                  current.terminal,
-                                  controller: current.copyWatch.controller,
-                                  focusNode: current.focusNode,
-                                  theme: palette.terminalTheme,
-                                  backgroundOpacity: palette.backgroundOpacity,
-                                  textStyle: TerminalStyle(
-                                    fontFamily: 'MesloLGS NF',
-                                    fontSize: _config.fontSize,
-                                    height: 1.18,
-                                  ),
-                                  autofocus:
-                                      !browser.fullscreen && !browser.editing,
-                                  hardwareKeyboardOnly:
-                                      !_config.useSystemKeyboard,
-                                  readOnly: false,
-                                ),
-                              ),
-                              Positioned(
-                                left: 4,
-                                right: 4,
-                                bottom: 4,
-                                child: IgnorePointer(
-                                  child: ValueListenableBuilder<bool>(
-                                    valueListenable: current.copyWatch.copyMode,
-                                    builder: (context, on, _) => on
-                                        ? TmuxCopyModeHint(
-                                            background: palette.keyColor
-                                                .withValues(alpha: 0.94),
-                                            foreground: palette.labelColor,
-                                            accent: palette.activeBorderColor,
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
+                              if (!current.ready &&
+                                  current.setupMessage != null)
+                                _buildSetupBanner(context, current),
+                              if (current.stalled)
+                                _buildStalledBanner(context, current),
+                              Expanded(
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: TerminalView(
+                                        key: current.viewKey,
+                                        current.terminal,
+                                        controller:
+                                            current.copyWatch.controller,
+                                        focusNode: current.focusNode,
+                                        theme: palette.terminalTheme,
+                                        backgroundOpacity:
+                                            palette.backgroundOpacity,
+                                        textStyle: TerminalStyle(
+                                          fontFamily: kTerminalFontFamily,
+                                          fontSize: _config.fontSize,
+                                          height: 1.18,
+                                        ),
+                                        autofocus:
+                                            !browser.fullscreen &&
+                                            !browser.editing,
+                                        hardwareKeyboardOnly:
+                                            !_config.useSystemKeyboard,
+                                        readOnly: false,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 4,
+                                      right: 4,
+                                      bottom: 4,
+                                      child: IgnorePointer(
+                                        child: ValueListenableBuilder<bool>(
+                                          valueListenable:
+                                              current.copyWatch.copyMode,
+                                          builder: (context, on, _) => on
+                                              ? TmuxCopyModeHint(
+                                                  background: palette.keyColor
+                                                      .withValues(alpha: 0.94),
+                                                  foreground:
+                                                      palette.labelColor,
+                                                  accent:
+                                                      palette.activeBorderColor,
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (_clipboardPanelOpen && !browser.editing && !browser.fullscreen)
-              _buildClipboardPanel(palette)
-            else if ((browser.editing ||
-                    (_keyboardVisible && !browser.fullscreen)) &&
-                !_config.useSystemKeyboard)
-              KeyboardDecorFrame(
-                terminalKeyboard: !browser.editing,
-                appearance: widget.appearance,
-                child: _UnexpectedKeyboardWidget(
+              if (_clipboardPanelOpen &&
+                  !browser.editing &&
+                  !browser.fullscreen)
+                _buildClipboardPanel(palette)
+              else if (coveyKeyboardShown)
+                _UnexpectedKeyboardWidget(
                   palette: palette,
                   config: _config,
                   shift: _shift,
@@ -3445,8 +3468,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   popupController: _popupController,
                   textField: browser.editing,
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         if (_config.showKeyPopup)
           Positioned.fill(
@@ -4515,7 +4538,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
           style: TextStyle(
             fontFamily: sym.useSpecialFont
                 ? 'UnexpectedKeyboard'
-                : 'MesloLGS NF',
+                : kTerminalFontFamily,
             fontSize: baseFontSize,
             fontWeight: isTargeted ? FontWeight.w700 : FontWeight.w400,
             color: color,
@@ -4802,7 +4825,7 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
                   style: TextStyle(
                     fontFamily: centerSym.useSpecialFont
                         ? 'UnexpectedKeyboard'
-                        : 'MesloLGS NF',
+                        : kTerminalFontFamily,
                     fontSize: centerSym.useSpecialFont
                         ? 17.0
                         : (centerSym.smaller ? 12.5 : 16.0),
@@ -5140,7 +5163,9 @@ class _KeyPopupOverlayState extends State<_KeyPopupOverlay>
       sym.text,
       textAlign: TextAlign.center,
       style: TextStyle(
-        fontFamily: sym.useSpecialFont ? 'UnexpectedKeyboard' : 'MesloLGS NF',
+        fontFamily: sym.useSpecialFont
+            ? 'UnexpectedKeyboard'
+            : kTerminalFontFamily,
         fontSize: fontSize,
         fontWeight: FontWeight.w600,
         color: palette.labelColor.withValues(alpha: clampedAlpha),

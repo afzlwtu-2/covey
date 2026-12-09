@@ -1,5 +1,21 @@
 # Implementation status
 
+**2026-12-09T13:59:21Z — 0.1.7 on both phones; real agent alerts from the laptop; JetBrainsMono terminal font, lit terminal window and compact tmux bar.**
+
+- **Physical Android (Vivo V50 and POCO X6 Pro, Wi-Fi ADB, release signer `43d1ccff…51f6` verified):**
+  - Signed 0.1.7 (`6659fd8`, XXH64 `941f68a10c556b4a`) was installed in place on both, with pairings intact. The "What's new" dialog showed 0.1.7.
+  - The Vivo then ran the font/decoration/tmux build (`artifacts/android-arm64/covey-0.1.7-fonts-deco-tmux-arm64-v8a.apk`, XXH64 `e3e020186ea0c17d`, still versionCode 2001007), and so did the POCO. The device copies matched by XXH64.
+- **Agents tab against the real laptop agent (Vivo, Standard tier):**
+  - One tap on Get alerts for `probook-450-g9` subscribed the Vivo. The laptop added the Claude Code hooks to `~/.claude/settings.json`: `PostToolUse`, `Stop` and `UserPromptSubmit`. `Notification` already had one. All existing hooks and settings were kept, and a backup was written to `settings.json.covey-backup`.
+  - Codex was left unchanged because it already has a `notify` (`agent-task-done --codex`).
+  - The running Claude Code session picked up the hooks at once. The tab showed "Claude Code · covey · working · now".
+  - When the turn ended while the pane was unused, the Vivo received "Agent task done · covey" (`last-sent`: Vivo delivered), and Home listed "Claude finished · covey".
+  - Not exercised: choice buttons and replies against a real prompt, relay or FCM delivery, and the POCO subscription.
+- **Terminal font.** The app now bundles JetBrainsMono Nerd Font in Regular, Bold, Italic and Bold Italic (the laptop's Alacritty font, `ttf-jetbrains-mono-nerd` 3.5.1, OFL), replacing MesloLGS NF. `kTerminalFontFamily` is used by every terminal and its key labels. Seen on the Vivo in fastfetch, including Nerd icons.
+- **Terminal window decoration.** When the keyboard decoration is on for the terminal keyboard, the terminal window's border is lit with the same effects on the keys' shared clock (`TerminalWindowDecoration`, Settings switch "Terminal window", on by default). One `KeyboardDecorFrame` covers the window and the keyboard, and the light stops when the Covey keyboard is hidden. On the Vivo the border went from purple to green in 2 s along with the RGB keys. This behaves the same in Root, Shizuku and Standard (paint only).
+- **Termux tmux.** `COVEY_TMUX_V9` turns the status bar on, compact: the laptop's window list (no left or right part, `▍` on the current tab, names cut to 12/16 characters, ANSI colours that follow the theme). The bar loaded with no errors on a private tmux socket, and on the Vivo it shows `▍home`.
+- **Checks.** `flutter analyze` is clean, and the Flutter tests pass (183, plus the window round-trip test). `go test ./internal/bootstrap/` passed.
+
 **2026-12-09T07:47:32Z — Agents tab: one-tap alert subscriptions (pause, stop), automatic Claude Code/Codex hooks, agent status and answers from the tab or the notification.**
 
 - **Subscriptions.** `covey agents subscribe PEER on|paused|off` → POST `/v1/agents/subscription`. The other device accepts `on`/`paused` only from a paired device that holds its `ssh` grant ("Terminal and commands"); a refusal is recorded as a request for its owner. Records: `STATE/alerts/subscribers.json` (who gets my alerts) and `following.json` (whose alerts I asked for). `off` needs no grant.

@@ -177,7 +177,7 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmuxCfg := string(tmuxRaw)
-	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V8") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, filepath.Join(prefix, "lib")+":"+termuxSystemLibDir()) {
+	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V9") || !strings.Contains(tmuxCfg, "set -g status on") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || !strings.Contains(tmuxCfg, filepath.Join(prefix, "lib")+":"+termuxSystemLibDir()) {
 		t.Fatalf("unexpected tmux config: %s", tmuxCfg)
 	}
 }

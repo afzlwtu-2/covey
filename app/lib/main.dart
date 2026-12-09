@@ -40,6 +40,7 @@ import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
 import 'features/ssh_names.dart';
 import 'features/update_migrations.dart';
+import 'features/terminal_font.dart';
 
 void main() {
   if (kDebugMode) {
@@ -1682,7 +1683,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             Text(
               labelText,
               style: TextStyle(
-                fontFamily: 'MesloLGS NF',
+                fontFamily: kTerminalFontFamily,
                 fontSize: 9.5,
                 fontWeight: FontWeight.w700,
                 color: accent,
@@ -1694,7 +1695,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           Text(
             valueText,
             style: TextStyle(
-              fontFamily: 'MesloLGS NF',
+              fontFamily: kTerminalFontFamily,
               fontSize: 11.0,
               fontWeight: FontWeight.w700,
               color: scheme.onSurface,

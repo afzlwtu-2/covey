@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'local_terminal.dart' show TerminalKeyboardConfig;
+import 'terminal_font.dart';
 
 Future<VoiceTypingResult?> showCoveyVoiceTyping(
   BuildContext context,
@@ -410,7 +411,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
               minLines: 2,
               maxLines: 6,
               onChanged: (_) => setState(() => edited = true),
-              style: const TextStyle(fontFamily: 'MesloLGS NF'),
+              style: const TextStyle(fontFamily: kTerminalFontFamily),
               decoration: const InputDecoration(
                 hintText: 'Your words appear here',
                 border: OutlineInputBorder(),

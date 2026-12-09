@@ -69,9 +69,17 @@ flutter:
     - assets/bin/
     - assets/fonts/
   fonts:
-    - family: MesloLGS NF
+    # Terminal font, the laptop's Alacritty font (SIL Open Font License; JetBrainsMono-OFL.txt).
+    - family: JetBrainsMono Nerd Font
       fonts:
-        - asset: assets/fonts/MesloLGS-NF-Regular.ttf
+        - asset: assets/fonts/JetBrainsMonoNerdFont-Regular.ttf
+        - asset: assets/fonts/JetBrainsMonoNerdFont-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/JetBrainsMonoNerdFont-Italic.ttf
+          style: italic
+        - asset: assets/fonts/JetBrainsMonoNerdFont-BoldItalic.ttf
+          weight: 700
+          style: italic
     - family: UnexpectedKeyboard
       fonts:
         - asset: assets/fonts/special_font.ttf

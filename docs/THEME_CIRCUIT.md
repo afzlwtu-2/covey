@@ -13,7 +13,7 @@ touch. It sits next to System / Light / Dark / AMOLED / Matte and does not chang
 | Frosted glass cards, hairline borders | depth without clutter | translucent surfaces, 1 px luminous borders, 20 px radii |
 | Every tap scales + haptic | immediate, physical feedback → competence | app-wide haptic ticks on anything clickable; ripple = `InkSparkle` |
 | Gradient glowing primary button | one obvious next action | primary buttons with accent glow; a `charge` gradient for hero actions |
-| Two bundled fonts (display + body) | personality + legibility | Space Grotesk (display, titles, labels) · Inter (body) · Covey's MesloLGS mono for data |
+| Two bundled fonts (display + body) | personality + legibility | Space Grotesk (display, titles, labels) · Inter (body) · Covey's JetBrainsMono Nerd Font for terminals and data |
 
 ## Psychology for a technical audience (and the lines we don't cross)
 

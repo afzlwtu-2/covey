@@ -79,7 +79,7 @@ func refreshFastfetchCommand(config, indent string) string {
 }
 
 func termuxStarshipConfig() string {
-	return termuxStarshipSentinel + ` — Covey Terminal prompt (MesloLGS NF + theme-adaptive ANSI colors)
+	return termuxStarshipSentinel + ` — Covey Terminal prompt (JetBrainsMono Nerd Font + theme-adaptive ANSI colors)
 "$schema" = 'https://starship.rs/config-schema.json'
 
 add_newline = true

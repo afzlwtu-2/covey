@@ -451,8 +451,8 @@ exec "$CLI" --state "$STATE" "$@"
 	}
 	existingTmux, tmuxErr := os.ReadFile(tmuxCfgPath)
 	expectedDefaultShellLine := fmt.Sprintf("set -g default-shell %q", defaultShell)
-	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V8") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
-		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V8 (ported from laptop ~/.tmux.conf for Android touchscreen)
+	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V9") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
+		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V9 (ported from laptop ~/.tmux.conf for Android touchscreen)
 # -------------------------------------------------------------------
 # 0. Covey / Termux Environment Propagation
 # -------------------------------------------------------------------
@@ -495,7 +495,31 @@ set -g history-limit 50000
 set -g base-index 1
 setw -g pane-base-index 1
 set -g renumber-windows on
-set -g status off
+
+# -------------------------------------------------------------------
+# 1b. Status Bar: the laptop's window list, compact for a phone
+# -------------------------------------------------------------------
+# Same layout as the laptop's tmux bar under Alacritty: no left part, one tab per window
+# ("<agent icon> <topic or directory>"), the current tab bold with a ▍ marker. Only text
+# colours are set, as ANSI names, so it follows Covey's terminal theme; names are cut short
+# and the right part is left empty to keep the bar to one short line.
+set -g status on
+set -g status-position bottom
+set -g status-interval 5
+set -g status-style 'fg=brightblack,bg=default'
+set -g message-style 'fg=magenta,bg=default'
+set -g message-command-style 'fg=magenta,bg=default'
+set -g status-left-length 0
+set -g status-left ''
+set -g status-right-length 0
+set -g status-right ''
+set -g window-status-style 'default'
+set -g window-status-current-style 'default'
+set -g window-status-bell-style 'fg=yellow,bold'
+set -g window-status-activity-style 'default'
+set -g window-status-separator '#[fg=brightblack]│'
+set -g window-status-format '#{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon} ,}#[#{?#{@agent_style},#{@agent_style},fg=brightblack}]#{=12:#{?#{@agent_label},#{@agent_label},#{b:pane_current_path}}}#[default]'
+set -g window-status-current-format '#[fg=magenta,bold]▍#{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon} ,}#{=16:#{?#{@agent_label_cur},#{@agent_label_cur},#{b:pane_current_path}}}#[default]'
 
 # -------------------------------------------------------------------
 # 2. Touchscreen Ergonomics & Smooth Finger Scrolling
@@ -573,7 +597,7 @@ setw -g monitor-bell on
 		oldLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", filepath.Join(prefix, "etc", "apt", "apt.conf"))
 		newLine := fmt.Sprintf("set-environment -g APT_CONFIG %q", termuxAPTConfig(prefix))
 		updated := strings.ReplaceAll(string(existingTmux), oldLine, newLine)
-		if strings.HasPrefix(updated, "# COVEY_TMUX_V8") {
+		if strings.HasPrefix(updated, "# COVEY_TMUX_V9") {
 			updated = strings.ReplaceAll(updated,
 				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxSystemLibDir()+":"+filepath.Join(prefix, "lib")),
 				fmt.Sprintf("set-environment -g LD_LIBRARY_PATH %q", termuxLDLibraryPath(prefix)))

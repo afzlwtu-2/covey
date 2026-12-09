@@ -9,6 +9,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
 
+import 'terminal_font.dart';
+
 final _positionIndicator = RegExp(r'\[\d+/\d+\]\s*$');
 
 /// Whether the screen shows tmux's copy-mode position indicator (`[12/3456]` at the right
@@ -89,11 +91,7 @@ class TerminalCopyModeWatcher {
       final button = fingerDown
           ? TerminalMouseButton.wheelUp
           : TerminalMouseButton.wheelDown;
-      if (!terminal.mouseInput(
-        button,
-        TerminalMouseButtonState.down,
-        at,
-      )) {
+      if (!terminal.mouseInput(button, TerminalMouseButtonState.down, at)) {
         // No mouse reporting (a plain shell): there is nothing to scroll in the program.
         _heldScrollRemainder = 0;
         return;
@@ -144,7 +142,7 @@ class TmuxCopyModeHint extends StatelessWidget {
         child: Text.rich(
           TextSpan(
             style: TextStyle(
-              fontFamily: 'MesloLGS NF',
+              fontFamily: kTerminalFontFamily,
               fontSize: 11.5,
               height: 1.35,
               color: foreground,

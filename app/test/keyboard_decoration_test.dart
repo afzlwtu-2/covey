@@ -43,8 +43,12 @@ void main() {
       brightness: 0.4,
       glowWidth: 5,
       terminal: false,
+      window: false,
     );
     expect(KeyboardDecor.decode(custom.encode()), custom);
+    expect(KeyboardDecor.decode(custom.encode()).window, isFalse);
+    // Settings saved before the terminal window switch light the window too.
+    expect(KeyboardDecor.fromJson({'enabled': true}).window, isTrue);
     final wild = KeyboardDecor.fromJson({
       'speed': 99,
       'brightness': -1,

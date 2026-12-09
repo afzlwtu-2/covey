@@ -1,3 +1,4 @@
+// Light effects for Covey's keyboards (RGB borders, breathing, shine) and the terminal window border above the terminal keyboard, on one shared clock.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -57,6 +58,7 @@ class KeyboardDecor {
     this.glowWidth = 2.5,
     this.covey = true,
     this.terminal = true,
+    this.window = true,
   });
 
   /// Master switch. Off by default; the effect switches keep their choices while it is off.
@@ -91,6 +93,9 @@ class KeyboardDecor {
   /// Apply to the terminal's keyboard.
   final bool terminal;
 
+  /// Also light the terminal window's border above a decorated keyboard, in step with the keys.
+  final bool window;
+
   static const minSpeed = 0.25, maxSpeed = 3.0;
   static const minBrightness = 0.1, maxBrightness = 1.0;
   static const minGlow = 1.0, maxGlow = 6.0;
@@ -115,6 +120,7 @@ class KeyboardDecor {
     double? glowWidth,
     bool? covey,
     bool? terminal,
+    bool? window,
   }) => KeyboardDecor(
     enabled: enabled ?? this.enabled,
     rgbBorders: rgbBorders ?? this.rgbBorders,
@@ -128,6 +134,7 @@ class KeyboardDecor {
     glowWidth: glowWidth ?? this.glowWidth,
     covey: covey ?? this.covey,
     terminal: terminal ?? this.terminal,
+    window: window ?? this.window,
   );
 
   Map<String, dynamic> toJson() => {
@@ -143,6 +150,7 @@ class KeyboardDecor {
     'glow_width': glowWidth,
     'covey': covey,
     'terminal': terminal,
+    'window': window,
   };
 
   factory KeyboardDecor.fromJson(Map<String, dynamic> map) {
@@ -183,6 +191,7 @@ class KeyboardDecor {
       glowWidth: num_('glow_width', base.glowWidth, minGlow, maxGlow),
       covey: flag('covey', base.covey),
       terminal: flag('terminal', base.terminal),
+      window: flag('window', base.window),
     );
   }
 
@@ -270,9 +279,13 @@ class KeyboardDecorFrame extends StatefulWidget {
     this.terminalKeyboard = false,
     this.appearance = 'system',
     this.decor,
+    this.enabled = true,
   });
   final Widget child;
   final bool terminalKeyboard;
+
+  /// False while the keyboard under this frame is hidden: nothing is lit and the clock stops.
+  final bool enabled;
   final String appearance;
   final KeyboardDecor? decor;
 
@@ -329,7 +342,8 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
 
   KeyboardDecor get _decor => widget.decor ?? _service.decor.value;
 
-  bool get _on => _decor.on(terminalKeyboard: widget.terminalKeyboard);
+  bool get _on =>
+      widget.enabled && _decor.on(terminalKeyboard: widget.terminalKeyboard);
 
   void _changed() {
     if (!mounted) return;
@@ -408,6 +422,50 @@ class KeyBorderDecoration extends StatelessWidget {
               radius: radius,
             ),
       child: child,
+    );
+  }
+}
+
+/// Lights the terminal window's border with the keyboard's effects, on the same clock as the
+/// keys below it, so a wave or shine runs on from the window into the keyboard. The render
+/// tree stays the same when the effects switch, so the terminal keeps its state.
+class TerminalWindowDecoration extends StatelessWidget {
+  const TerminalWindowDecoration({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.borderColor,
+    this.borderWidth = 1.0,
+  });
+
+  final double radius;
+  final Widget child;
+  final Color? borderColor;
+  final double borderWidth;
+
+  /// Where the window sits in the keyboard's 0–1 coordinates: centred, about one keyboard
+  /// height above it.
+  static const center = Offset(0.5, -1.0);
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context.dependOnInheritedWidgetOfExactType<_DecorData>();
+    final decor = data?.decor;
+    return CustomPaint(
+      foregroundPainter: decor == null || !decor.window
+          ? null
+          : _KeyBorderPainter(
+              clock: data!.clock,
+              decor: decor,
+              accent: data.accent,
+              borderColor: borderColor,
+              borderWidth: math.max(borderWidth, 2.0),
+              index: 0,
+              center: center,
+              radius: radius,
+            ),
+      // The terminal repaints on its own; the light repaints only this layer.
+      child: RepaintBoundary(child: child),
     );
   }
 }
@@ -848,10 +906,20 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             (v) => _set(d.copyWith(terminal: v)),
             enabled: on,
           ),
+          _switch(
+            'window',
+            Icons.crop_square,
+            'Terminal window',
+            'The same light around the terminal above its keyboard, in step with the keys',
+            d.window,
+            (v) => _set(d.copyWith(window: v)),
+            enabled: on && d.terminal,
+          ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Text(
-              'The effects only paint light over the keyboard: keys, typing and haptics are '
+              'The effects only paint light over the keyboard and the terminal window\'s border: '
+              'keys, typing, terminal text and haptics are '
               'unchanged. They stop when the keyboard closes or Covey is in the background, '
               'and stand still when Android\'s Remove animations is on. Same in Root, Shizuku '
               'and Standard.',
