@@ -25,7 +25,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ResolveAppFilesDir returns the Android app files directory for a state/var root.
+// ResolveAppFilesDir returns the Android app files directory for a state/var
+// root: the folder holding Termux's usr and home (com.termux layout).
 func ResolveAppFilesDir(varRoot string) string {
 	cleaned := filepath.Clean(varRoot)
 	candidates := []string{
@@ -35,7 +36,7 @@ func ResolveAppFilesDir(varRoot string) string {
 		cleaned,
 	}
 	for _, cand := range candidates {
-		coveyShell := filepath.Join(cand, "terminal", "files", "usr", "bin", "covey-ssh-shell")
+		coveyShell := filepath.Join(cand, "usr", "bin", "covey-ssh-shell")
 		if st, err := os.Stat(coveyShell); err == nil && !st.IsDir() {
 			return cand
 		}
@@ -47,12 +48,12 @@ func ResolveAppFilesDir(varRoot string) string {
 func ResolveShell(varRoot string) (string, string) {
 	if runtime.GOOS == "android" {
 		appFilesDir := ResolveAppFilesDir(varRoot)
-		coveyShell := filepath.Join(appFilesDir, "terminal", "files", "usr", "bin", "covey-ssh-shell")
+		coveyShell := filepath.Join(appFilesDir, "usr", "bin", "covey-ssh-shell")
 		prefix := filepath.Dir(filepath.Dir(coveyShell))
 		for _, shell := range []string{"fish", "bash"} {
 			if st, err := os.Stat(filepath.Join(prefix, "bin", shell)); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
 				if st, err = os.Stat(coveyShell); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
-					return coveyShell, filepath.Join(appFilesDir, "terminal", "files", "home")
+					return coveyShell, filepath.Join(appFilesDir, "home")
 				}
 				break
 			}
@@ -94,7 +95,7 @@ func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
 	var previous []string
 	if runtime.GOOS == "android" {
 		home := ResolveAppFilesDir(varRoot)
-		previous = []string{filepath.Join(home, "terminal", "files", "usr", "etc", "ssh", "ssh_host_ed25519_key"), keyPath}
+		previous = []string{filepath.Join(home, "usr", "etc", "ssh", "ssh_host_ed25519_key"), keyPath}
 		keyPath = filepath.Join(keyDir, "covey_host_ed25519_key")
 	}
 	key, err := persistedHostKey(keyPath, previous...)

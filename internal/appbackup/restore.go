@@ -234,20 +234,34 @@ func rewritePairs(oldState, newState, platform string) [][2]string {
 
 // AndroidRootPairs maps an old Android app data folder to a new one in all
 // the spellings Android uses (/data/user/0/<pkg> and /data/data/<pkg>).
+// Installs from before Covey became com.termux kept Termux below
+// files/terminal; those paths move to Termux's own files/usr, files/home and
+// cache, so they are listed first.
 func AndroidRootPairs(oldRoot, newRoot string) [][2]string {
 	oldRoot, newRoot = filepath.Clean(oldRoot), filepath.Clean(newRoot)
 	if oldRoot == newRoot {
 		return nil
 	}
 	oldPkg, newPkg := filepath.Base(oldRoot), filepath.Base(newRoot)
-	var pairs [][2]string
+	type move struct{ root, target string }
+	var moves []move
 	for _, root := range []string{oldRoot, "/data/data/" + oldPkg, "/data/user/0/" + oldPkg} {
 		target := strings.TrimSuffix(root, oldPkg) + newPkg
 		if root == oldRoot {
 			target = newRoot
 		}
-		if root != target {
-			pairs = append(pairs, [2]string{root + "/", target + "/"}, [2]string{root + `"`, target + `"`})
+		moves = append(moves, move{root, target})
+	}
+	var pairs [][2]string
+	for _, m := range moves {
+		pairs = append(pairs,
+			[2]string{m.root + "/files/terminal/files/", m.target + "/files/"},
+			[2]string{m.root + "/files/terminal/cache/", m.target + "/cache/"},
+			[2]string{m.root + `/files/terminal/cache"`, m.target + `/cache"`})
+	}
+	for _, m := range moves {
+		if m.root != m.target {
+			pairs = append(pairs, [2]string{m.root + "/", m.target + "/"}, [2]string{m.root + `"`, m.target + `"`})
 		}
 	}
 	return dedupe(pairs)

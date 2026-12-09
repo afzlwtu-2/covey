@@ -10,7 +10,8 @@ import java.util.concurrent.TimeUnit
  * that a restart clears them.
  */
 internal object StaleAgents {
-    private val owners = listOf("/com.afzaltahir.covey-")
+    // Covey installs as com.termux; older installs used com.afzaltahir.covey.
+    private val owners = listOf("/com.termux-", "/com.afzaltahir.covey-")
 
     fun portInUse(error: String): Boolean =
         error.contains("address already in use", ignoreCase = true)

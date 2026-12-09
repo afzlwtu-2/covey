@@ -227,8 +227,10 @@ func TestTermuxBackupExcludesCachesAndAlwaysPreservesDotEnv(t *testing.T) {
 func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	testRoot := t.TempDir()
 	oldApp := filepath.Join(testRoot, "data", "user", "0", "com.example.old")
-	newApp := filepath.Join(testRoot, "data", "user", "0", "com.afzaltahir.covey")
-	sourceState := filepath.Join(oldApp, "files", "covey")
+	newApp := filepath.Join(testRoot, "data", "user", "0", "com.termux")
+	// A state two levels below files/terminal puts the source Home at the old
+	// layout, <app>/files/terminal/files/home, used before Covey became com.termux.
+	sourceState := filepath.Join(oldApp, "files", "terminal", "files", "covey")
 	targetState := filepath.Join(newApp, "files", "covey")
 	source := termuxBackupHome(sourceState)
 	put := func(path, value string) {
@@ -255,7 +257,10 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	}
 	target := termuxBackupHome(targetState)
 	rc, _ := os.ReadFile(filepath.Join(target, ".bashrc"))
-	want := "export PATH=" + newApp + "/files/terminal/files/usr/bin:$PATH\nalias s=/data/data/com.afzaltahir.covey/files/x\n"
+	if target != newApp+"/files/home" {
+		t.Fatalf("restored to %s", target)
+	}
+	want := "export PATH=" + newApp + "/files/usr/bin:$PATH\nalias s=/data/data/com.termux/files/x\n"
 	if string(rc) != want {
 		t.Fatalf(".bashrc not rewritten:\n%s", rc)
 	}
@@ -264,5 +269,24 @@ func TestTermuxRestoreRewritesOldPackagePaths(t *testing.T) {
 	}
 	if link, _ := os.Readlink(filepath.Join(target, "downloads")); link != newApp+"/files/covey/downloads" {
 		t.Fatalf("link into the old app folder: %s", link)
+	}
+}
+
+func TestAndroidTermuxDirsUseTermuxLayout(t *testing.T) {
+	root, prefix, home, cache := androidTermuxDirs("/data/user/0/com.termux/files/covey")
+	if root != "/data/data/com.termux" || prefix != "/data/data/com.termux/files/usr" ||
+		home != "/data/data/com.termux/files/home" || cache != "/data/data/com.termux/cache" {
+		t.Fatal(root, prefix, home, cache)
+	}
+	if _, prefix, _, _ := androidTermuxDirs("/data/user/10/com.termux/files/covey"); prefix != "/data/user/10/com.termux/files/usr" {
+		t.Fatal(prefix)
+	}
+	for home, want := range map[string]string{
+		"/data/data/com.termux/files/home":                            "/data/data/com.termux",
+		"/data/user/0/com.afzaltahir.covey/files/terminal/files/home": "/data/user/0/com.afzaltahir.covey",
+	} {
+		if got := appRootOfHome(home); got != want {
+			t.Errorf("appRootOfHome(%s) = %s", home, got)
+		}
 	}
 }

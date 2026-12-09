@@ -7,7 +7,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-PACKAGE_ID = "com.afzaltahir.covey"
+PACKAGE_ID = "com.termux"  # see docs/WHY_COM_TERMUX.md
 # Public signing certificate from the v1.0.0 GitHub release, used by Android to
 # accept in-place upgrades. Artifact content hashes use XXH64 separately.
 RELEASE_SIGNER = "43d1ccff372887ac36d354827666feffcb0c1a459bd2e7064571ed1fe50051f6"

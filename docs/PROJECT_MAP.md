@@ -154,12 +154,13 @@ first comment does not describe it yet; adding one improves this map.
 - `TerminalService.kt` — Keeps Android from reclaiming the app while the user has live tmux tabs. · TerminalService
 - `TermuxBackup.kt` — (no header) · TermuxBackup
 - `TermuxBootstrap.kt` — Ensures the app-private Termux environment has a verified base bootstrap, default shells/tools (fish, tmux, openssh, starship, fastfetch), and configs. · TermuxBootstrap
+- `TermuxPaths.kt` — Termux's folders inside Covey, which installs as com.termux so they match the paths compiled into Termux packages. · TermuxPaths
 - `TransferService.kt` — Foreground lifetime for user-started file transfers. · TransferService
 - `WireguardCoordinator.kt` — Own app-only WireGuard tunnel (netstack userspace, never VpnService / system default route). · WireguardCoordinator
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
 
 ### `app/assets/`
 
@@ -329,6 +330,7 @@ first comment does not describe it yet; adding one improves this map.
 - `TEST_MATRIX.md` — Test evidence and remaining acceptance
 - `THEME_CIRCUIT.md` — Circuit theme — plan and result
 - `THIRD_PARTY_NOTICES.md` — Third-party notices
+- `WHY_COM_TERMUX.md` — Why Covey installs as `com.termux`
 
 ### `internal/actions/`
 
@@ -384,7 +386,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `discover.go` — (no header) · DiscoverNetworkInput, DiscoverRequest, DiscoveredTarget, DiscoverSSH
 - `external_terminal.go` — ExternalTerminalRequest opens a shell, or a paired or saved device's SSH, in the user's own tmux instead of inside the Covey window. · ExternalTerminalRequest, ExternalTerminalResult, OpenExternalTerminal
 - `guest.go` — (no header) · GuestCredentials, GuestOpenRequest, GuestRequest, GuestReceipt, OpenGuest, ListGuest, PullGuest
-- `local_terminal.go` — stableTermuxAdapter copies the LD_PRELOAD adapter from the APK's native library directory, whose path changes on every app update, to a fixed path in the app's files. · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxAdapted, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
+- `local_terminal.go` — androidAppDataDir returns the app's data folder for an Android state directory (<data>/files/covey). · LocalTerminalRequest, RemoteTerminalTarget, EnsureTermuxAdapted, EnsureTermuxSSHWithMode, PrepareLocalTerminalEnvironment, RunLocalTerminal, ManageAndroidTerminalWorkspace
 - `maintain.go` — Maintain upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, with no saved SSH lo… · MaintainRequest, MaintainResult, Maintain, AgentRestarted
 - `ssh.go` — InspectHost connects over TCP/SSH solely to read and display the server host key fingerprint before confirmation. · TailnetOptions, Request, HostProbe, Result, ExecRequest, ExecResult, InspectHost, InspectHostWithOptions, RunCommand, RunCommandStreaming +2
 - `ssh_privileged.go` — Elevation only prepares systemd's persistent user manager. · validServiceAccount, commandAsSSHAccount, enableSSHAgentUserManager, sshPairRoute
@@ -570,7 +572,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
-- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root. · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
+- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
 - tests: `sshserver_test.go`, `workspace_test.go`
 
@@ -772,4 +774,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_557 files indexed, 99 without a descriptive header._
+_560 files indexed, 99 without a descriptive header._

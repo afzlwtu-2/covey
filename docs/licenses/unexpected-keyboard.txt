@@ -1,0 +1,8 @@
+Unexpected Keyboard (https://github.com/Julow/Unexpected-Keyboard)
+Copyright (C) Jules Aguillon and contributors
+Licensed under the GNU General Public License, version 3.
+
+Covey's keyboard follows Unexpected Keyboard's layouts and gestures (by way of
+termux-launcher's in-app keyboard) and bundles its symbol font as
+app/assets/fonts/special_font.ttf. The full GPL-3.0 text is in the LICENSE file
+at the root of this repository.

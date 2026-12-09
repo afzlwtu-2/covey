@@ -157,9 +157,33 @@ type termuxAdaptContext struct {
 	AdaptSo  string
 }
 
+// androidAppDataDir returns the app's data folder for an Android state
+// directory (<data>/files/covey). For the primary user it is spelled
+// /data/data/<package>, the form compiled into Termux's packages
+// (/data/user/0 is a link to /data/data).
+func androidAppDataDir(stateDir string) string {
+	dir := filepath.Dir(filepath.Dir(filepath.Clean(stateDir)))
+	if pkg, ok := strings.CutPrefix(dir, "/data/user/0/"); ok && pkg != "" && !strings.Contains(pkg, "/") {
+		return "/data/data/" + pkg
+	}
+	return dir
+}
+
+// androidTermuxDirs returns the built-in Termux's folders on Android. Covey
+// installs as com.termux (docs/WHY_COM_TERMUX.md), so they are Termux's own:
+// <data>/files/usr, <data>/files/home and <data>/cache, the paths compiled
+// into every Termux package. termRoot is the app data folder.
+func androidTermuxDirs(stateDir string) (termRoot, prefix, home, cacheDir string) {
+	data := androidAppDataDir(stateDir)
+	return data, filepath.Join(data, "files", "usr"), filepath.Join(data, "files", "home"), filepath.Join(data, "cache")
+}
+
 func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDir string) termuxAdaptContext {
-	appRoot := filepath.Dir(filepath.Dir(termRoot))
+	appRoot := filepath.Clean(termRoot)
 	appPkg := strings.TrimSpace(os.Getenv("COVEY_APP_PACKAGE"))
+	if strings.Contains(appPkg, "/") {
+		appPkg = "" // the agent receives the APK path in this variable
+	}
 	if appPkg == "" {
 		base := filepath.Base(appRoot)
 		if strings.Contains(base, ".") {
@@ -204,7 +228,8 @@ func resolveTermuxAdaptContext(stateDir, cliBin, termRoot, prefix, home, cacheDi
 // path that still exists. The copy is replaced atomically, so running
 // processes keep their mapped version. On failure the source path is used.
 func stableTermuxAdapter(termRoot, source string) string {
-	dir := filepath.Join(termRoot, "lib")
+	// Not <data>/lib: Android links that to the APK's native libraries.
+	dir := filepath.Join(termRoot, "files", "covey-lib")
 	stable := filepath.Join(dir, "libcovey_termux_adapt.so")
 	if filepath.Clean(source) == stable {
 		return stable
@@ -1152,11 +1177,7 @@ func EnsureTermuxAdapted(stateDir, cliBin string) error {
 	if strings.TrimSpace(stateDir) == "" {
 		return errors.New("state directory required")
 	}
-	appFilesDir := filepath.Dir(filepath.Clean(stateDir))
-	termRoot := filepath.Join(appFilesDir, "terminal")
-	prefix := filepath.Join(termRoot, "files", "usr")
-	home := filepath.Join(termRoot, "files", "home")
-	cacheDir := filepath.Join(termRoot, "cache")
+	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
 	if st, err := os.Stat(prefix); err != nil || !st.IsDir() {
 		return nil
 	}
@@ -1334,7 +1355,9 @@ exec "$REAL_SSH" "$@"
 
 	// Patch hardcoded /data/data/com.termux paths in OpenSSH binaries using short symlinks in appRoot.
 	// Re-check dynamically in case OpenSSH packages were installed or upgraded after initial setup.
-	appRoot := filepath.Dir(filepath.Dir(termRoot))
+	// Installed as com.termux, the compiled-in paths are already right.
+	appRoot := filepath.Clean(termRoot)
+	native := filepath.Clean(prefix) == "/data/data/com.termux/files/usr"
 	linkTargets := map[string]string{
 		"s": filepath.Join(prefix, "libexec", "sshd-session"),
 		"a": filepath.Join(prefix, "libexec", "sshd-auth"),
@@ -1344,6 +1367,9 @@ exec "$REAL_SSH" "$@"
 		"p": filepath.Join(prefix, "var", "run", "sshd.pid"),
 	}
 	for shortName, dest := range linkTargets {
+		if native {
+			break
+		}
 		linkPath := filepath.Join(appRoot, shortName)
 		if cur, rErr := os.Readlink(linkPath); rErr != nil || cur != dest {
 			_ = os.Remove(linkPath)
@@ -1356,7 +1382,7 @@ exec "$REAL_SSH" "$@"
 		{"/data/data/com.termux/files/usr/bin/login", "/system/bin/sh"},
 		{"/data/data/com.termux/files/home", "/"},
 	}
-	if len(appRoot)+2 <= 46 {
+	if !native && len(appRoot)+2 <= 46 {
 		replacements = append(replacements,
 			[2]string{"/data/data/com.termux/files/usr/libexec/sshd-session", filepath.Join(appRoot, "s")},
 			[2]string{"/data/data/com.termux/files/usr/libexec/sshd-auth", filepath.Join(appRoot, "a")},
@@ -1478,10 +1504,7 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 	if runtime.GOOS != "android" {
 		return nil
 	}
-	termRoot := filepath.Join(filepath.Dir(filepath.Clean(stateDir)), "terminal")
-	prefix := filepath.Join(termRoot, "files", "usr")
-	home := filepath.Join(termRoot, "files", "home")
-	cacheDir := filepath.Join(termRoot, "cache")
+	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
 	wantSSHD := isOpenSSHEnabled(stateDir)
 	if enableSSHD != nil {
 		wantSSHD = *enableSSHD
@@ -1537,12 +1560,8 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 
 func PrepareLocalTerminalEnvironment(stateDir, requestedShell string) (shellPath string, shellArgs []string, homeDir string, env []string, err error) {
 	if runtime.GOOS == "android" {
-		appFilesDir := filepath.Dir(filepath.Clean(stateDir))
-		termRoot := filepath.Join(appFilesDir, "terminal")
-		prefix := filepath.Join(termRoot, "files", "usr")
-		home := filepath.Join(termRoot, "files", "home")
+		termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
 		tmpDir := filepath.Join(prefix, "tmp")
-		cacheDir := filepath.Join(termRoot, "cache")
 
 		_ = os.MkdirAll(prefix, 0o755)
 		_ = os.MkdirAll(home, 0o755)
@@ -2072,7 +2091,7 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 
 // ManageAndroidTerminalWorkspace only addresses Covey's app-private tmux socket.
 func ManageAndroidTerminalWorkspace(ctx context.Context, stateDir string, stop bool) error {
-	prefix := filepath.Join(filepath.Dir(stateDir), "terminal", "files", "usr")
+	_, prefix, _, _ := androidTermuxDirs(stateDir)
 	tmp := filepath.Join(prefix, "tmp")
 	command := "has-session"
 	if stop {

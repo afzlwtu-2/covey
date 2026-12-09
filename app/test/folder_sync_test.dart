@@ -121,7 +121,7 @@ class BadgeCore extends FakeCore {
             'name': 'Termux Home',
             'available': true,
             'native_path':
-                '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
+                '/data/data/com.termux/files/home',
           },
           {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
         ]

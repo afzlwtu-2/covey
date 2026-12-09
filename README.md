@@ -67,6 +67,14 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## Why Covey installs as `com.termux`
+
+Covey's Android app uses the package name **`com.termux`** (earlier builds were `com.afzaltahir.covey`). Every Termux package is compiled for `/data/data/com.termux`: libraries, scripts and configuration name that folder. Under its own name Covey had to steer the packages with `LD_LIBRARY_PATH`, a path-translation shim and file rewrites, and those settings could break Android's own programs such as `am`, `pm` and `cmd`. As `com.termux`, the paths are real, so packages from the official Termux repositories run unmodified.
+
+Covey therefore replaces the official Termux app (both cannot be installed together), and Termux add-ons such as Termux:API do not work with it. Covey is a separate app, not Termux itself. See [docs/WHY_COM_TERMUX.md](docs/WHY_COM_TERMUX.md) for the details, the rejected alternatives and how to move from the old package.
+
+---
+
 ## What makes Covey different
 
 - **Your devices, one private flock.** Phones, Termux and Linux machines pair with Ed25519 identities and talk over mutually authenticated **TLS 1.3**. Pairing uses single-use QR/code invitations with fingerprint confirmation; IP addresses and mDNS names never grant trust.
@@ -75,6 +83,12 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 - **One app for everything you do across devices:** files, folder sync, remote desktop, terminal and SSH, encrypted vaults, sharing with unpaired devices, and moving between installs.
 
 ---
+
+## What's new in the next release
+
+- The Android app installs as `com.termux`, and its built-in Termux uses Termux's own folders (`files/usr`, `files/home`), so Termux packages run unmodified. Move from `com.afzaltahir.covey` with Covey data and Termux Home backups ([why and how](docs/WHY_COM_TERMUX.md)).
+- `shudo` runs a command as Android's shell user (ADB rights) through Shizuku or Root, and Android programs started from Termux no longer receive Termux's libraries.
+- Covey is licensed under GPL-3.0-or-later.
 
 ## What's new in 0.1.8
 
@@ -297,3 +311,11 @@ artifacts/linux/covey-core --state .work/my-laptop approve FULL_PHONE_DEVICE_ID 
    - Summarize *what* changed and *why*, note any platform/hardware tests you ran (Linux, Waydroid, or physical Android), and include screenshots for UI changes.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed developer guidelines.
+
+---
+
+## License
+
+Covey is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`). You may use, study, share and change it; if you distribute a modified version, you must share its source under the same licence.
+
+GPL-3.0 fits Covey's place in the Termux ecosystem (the Termux app and the Unexpected Keyboard layout and symbol font that Covey's keyboard builds on are GPLv3) and is compatible with the licences of Covey's other components. Third-party components keep their own licences: Go and Dart libraries (BSD, MIT, Apache-2.0), Syncthing (MPL-2.0), Shizuku API (Apache-2.0), the JetBrains Mono, Inter and Space Grotesk fonts (SIL OFL 1.1) and the Parakeet speech model (CC-BY-4.0). Their texts are in [docs/licenses](docs/licenses) and next to the fonts in `app/assets/fonts`. Termux packages that Covey downloads on a device come from the official Termux repositories under their own licences.

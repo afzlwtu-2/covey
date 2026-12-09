@@ -37,7 +37,7 @@ internal object TermuxBootstrap {
         }
     }
 
-    private fun prefix(context: Context) = File(context.filesDir, "terminal/files/usr")
+    private fun prefix(context: Context) = TermuxPaths.prefix(context)
 
     private fun hasBase(context: Context) = File(prefix(context), "bin/bash").canExecute() &&
         File(prefix(context), "bin/apt-get").canExecute()

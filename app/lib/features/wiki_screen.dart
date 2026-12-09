@@ -1014,7 +1014,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Settings → Back up Covey data saves one encrypted file; Restore Covey data brings it back '
-                        'after a reinstall, a new phone, or the move to the com.afzaltahir.covey package.',
+                        'after a reinstall, a new phone, or the move to the com.termux package.',
                     rows: const [
                       (
                         'What it holds',
@@ -1197,8 +1197,20 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Zero Permissions Needed', true),
                       ('Fastest Local I/O', false),
                     ],
-                    summary: 'Always available inside app-private filesDir/terminal/files/home with zero Android dialogs or SAF overhead.',
+                    summary: 'Always available in Termux’s own app-private home, /data/data/com.termux/files/home, with zero Android dialogs or SAF overhead.',
                     rows: const [
+                      (
+                        'Why Covey installs as com.termux',
+                        'Every Termux package is compiled for /data/data/com.termux: programs find their libraries, '
+                            'configuration and scripts there. Under its own package name Covey had to steer them with '
+                            'library paths and a path-translation shim, and Android’s own programs (am, pm, cmd) could '
+                            'break when those settings reached them. As com.termux the paths are real, so packages from the '
+                            'official Termux repositories run unmodified, the same in Standard, Shizuku and Root. '
+                            'Covey replaces the official Termux app: both cannot be installed together, and Termux add-ons '
+                            '(Termux:API, Termux:Widget) do not work because they must be signed with the Termux key. '
+                            'Moving from the old com.afzaltahir.covey app: back up Covey data and Termux Home, install the new '
+                            'app, restore both, then uninstall the old app.',
+                      ),
                       (
                         'Strategy',
                         'Direct POSIX file/tar streaming with atomic staging and XXH64 target verification before publishing.',

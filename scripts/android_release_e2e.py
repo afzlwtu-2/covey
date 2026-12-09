@@ -37,7 +37,7 @@ def main():
         if target is None:raise RuntimeError('file pull control missing')
         a,b,c,d=target;ui.remote(ui.focus_guard()+f'input tap {(a+c)//2} {(b+d)//2}',True)
         ui.tap(label='Pull');ui.wait_label('Verified download')
-        data=ui.remote('cat /data/user/0/com.afzaltahir.covey/files/covey/downloads/gui-hello.txt',True)
+        data=ui.remote('cat /data/user/0/com.termux/files/covey/downloads/gui-hello.txt',True)
         expected=b'Actual standalone Covey GUI over LAN\n'
         if data!=expected:raise RuntimeError('release download bytes differ')
         evidence['xxh64']=xxh64_bytes(data);evidence['labels']=ui.labels(ui.dump())

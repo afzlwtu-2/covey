@@ -102,13 +102,20 @@ type TermuxBackupEntry struct {
 
 var termuxPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
 
-// appRootOfHome returns the app data folder for <app>/files/terminal/files/home.
+// appRootOfHome returns the app data folder for a Termux home: <app>/files/home,
+// or <app>/files/terminal/files/home in backups from before Covey installed as
+// com.termux.
 func appRootOfHome(home string) string {
-	return filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(home)))))
+	home = filepath.Clean(home)
+	if strings.HasSuffix(home, "/files/terminal/files/home") {
+		return strings.TrimSuffix(home, "/files/terminal/files/home")
+	}
+	return filepath.Dir(filepath.Dir(home))
 }
 
 func termuxBackupHome(state string) string {
-	return filepath.Join(filepath.Dir(filepath.Clean(state)), "terminal", "files", "home")
+	_, _, home, _ := androidTermuxDirs(state)
+	return home
 }
 
 func lockTermuxBackup(parent string) (*os.File, error) {

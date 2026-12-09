@@ -48,7 +48,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
     data class Ref(val kind: String, val path: String)
     data class Node(val relative: String, val ref: Ref, val entry: Map<String, Any?>)
     private fun isPosix(kind: String) = kind == "internal" || kind == "termux_home" || kind == "downloads"
-    private fun termuxHomeDir(): File = File(context.filesDir, "terminal/files/home").apply { mkdirs() }.canonicalFile
+    private fun termuxHomeDir(): File = TermuxPaths.home(context).apply { mkdirs() }.canonicalFile
     private fun recycleMetaFile(): File = File(context.filesDir, "covey/recycle-bin/metadata.json").apply { parentFile?.mkdirs() }
     private fun clean(value: String): String {
         if (value == "." || value.isEmpty()) return ""

@@ -23,11 +23,20 @@ internal object PushWake {
     private const val TAG = "Covey.Push"
     @Volatile private var refreshing = false
 
-    private fun pushOptions(state: File): FirebaseOptions? = runCatching {
+    /**
+     * The Firebase app ID for this package. "app_ids" maps package names to IDs, so one
+     * relay can wake both com.termux and older com.afzaltahir.covey installs; "app_id"
+     * is the fallback.
+     */
+    internal fun appId(push: JSONObject, packageName: String): String =
+        push.optJSONObject("app_ids")?.optString(packageName)?.takeIf { it.isNotEmpty() }
+            ?: push.getString("app_id")
+
+    private fun pushOptions(state: File, packageName: String): FirebaseOptions? = runCatching {
         val status = JSONObject(File(state, "relay-status.json").readText())
         val push = status.optJSONObject("push") ?: return null
         FirebaseOptions.Builder()
-            .setApplicationId(push.getString("app_id"))
+            .setApplicationId(appId(push, packageName))
             .setApiKey(push.getString("api_key"))
             .setProjectId(push.getString("project_id"))
             .setGcmSenderId(push.getString("sender_id"))
@@ -37,7 +46,7 @@ internal object PushWake {
     /** Initialises Firebase once from the relay's options; null until a relay offers them. */
     private fun firebase(context: Context): FirebaseApp? {
         FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }?.let { return it }
-        val options = pushOptions(CoreRuntime.stateDir(context)) ?: return null
+        val options = pushOptions(CoreRuntime.stateDir(context), context.packageName) ?: return null
         return runCatching { FirebaseApp.initializeApp(context, options) }
             .onFailure { Log.w(TAG, "Firebase setup failed", it) }
             .getOrNull()

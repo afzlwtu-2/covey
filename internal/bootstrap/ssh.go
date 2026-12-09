@@ -902,7 +902,7 @@ if [ "$OS_NAME" = Android ]; then
   echo "ANDROID_MODEL=$(getprop ro.product.model 2>/dev/null || true)"
   if [ -n "${COVEY_STATE:-}" ] && [ -x "${COVEY_CLI:-}" ] &&
      [ -d "$COVEY_STATE" ] &&
-     [ "${COVEY_STATE%/covey}/terminal/files/home" = "$HOME" ]; then
+     [ "${COVEY_STATE%/covey}/home" -ef "$HOME" ]; then
     echo "APP_STATE=$COVEY_STATE"
     echo "APP_CLI=$COVEY_CLI"
     (unset LD_LIBRARY_PATH LD_PRELOAD; "$COVEY_CLI" --state "$COVEY_STATE" tailnet status) 2>/dev/null |

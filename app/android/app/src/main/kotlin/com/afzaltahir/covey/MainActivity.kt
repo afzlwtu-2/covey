@@ -800,7 +800,9 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun isTermuxInstalled(): Boolean = try {
+    // Covey itself installs as com.termux, so the official app cannot be
+    // installed beside it; only a build under another package can see one.
+    private fun isTermuxInstalled(): Boolean = packageName != "com.termux" && try {
         packageManager.getPackageInfo("com.termux", 0); true
     } catch (_: PackageManager.NameNotFoundException) { false }
 
@@ -1369,7 +1371,7 @@ class MainActivity : FlutterActivity() {
                 "listSshKeys" -> {
                     worker.execute {
                         try {
-                            val termuxHome = File(filesDir, "terminal/files/home").canonicalFile
+                            val termuxHome = TermuxPaths.home(this@MainActivity).canonicalFile
                             val sshDir = File(termuxHome, ".ssh")
                             val skip = setOf("known_hosts", "known_hosts.old", "config", "authorized_keys", "authorized_keys2")
                             val out = mutableListOf<Map<String, String>>()
@@ -1399,7 +1401,7 @@ class MainActivity : FlutterActivity() {
                     val relPath = call.argument<String>("path") ?: ""
                     worker.execute {
                         try {
-                            val termuxHome = File(filesDir, "terminal/files/home").canonicalFile
+                            val termuxHome = TermuxPaths.home(this@MainActivity).canonicalFile
                             val candidate = File(termuxHome, relPath).canonicalFile
                             check(
                                 relPath.isNotBlank() &&
@@ -1435,7 +1437,7 @@ class MainActivity : FlutterActivity() {
                         caps["adb_wifi_enabled"] = false // Wireless ADB ignored (equal to Wi-Fi LAN)
                         caps["termux_installed"] = isTermuxInstalled()
                         caps["all_files_access"] = allFiles
-                        caps["termux_home_path"] = File(filesDir, "terminal/files/home").apply { mkdirs() }.canonicalPath
+                        caps["termux_home_path"] = TermuxPaths.home(this@MainActivity).apply { mkdirs() }.canonicalPath
                         runOnUiThread { result.success(caps) }
                     }
                 }
@@ -2026,7 +2028,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun readSshdRuntime(): Map<String, Any?> {
-        val pidFile = File(filesDir, "terminal/files/usr/var/run/sshd.pid")
+        val pidFile = File(TermuxPaths.prefix(this), "var/run/sshd.pid")
         var pid = 0
         var alive = false
         try {
@@ -2034,13 +2036,13 @@ class MainActivity : FlutterActivity() {
                 pid = pidFile.readText().trim().toIntOrNull() ?: 0
                 if (pid > 0) {
                     val command = File("/proc/$pid/cmdline").readText()
-                    alive = command.contains(File(filesDir, "terminal/files/usr/bin/sshd").path)
+                    alive = command.contains(File(TermuxPaths.prefix(this), "bin/sshd").path)
                 }
             }
         } catch (_: Exception) {}
         val conns = if (alive) countEstablishedTcpOnPort(8022) else 0
         val address = if (alive) runCatching {
-            File(filesDir, "terminal/files/usr/etc/ssh/covey_sshd_config").useLines { lines ->
+            File(TermuxPaths.prefix(this), "etc/ssh/covey_sshd_config").useLines { lines ->
                 lines.firstOrNull { it.startsWith("ListenAddress ") }?.substringAfter(' ')
             }
         }.getOrNull() else null

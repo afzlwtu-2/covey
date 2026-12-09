@@ -39,7 +39,7 @@ Thank you for contributing to Covey! Pull requests, bug reports, security findin
 
 ## App icon aliases
 
-Android launcher entries are activity aliases (`LauncherMatte` and theme variants). `flutter run` starts the first one; if "App icon follows the theme" disabled it on your test device, start the app with `adb shell am start -n com.afzaltahir.covey/.MainActivity` or turn the setting off.
+Android launcher entries are activity aliases (`LauncherMatte` and theme variants). `flutter run` starts the first one; if "App icon follows the theme" disabled it on your test device, start the app with `adb shell am start -n com.termux/com.afzaltahir.covey.MainActivity` (the app installs as `com.termux`; its classes keep the `com.afzaltahir.covey` namespace, see docs/WHY_COM_TERMUX.md) or turn the setting off.
 
 ## Signing
 

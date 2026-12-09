@@ -17,7 +17,7 @@ import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = 'com.afzaltahir.covey'
+PACKAGE = 'com.termux'
 SSH = ['ssh', '-p', '8022', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'afzl@10.100.102.33']
 PHONE_RUN = '/data/data/com.termux/files/usr/tmp/covey-build.IZZx3Jme/out'
 
@@ -32,7 +32,7 @@ def remote(command, privileged=False, timeout=20):
 
 
 def focus_guard():
-    return "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *com.afzaltahir.covey/*) ;; *) exit 41;; esac; "
+    return "focus=$(dumpsys window | sed -n '/mCurrentFocus=/p'); case \"$focus\" in *com.termux/*) ;; *) exit 41;; esac; "
 
 
 def dump():

@@ -1,5 +1,25 @@
 # Implementation status
 
+**2026-12-09T17:51:53Z — Android app installs as `com.termux`; built-in Termux uses Termux's own folders; GPL-3.0-or-later.**
+
+- **Why.** Termux packages are compiled for `/data/data/com.termux` (paths, shebangs, `RUNPATH`). Under `com.afzaltahir.covey` Covey needed `LD_LIBRARY_PATH`, the translation shim and file rewrites, which broke Android programs. See `docs/WHY_COM_TERMUX.md`.
+- **Change.** `applicationId = "com.termux"`. The Kotlin namespace and Linux desktop IDs stay `com.afzaltahir.covey`. Termux layout: `<data>/files/usr`, `<data>/files/home`, `<data>/cache`. Covey state stays at `<data>/files/covey`, and the adapter copy moves to `<data>/files/covey-lib` (not `<data>/lib`, which is Android's native-lib link).
+  - Go: `androidTermuxDirs`/`androidAppDataDir` use the `/data/data` spelling for user 0; the OpenSSH short-link patch is skipped when native.
+  - Kotlin: `TermuxPaths`.
+  - Backups: `AndroidRootPairs` maps the old `files/terminal/files/` and `files/terminal/cache` layout first, and `appRootOfHome` reads both layouts.
+  - Push: `PushWake` reads `app_ids[packageName]` before `app_id`.
+  - `StaleAgents` matches both packages; `isTermuxInstalled` no longer reports Covey itself.
+  - Agent `COVEY_APP_PACKAGE` (an APK path) is no longer taken as a package name.
+- **Checks.** Go tests (bootstrap, appbackup, sshserver, cmd, `scripts/check.sh`), 22 Kotlin unit tests (new `TermuxPathsTest`), `flutter analyze` and 183 Flutter tests pass.
+- **Waydroid evidence** (disposable `claude-termuxpkg`, x86_64, debug launch as `com.termux`):
+  - The agent runs with state `/data/user/0/com.termux/files/covey`. The bootstrap `bootstrap-2026.12.06-r1` installs into `/data/data/com.termux/files/{usr,home}` and `/data/data/com.termux/cache`. The marker records `pkg=com.termux`. Mirror ranking kept 2 mirrors (only 2 of 69 answered within 25 s).
+  - Run as the app UID with `LD_LIBRARY_PATH` and `LD_PRELOAD` unset, as in official Termux, all work: `bash`, `apt`, `pkg install jq` through Covey's chosen mirror, `apt-get install tmux openssh fastfetch python`, `tmux` sessions, `ssh-keygen`, `python3` with `ssl`/`sqlite3`, `sshd -t`, Android `getprop` and `cmd package path`.
+  - OpenSSH configuration needed `--force-confold`, which Covey's installer already passes, because Covey writes `ssh_config` first.
+  - The in-app terminal's shells carry `PREFIX`/`HOME` under `/data/data/com.termux` and `TERMUX_APP__PACKAGE_NAME=com.termux`.
+  - `shudo` reaches the app socket and refuses cleanly without Shizuku or Root.
+- **Not yet done.** Physical phones (both still run `com.afzaltahir.covey`; the move is a backup/restore and needs the owner). A Firebase Android app for `com.termux` and `app_ids` in the relay push config on `dxb`/`sin` (outward, the owner's step). Release APK.
+- **Licence.** `LICENSE` is GPL-3.0 (gnu.org text), declared as GPL-3.0-or-later in the README. `docs/licenses/unexpected-keyboard.txt` was added.
+
 **2026-12-09T16:36:24Z — shudo (shell-user commands from Termux) and Android programs started without Termux libraries.**
 
 - **Library leak.** Termux binaries carry `RUNPATH=/data/data/com.termux/files/usr/lib`, so Covey's Termux exports `LD_LIBRARY_PATH` and `LD_PRELOAD`. They reached Android's own programs, which then failed: `app_process`, `cmd` and `fastfetch`'s media libraries load Termux's `liblzma` (`cannot locate symbol "Xzs_Construct"` in `libunwindstack`). `covey_termux_adapt.c` `execve` now:

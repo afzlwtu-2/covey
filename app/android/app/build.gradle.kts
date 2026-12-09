@@ -28,8 +28,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.afzaltahir.covey"
+        // Covey installs as com.termux so Termux packages run unmodified: their
+        // paths and RUNPATH name /data/data/com.termux. See docs/WHY_COM_TERMUX.md.
+        // The Kotlin namespace stays com.afzaltahir.covey.
+        applicationId = "com.termux"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 28

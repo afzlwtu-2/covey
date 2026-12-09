@@ -5999,7 +5999,7 @@ class _InteractiveLocalFilesCore extends FakeCore {
             'name': 'Termux Home',
             'available': true,
             'native_path':
-                '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
+                '/data/data/com.termux/files/home',
           },
           {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
         ];
@@ -6763,7 +6763,7 @@ void registerNetworkRefactorTests() {
     'Terminal Files starts at the active pane and offers scoped shortcuts',
     (tester) async {
       const home =
-          '/data/user/0/com.afzaltahir.covey/files/terminal/files/home';
+          '/data/data/com.termux/files/home';
       await tester.pumpWidget(
         MaterialApp(
           home: FileManager(
@@ -6981,7 +6981,7 @@ class _PermFileCore extends FakeCore {
           'name': 'Termux Home',
           'available': true,
           'native_path':
-              '/data/user/0/com.afzaltahir.covey/files/terminal/files/home',
+              '/data/data/com.termux/files/home',
         },
         {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
       ];

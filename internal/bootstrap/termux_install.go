@@ -442,12 +442,8 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 			progress(line)
 		}
 	}
-	appFilesDir := filepath.Dir(filepath.Clean(stateDir))
-	termRoot := filepath.Join(appFilesDir, "terminal")
-	prefix := filepath.Join(termRoot, "files", "usr")
-	home := filepath.Join(termRoot, "files", "home")
+	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
 	tmpDir := filepath.Join(prefix, "tmp")
-	cacheDir := filepath.Join(termRoot, "cache")
 
 	if mode != "base" && mode != "tools" && mode != "openssh" && mode != "ssh-client" {
 		return errors.New("unsupported Termux setup mode")

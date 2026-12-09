@@ -78,7 +78,7 @@ internal class ResourceUsage {
             sockets.clear()
             visible = runRootRead("test \"\$(id -u)\" = 0 && ss -H -tunaipe", collect) == true
         }
-        val termuxPath = File(filesDir, "terminal").absolutePath + "/"
+        val termuxPaths = listOf(TermuxPaths.prefix(filesDir), TermuxPaths.home(filesDir)).map { it.path + "/" }
         val processes = (children.mapValues { it.value.name } + (pid to "Covey"))
             .entries.sortedBy { it.key }.take(128).map { (owner, name) ->
                 val exe = runCatching { Os.readlink("/proc/$owner/exe") }.getOrDefault("")
@@ -86,7 +86,7 @@ internal class ResourceUsage {
                 val group = when {
                     owner == pid || name.startsWith("libcovey_core") || name.startsWith("agent_") ||
                         exe.substringAfterLast('/') == "libcovey_core.so" -> "app"
-                    exe.startsWith(termuxPath) || cwd.startsWith(termuxPath) -> "termux"
+                    termuxPaths.any { exe.startsWith(it) || cwd.startsWith(it) } -> "termux"
                     else -> "bundled"
                 }
                 mapOf("pid" to owner, "name" to name, "group" to group, "connections" to sockets[owner].orEmpty())

@@ -100,7 +100,7 @@ func TestStableTermuxAdapterSurvivesNativeDirChanges(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(oldLib, "libcovey_termux_adapt.so"), []byte("v1"), 0o755)
 	stable := stableTermuxAdapter(termRoot, filepath.Join(oldLib, "libcovey_termux_adapt.so"))
-	if stable != filepath.Join(termRoot, "lib", "libcovey_termux_adapt.so") {
+	if stable != filepath.Join(termRoot, "files", "covey-lib", "libcovey_termux_adapt.so") {
 		t.Fatalf("stable path %s", stable)
 	}
 	before, _ := os.Stat(stable)

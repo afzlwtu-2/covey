@@ -156,7 +156,7 @@ list these steps per vendor and per tier. Root can additionally exempt Covey fro
 
 ## Gated
 
-- **Firebase project.** Create a project and register `com.afzaltahir.covey` with the release
+- **Firebase project.** Create a project and register `com.termux` (and `com.afzaltahir.covey` for older installs; the relay push config maps them in `app_ids`) with the release
   signer SHA-256 `43d1ccff…51f6` (and the debug signer). Create a service account limited to
   sending FCM messages. Needs the owner's choice of Google account; the CLI is currently signed in
   to an account used for another app.
