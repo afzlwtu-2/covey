@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.7
 
 - No more approving networks: every Wi-Fi, Ethernet, hotspot and USB link is used for direct connections as soon as it appears, and Tailscale, WireGuard and the relay need no separate consent for SSH, files or sync. The "approved LAN", "Allow remote route", "Remote sync routes" and "Recover on Wi-Fi" switches are gone. Networks → Links still lets you pick the link Covey prefers. Pairing, per-device access and the SSH grant are unchanged.
 - A terminal to a paired device reconnects by itself when its connection drops (Wi-Fi change, doze, relay restart) and attaches the same tmux session again. It retries only a connection that had worked, backs off to a minute and stops on Ctrl-C.

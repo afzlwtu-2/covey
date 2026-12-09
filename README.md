@@ -76,6 +76,14 @@ The icon is a covey of machines: a screen and a phone behind a terminal prompt, 
 
 ---
 
+## What's new in 0.1.7
+
+- The Agents tab subscribes to a paired device's coding-agent alerts with one tap; that device installs the Claude Code and Codex hooks itself. Only subscribed devices get alerts, and a subscription can be paused. The tab shows each agent as waiting, working or done, and you can answer a waiting agent from the tab or from the Android notification's buttons and reply.
+- Every Wi-Fi, Ethernet, hotspot and USB link is used for direct connections without an approval step, and Tailscale, WireGuard and the relay need no separate consent.
+- Terminals to paired devices reconnect by themselves after a dropped connection and reattach the same tmux session.
+- Android: Stay reachable offline keeps the phone awake for a local network with no internet, and Wake on demand keeps it awake 5 minutes after the last connection of any kind.
+- Install over SSH offers Ghost mode (agent only, full access, every relay), and a paired Linux device's agent upgrades over the existing connection with no SSH login.
+
 ## What's new in 0.1.6
 
 - On Android, Wake on demand lets the relay sleep when idle and briefly keeps the CPU awake after a push so the phone can reconnect.
