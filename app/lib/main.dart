@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/linux_shell.dart';
+import 'features/agents_tab.dart';
 import 'features/covey_keyboard.dart';
 import 'features/device_groups.dart';
 import 'features/covey_mark.dart';
@@ -1063,7 +1064,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
 
   void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share'];
+    const names = ['Home', 'Devices', 'Share', 'Agents'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
     setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
@@ -1096,7 +1097,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
-    selectedIndex: tab.clamp(0, 2),
+    selectedIndex: tab.clamp(0, 3),
     onDestinationSelected: _selectTab,
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
@@ -1105,6 +1106,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         (Icons.home_outlined, Icons.home, 'Home'),
         (Icons.devices_outlined, Icons.devices, 'Devices'),
         (Icons.send_outlined, Icons.send, 'Share'),
+        (Icons.smart_toy_outlined, Icons.smart_toy, 'Agents'),
       ])
         NavigationRailDestination(
           icon: Icon(icon),
@@ -1400,7 +1402,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
-                      ['Covey', 'Devices', 'Share'][tab.clamp(0, 2)],
+                      ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1476,6 +1478,14 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
+                                3 => AgentsTab(
+                                  core: widget.core,
+                                  peers: peers,
+                                  selfId: identity?['id'] as String?,
+                                  onOpenTerminal: (peer) => unawaited(
+                                    _openQuickTerminal(peer, isPeer: true),
+                                  ),
+                                ),
                                 _ => QuickShare(
                                   core: widget.core,
                                   peers: peers,
@@ -1596,7 +1606,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       bottomNavigationBar: _terminalOpen || _wideLayout
           ? null
           : NavigationBar(
-              selectedIndex: tab.clamp(0, 2),
+              selectedIndex: tab.clamp(0, 3),
               onDestinationSelected: _selectTab,
               destinations: [
                 NavigationDestination(
@@ -1628,6 +1638,17 @@ class _BridgeHomeState extends State<BridgeHome> {
                     config: widget.amoledConfig,
                   ),
                   label: 'Share',
+                ),
+                NavigationDestination(
+                  key: const ValueKey('nav-agents'),
+                  icon: const Icon(Icons.smart_toy_outlined),
+                  selectedIcon: amoledNavIcon(
+                    context,
+                    Icons.smart_toy,
+                    widget.appearance,
+                    config: widget.amoledConfig,
+                  ),
+                  label: 'Agents',
                 ),
               ],
             ),
@@ -1903,6 +1924,9 @@ class _BridgeHomeState extends State<BridgeHome> {
       case 'share':
         setState(() => _terminalOpen = false);
         _selectTab(2);
+      case 'agents':
+        setState(() => _terminalOpen = false);
+        _selectTab(3);
       case 'settings':
         await Navigator.push(
           context,
@@ -2077,6 +2101,13 @@ class _BridgeHomeState extends State<BridgeHome> {
   /// offers no SSH, opens its page, which finds a route and says what is missing.
   /// Opens a terminal to the paired device an agent alert came from.
   Future<void> _openAgentAlert(Map<String, dynamic> alert) async {
+    if ('${alert['agent'] ?? ''}'.isNotEmpty) {
+      // An agent alert: its status, choices and reply box are on the Agents tab.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _terminalOpen = false);
+      _selectTab(3);
+      return;
+    }
     final from = '${alert['from_id'] ?? ''}';
     if (peers.isEmpty) await _refreshQuietly();
     if (!mounted) return;

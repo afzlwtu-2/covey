@@ -1,4 +1,4 @@
-// Receives "an agent needs you" alerts from paired devices (POST /v1/alerts).
+// Receives "an agent needs you" alerts from paired devices this one subscribed to (POST /v1/alerts).
 package server
 
 import (
@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 )
 
@@ -21,12 +22,23 @@ func (s *Server) receiveAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer := peerID(r)
-	if enabled, allowed, err := s.Store.CheckPeerACL(r.Context(), peer, alerts.ACLResource); err != nil || (enabled && !allowed) {
+	if s.Agents != nil {
+		// Alerts come only from devices this one subscribed to; asking for them is the
+		// permission, so the text grant is not needed. A pause stops them here too.
+		switch agentwatch.FollowState(s.Agents.State, peer) {
+		case agentwatch.Paused:
+			fail(w, http.StatusConflict, "alerts_paused")
+			return
+		case agentwatch.Off:
+			fail(w, http.StatusConflict, "not_subscribed")
+			return
+		}
+	} else if enabled, allowed, err := s.Store.CheckPeerACL(r.Context(), peer, alerts.ACLResource); err != nil || (enabled && !allowed) {
 		fail(w, http.StatusForbidden, "acl_denied")
 		return
 	}
 	var a alerts.Alert
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4096))
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16384))
 	if err := dec.Decode(&a); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_alert")
 		return

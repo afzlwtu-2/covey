@@ -1,4 +1,4 @@
-// Agent side of alerts: sends queued alerts to paired devices over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here.
+// Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alerts received here.
 package main
 
 import (
@@ -18,8 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/auth"
+	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/internal/transport"
 )
@@ -36,6 +38,11 @@ type alertPeerDialer func(ctx context.Context, peerID string) (net.Conn, error)
 
 // newAlertDialer opens an mTLS stream to a paired device over its best route.
 func newAlertDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string)) alertPeerDialer {
+	return newPeerDialer(s, id, stateDir, route, "", "")
+}
+
+// newPeerDialer is newAlertDialer with an optional fixed transport and endpoint (CLI flags).
+func newPeerDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string), transportID, endpoint string) alertPeerDialer {
 	return func(ctx context.Context, peerID string) (net.Conn, error) {
 		mtls := func(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
 			if peer, err := s.Peer(c.DeviceID); err != nil || peer.Status != "paired" {
@@ -53,7 +60,7 @@ func newAlertDialer(s *storage.Store, id *auth.Identity, stateDir string, route 
 			return conn, nil
 		}
 		iface, cidr := route()
-		conn, _, err := dialAgentStream(ctx, mtls, s, id, peerID, stateDir, iface, cidr, "", "auto", "auto", false, "", "")
+		conn, _, err := dialAgentStream(ctx, mtls, s, id, peerID, stateDir, iface, cidr, "", "auto", "auto", false, transportID, endpoint)
 		return conn, err
 	}
 }
@@ -84,8 +91,12 @@ func postAlert(ctx context.Context, dial alertPeerDialer, peerID string, body []
 		return alertUnreachable, "unreachable"
 	}
 	defer res.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	switch {
+	case res.StatusCode == http.StatusConflict && strings.Contains(string(raw), "alerts_paused"):
+		return alertDeclined, "paused there"
+	case res.StatusCode == http.StatusConflict && strings.Contains(string(raw), "not_subscribed"):
+		return alertDeclined, "not subscribed there"
 	case res.StatusCode == http.StatusAccepted:
 		return alertDelivered, "delivered"
 	case res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests:
@@ -118,6 +129,18 @@ type alertOutbox struct {
 	now   func() time.Time
 }
 
+// subscribers are the devices that get alerts now: subscribed, not paused, and still allowed
+// a terminal here (the grant answers need).
+func (o *alertOutbox) subscribers() []string {
+	var out []string
+	for _, id := range agentwatch.ActiveSubscribers(o.state) {
+		if access, err := o.store.AgentSSHAccess(context.Background(), id, ""); err == nil && access.Allowed {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (o *alertOutbox) scan() {
 	entries, err := os.ReadDir(alerts.OutboxDir(o.state))
 	if err != nil {
@@ -140,14 +163,13 @@ func (o *alertOutbox) scan() {
 			_ = os.Remove(path)
 			continue
 		}
-		a = a.Sanitize()
+		// The hook ran as the agent drew its question; read the choices off the pane now.
+		a = agentwatch.WithChoices(o.state, a.Sanitize()).Sanitize()
 		body, _ := json.Marshal(a)
 		item := &outboxItem{alert: a, body: body, pending: map[string]string{}, results: map[string]string{}, next: o.now()}
-		if peers, err := o.store.Peers(); err == nil {
-			for _, p := range peers {
-				if p.Status == "paired" {
-					item.pending[p.ID] = p.Name
-				}
+		for _, id := range o.subscribers() {
+			if p, err := o.store.Peer(id); err == nil && p.Status == "paired" {
+				item.pending[p.ID] = p.Name
 			}
 		}
 		o.items[name] = item
@@ -272,6 +294,7 @@ func runAlertOutbox(ctx context.Context, state string, s *storage.Store, id *aut
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
+	ensureSubscribedHooks(state)
 	wake := watchDir(ctx, dir)
 	dial := newAlertDialer(s, id, state, route)
 	o := &alertOutbox{state: state, store: s, items: map[string]*outboxItem{}, now: time.Now,
@@ -279,6 +302,18 @@ func runAlertOutbox(ctx context.Context, state string, s *storage.Store, id *aut
 			return postAlert(ctx, dial, peerID, body)
 		}}
 	o.run(ctx, wake)
+}
+
+// agentWatch serves the Agents tab of paired devices. Hooks are installed automatically on
+// desktops; on Android, agents run in the Covey terminal and its own `covey notify` hooks apply.
+func agentWatch(state string) *server.AgentWatch {
+	w := &server.AgentWatch{State: state}
+	if runtime.GOOS != "android" {
+		if home, err := os.UserHomeDir(); err == nil {
+			w.Home, w.HookCommand = home, notifyHookCommand(state)
+		}
+	}
+	return w
 }
 
 // receiveAlert stores an alert from a paired device and, on Linux desktops, shows it.

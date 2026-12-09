@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 )
 
@@ -22,11 +22,13 @@ const notifyUsage = `notify [--title T] [--body B] [--kind approval|question|don
 notify --hook claude            read a Claude Code Notification/Stop hook event from stdin
 notify --codex EVENT_JSON       a Codex notify event (Codex passes it as the last argument)
 notify --bell                   accepted and ignored (terminal bells are not forwarded)
-notify install claude|codex     add the hook to ~/.claude/settings.json or ~/.codex/config.toml
+notify install claude|codex     add the hooks by hand (subscribing from a paired device's
+                                Agents tab installs them automatically)
 notify receive on|off           show alerts from paired devices on this device (default on)
 notify status | inbox | dismiss ID|--all
-Alerts from inside tmux are sent only while you are away from that pane: nobody is attached
-to its session, or no attached client has been used for 90 s. --always sends regardless.`
+Alerts go only to devices subscribed from their Agents tab (and not paused). Alerts from inside
+tmux are sent only while you are away from that pane: nobody is attached to its session, or no
+attached client has been used for 90 s. --always sends regardless.`
 
 // awayAfter is how long attached tmux clients must be idle before an alert is sent.
 const awayAfter = 90 * time.Second
@@ -117,6 +119,10 @@ func notifyCommand(state string, a []string) error {
 			if err != nil {
 				return err
 			}
+			if working, cwd := alerts.ClaudeWorkEvent(raw); working {
+				recordWorking(state, "claude", cwd)
+				return output(map[string]string{"status": "working"})
+			}
 			var perr error
 			if al, perr = alerts.ParseClaudeHook(raw); errors.Is(perr, alerts.ErrSilent) {
 				return output(map[string]string{"status": "ignored"})
@@ -147,22 +153,62 @@ func notifyCommand(state string, a []string) error {
 	if al.Cwd == "" {
 		al.Cwd, _ = os.Getwd()
 	}
-	present := false
+	present, socket := false, ""
 	if pane := os.Getenv("TMUX_PANE"); pane != "" && os.Getenv("TMUX") != "" {
 		al.Session, al.Window, al.Pane, present = tmuxContext(pane)
+		socket = agentwatch.SocketFromEnv(os.Getenv("TMUX"))
 	}
-	if present && !always {
-		return output(map[string]string{"status": "skipped", "reason": "someone is using this tmux session"})
+	if hook {
+		al.Agent = agentwatch.Key(socket, al.Pane, al.Source, al.Cwd)
 	}
-	queued, err := alerts.Queue(state, al)
-	if err != nil {
-		if hook {
+	result := map[string]string{}
+	switch {
+	case present && !always:
+		result["status"], result["reason"] = "skipped", "someone is using this tmux session"
+	case len(agentwatch.ActiveSubscribers(state)) == 0:
+		result["status"], result["reason"] = "skipped", "no device subscribed to agent alerts"
+	default:
+		queued, err := alerts.Queue(state, al)
+		if err != nil {
+			if !hook {
+				return err
+			}
 			// A hook must not get in the agent's way; report and succeed.
-			return output(map[string]string{"status": "failed", "error": err.Error()})
+			result["status"], result["error"] = "failed", err.Error()
+		} else {
+			result["status"], result["id"] = "queued", queued.ID
+			al.ID = queued.ID
 		}
-		return err
 	}
-	return output(map[string]string{"status": "queued", "id": queued.ID})
+	if hook {
+		status := map[string]string{alerts.KindApproval: agentwatch.Waiting, alerts.KindQuestion: agentwatch.Waiting,
+			alerts.KindDone: agentwatch.Done, alerts.KindFailed: agentwatch.Failed}[al.Kind]
+		if status != "" {
+			_, _ = agentwatch.Record(state, agentwatch.Agent{
+				Key: al.Agent, Source: al.Source, Status: status, Title: al.Title, Body: alerts.Clip(al.Body, 600, true),
+				Host: al.Host, Cwd: al.Cwd, Session: al.Session, Window: al.Window, Pane: al.Pane, Socket: socket,
+				AlertID: result["id"],
+			})
+		}
+	}
+	return output(result)
+}
+
+// recordWorking marks the agent in this pane (or directory) as working. It runs on every tool
+// call, so it reads only the environment: no tmux call and no alert.
+func recordWorking(state, source, cwd string) {
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	pane, socket := "", ""
+	if os.Getenv("TMUX") != "" {
+		pane, socket = os.Getenv("TMUX_PANE"), agentwatch.SocketFromEnv(os.Getenv("TMUX"))
+	}
+	host, _ := os.Hostname()
+	_, _ = agentwatch.Record(state, agentwatch.Agent{
+		Key: agentwatch.Key(socket, pane, source, cwd), Source: source, Status: agentwatch.Working,
+		Host: host, Cwd: cwd, Pane: pane, Socket: socket,
+	})
 }
 
 // tmuxContext names the pane's session and window, and reports whether an attached client was
@@ -192,150 +238,62 @@ func tmuxContext(pane string) (session, window, paneID string, present bool) {
 	return session, window, paneID, false
 }
 
-// notifyHookCommand is the command line a hook runs: the ~/.local/bin/covey wrapper when it
-// exists, otherwise this binary with its state directory.
+// notifyHookCommand is the command line a hook runs: the covey wrapper (~/.local/bin/covey, or
+// the one on PATH in Covey's Android terminal) when it runs this state directory, otherwise this
+// binary with its state directory.
 func notifyHookCommand(state string) []string {
+	var candidates []string
 	if home, err := os.UserHomeDir(); err == nil {
-		wrapper := filepath.Join(home, ".local", "bin", "covey")
-		if st, err := os.Stat(wrapper); err == nil && st.Mode()&0o111 != 0 {
+		candidates = append(candidates, filepath.Join(home, ".local", "bin", "covey"))
+	}
+	if p, err := exec.LookPath("covey"); err == nil {
+		candidates = append(candidates, p)
+	}
+	for _, wrapper := range candidates {
+		if wrapperRunsState(wrapper, state) {
 			return []string{wrapper, "notify"}
 		}
-	}
-	// The Covey terminal on Android puts its covey wrapper on PATH.
-	if p, err := exec.LookPath("covey"); err == nil {
-		return []string{p, "notify"}
 	}
 	self, _ := os.Executable()
 	return []string{self, "--state", state, "notify"}
 }
 
-func shellJoin(words []string) string {
-	out := make([]string, len(words))
-	for i, w := range words {
-		out[i] = shellWord(w)
+// wrapperRunsState reports whether path is Covey's executable wrapper for this state directory.
+func wrapperRunsState(path, state string) bool {
+	st, err := os.Stat(path)
+	if err != nil || st.Mode()&0o111 == 0 || st.Size() > 64<<10 {
+		return false
 	}
-	return strings.Join(out, " ")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(state)
+	if err != nil {
+		return false
+	}
+	text := string(raw)
+	// Covey's wrappers (Linux and the Android terminal) quote the state path they run.
+	return strings.Contains(text, "# covey-cli-wrapper (managed by Covey)") &&
+		(strings.Contains(text, "'"+abs+"'") || strings.Contains(text, `"`+abs+`"`))
 }
 
+// installNotifyHook adds the hooks by hand; subscribing from a paired device's Agents tab
+// installs them without this.
 func installNotifyHook(state, agent string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	base := notifyHookCommand(state)
-	switch agent {
-	case "claude":
-		path := filepath.Join(home, ".claude", "settings.json")
-		command := shellJoin(append(base, "--hook", "claude"))
-		changed, err := addClaudeHooks(path, command)
-		if err != nil {
-			return err
-		}
-		return output(map[string]any{"installed": "claude", "file": path, "changed": changed, "command": command})
-	case "codex":
-		path := filepath.Join(home, ".codex", "config.toml")
-		words := append(base, "--codex")
-		changed, err := addCodexNotify(path, words)
-		if err != nil {
-			return err
-		}
-		return output(map[string]any{"installed": "codex", "file": path, "changed": changed})
+	if agent != "claude" && agent != "codex" {
+		return errors.New("notify install claude|codex")
 	}
-	return errors.New("notify install claude|codex")
-}
-
-// addClaudeHooks adds the Notification and Stop hooks, keeping every other setting and hook.
-// A copy of the original file is kept next to it as settings.json.covey-backup.
-func addClaudeHooks(path, command string) (bool, error) {
-	raw, err := os.ReadFile(path)
-	settings := map[string]any{}
-	if err == nil {
-		if err := json.Unmarshal(raw, &settings); err != nil {
-			return false, fmt.Errorf("%s is not valid JSON: %w", path, err)
-		}
-	} else if !os.IsNotExist(err) {
-		return false, err
+	res := agentwatch.EnsureHooks(home, notifyHookCommand(state))[agent]
+	if res.Missing {
+		return fmt.Errorf("%s is not installed here", agent)
 	}
-	hooks, _ := settings["hooks"].(map[string]any)
-	if hooks == nil {
-		hooks = map[string]any{}
+	if res.Error != "" {
+		return errors.New(res.Error)
 	}
-	changed := false
-	for _, event := range []string{"Notification", "Stop"} {
-		groups, _ := hooks[event].([]any)
-		found := false
-		for _, g := range groups {
-			gm, _ := g.(map[string]any)
-			list, _ := gm["hooks"].([]any)
-			for _, h := range list {
-				if hm, _ := h.(map[string]any); hm != nil {
-					if c, _ := hm["command"].(string); strings.Contains(c, "notify --hook claude") {
-						found = true
-					}
-				}
-			}
-		}
-		if found {
-			continue
-		}
-		groups = append(groups, map[string]any{
-			"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}},
-		})
-		hooks[event] = groups
-		changed = true
-	}
-	if !changed {
-		return false, nil
-	}
-	settings["hooks"] = hooks
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	if raw != nil {
-		if err := os.WriteFile(path+".covey-backup", raw, 0o600); err != nil {
-			return false, err
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(path, append(out, '\n'), 0o600)
-}
-
-// addCodexNotify sets Codex's top-level notify program. An existing notify setting that is not
-// Covey's is left alone and reported.
-func addCodexNotify(path string, words []string) (bool, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return false, err
-	}
-	quoted := make([]string, len(words))
-	for i, w := range words {
-		b, _ := json.Marshal(w)
-		quoted[i] = string(b)
-	}
-	line := "notify = [" + strings.Join(quoted, ", ") + "]\n"
-	lines := strings.SplitAfter(string(raw), "\n")
-	for _, l := range lines {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "[") {
-			break // top-level keys come before the first table
-		}
-		if key := strings.TrimSpace(strings.SplitN(t, "=", 2)[0]); key == "notify" {
-			if strings.Contains(t, `"notify", "--codex"`) {
-				return false, nil
-			}
-			return false, fmt.Errorf("%s already sets notify; replace it with: %s", path, strings.TrimSpace(line))
-		}
-	}
-	if raw != nil {
-		if err := os.WriteFile(path+".covey-backup", raw, 0o600); err != nil {
-			return false, err
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(path, append([]byte(line), bytes.TrimLeft(raw, "\n")...), 0o600)
+	return output(map[string]any{"installed": agent, "file": res.File, "changed": res.Changed})
 }

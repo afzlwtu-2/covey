@@ -601,6 +601,21 @@ func run() error {
 			return nil
 		}
 		os.Exit(1)
+	case "agents":
+		if !explicitRouteFlag("interface") && !explicitRouteFlag("lan-cidr") {
+			// From a notification button nobody passes the link: use the app's saved one, else
+			// the one the running agent listens on.
+			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
+				*iface, *cidr = savedIface, savedCIDR
+			} else if agentIface, agentCIDR := agentLANContext(*state); agentIface != "" {
+				*iface, *cidr = agentIface, agentCIDR
+			}
+		}
+		transport := ""
+		if explicitRouteFlag("transport") {
+			transport = *transportID
+		}
+		return agentsCommand(s, *state, a, os.Stdin, newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint))
 	case "peer-maintain":
 		if len(a) != 3 || a[2] != "-" {
 			return errors.New("peer-maintain PEER - (reads a JSON request from stdin)")

@@ -1,6 +1,6 @@
 package com.afzaltahir.covey
 
-// Shows alerts that paired devices send when a program needs input or finished (covey notify).
+// Shows agent alerts from subscribed devices, with buttons for the agent's choices and an inline reply that answer into its pane.
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -88,10 +88,40 @@ internal object AgentAlerts {
         if (body.isNotBlank()) builder.setContentText(body)
         val at = alert.optLong("at")
         if (at > 0) builder.setWhen(at).setShowWhen(true)
+        val peer = alert.optString("from_id")
+        val agent = alert.optString("agent")
+        if (peer.isNotBlank() && agent.isNotBlank()) {
+            val options = alert.optJSONArray("options")
+            val choices = (0 until (options?.length() ?: 0)).mapNotNull { i ->
+                options?.optJSONObject(i)?.let { it.optString("key") to it.optString("label") }
+            }.filter { it.first.isNotBlank() && it.second.isNotBlank() }
+            val prompt = alert.optString("prompt")
+            if (prompt.isNotBlank()) builder.setSubText(prompt)
+            val id = key.hashCode()
+            val alertId = alert.optString("id")
+            builder.addExtras(android.os.Bundle().apply { putString(AgentAnswerReceiver.EXTRA_ALERT_ID, alertId) })
+            answerActions(choices).forEachIndexed { index, action ->
+                builder.addAction(AgentAnswerReceiver.action(context, id, index, peer, agent, alertId, title, action))
+            }
+        }
         try {
             context.getSystemService(NotificationManager::class.java).notify(key.hashCode(), builder.build())
         } catch (_: SecurityException) {
             // Notifications not permitted; the alert stays in the Home inbox.
         }
     }
+}
+
+/** One button on an agent alert: a numbered choice, or the inline reply when [option] is empty. */
+internal data class AnswerAction(val option: String, val label: String)
+
+/**
+ * The buttons an alert gets. Android shows three: up to two choices and a reply, or the first
+ * three choices when there are more (the last choice usually leads to a typed answer anyway).
+ */
+internal fun answerActions(choices: List<Pair<String, String>>): List<AnswerAction> {
+    val buttons = choices.map { (key, label) ->
+        AnswerAction(key, "$key. ${label.take(24).trimEnd()}${if (label.length > 24) "…" else ""}")
+    }
+    return if (buttons.size >= 3) buttons.take(3) else buttons + AnswerAction("", "Reply")
 }

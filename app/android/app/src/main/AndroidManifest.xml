@@ -160,6 +160,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Answers from agent alert buttons and inline replies (explicit intents only). -->
+        <receiver android:name=".AgentAnswerReceiver" android:exported="false" />
         <service android:name=".BackgroundService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

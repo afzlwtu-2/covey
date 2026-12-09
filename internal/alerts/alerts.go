@@ -48,11 +48,29 @@ type Alert struct {
 	Session string `json:"tmux_session,omitempty"`
 	Window  string `json:"tmux_window,omitempty"`
 	Pane    string `json:"tmux_pane,omitempty"`
+	// Agent names the agent pane on the sender (agentwatch key), so an answer can reach it.
+	Agent string `json:"agent,omitempty"`
+	// Prompt and Options are what the agent shows when it asks to choose (read off the pane).
+	Prompt  string   `json:"prompt,omitempty"`
+	Options []Option `json:"options,omitempty"`
 	// Set by the receiver from the authenticated sender.
 	From   string `json:"from,omitempty"`
 	FromID string `json:"from_id,omitempty"`
 	At     int64  `json:"at,omitempty"` // Unix milliseconds
 }
+
+// Option is one numbered choice an agent offers, such as "1. Yes".
+type Option struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// MaxOptions bounds the choices an alert carries.
+const MaxOptions = 9
+
+// Clip trims s to n bytes on a rune boundary and replaces control characters (newlines are kept
+// when multiline).
+func Clip(s string, n int, multiline bool) string { return clip(s, n, multiline) }
 
 func clip(s string, n int, multiline bool) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -93,6 +111,16 @@ func (a Alert) Sanitize() Alert {
 	a.Session = clip(a.Session, 64, false)
 	a.Window = clip(a.Window, 64, false)
 	a.Pane = clip(a.Pane, 16, false)
+	a.Agent = clip(a.Agent, 48, false)
+	a.Prompt = clip(a.Prompt, 200, false)
+	var opts []Option
+	for _, o := range a.Options {
+		o.Key, o.Label = clip(o.Key, 1, false), clip(o.Label, 80, false)
+		if len(opts) < MaxOptions && len(o.Key) == 1 && o.Key[0] >= '1' && o.Key[0] <= '9' && o.Label != "" {
+			opts = append(opts, o)
+		}
+	}
+	a.Options = opts
 	a.From = clip(a.From, 64, false)
 	a.FromID = clip(a.FromID, 128, false)
 	if a.Title == "" {

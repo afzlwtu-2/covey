@@ -45,17 +45,32 @@ toolbar, and Enter ↑ keeps opening dictation.
 - The command only writes the alert to the agent's outbox (`STATE/alerts/outbox`) and exits at
   once, so it never delays the agent's hook.
 
-`covey notify install claude|codex` adds the hooks to `~/.claude/settings.json` (Notification
-and Stop) and `~/.codex/config.toml` (`notify`), keeping what is there. Settings → Agent alerts
-offers the same buttons on Linux and in Android's Termux.
+**Subscriptions (implemented 2026-12-09, replacing `covey notify install` as the user path).**
+A device asks for another device's agent alerts from its Agents tab: `covey agents subscribe
+PEER on|paused|off` → POST `/v1/agents/subscription`. The other device accepts only when the
+asker holds its "Terminal and commands" (`ssh`) grant (a refusal is recorded as a request for
+the owner), stores it in `STATE/alerts/subscribers.json` and installs the hooks itself
+(`internal/agentwatch.EnsureHooks`): Claude Code `UserPromptSubmit`, `PostToolUse`,
+`Notification`, `Stop`; Codex `notify`. It repeats that at agent start and on each status read,
+so an agent installed later is covered. The asker keeps its own record
+(`STATE/alerts/following.json`) and accepts `/v1/alerts` only from devices it follows, not while
+paused (409 `not_subscribed` / `alerts_paused`), with no text grant needed. `covey notify
+install` remains for manual setups.
 
-**Delivering.** The Covey agent delivers outbox alerts to every paired device that receives
-alerts: POST `/v1/alerts` over the device's normal route (direct, then relay where that device
-allows it). An unreachable device keeps the alert queued, retried with backoff for 24 h, and
-after Phase C it is woken instead. Each device also keeps the last 200 alerts it raised, and a
-receiver pulls them (GET `/v1/alerts?since=`) when it next connects, so missed alerts still
-reach the inbox. Duplicates (hook plus bell, the same event twice within 3 s) are dropped at the
-sender.
+**Agent status and answers.** Every hook call records the agent's pane in
+`STATE/alerts/agents/<key>.json` (key = tmux socket + pane, or program + directory outside
+tmux): `working` (prompt submitted, tool ran), `waiting` (Notification), `done`/`failed`
+(Stop / Codex turn complete). GET `/v1/agents` lists the live ones (closed panes and day-old
+records are dropped) and, for waiting agents, reads the screen with `tmux capture-pane` and
+parses the numbered choices ("❯ 1. Yes"). The outbox adds those choices to the alert before
+sending. POST `/v1/agents/answer` types a choice digit, one line of text plus Enter, or one of
+Enter/Escape/arrows/Tab into that pane with `tmux send-keys`, only for a recorded live pane and
+only for a device with the `ssh` grant.
+
+**Delivering.** The Covey agent sends outbox alerts only to subscribed, unpaused devices that
+still hold the `ssh` grant: POST `/v1/alerts` over the device's normal route (direct, then
+relay). A relay dial to a dozing phone triggers the relay's FCM wake push. An unreachable device
+keeps the alert queued, retried with backoff (20 s doubling to 5 min) for an hour.
 
 **Receiving.** Default on for phones; off for computers until turned on. Android shows each
 alert on the "Agent alerts" channel. The phone's own Termux agents alert it too. Linux uses

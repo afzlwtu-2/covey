@@ -1387,6 +1387,8 @@ class LocalCore implements CoreBridge {
           // Updates and the tray indicator never touch the peer database.
           'app-update',
           'tray',
+          // The Agents tab polls; it must never queue behind a transfer.
+          'agents',
           // Opening a tmux window and reading SSH names never wait for a peer.
           'terminal-open',
           'terminal-files',

@@ -1,4 +1,4 @@
-// Tests the alert outbox retries and the Claude/Codex hook installers.
+// Tests the alert outbox: subscribers only, retries and expiry.
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/storage"
 )
@@ -32,6 +33,23 @@ func TestAlertOutboxRetriesUnreachableDevices(t *testing.T) {
 	}
 	if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)`, "cc", "gone", "revoked"); err != nil {
 		t.Fatal(err)
+	}
+	// Only subscribed devices that may still open a terminal here get alerts: dd never
+	// subscribed, ee paused, ff lost its terminal grant and cc is no longer paired.
+	for _, p := range [][2]string{{"dd", "laptop"}, {"ee", "watch"}, {"ff", "old"}} {
+		if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)`, p[0], p[1], "paired"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, st := range map[string]string{"aa": agentwatch.On, "bb": agentwatch.On, "cc": agentwatch.On, "ee": agentwatch.Paused, "ff": agentwatch.On} {
+		if _, err := agentwatch.SetSubscriber(state, id, "", st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"aa", "bb", "dd", "ee"} {
+		if _, err := s.SetAgentSSHAccess(context.Background(), id, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 	queued, err := alerts.Queue(state, alerts.Alert{Title: "Claude finished", Kind: "done"})
 	if err != nil {
@@ -57,7 +75,7 @@ func TestAlertOutboxRetriesUnreachableDevices(t *testing.T) {
 		}}
 	o.scan()
 	next := o.due(context.Background())
-	if calls["aa"] != 1 || calls["bb"] != 1 || calls["cc"] != 0 {
+	if calls["aa"] != 1 || calls["bb"] != 1 || len(calls) != 2 {
 		t.Fatalf("calls %v", calls)
 	}
 	if next.Sub(clock) != alertFirstRetry {
@@ -113,56 +131,6 @@ func TestAlertOutboxDropsExpired(t *testing.T) {
 	}
 }
 
-func TestAddClaudeHooksKeepsSettingsAndIsIdempotent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	orig := `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-tool"}]}]}}`
-	if err := os.WriteFile(path, []byte(orig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	changed, err := addClaudeHooks(path, "'/home/u/.local/bin/covey' notify --hook claude")
-	if err != nil || !changed {
-		t.Fatal(changed, err)
-	}
-	var got map[string]any
-	raw, _ := os.ReadFile(path)
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	hooks := got["hooks"].(map[string]any)
-	if got["model"] != "opus" || len(hooks["Stop"].([]any)) != 2 || len(hooks["Notification"].([]any)) != 1 {
-		t.Fatalf("%s", raw)
-	}
-	if backup, _ := os.ReadFile(path + ".covey-backup"); string(backup) != orig {
-		t.Fatal("no backup")
-	}
-	if changed, err := addClaudeHooks(path, "covey notify --hook claude"); err != nil || changed {
-		t.Fatal("second install changed the file", err)
-	}
-}
-
-func TestAddCodexNotify(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("model = \"gpt\"\n\n[profiles.x]\nnotify = \"ignored\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	changed, err := addCodexNotify(path, []string{"/bin/covey", "notify", "--codex"})
-	if err != nil || !changed {
-		t.Fatal(changed, err)
-	}
-	raw, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(raw), `notify = ["/bin/covey", "notify", "--codex"]`+"\nmodel") {
-		t.Fatalf("%s", raw)
-	}
-	if changed, err := addCodexNotify(path, []string{"/bin/covey", "notify", "--codex"}); err != nil || changed {
-		t.Fatal("repeat", changed, err)
-	}
-	other := filepath.Join(t.TempDir(), "config.toml")
-	_ = os.WriteFile(other, []byte("notify = [\"mine\"]\n"), 0o600)
-	if _, err := addCodexNotify(other, []string{"covey", "notify", "--codex"}); err == nil {
-		t.Fatal("replaced someone else's notify")
-	}
-}
-
 func TestNotifyBellIsAcceptedAndIgnored(t *testing.T) {
 	state := t.TempDir()
 	if err := notifyCommand(state, []string{"notify", "--bell"}); err != nil {
@@ -170,5 +138,44 @@ func TestNotifyBellIsAcceptedAndIgnored(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(alerts.OutboxDir(state)); len(entries) != 0 {
 		t.Fatal("a bell was queued")
+	}
+}
+
+func TestHookCommandUsesOnlyThisStatesWrapper(t *testing.T) {
+	home, state, other := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", filepath.Join(home, ".local", "bin"))
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(st string) {
+		script := "#!/bin/sh\n# covey-cli-wrapper (managed by Covey)\nexec '/x/covey-core' --state '" + st + "' \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "covey"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(other)
+	if got := notifyHookCommand(state); got[0] == filepath.Join(bin, "covey") || got[2] != state {
+		t.Fatalf("used another state's wrapper: %v", got)
+	}
+	write(state)
+	if got := notifyHookCommand(state); len(got) != 2 || got[0] != filepath.Join(bin, "covey") {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestAgentsCommandUsesTheRunningAgentsLink(t *testing.T) {
+	state := t.TempDir()
+	if iface, _ := agentLANContext(state); iface != "" {
+		t.Fatal(iface)
+	}
+	_ = os.WriteFile(filepath.Join(state, "agent-status.json"), []byte(`{"running":false,"interface":"eth0","cidr":"10.0.0.0/24","endpoint":"10.0.0.2:4000"}`), 0o600)
+	if iface, _ := agentLANContext(state); iface != "" {
+		t.Fatal("used a stopped agent's link")
+	}
+	_ = os.WriteFile(filepath.Join(state, "agent-status.json"), []byte(`{"running":true,"interface":"eth0","cidr":"10.0.0.0/24","endpoint":"10.0.0.2:4000"}`), 0o600)
+	if iface, cidr := agentLANContext(state); iface != "eth0" || cidr != "10.0.0.2/24" {
+		t.Fatal(iface, cidr)
 	}
 }

@@ -1,5 +1,42 @@
 # Implementation status
 
+**2026-12-09T07:47:32Z — Agents tab: one-tap alert subscriptions (pause, stop), automatic Claude Code/Codex hooks, agent status and answers from the tab or the notification.**
+
+- **Subscriptions.** `covey agents subscribe PEER on|paused|off` → POST `/v1/agents/subscription`. The other device accepts `on`/`paused` only from a paired device that holds its `ssh` grant ("Terminal and commands"); a refusal is recorded as a request for its owner. Records: `STATE/alerts/subscribers.json` (who gets my alerts) and `following.json` (whose alerts I asked for). `off` needs no grant.
+- **No commands.** On subscribe, at agent start and on each status read with a subscriber, `internal/agentwatch.EnsureHooks` adds Claude Code hooks (`UserPromptSubmit`, `PostToolUse`, `Notification`, `Stop`) and the Codex `notify` program. It skips agents that are not installed, keeps a `.covey-backup` and never replaces another program's Codex `notify`. Hooks run the `covey` wrapper only when it belongs to this state directory, otherwise this binary with `--state`.
+- **Delivery.** The outbox sends only to subscribed, unpaused devices that still hold the `ssh` grant. Before sending, it reads the numbered choices off the pane. The receiver accepts `/v1/alerts` only from devices it follows (409 `not_subscribed` or `alerts_paused`), with no text grant needed. Subscription and status requests carry the caller's own agent endpoint (`X-Covey-Endpoint`), cached only when it matches the connection's source address, so direct delivery does not depend on a 2 s mDNS browse.
+- **Status and answers.** Each hook records the pane (`STATE/alerts/agents/<key>.json`) as working, waiting, done or failed. GET `/v1/agents` drops closed panes and records a day old, and for waiting agents captures the screen and parses `1. Yes`-style choices. POST `/v1/agents/answer` types a digit, one line plus Enter, or Enter, Escape, arrows or Tab into that recorded live pane with `tmux send-keys`.
+- **App.** A new Agents tab (fourth destination) with Get alerts, Pause, Resume and Stop per device, and a compact list of agents with status, tmux window and age. A waiting agent shows its question, choice chips, an answer box and Esc; tapping another agent opens a box for its next prompt. Android alerts carry up to three choice buttons, or two choices plus an inline Reply (`AgentAnswerReceiver`, `goAsync` running `agents answer`). The result replaces the alert only while it still shows that alert. Tapping an agent alert opens the Agents tab. Wiki "Prompt box and agent alerts", CHANGELOG and `docs/ALERTS_AND_BATTERY_PLAN.md` are updated.
+- **Evidence: unit and loopback.**
+  - Go: `internal/agentwatch` (choice parsing, subscriptions, status and answers through a fake tmux, hook installers), `internal/server` (grant refusal and request, subscribe, pause and off, hooks installed, alerts only from followed devices, endpoint caching only for the caller's own address), and `cmd/covey-core` (outbox goes only to active, granted, paired subscribers; hook wrapper selection; agent link fallback).
+  - Flutter: `agents_tab_test.dart` (3), with 183 tests passing in total.
+  - Kotlin: `AgentAlertsTest` (2).
+  - `scripts/check.sh` (`go test -race ./...`) passed.
+  - Loopback e2e with two throwaway agents and a private tmux server:
+    - The refusal before the grant, the subscribe that installed the hooks, a hook in the pane, and the alert delivered with prompt and choices all worked.
+    - A text answer reached the pane's `read`, and status went waiting → working.
+    - An unknown agent was refused, pause skipped the next alert, and off worked.
+- **Evidence: Waydroid** (x86_64 debug, Standard tier, profile `claude-agents`, against a throwaway laptop agent on the bridge with a fake HOME):
+  - The app showed the new tab.
+  - Get alerts without the grant showed "Turn on Terminal and commands…". With the grant, one tap subscribed and the laptop installed the four Claude hooks and the Codex notify.
+  - An alert reached the background app as "Claude needs your approval · covey · agents-test-laptop", with subtext "Do you want to proceed?" and actions `1. Yes`, `2. No, and tell Claude what…` and `Reply`. Tapping `1. Yes` typed `1` into the laptop pane.
+  - A "Claude finished" alert's inline Reply delivered "run the tests too" to the pane and showed "Sent".
+  - The tab listed the waiting agent with its question, chips, answer box and Esc. Its `1. Yes` chip answered the pane, and status went to done.
+  - Pause made the laptop skip ("no device subscribed").
+  - With `dumpsys battery unplug`, `force-idle` (deep IDLE) and the `restricted` bucket, the alert was still delivered over the direct LAN, and its button answered.
+- **Fixed during the Waydroid run:**
+  - The receiver lacked the LAN link; `agents` now falls back to the running agent's `agent-status.json` address/prefix.
+  - The laptop had no endpoint after the phone's agent restarted; fixed by the endpoint header.
+  - A "Sent" confirmation overwrote a newer alert; fixed with the alert-ID check.
+  - Hooks used another state's wrapper; fixed by the wrapper check.
+  - The tab showed a stale "Alerts on" while a slow subscribe was in flight; it now re-reads the local record.
+- **Not exercised:**
+  - Delivery over covey-relay with an FCM wake of a dozing phone. The relay path is the existing `dialAgentStream` race plus `wake_and_wait`, but no relay was configured in this run.
+  - Real Claude Code and Codex processes: the hook events were replayed with the documented JSON.
+  - Codex's own choice screens.
+  - Hardware Doze or a vendor battery killer.
+  - The Linux desktop app's tab.
+
 **2026-12-09T06:45:24Z — Ghost mode installs and Linux agent upgrades over Covey (direct or relay).**
 
 - Install over SSH → **Ghost mode (agent only)** (`Request.Ghost`):

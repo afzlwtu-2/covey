@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"covey/internal/actions"
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/auth"
 	"covey/internal/features"
@@ -120,6 +121,8 @@ type Server struct {
 	UpdatePackage string
 	// Alerts stores an alert from a paired device; it reports false for a repeat.
 	Alerts func(context.Context, alerts.Alert) (bool, error)
+	// Agents serves paired devices' Agents tab (subscriptions, agent status, answers).
+	Agents *AgentWatch
 	slots  chan struct{}
 }
 
@@ -157,6 +160,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
 	mux.HandleFunc("POST "+protocol.RelayOfferPath, s.relayOffer)
 	mux.HandleFunc("POST "+alerts.Path, s.receiveAlert)
+	mux.HandleFunc("GET "+agentwatch.ListPath, s.listAgents)
+	mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
+	mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -345,6 +351,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Alerts != nil {
 		available = append(available, alerts.Feature)
+	}
+	if s.Agents != nil {
+		available = append(available, agentwatch.Feature)
 	}
 	if s.TermuxFiles {
 		available = append(available, protocol.TermuxFilesFeature)

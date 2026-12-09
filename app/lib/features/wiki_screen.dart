@@ -1310,8 +1310,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'For Claude Code, Codex or any program in a terminal pane. The prompt box (the note icon '
                         'in the terminal bar) is a multi-line box to type or dictate into; Send pastes it into the '
-                        'pane as one paste and presses Enter, Insert only pastes. Agent alerts tell your other '
-                        'devices when a program needs input or finished.',
+                        'pane as one paste and presses Enter, Insert only pastes. Agent alerts tell the devices '
+                        'that subscribed when a program needs input or finished, and they can answer it.',
                     rows: const [
                       (
                         'Prompt box',
@@ -1321,31 +1321,47 @@ class _WikiScreenState extends State<WikiScreen> {
                             'tab. It works on local and remote tabs, and can be put on a keyboard gesture as Prompt Box.',
                       ),
                       (
-                        'Sending alerts',
-                        'covey notify install claude adds a Notification and Stop hook to ~/.claude/settings.json; '
-                            'covey notify install codex sets notify in ~/.codex/config.toml (both keep a .covey-backup '
-                            'copy). covey notify --title … --body … sends your own. Inside tmux an alert is sent only '
-                            'while you are away from that session: nobody is attached, or nobody has typed in it for '
-                            '90 s; --always sends regardless. The covey command is on PATH in Covey\'s Termux too.',
+                        'Subscribing',
+                        'Open the Agents tab and tap Get alerts on a paired device. That device must have given '
+                            'this one Terminal and commands (Devices → device → access), because answering an agent '
+                            'types into its terminal. It then adds Covey\'s hooks to Claude Code '
+                            '(~/.claude/settings.json: prompt, tool, Notification and Stop) and Codex '
+                            '(~/.codex/config.toml notify) by itself, keeping a .covey-backup copy, and again for an '
+                            'agent installed later. No command to run. Pause keeps the subscription but stops the '
+                            'alerts; Stop removes it. Devices that did not subscribe get nothing.',
                       ),
                       (
                         'Delivery',
-                        'The Covey agent sends each alert to every paired device over mTLS, direct routes first and '
-                            'covey-relay after them. A device that cannot be reached is retried after 20 s, doubling up '
-                            'to 5 minutes, for an hour. The agent waits on a file watch, so it wakes only when an alert '
-                            'is queued.',
+                        'Alerts go only to subscribed devices that still have Terminal and commands, over mTLS: '
+                            'direct routes first, then covey-relay. A relay dial to a dozing phone makes the relay '
+                            'send a push that wakes it (Wake on demand), so an alert reaches a phone in Doze. An '
+                            'unreachable device is retried after 20 s, doubling up to 5 minutes, for an hour. Inside '
+                            'tmux an alert is sent only while you are away from that session (nobody attached, or '
+                            'nobody typed for 90 s). The agent waits on a file watch and wakes only when an alert is '
+                            'queued.',
+                      ),
+                      (
+                        'Status and answers',
+                        'The Agents tab lists each agent on a subscribed device as waiting, working, done or '
+                            'failed, with its tmux session. A waiting agent shows the question and its numbered '
+                            'choices read off the pane; tap one, type an answer, or press Esc. The Android alert has '
+                            'the same choices as buttons and an inline Reply. The answer is typed into that agent\'s '
+                            'tmux pane on the other device, which checks the Terminal and commands grant first. '
+                            'Tapping a working or done agent opens a box for the next prompt.',
                       ),
                       (
                         'Receiving',
-                        'Android posts alerts to the Agent alerts notification channel; tapping one opens a terminal '
-                            'to the device that sent it. Linux shows a desktop notification. Home lists recent alerts. '
-                            'A device accepts alerts from devices allowed to send it text; covey notify receive off '
-                            'turns them off on that device.',
+                        'Android posts alerts to the Agent alerts notification channel. Linux shows a desktop '
+                            'notification. Home lists recent alerts. A device accepts alerts only from devices it '
+                            'subscribed to (not while paused); covey notify receive off turns them all off. '
+                            'covey notify --title … --body … still sends your own alert to subscribers.',
                       ),
                       (
                         'Tiers',
-                        'Identical in Standard, Shizuku and Root: app-private files, a FileObserver and ordinary '
-                            'notifications. Root and Shizuku add no speed or battery advantage here.',
+                        'Identical in Standard, Shizuku and Root: app-private files, a FileObserver, ordinary '
+                            'notifications with action buttons and a private process for answers. Root and Shizuku '
+                            'add no speed or battery advantage here; a dozing phone is woken by the relay push in '
+                            'every tier.',
                       ),
                     ],
                   ),

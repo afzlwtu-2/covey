@@ -19,6 +19,23 @@ func project(cwd string) string {
 	return p
 }
 
+// ClaudeWorkEvent reports whether a Claude Code hook event means the agent is at work (a prompt
+// was submitted or a tool ran), and the directory it runs in.
+func ClaudeWorkEvent(raw []byte) (bool, string) {
+	var ev struct {
+		Event string `json:"hook_event_name"`
+		Cwd   string `json:"cwd"`
+	}
+	if json.Unmarshal(raw, &ev) != nil {
+		return false, ""
+	}
+	switch ev.Event {
+	case "UserPromptSubmit", "PreToolUse", "PostToolUse":
+		return true, ev.Cwd
+	}
+	return false, ev.Cwd
+}
+
 // ParseClaudeHook builds an alert from a Claude Code Notification or Stop hook event (stdin JSON).
 func ParseClaudeHook(raw []byte) (Alert, error) {
 	var ev struct {
@@ -30,6 +47,9 @@ func ParseClaudeHook(raw []byte) (Alert, error) {
 	}
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return Alert{}, errors.New("invalid Claude hook event")
+	}
+	if ev.Event != "" && ev.Event != "Notification" && ev.Event != "Stop" && ev.Event != "SubagentStop" {
+		return Alert{}, ErrSilent
 	}
 	a := Alert{Source: "claude", Body: ev.Message, Cwd: ev.Cwd}
 	msg := strings.ToLower(ev.Message + " " + ev.Type)
