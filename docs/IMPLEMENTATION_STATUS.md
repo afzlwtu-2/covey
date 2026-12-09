@@ -1,5 +1,15 @@
 # Implementation status
 
+**2026-12-09T14:19:22Z — Terminal window polish on the POCO (physical, release signer, XXH64 `574f0a6cfdf1520b`).**
+
+- **Border.** The window border uses the keys' width (`palette.borderWidth`). It drops its own border while the light replaces it, as the keys do. Measured on the POCO: 3 device px at x=12–14, the same as the q key.
+- **Alignment.** The window inset is `_keyboardKeyInset` = 4 (keyboard side padding 2 + key gap 2), so its edges line up with the q and p key borders (Circuit and Matte).
+- **Rows.** The space left after whole rows goes above the first row (`_terminalTopGap`, using the view's own row height), and the bottom padding is 2. tmux's bar now sits right on the bottom border.
+- **Background.** The window is 10 points more transparent (Circuit alpha 0.86 → 0.76, Matte 0.92 → 0.82).
+- **fastfetch.** The kernel is `{release:-30}`, so the POCO shows `6.1.138-android14-11-g44bda9e8…` on one line.
+- **Vivo.** The same APK is installed and its XXH64 matched. It was not checked visually because a call was active.
+- **Checks.** `flutter analyze` is clean, 183 Flutter tests pass, and `go test ./internal/bootstrap/` passed.
+
 **2026-12-09T13:59:21Z — 0.1.7 on both phones; real agent alerts from the laptop; JetBrainsMono terminal font, lit terminal window and compact tmux bar.**
 
 - **Physical Android (Vivo V50 and POCO X6 Pro, Wi-Fi ADB, release signer `43d1ccff…51f6` verified):**

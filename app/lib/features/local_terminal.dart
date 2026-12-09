@@ -22,6 +22,10 @@ import 'appearance.dart';
 import 'circuit_theme.dart';
 import 'terminal_font.dart';
 
+/// Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding
+/// plus each key's 2 px gap. The terminal window uses it so their edges line up.
+const double _keyboardKeyInset = 4;
+
 class _TerminalVisualPalette {
   const _TerminalVisualPalette({
     required this.terminalTheme,
@@ -108,9 +112,14 @@ class _TerminalVisualPalette {
           searchHitForeground: cream,
         ),
         backgroundOpacity: 0.0,
-        terminalCardColor: const Color(0xebf7f3dd),
-        terminalCardBorder: Border.all(color: ink, width: 2.0),
-        terminalCardMargin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+        terminalCardColor: const Color(0xd1f7f3dd),
+        terminalCardBorder: Border.all(color: ink, width: 1.6),
+        terminalCardMargin: const EdgeInsets.fromLTRB(
+          _keyboardKeyInset,
+          4,
+          _keyboardKeyInset,
+          4,
+        ),
         terminalCardRadius: BorderRadius.circular(18),
         deckColor: Colors.transparent,
         keyColor: cream,
@@ -158,9 +167,14 @@ class _TerminalVisualPalette {
           searchHitForeground: c.onAccent,
         ),
         backgroundOpacity: 0.0,
-        terminalCardColor: c.void0.withValues(alpha: 0.86),
+        terminalCardColor: c.void0.withValues(alpha: 0.76),
         terminalCardBorder: Border.all(color: c.border),
-        terminalCardMargin: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+        terminalCardMargin: const EdgeInsets.fromLTRB(
+          _keyboardKeyInset,
+          4,
+          _keyboardKeyInset,
+          6,
+        ),
         terminalCardRadius: BorderRadius.circular(16),
         deckColor: Colors.transparent,
         keyColor: const Color(0xff0e1424),
@@ -1612,6 +1626,29 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         ],
       ),
     );
+  }
+
+  /// Space above the first row so the grid ends at the window's bottom edge: what is left
+  /// over after whole rows goes to the top, and tmux's status line sits on the border instead
+  /// of a partial empty row below it. The row height is the view's own, read after layout.
+  double _terminalTopGap(_TerminalSessionEntry entry, double height) {
+    double? line;
+    try {
+      line = entry.viewKey.currentState?.renderTerminal.lineHeight;
+    } catch (_) {}
+    final gap = line == null || line <= 0 || !height.isFinite
+        ? 0.0
+        : math.max(0.0, height - (height / line).floor() * line - 0.5);
+    // The first layout, or a font size change, measures a new row height; lay out again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      double? now;
+      try {
+        now = entry.viewKey.currentState?.renderTerminal.lineHeight;
+      } catch (_) {}
+      if (now != null && now > 0 && now != line) setState(() {});
+    });
+    return gap;
   }
 
   Widget _buildSetupBanner(BuildContext context, _TerminalSessionEntry entry) {
@@ -3369,17 +3406,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                       child: TerminalWindowDecoration(
                         radius: palette.terminalCardRadius.topLeft.x,
                         borderColor: palette.terminalCardBorder?.top.color,
-                        borderWidth:
-                            palette.terminalCardBorder?.top.width ?? 1.0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
+                        borderWidth: palette.borderWidth,
+                        builder: (context, plainBorder) => Container(
+                          // Less at the bottom: tmux's status line sits just above the border.
+                          padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
                           decoration: BoxDecoration(
                             color: palette.terminalCardColor,
                             borderRadius: palette.terminalCardRadius,
-                            border: palette.terminalCardBorder,
+                            border: plainBorder
+                                ? palette.terminalCardBorder
+                                : Border.all(
+                                    color: Colors.transparent,
+                                    width:
+                                        palette.terminalCardBorder?.top.width ??
+                                        0,
+                                  ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3393,26 +3434,34 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                                 child: Stack(
                                   children: [
                                     Positioned.fill(
-                                      child: TerminalView(
-                                        key: current.viewKey,
-                                        current.terminal,
-                                        controller:
-                                            current.copyWatch.controller,
-                                        focusNode: current.focusNode,
-                                        theme: palette.terminalTheme,
-                                        backgroundOpacity:
-                                            palette.backgroundOpacity,
-                                        textStyle: TerminalStyle(
-                                          fontFamily: kTerminalFontFamily,
-                                          fontSize: _config.fontSize,
-                                          height: 1.18,
+                                      child: LayoutBuilder(
+                                        builder: (context, box) => TerminalView(
+                                          key: current.viewKey,
+                                          current.terminal,
+                                          padding: EdgeInsets.only(
+                                            top: _terminalTopGap(
+                                              current,
+                                              box.maxHeight,
+                                            ),
+                                          ),
+                                          controller:
+                                              current.copyWatch.controller,
+                                          focusNode: current.focusNode,
+                                          theme: palette.terminalTheme,
+                                          backgroundOpacity:
+                                              palette.backgroundOpacity,
+                                          textStyle: TerminalStyle(
+                                            fontFamily: kTerminalFontFamily,
+                                            fontSize: _config.fontSize,
+                                            height: 1.18,
+                                          ),
+                                          autofocus:
+                                              !browser.fullscreen &&
+                                              !browser.editing,
+                                          hardwareKeyboardOnly:
+                                              !_config.useSystemKeyboard,
+                                          readOnly: false,
                                         ),
-                                        autofocus:
-                                            !browser.fullscreen &&
-                                            !browser.editing,
-                                        hardwareKeyboardOnly:
-                                            !_config.useSystemKeyboard,
-                                        readOnly: false,
                                       ),
                                     ),
                                     Positioned(

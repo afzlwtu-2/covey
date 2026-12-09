@@ -209,7 +209,7 @@ first comment does not describe it yet; adding one improves this map.
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine) and the terminal window border above the terminal keyboard, on one shared clock. · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardDecorationTile, KeyboardDecorationScreen
 - `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxTerminalSettings
-- `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
+- `local_terminal.dart` — Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding plus each key's 2 px gap. · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `matte_editor.dart` — (no header) · MatteThemeEditor
 - `media_viewer.dart` — (no header) · MediaKind, MediaUrls, MediaItem, PhotoViewer, PdfViewer, MediaGridTile
 - `network_card.dart` — (no header) · NetworkLayer, NetworkCard
@@ -770,4 +770,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_553 files indexed, 100 without a descriptive header._
+_553 files indexed, 99 without a descriptive header._

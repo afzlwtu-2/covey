@@ -433,14 +433,19 @@ class TerminalWindowDecoration extends StatelessWidget {
   const TerminalWindowDecoration({
     super.key,
     required this.radius,
-    required this.child,
+    required this.builder,
     this.borderColor,
     this.borderWidth = 1.0,
   });
 
   final double radius;
-  final Widget child;
+
+  /// Builds the window. `plainBorder` is false while the light replaces the window's own
+  /// border, as it does for the keys, so the lit edge is exactly as thick as a key's.
+  final Widget Function(BuildContext context, bool plainBorder) builder;
   final Color? borderColor;
+
+  /// The keys' border width.
   final double borderWidth;
 
   /// Where the window sits in the keyboard's 0–1 coordinates: centred, about one keyboard
@@ -451,21 +456,27 @@ class TerminalWindowDecoration extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = context.dependOnInheritedWidgetOfExactType<_DecorData>();
     final decor = data?.decor;
+    final lit = decor != null && decor.window;
     return CustomPaint(
-      foregroundPainter: decor == null || !decor.window
+      foregroundPainter: !lit
           ? null
           : _KeyBorderPainter(
               clock: data!.clock,
               decor: decor,
               accent: data.accent,
               borderColor: borderColor,
-              borderWidth: math.max(borderWidth, 2.0),
+              borderWidth: borderWidth,
               index: 0,
               center: center,
               radius: radius,
             ),
       // The terminal repaints on its own; the light repaints only this layer.
-      child: RepaintBoundary(child: child),
+      child: RepaintBoundary(
+        child: builder(
+          context,
+          !(lit && (decor.breathing || decor.rgbBorders)),
+        ),
+      ),
     );
   }
 }

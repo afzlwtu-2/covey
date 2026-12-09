@@ -214,7 +214,7 @@ func termuxFastfetchConfig() string {
     {
       "key": "│ {#35} kernel {#keys}│",
       "type": "kernel",
-      "format": "{release}"
+      "format": "{release:-30}"
     },
     {
       "key": "│ {#33}󰅐 uptime {#keys}│",
