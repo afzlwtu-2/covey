@@ -34,6 +34,13 @@ func TestTermuxAdaptLDPreloadAndPathTranslation(t *testing.T) {
 #include <limits.h>
 
 const char *covey_adapt_translate_path(const char *path, char *buf, size_t buf_sz, bool for_exec);
+char **covey_adapt_exec_env(const char *exec_path, char *const envp[]);
+
+static const char *env_get(char **env, const char *key) {
+    size_t n = strlen(key);
+    for (; *env; env++) if (strncmp(*env, key, n) == 0 && (*env)[n] == '=') return *env + n + 1;
+    return NULL;
+}
 
 int main(void) {
     char buf[PATH_MAX];
@@ -60,6 +67,37 @@ int main(void) {
     setenv("HOME", "/different/shell/home", 1);
     assert(strcmp(covey_adapt_translate_path("/data/data/com.termux/files/home/.bashrc", buf, sizeof(buf), false),
                   "/data/user/0/org.example.customapp/files/terminal/files/home/.bashrc") == 0);
+
+    /* Android programs lose LD_LIBRARY_PATH; Termux programs they start get it back. */
+    char *termux_env[] = {"PATH=/x", "LD_LIBRARY_PATH=/p/lib:/system/lib64", "LD_PRELOAD=/a.so", NULL};
+    char **sys = covey_adapt_exec_env("/system/bin/app_process", termux_env);
+    assert(sys && !env_get(sys, "LD_LIBRARY_PATH"));
+    assert(strcmp(env_get(sys, "COVEY_TERMUX_LD_LIBRARY_PATH"), "/p/lib:/system/lib64") == 0);
+    assert(!env_get(sys, "LD_PRELOAD") && strcmp(env_get(sys, "PATH"), "/x") == 0);
+    char **shell = covey_adapt_exec_env("/system/bin/sh", termux_env);
+    assert(shell && !env_get(shell, "LD_LIBRARY_PATH") && strcmp(env_get(shell, "LD_PRELOAD"), "/a.so") == 0);
+    char **art = covey_adapt_exec_env("/system/bin/app_process64", shell);
+    assert(art && !env_get(art, "LD_PRELOAD") && env_get(art, "COVEY_TERMUX_LD_LIBRARY_PATH"));
+    free(art[0]); free(art);
+    char **binder = covey_adapt_exec_env("/system/bin/cmd", shell);
+    assert(binder && !env_get(binder, "LD_PRELOAD"));
+    free(binder[0]); free(binder);
+    assert(covey_adapt_exec_env("/system/bin/toybox", shell) == NULL);
+    free(shell[0]); free(shell);
+    assert(covey_adapt_exec_env("/apex/com.android.runtime/bin/linker64", termux_env) != NULL);
+    assert(covey_adapt_exec_env("/data/user/0/x/files/usr/bin/fish", termux_env) == NULL);
+
+    char **back = covey_adapt_exec_env("/data/user/0/x/files/usr/bin/dirname", sys);
+    assert(back && strcmp(env_get(back, "LD_LIBRARY_PATH"), "/p/lib:/system/lib64") == 0);
+    assert(covey_adapt_exec_env("/system/bin/sh", sys) == NULL);
+    free(back[0]); free(back);
+    free(sys[0]); free(sys);
+
+    char *keep_env[] = {"LD_LIBRARY_PATH=/p/lib", "COVEY_KEEP_LD_LIBRARY_PATH=1", NULL};
+    assert(covey_adapt_exec_env("/system/bin/sh", keep_env) == NULL);
+    char *plain_env[] = {"PATH=/x", NULL};
+    assert(covey_adapt_exec_env("/system/bin/sh", plain_env) == NULL);
+    assert(covey_adapt_exec_env("/p/bin/ls", plain_env) == NULL);
 
     return 0;
 }

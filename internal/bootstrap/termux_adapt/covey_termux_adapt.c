@@ -304,6 +304,98 @@ const char *covey_adapt_translate_path(const char *path, char *buf, size_t buf_s
     return path;
 }
 
+#define COVEY_SAVED_LD "COVEY_TERMUX_LD_LIBRARY_PATH"
+
+/* Android's own programs live under these roots. */
+static bool is_android_exec(const char *path) {
+    static const char *const roots[] = {"/system/", "/vendor/", "/product/", "/system_ext/", "/odm/", "/apex/", NULL};
+    for (size_t i = 0; path && roots[i]; i++) {
+        if (strncmp(path, roots[i], strlen(roots[i])) == 0) return true;
+    }
+    return false;
+}
+
+/*
+ * Android programs that start other programs keep this preload, so a Termux program they
+ * start still has its paths translated and its LD_LIBRARY_PATH restored. Every other Android
+ * program runs without it: ART launchers (app_process behind am, pm and Shizuku's rish) exit
+ * at startup with it loaded, and binder tools such as cmd hang.
+ */
+static bool is_android_runner(const char *path) {
+    static const char *const runners[] = {"sh", "mksh", "bash", "toybox", "toolbox", "su", NULL};
+    char target[PATH_MAX];
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    /* toybox applets (ls, xargs, env ...) are symlinks to toybox. */
+    ssize_t n = readlink(path, target, sizeof(target) - 1);
+    if (n > 0) {
+        target[n] = '\0';
+        const char *tb = strrchr(target, '/');
+        tb = tb ? tb + 1 : target;
+        if (strcmp(tb, "toybox") == 0 || strcmp(tb, "toolbox") == 0) return true;
+    }
+    for (size_t i = 0; runners[i]; i++) {
+        if (strcmp(base, runners[i]) == 0) return true;
+    }
+    return false;
+}
+
+/*
+ * Termux programs find their libraries through LD_LIBRARY_PATH here, because their RUNPATH
+ * still names /data/data/com.termux. Android's own programs must not see it: app_process,
+ * am, pm and the libunwindstack behind them would load Termux's liblzma and others instead of
+ * Android's. Executing an Android program moves LD_LIBRARY_PATH to COVEY_TERMUX_LD_LIBRARY_PATH,
+ * and a Termux program started from it (dirname inside a /system/bin/sh script) gets it back.
+ * Android programs other than shells and toybox also lose LD_PRELOAD (see is_android_runner).
+ * COVEY_KEEP_LD_LIBRARY_PATH=1 passes both through unchanged.
+ *
+ * Returns NULL to keep envp, or a new array whose first entry is the only new allocation:
+ * free(env[0]) and free(env) once execve has failed.
+ */
+char **covey_adapt_exec_env(const char *exec_path, char *const envp[]) {
+    if (!exec_path || !envp) return NULL;
+    static const char ld_key[] = "LD_LIBRARY_PATH=";
+    static const char saved_key[] = COVEY_SAVED_LD "=";
+    const size_t ld_len = sizeof(ld_key) - 1, saved_len = sizeof(saved_key) - 1;
+    static const char preload_key[] = "LD_PRELOAD=";
+    const size_t preload_len = sizeof(preload_key) - 1;
+    const char *ld = NULL, *saved = NULL;
+    bool preload = false;
+    size_t n = 0;
+    for (; envp[n]; n++) {
+        if (strncmp(envp[n], ld_key, ld_len) == 0) ld = envp[n] + ld_len;
+        else if (strncmp(envp[n], saved_key, saved_len) == 0) saved = envp[n] + saved_len;
+        else if (strncmp(envp[n], preload_key, preload_len) == 0) preload = true;
+        else if (strcmp(envp[n], "COVEY_KEEP_LD_LIBRARY_PATH=1") == 0) return NULL;
+    }
+    bool android = is_android_exec(exec_path);
+    bool drop_preload = android && preload && !is_android_runner(exec_path);
+    if (android ? (!ld && !drop_preload) : (ld || !saved || !*saved)) return NULL;
+
+    const char *key = android ? saved_key : ld_key;
+    const char *val = android ? (ld ? ld : (saved ? saved : "")) : saved;
+    char *entry = malloc(strlen(key) + strlen(val) + 1);
+    char **out = calloc(n + 2, sizeof(char *));
+    if (!entry || !out) {
+        free(entry);
+        free(out);
+        return NULL;
+    }
+    strcpy(entry, key);
+    strcat(entry, val);
+    size_t j = 0;
+    out[j++] = entry;
+    for (size_t i = 0; i < n; i++) {
+        bool is_ld = strncmp(envp[i], ld_key, ld_len) == 0;
+        bool is_saved = strncmp(envp[i], saved_key, saved_len) == 0;
+        if (android && (is_ld || is_saved)) continue;
+        if (drop_preload && strncmp(envp[i], preload_key, preload_len) == 0) continue;
+        out[j++] = envp[i];
+    }
+    out[j] = NULL;
+    return out;
+}
+
 #ifndef COVEY_TERMUX_ADAPT_TESTING
 
 static const char *translate(const char *path, char *buf, size_t buf_sz) {
@@ -751,6 +843,18 @@ static int call_execve(const char *path, char *const argv[], char *const envp[])
 #endif
 }
 
+/* Executes path with the environment adjusted for runner, the program the kernel actually starts. */
+static int exec_adapted(const char *path, const char *runner, char *const argv[], char *const envp[]) {
+    char **env = covey_adapt_exec_env(runner, envp);
+    if (!env) return call_execve(path, argv, envp);
+    int rc = call_execve(path, argv, env);
+    int saved = errno;
+    free(env[0]);
+    free(env);
+    errno = saved;
+    return rc;
+}
+
 int execve(const char *pathname, char *const argv[], char *const envp[]) {
     char pbuf[PATH_MAX];
     const char *target = translate_exec(pathname, pbuf, sizeof(pbuf));
@@ -779,7 +883,8 @@ int execve(const char *pathname, char *const argv[], char *const envp[]) {
             if (interp[0] == '/') {
                 char ibuf[PATH_MAX];
                 const char *new_interp = translate_exec(interp, ibuf, sizeof(ibuf));
-                if (new_interp != interp) {
+                if (new_interp == interp) return exec_adapted(target, interp, argv, envp);
+                {
                     size_t argc = 0;
                     while (argv[argc]) argc++;
                     size_t extra = arg ? 2 : 1;
@@ -791,7 +896,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[]) {
                         new_argv[idx++] = (char *)target;
                         for (size_t i = 1; i < argc; i++) new_argv[idx++] = argv[i];
                         new_argv[idx] = NULL;
-                        int rc = call_execve(new_interp, new_argv, envp);
+                        int rc = exec_adapted(new_interp, new_interp, new_argv, envp);
                         int saved = errno;
                         free(new_argv);
                         errno = saved;
@@ -801,7 +906,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[]) {
             }
         }
     }
-    return call_execve(target, argv, envp);
+    return exec_adapted(target, target, argv, envp);
 }
 
 int execv(const char *pathname, char *const argv[]) {

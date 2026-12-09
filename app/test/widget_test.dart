@@ -3031,6 +3031,12 @@ void mainAdditionalTests() {
       await tester.tap(find.text('Root features'));
       await tester.pumpAndSettle();
       expect(find.text('Root direct-link control'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Remote control without Accessibility'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Shell-user commands'), findsOneWidget);
       expect(find.text('Used automatically'), findsOneWidget);
       expect(find.text('Screen sharing without a prompt'), findsOneWidget);
       expect(find.text('Remote control without Accessibility'), findsOneWidget);

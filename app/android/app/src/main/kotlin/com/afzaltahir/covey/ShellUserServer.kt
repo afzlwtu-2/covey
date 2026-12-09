@@ -1,0 +1,213 @@
+// Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant or root, over a private Unix socket.
+package com.afzaltahir.covey
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.os.Process as AndroidProcess
+import android.util.Log
+import org.json.JSONObject
+import rikka.shizuku.Shizuku
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * Listens on STATE/shell-user.sock (mode 0600). Only connections from this app's UID are
+ * served, which means Covey's own Termux, since it runs as the same app. Paired devices
+ * that already have "Terminal and commands" on this phone reach it through that terminal,
+ * exactly as they could through Shizuku's rish.
+ *
+ * Frames: a type byte, a big-endian uint32 length, then the payload (see
+ * cmd/covey-core/shell_user.go). Shizuku runs the command with its own identity: the shell
+ * user when Shizuku was started over ADB, root when it was started with root. Without
+ * Shizuku, live root runs it through `su 2000`.
+ */
+internal object ShellUserServer {
+    const val SOCKET = "shell-user.sock"
+    const val PREF_SHIZUKU = "shizuku_feature_shell_user"
+    const val PREF_ROOT = "root_feature_shell_user"
+    private const val TAG = "CoveyShellUser"
+    private const val FRAME_MAX = 1 shl 20
+
+    private var listener: LocalServerSocket? = null
+    private var bound: LocalSocket? = null
+
+    @Synchronized
+    fun start(context: Context) {
+        if (listener != null) return
+        val app = context.applicationContext
+        val path = File(CoreRuntime.stateDir(app), SOCKET)
+        try {
+            path.delete()
+            val socket = LocalSocket(LocalSocket.SOCKET_STREAM)
+            socket.bind(LocalSocketAddress(path.path, LocalSocketAddress.Namespace.FILESYSTEM))
+            android.system.Os.chmod(path.path, 384) // 0600
+            val server = LocalServerSocket(socket.fileDescriptor)
+            bound = socket
+            listener = server
+            thread(name = "covey-shell-user", isDaemon = true) { acceptLoop(app, server) }
+        } catch (e: Exception) {
+            Log.w(TAG, "shell-user socket unavailable: ${e.message}")
+        }
+    }
+
+    private fun acceptLoop(app: Context, server: LocalServerSocket) {
+        while (true) {
+            val client = try { server.accept() } catch (_: Exception) { return }
+            val uid = try { client.peerCredentials.uid } catch (_: Exception) { -1 }
+            if (uid != AndroidProcess.myUid()) {
+                Log.w(TAG, "refused shell-user connection from uid $uid")
+                try { client.close() } catch (_: Exception) {}
+                continue
+            }
+            thread(name = "covey-shell-user-client", isDaemon = true) {
+                try { serve(app, client) } catch (_: Exception) {} finally {
+                    try { client.close() } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    private class Frames(private val out: OutputStream) {
+        @Synchronized
+        fun send(kind: Char, payload: ByteArray, len: Int = payload.size) {
+            val hdr = byteArrayOf(
+                kind.code.toByte(),
+                (len ushr 24).toByte(), (len ushr 16).toByte(), (len ushr 8).toByte(), len.toByte(),
+            )
+            out.write(hdr)
+            out.write(payload, 0, len)
+            out.flush()
+        }
+
+        fun exit(code: Int) = send('C', byteArrayOf(
+            (code ushr 24).toByte(), (code ushr 16).toByte(), (code ushr 8).toByte(), code.toByte(),
+        ))
+    }
+
+    private fun readFrame(input: DataInputStream): Pair<Char, ByteArray> {
+        val kind = input.readUnsignedByte().toChar()
+        val len = input.readInt()
+        require(len in 0..FRAME_MAX) { "frame too large" }
+        val payload = ByteArray(len)
+        input.readFully(payload)
+        return kind to payload
+    }
+
+    private fun serve(app: Context, client: LocalSocket) {
+        val input = DataInputStream(BufferedInputStream(client.inputStream))
+        val frames = Frames(client.outputStream)
+        val (kind, raw) = readFrame(input)
+        if (kind != 'R') return
+        val req = JSONObject(String(raw))
+        val argvJson = req.optJSONArray("argv")
+        val argv = (0 until (argvJson?.length() ?: 0)).map { argvJson!!.getString(it) }
+        val script = buildScript(argv, req.optString("cwd"))
+
+        val proc = try {
+            launch(app, script)
+        } catch (e: Exception) {
+            frames.send('F', (e.message ?: "could not start the command").toByteArray())
+            frames.exit(1)
+            return
+        }
+        val pumps = listOf(
+            pump(proc.inputStream) { b, n -> frames.send('O', b, n) },
+            pump(proc.errorStream) { b, n -> frames.send('X', b, n) },
+        )
+        // Client frames: stdin, stdin closed, or Ctrl-C. A dropped client stops the command.
+        val reader = thread(name = "covey-shell-user-stdin", isDaemon = true) {
+            val stdin = proc.outputStream
+            try {
+                while (true) {
+                    val (k, payload) = readFrame(input)
+                    when (k) {
+                        'I' -> { stdin.write(payload); stdin.flush() }
+                        'E' -> try { stdin.close() } catch (_: Exception) {}
+                        'K' -> proc.destroy()
+                    }
+                }
+            } catch (_: Exception) {
+                if (isAlive(proc)) proc.destroy()
+            }
+        }
+        val code = try { proc.waitFor() } catch (_: InterruptedException) { 1 }
+        pumps.forEach { it.join(2000) }
+        try { frames.exit(code) } catch (_: Exception) {}
+        reader.interrupt()
+    }
+
+    private fun isAlive(proc: Process): Boolean = try {
+        proc.exitValue(); false
+    } catch (_: IllegalThreadStateException) { true }
+
+    private fun pump(stream: InputStream, send: (ByteArray, Int) -> Unit): Thread =
+        thread(name = "covey-shell-user-out", isDaemon = true) {
+            val buf = ByteArray(32 * 1024)
+            try {
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    if (n > 0) send(buf, n)
+                }
+            } catch (_: Exception) {}
+        }
+
+    /** Starts [script] through Shizuku, or root as uid 2000, as the user's settings allow. */
+    private fun launch(app: Context, script: String): Process {
+        val prefs = app.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+        val granted = running && try {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        // Shizuku access counts as on once granted, as in Settings, unless it was turned off there.
+        val shizukuOn = granted && prefs.getBoolean("shizuku_enabled", true)
+        if (shizukuOn && prefs.getBoolean(PREF_SHIZUKU, true)) {
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
+            ).apply { isAccessible = true }
+            return method.invoke(null, arrayOf("/system/bin/sh", "-c", script), null, null) as Process
+        }
+        if (prefs.getBoolean("root_enabled", false) && prefs.getBoolean(PREF_ROOT, true) && rootLive()) {
+            return ProcessBuilder("su", "2000", "-c", script).start()
+        }
+        throw IllegalStateException(refusal(running, granted, shizukuOn, prefs.getBoolean("root_enabled", false)))
+    }
+
+    private fun rootLive(): Boolean {
+        var child: Process? = null
+        return try {
+            child = ProcessBuilder("su", "-c", "id -u").start()
+            child.waitFor(3, TimeUnit.SECONDS) && child.exitValue() == 0 &&
+                child.inputStream.bufferedReader().use { it.readText().trim() } == "0"
+        } catch (_: Exception) {
+            false
+        } finally {
+            child?.destroyForcibly()
+        }
+    }
+
+    internal fun refusal(running: Boolean, granted: Boolean, shizukuOn: Boolean, rootOn: Boolean): String = when {
+        shizukuOn -> "Shell-user commands are off in Settings > Shizuku features"
+        granted -> "Shizuku access is off in Covey's Settings"
+        running -> "allow Covey in Shizuku (Settings > Shizuku access), or turn on Root access"
+        rootOn -> "root is not available now and Shizuku is not running"
+        else -> "start Shizuku and allow Covey, or turn on Root access in Covey's Settings"
+    }
+
+    /** `cd` to the caller's directory when the shell user can enter it, then run argv (or a shell). */
+    internal fun buildScript(argv: List<String>, cwd: String): String {
+        val cd = if (cwd.isNotEmpty()) "cd ${shellQuote(cwd)} 2>/dev/null || cd /data/local/tmp; " else "cd /data/local/tmp; "
+        val command = if (argv.isEmpty()) "exec /system/bin/sh -i" else "exec " + argv.joinToString(" ") { shellQuote(it) }
+        return cd + command
+    }
+
+    internal fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+}

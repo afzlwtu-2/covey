@@ -326,7 +326,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Package-adaptive Termux & sudo/tsu',
-                        'sudo and tsu request Android superuser access and restore the app’s Termux environment for the requested command. sudo su opens a root shell with the same tools. Use pkg, apt and dpkg as the regular Termux user.',
+                        'sudo and tsu request Android superuser access and restore the app’s Termux environment for the requested command. sudo su opens a root shell with the same tools. Use pkg, apt and dpkg as the regular Termux user. Android’s own programs (am, pm, cmd, app_process, dumpsys) start from Termux without Termux’s libraries: Covey hides LD_LIBRARY_PATH from them and gives it back to Termux programs they start, so tools such as Shizuku’s rish work.',
                       ),
                     ],
                   ),
@@ -350,6 +350,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'File manager & Termux monitor strategy',
                         'Unprivileged storage APIs for Internal storage and SAF. When Root is off, Termux top-bar CPU monitor falls back cleanly to Shizuku (/proc/stat), while GPU sysfs remains disabled if kernel permissions restrict UID 2000 to Root.',
+                      ),
+                      (
+                        'shudo: shell-user commands in Termux',
+                        'shudo COMMAND runs COMMAND as Android\'s shell user, like adb shell COMMAND, for example shudo pm install app.apk, shudo am start --windowingMode 5 -n pkg/.Main or shudo cmd package list packages. Covey runs it through its own Shizuku permission, so rish is not needed. Pipes run in your shell (shudo pm list packages | grep covey); run a whole pipeline as the shell user with shudo sh -c. Covey serves it on a private socket that accepts only its own Termux. With Root and no Shizuku it uses su 2000. Without either, use adb shell over Wireless debugging. Turn it off with Shell-user commands under Shizuku features or Root features. If Shizuku itself was started with root, commands run as root.',
                       ),
                     ],
                   ),

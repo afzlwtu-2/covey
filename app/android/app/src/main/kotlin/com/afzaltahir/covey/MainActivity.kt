@@ -172,6 +172,7 @@ class MainActivity : FlutterActivity() {
         receiveShareIntent(intent)
         receiveAlertIntent(intent)
         AgentAlerts.start(this)
+        ShellUserServer.start(this)
     }
 
     private fun ensureBellSoundPool() {

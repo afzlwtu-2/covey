@@ -1,5 +1,27 @@
 # Implementation status
 
+**2026-12-09T16:36:24Z — shudo (shell-user commands from Termux) and Android programs started without Termux libraries.**
+
+- **Library leak.** Termux binaries carry `RUNPATH=/data/data/com.termux/files/usr/lib`, so Covey's Termux exports `LD_LIBRARY_PATH` and `LD_PRELOAD`. They reached Android's own programs, which then failed: `app_process`, `cmd` and `fastfetch`'s media libraries load Termux's `liblzma` (`cannot locate symbol "Xzs_Construct"` in `libunwindstack`). `covey_termux_adapt.c` `execve` now:
+  - moves `LD_LIBRARY_PATH` to `COVEY_TERMUX_LD_LIBRARY_PATH` for programs under `/system`, `/vendor`, `/product`, `/system_ext`, `/odm` and `/apex`, and gives it back to Termux programs they start;
+  - unloads the shim for Android programs other than shells, toybox/toolbox applets and `su`. With the shim loaded, ART exited at startup and `cmd` hung, a pre-existing fault hidden by the link error.
+  - `COVEY_KEEP_LD_LIBRARY_PATH=1` opts out.
+  - Evidence: host C unit cases plus the live `LD_PRELOAD` test. On the POCO (physical, arm64 build preloaded by hand with no APK change): `app_process` runs Java from dash, bash and fish; `am`, `cmd`, `getprop` and toybox `ls` of a `com.termux` path work; a `#!/system/bin/sh` script still runs Termux `dirname`; `fastfetch` works. The old shim reproduced the link failure and the `cmd` hang.
+- **shudo.** `ShellUserServer.kt` listens on `STATE/shell-user.sock` (0600) and serves only Covey's UID (`peerCredentials`). It runs the command through Covey's own Shizuku grant (`Shizuku.newProcess`), or `su 2000` with live root. `covey-core shell-user` is the client (framed stdin, stdout, stderr, Ctrl-C and exit status), and bootstrap installs `$PREFIX/bin/shudo`. Switches: Settings → Shizuku features / Root features → Shell-user commands (default on). Wiki: Shizuku mode card and the sudo/tsu row.
+  - Waydroid (disposable `claude-shudo`, x86_64, debug launch; Shizuku 13 from the owner's phone, started over ADB; Covey allowed through its own Settings dialog), run as Covey's UID:
+    - `id` → `uid=2000(shell)` with shell groups;
+    - stdin and stderr pass through, and exit 7 is returned;
+    - quoting of `'a b'`, `it's` and `$HOME` is exact;
+    - 1 MiB of output arrives complete;
+    - SIGINT stops the command (143);
+    - `pm list packages` works.
+  - Waydroid refusals:
+    - root's connection is refused by the peer-UID check (logged);
+    - with neither Shizuku nor root, and with the switch off, the client prints why.
+  - Waydroid root path: Covey had root through Magisk (an allow policy added by hand on the disposable image), and with the Shizuku switch off, `su 2000` gave `uid=2000(shell)`. Magisk drops the supplementary groups.
+  - Not tested: shudo on the physical phones (needs a new APK), and a Termux session typing `shudo` (Waydroid had no Termux bootstrap; the client was run as the app UID).
+- Checks: `go vet`, `go test ./cmd/covey-core ./internal/bootstrap`, offline Gradle `:app:compileDebugKotlin` and `:app:testDebugUnitTest` (20 tests, new `ShellUserServerTest`), and `flutter analyze` on the changed screens.
+
 **2026-12-09T14:48:49Z — 0.1.8 released and installed locally.**
 
 - `675d912` `[claude] chore: release 0.1.8` (pubspec 0.1.8+2001008, CHANGELOG, README). Before tagging, `scripts/check.sh` passed (race), `flutter analyze` was clean and 183 Flutter tests passed. `main` and the annotated tag `v0.1.8` were pushed at 14:41:25Z. The workflow was not monitored.

@@ -538,6 +538,10 @@ func run() error {
 	if relayAffectingCommands[a[0]] {
 		defer touchAgentWake(*state, agentWakeRelay)
 	}
+	if a[0] == "shell-user" {
+		// `shudo`: no store access; the Covey app runs the command.
+		os.Exit(shellUserCommand(*state, a[1:]))
+	}
 	if a[0] == "notify" {
 		// Hooks run this on every agent turn; it only touches files under STATE/alerts.
 		return notifyCommand(*state, a)

@@ -669,7 +669,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: const Text('Root features'),
                       subtitle: Text(
                         rootOn
-                            ? 'Network helpers and background Termux'
+                            ? 'Network helpers, background Termux and shudo'
                             : 'Turn on Root access first',
                       ),
                       trailing: const Icon(Icons.chevron_right),
@@ -703,6 +703,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'root_feature_keep_terminal',
                                   'Keep Termux running',
                                   'Sessions keep running after Covey closes, without a notification',
+                                ),
+                                (
+                                  'root_feature_shell_user',
+                                  'Shell-user commands',
+                                  'shudo in Termux runs a command as Android\'s shell user (su 2000)',
                                 ),
                               ],
                               automatic: const [
@@ -748,7 +753,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: const Text('Shizuku features'),
                       subtitle: Text(
                         shizukuOn
-                            ? 'Hotspot, Wi-Fi Direct and Wi-Fi join helpers'
+                            ? 'Hotspot, Wi-Fi Direct, Wi-Fi join and shudo'
                             : 'Turn on Shizuku access first',
                       ),
                       trailing: const Icon(Icons.chevron_right),
@@ -772,6 +777,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'shizuku_feature_wifi_join',
                                   'Shizuku automated Wi-Fi join',
                                   'Join and forget peer networks automatically',
+                                ),
+                                (
+                                  'shizuku_feature_shell_user',
+                                  'Shell-user commands',
+                                  'shudo in Termux runs a command like adb shell, no rish needed',
                                 ),
                               ],
                               automatic: const [

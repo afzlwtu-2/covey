@@ -130,6 +130,14 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatalf("unexpected covey wrapper: %s", coveyRaw)
 	}
 
+	shudoRaw, err := os.ReadFile(filepath.Join(prefix, "bin", "shudo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(shudoRaw), filepath.Join(prefix, "bin", "covey")+`" shell-user -- "$@"`) {
+		t.Fatalf("unexpected shudo wrapper: %s", shudoRaw)
+	}
+
 	sshWrapperRaw, err := os.ReadFile(filepath.Join(home, ".local", "bin", "ssh"))
 	if err != nil {
 		t.Fatal(err)

@@ -152,6 +152,7 @@ class DeviceSettings(
             "root_feature_neighbors" to (rootVerified && prefs.getBoolean("root_feature_neighbors", true)),
             "root_feature_shell_diag" to (rootVerified && prefs.getBoolean("root_feature_shell_diag", false)),
             "root_feature_keep_terminal" to (rootVerified && prefs.getBoolean("root_feature_keep_terminal", false)),
+            ShellUserServer.PREF_ROOT to (rootVerified && prefs.getBoolean(ShellUserServer.PREF_ROOT, true)),
             "shizuku_enabled" to shizukuEnabled,
             "shizuku_running" to running,
             "shizuku_uid" to shizukuUid,
@@ -164,6 +165,7 @@ class DeviceSettings(
             },
             "shizuku_feature_direct_link" to (shizukuEnabled && prefs.getBoolean("shizuku_feature_direct_link", true)),
             "shizuku_feature_wifi_join" to (shizukuEnabled && prefs.getBoolean("shizuku_feature_wifi_join", true)),
+            ShellUserServer.PREF_SHIZUKU to (shizukuEnabled && prefs.getBoolean(ShellUserServer.PREF_SHIZUKU, true)),
             "tsnet_socks5_enabled" to prefs.getBoolean("tsnet_socks5_enabled", false),
             "tsnet_socks5_port" to prefs.getInt("tsnet_socks5_port", 1055).coerceIn(1024, 65535),
             "tsnet_exit_node_id" to (prefs.getString("tsnet_exit_node_id", "") ?: ""),
@@ -217,9 +219,11 @@ class DeviceSettings(
                 "root_feature_neighbors",
                 "root_feature_shell_diag",
                 "root_feature_keep_terminal",
+                ShellUserServer.PREF_ROOT,
                 "shizuku_enabled",
                 "shizuku_feature_direct_link",
                 "shizuku_feature_wifi_join",
+                ShellUserServer.PREF_SHIZUKU,
                 "tsnet_socks5_enabled",
                 "agent_enabled",
                 BackgroundService.PREF,
@@ -246,6 +250,7 @@ class DeviceSettings(
             "root_feature_neighbors",
             "root_feature_shell_diag",
             "root_feature_keep_terminal",
+            ShellUserServer.PREF_ROOT,
         ).any { values[it] == true }
         if (tryingRootFeature && values["root_enabled"] != true && !verifyRootEnabled(forceRefresh = false)) {
             result.error("root_disabled", "Enable Root access in Settings first", null)
@@ -254,6 +259,7 @@ class DeviceSettings(
         val tryingShizukuFeature = listOf(
             "shizuku_feature_direct_link",
             "shizuku_feature_wifi_join",
+            ShellUserServer.PREF_SHIZUKU,
         ).any { values[it] == true }
         if (tryingShizukuFeature && values["shizuku_enabled"] != true && !isShizukuEnabledAndGranted()) {
             result.error("shizuku_disabled", "Enable Shizuku access in Settings first", null)
