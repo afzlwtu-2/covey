@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"covey/internal/auth"
+	"covey/internal/netstats"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/protocol"
@@ -78,11 +79,30 @@ func (c *Client) doRequest(httpClient *http.Client, ctx context.Context, method,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	end := netstats.Begin(netstats.ServiceForPath(path), netstats.DirectionOut, c.PeerID)
 	res, err := httpClient.Do(req)
 	if err != nil {
+		end()
 		return nil, err
 	}
-	return expectDeviceResponse(res)
+	res, err = expectDeviceResponse(res)
+	if err != nil {
+		end()
+		return nil, err
+	}
+	res.Body = &endingBody{ReadCloser: res.Body, end: end}
+	return res, nil
+}
+
+// endingBody ends a request's activity when the caller closes the response.
+type endingBody struct {
+	io.ReadCloser
+	end func()
+}
+
+func (b *endingBody) Close() error {
+	b.end()
+	return b.ReadCloser.Close()
 }
 
 func expectDeviceResponse(res *http.Response) (*http.Response, error) {
@@ -144,6 +164,7 @@ func (c *Client) uploadShare(ctx context.Context, path string, query url.Values,
 	req.Header.Set("X-Covey-Version", "1")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Expect", "100-continue")
+	defer netstats.Begin(netstats.ServiceForPath(path), netstats.DirectionOut, c.PeerID)()
 	res, err := c.StreamHTTP.Do(req)
 	if err != nil {
 		return err

@@ -17,6 +17,10 @@ func reset() {
 	mu.Unlock()
 	dirty.Store(false)
 	defaultService.Store("")
+	actMu.Lock()
+	acts = map[actKey]int{}
+	groups = map[string][]Activity{}
+	actMu.Unlock()
 }
 
 func find(recs []Record, k Key) Record {
@@ -188,5 +192,103 @@ func TestFallbackLinksFindsLoopback(t *testing.T) {
 	t.Log(links)
 	if name := links[netip.MustParseAddr("127.0.0.1")]; name != "lo" {
 		t.Fatalf("127.0.0.1 = %q in %v", name, links)
+	}
+}
+
+func TestActivitiesReachTheSnapshot(t *testing.T) {
+	reset()
+	state := t.TempDir()
+	if end := Begin(ServiceCovey, DirectionIn, "x"); len(Activities()) != 0 {
+		t.Fatal("Covey control traffic counted as an activity")
+	} else {
+		end()
+	}
+	endA := Begin(ServiceSSH, DirectionIn, "peer-a")
+	endB := Begin(ServiceSSH, DirectionIn, "peer-a")
+	endC := Begin(ServiceFiles, DirectionOut, "peer-b")
+	SetActive("sampler", []Activity{{Service: ServiceTerminal, Direction: DirectionOut, Count: 2}})
+	if err := Flush(state); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Read(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Activity{
+		{ServiceFiles, DirectionOut, "peer-b", 1},
+		{ServiceSSH, DirectionIn, "peer-a", 2},
+		{ServiceTerminal, DirectionOut, "", 2},
+	}
+	if len(snap.Active) != len(want) {
+		t.Fatalf("active = %+v", snap.Active)
+	}
+	for i := range want {
+		if snap.Active[i] != want[i] {
+			t.Fatalf("active = %+v", snap.Active)
+		}
+	}
+	endA()
+	endA() // ending twice counts once
+	endB()
+	endC()
+	SetActive("sampler", nil)
+	_ = Flush(state)
+	if snap, _ = Read(state); len(snap.Active) != 0 {
+		t.Fatalf("ended activities still shown: %+v", snap.Active)
+	}
+	// Activities of a process that is gone are not shown.
+	dead := processFile{PID: 1 << 30, Start: "1", Boot: bootID(), Active: []Activity{{ServiceSSH, DirectionOut, "p", 1}}}
+	_ = writeJSON(filepath.Join(Dir(state), "p-gone.json"), dead)
+	if snap, _ = Read(state); len(snap.Active) != 0 {
+		t.Fatalf("a finished process's activity is shown: %+v", snap.Active)
+	}
+}
+
+func TestWindows(t *testing.T) {
+	k := Key{ServiceFiles, TransportLAN, "wlan0", false}
+	rec := func(rx int64) []Record { return []Record{{Key: k, Rx: rx, Tx: rx / 10}} }
+	now := time.Now()
+	h := func(hours float64) int64 { return now.Add(-time.Duration(hours * float64(time.Hour))).UnixMilli() }
+	bootOld := h(24 * 10)
+	samples := []historySample{
+		{At: h(30), Boot: "b1", Since: bootOld, Records: rec(1000)},
+		{At: h(25), Boot: "b1", Since: bootOld, Records: rec(5000)},
+		{At: h(23), Boot: "b1", Since: bootOld, Records: rec(6000)},
+		// A reboot 10 hours ago: counts restart.
+		{At: h(9), Boot: "b2", Since: h(10), Records: rec(300)},
+	}
+	day := window(samples, "b2", h(10), h(10), rec(800), now, 24*time.Hour)
+	// b1: 6000 - 5000 (the sample before the day began); b2: everything since boot.
+	if len(day.Records) != 1 || day.Records[0].Rx != 1000+800 {
+		t.Fatalf("day = %+v", day)
+	}
+	week := window(samples, "b2", h(10), h(10), rec(800), now, 7*24*time.Hour)
+	// The week started before the first sample of b1: from that sample on.
+	if week.Records[0].Rx != 5000+800 || week.Since != h(30) {
+		t.Fatalf("week = %+v (since %d, want %d)", week, week.Since, h(30))
+	}
+	// Counting started an hour ago, after an update, with no samples yet.
+	fresh := window(nil, "b3", h(100), h(1), rec(50), now, 24*time.Hour)
+	if fresh.Records[0].Rx != 50 || fresh.Since != h(1) {
+		t.Fatalf("fresh = %+v", fresh)
+	}
+}
+
+func TestHistorySamplesHourly(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	k := []Record{{Key: Key{Service: ServiceSSH}, Rx: 1}}
+	if s := sampleHistory(dir, "b", 1, k, now, false); len(s) != 0 {
+		t.Fatal("sampled without the terminal's share")
+	}
+	sampleHistory(dir, "b", 1, k, now, true)
+	if s := sampleHistory(dir, "b", 1, k, now.Add(10*time.Minute), true); len(s) != 1 {
+		t.Fatalf("sampled again within the hour: %d", len(s))
+	}
+	if s := sampleHistory(dir, "b", 1, k, now.Add(time.Hour), true); len(s) != 2 {
+		t.Fatalf("no hourly sample: %d", len(s))
+	}
+	if s := sampleHistory(dir, "b", 1, k, now.Add(9*24*time.Hour), true); len(s) != 1 {
+		t.Fatalf("old samples kept: %d", len(s))
 	}
 }

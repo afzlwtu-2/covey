@@ -200,6 +200,10 @@ func (s *Server) Handler() http.Handler {
 			// arrives: the response is flushed after the handler returns.
 			m.SetService(netstats.ServiceForPath(r.URL.Path))
 		}
+		// A paired device using SSH, remote desktop or files here (Home shows it while it lasts).
+		if svc := netstats.ServiceForPath(r.URL.Path); svc != netstats.ServiceCovey && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			defer netstats.Begin(svc, netstats.DirectionIn, peerID(r))()
+		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)

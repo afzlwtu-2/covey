@@ -698,7 +698,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 (
                                   'root_feature_shell_diag',
                                   'Root link diagnostics',
-                                  'Privileged interface details in verbose logs',
+                                  'Privileged interface details in verbose logs, and which terminal programs use the network (Home → Covey traffic → Terminal)',
                                 ),
                                 (
                                   'root_feature_keep_terminal',
@@ -970,10 +970,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       onChanged: saving
                           ? null
                           : (value) => action(() async {
-                              await DevServer.setMode(
-                                widget.core.run,
-                                value,
-                              );
+                              await DevServer.setMode(widget.core.run, value);
                               if (value && !DevServer.active.value) {
                                 throw StateError(
                                   'The developer server did not start; see Debug & flow log.',

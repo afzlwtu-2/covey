@@ -1,5 +1,6 @@
 // Tests the Home traffic card: Covey-only rows by service, transport and link, and the filter.
 import 'package:covey/features/covey_traffic_card.dart';
+import 'package:covey/features/terminal_traffic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -110,7 +111,7 @@ void main() {
     );
     expect(find.text('Covey traffic'), findsOneWidget);
     expect(find.text('SSH'), findsOneWidget);
-    expect(find.text('not measured'), findsOneWidget);
+    expect(find.text('live only'), findsOneWidget);
     await tester.tap(find.text('Transport'));
     await tester.pumpAndSettle();
     expect(find.text('Covey relay'), findsOneWidget);
@@ -119,5 +120,129 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Wi-Fi (wlan0)'), findsOneWidget);
     expect(find.text('Mobile data (rmnet_data2)'), findsOneWidget);
+  });
+
+  testWidgets('totals cover 24 hours or 7 days, not everything since boot', (
+    tester,
+  ) async {
+    Map window(int rx) => {
+      'since': 0,
+      'records': [
+        {
+          'service': 'files',
+          'transport': 'lan',
+          'link': 'wlan0',
+          'rx': rx,
+          'tx': 0,
+        },
+      ],
+    };
+    final snapshot = {
+      ..._snapshot,
+      'windows': {'day': window(2048), 'week': window(10 * 1024)},
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(snapshot: snapshot, terminalMeasured: true),
+        ),
+      ),
+    );
+    expect(find.text('2.0 KiB'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-traffic-period-week')));
+    await tester.pumpAndSettle();
+    expect(find.text('10.0 KiB'), findsOneWidget);
+    expect(find.text('1.00 MiB'), findsNothing); // the since-boot count
+  });
+
+  testWidgets('activity dots show direction, and Terminal opens its screen', (
+    tester,
+  ) async {
+    var opened = 0;
+    final snapshot = {
+      ..._snapshot,
+      'active': [
+        {'service': 'ssh', 'direction': 'in', 'peer': 'id-vivo', 'count': 1},
+        {'service': 'files', 'direction': 'out', 'peer': 'id-poco', 'count': 2},
+      ],
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(
+            snapshot: snapshot,
+            terminalMeasured: true,
+            peerNames: const {'id-vivo': 'Vivo V50', 'id-poco': 'POCO'},
+            onOpenTerminal: () => opened++,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Service')); // the card keeps the last grouping chosen
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-activity-ssh-in')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-activity-ssh-out')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('home-activity-files-out')),
+      findsOneWidget,
+    );
+    final dot = tester.widget<ActivityDot>(
+      find.byKey(const ValueKey('home-activity-ssh-in')),
+    );
+    expect(dot.incoming, isTrue);
+    expect(dot.flowing, isFalse); // no bytes measured yet: open but quiet
+    expect(dot.tooltip, contains('Vivo V50 → this device'));
+    final files = tester.widget<ActivityDot>(
+      find.byKey(const ValueKey('home-activity-files-out')),
+    );
+    expect(files.tooltip, contains('This device → POCO (2)'));
+    await tester.tap(find.byKey(const ValueKey('home-traffic-open-terminal')));
+    expect(opened, 1);
+  });
+
+  test('terminal programs get rates per connection, busiest first', () {
+    final rates = TerminalRates();
+    final t0 = DateTime(2026, 12, 10, 12);
+    Map listing(int curl, int git, {bool gitOpen = true}) => {
+      'socket_access': true,
+      'processes': [
+        {
+          'pid': 10,
+          'name': 'curl',
+          'group': 'termux',
+          'connections': [
+            {'peer': '1.1.1.1:443', 'bytes_received': curl, 'bytes_sent': 100},
+          ],
+        },
+        {
+          'pid': 11,
+          'name': 'git',
+          'group': 'termux',
+          'connections': [
+            if (gitOpen)
+              {'peer': '2.2.2.2:443', 'bytes_received': git, 'bytes_sent': 0},
+          ],
+        },
+        {
+          'pid': 1,
+          'name': 'libcovey_core.so',
+          'group': 'app',
+          'connections': [
+            {'peer': '3.3.3.3:443', 'bytes_received': 999, 'bytes_sent': 999},
+          ],
+        },
+      ],
+    };
+    expect(rates.update(listing(1000, 5000), t0).map((p) => p.name), [
+      'git',
+      'curl',
+    ]);
+    final later = rates.update(
+      listing(21000, 0, gitOpen: false),
+      t0.add(const Duration(seconds: 2)),
+    );
+    expect(later.map((p) => p.name), ['curl']); // git closed its connection
+    expect(later.single.rxRate, 10000);
+    expect(later.single.txRate, 0);
   });
 }

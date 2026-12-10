@@ -48,7 +48,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agents tab, agent alerts and answers | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
 | Find a device (ring, notify, vibrate) | `device_ring.dart` (Find button, Home sheet), `remote_files.dart`, `home_dashboard.dart` | `internal/ring`, `internal/server/ring.go` (`POST /v1/ring`), `cmd/covey-core/ring_cmd.go` (`covey ring`), `ring_desktop_linux.go` | `DeviceRing.kt` (inbox watcher, alarm at full volume, hardware-button stop, `RingActivity`) |
-| Covey traffic card (Covey-only bytes by service, transport, link) | `covey_traffic_card.dart`, `home_dashboard.dart` (reads `covey netstats`) | `internal/netstats` (meters, per-process files, boot totals, terminal share), `cmd/covey-core/netstats_cmd.go`, `internal/server/server.go` (service per request), transport providers (dial meters), `spikes/tsnet/traffic.go` (tsnet node, SOCKS, Tailscale SSH) | — |
+| Covey traffic card (Covey-only bytes by service, transport, link; 24 h / 7 d; activity dots) | `covey_traffic_card.dart`, `terminal_traffic.dart` (terminal programs now), `home_dashboard.dart` (reads `covey netstats`) | `internal/netstats` (meters, per-process files, boot totals, terminal share, `activity.go`, hourly `history.go`), `cmd/covey-core/netstats_cmd.go` (+ agent hourly sampler), `netstats_procs.go` (Linux terminal programs via ss), `internal/server/server.go` (service per request), transport providers (dial meters), `spikes/tsnet/traffic.go` (tsnet node, SOCKS, Tailscale SSH) | `LanCoordinator.kt` (answers the agent's UID traffic request), `ResourceUsage.kt` (terminal connections with Root) |
 | Wake on demand (push wakes) | `relay_screen.dart` (switch), `wiki_screen.dart` (device behavior) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (Firebase service and partial wake lock), `LanCoordinator.kt` (agent relay connection event) |
 | Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen), `device_software.dart` (peer upgrade, app, ghost mode) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go`, `peer_maintain.go` + `internal/bootstrap/maintain.go` (Linux peer upgrade/ghost over Agent SSH) | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
@@ -202,7 +202,7 @@ first comment does not describe it yet; adding one improves this map.
 - `connections_hub.dart` — (no header) · ConnectionsHub
 - `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
 - `covey_mark.dart` — The launcher's covey of machines, drawn at app-bar size. · CoveyMark, LauncherIcon
-- `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal, files, SSH) by service, transport or link. · TrafficView, TrafficRow, CoveyTrafficCard
+- `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal, files, SSH) by service, transport or link. · TrafficView, TrafficRow, TrafficActivity, CoveyTrafficCard, ActivityDot
 - `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
 - `device_access.dart` — What a paired device may use on this device, in plain words. · DeviceAccessCard
 - `device_addresses.dart` — Advertisements never authenticate a device. · DeviceAddresses
@@ -249,6 +249,7 @@ first comment does not describe it yet; adding one improves this map.
 - `terminal_browser.dart` — The browser pane above the Android terminal's local tabs. · TerminalBrowserController, TerminalBrowserSplit
 - `terminal_copy_mode.dart` — Notices when tmux (local, or another tmux running over SSH inside it) is in copy mode and shows how to move, select, copy and paste; also keeps touch from starting the t… · TerminalCopyModeWatcher, TmuxCopyModeHint
 - `terminal_font.dart` — The terminal font: JetBrainsMono Nerd Font, matching the laptop's Alacritty, bundled in Regular, Bold, Italic and Bold Italic.
+- `terminal_traffic.dart` — Terminal traffic: programs in Covey's terminal using the network now, and the terminal's totals for 24 hours or 7 days. · TerminalProgram, TerminalRates, TerminalTrafficScreen
 - `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
 - `traffic_details.dart` — (no header) · TrafficDetails
@@ -293,7 +294,8 @@ first comment does not describe it yet; adding one improves this map.
 - `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
-- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, startTrafficFlush, netstatsCommand
+- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, startTrafficFlush, netstatsCommand, startTrafficHistory
+- `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
 - `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, recordWorking, tmuxContext, notifyHookCommand, wrapperRunsState, installNotifyHook
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
@@ -324,7 +326,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -419,7 +421,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 
 Package client uses an injected byte-stream transport, never feature-specific sockets.
 
-- `client.go` — SpeedTest streams data over the active mTLS route for `seconds` seconds and calculates MiB/s. · Client, New, SpeedTestResult
+- `client.go` — endingBody ends a request's activity when the caller closes the response. · Client, New, SpeedTestResult
 - `download.go` — openDownload uses an idle timeout rather than a total request timeout so that large transfers can run as long as the stream continues to deliver bytes. · downloadBody, watchDownload
 - `ssh.go` — AgentSSHError is an authenticated service rejection, not a network failure. · AgentSSHError, DialAgentSSH, DialDesktop
 - `sync.go` — (no header)
@@ -495,6 +497,8 @@ Package migrate carries a device's Covey state forward across releases.
 
 Package netstats counts Covey's own network bytes by service, transport and link (never the whole device's), and keeps per-process totals in the state folder so the app…
 
+- `activity.go` — Tracks who is using SSH, remote desktop, files or the terminal right now, and in which direction. · Activity, Begin, SetActive, Activities, AutoFlush
+- `history.go` — Keeps hourly samples of the counts so Home can show the last 24 hours or 7 days instead of everything since boot. · Window
 - `link.go` — Finds the network link (interface name) a connection uses, from its local address. · LinkOf, DefaultLink
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
 - `platform_linux.go` — Linux and Android specifics: interface addresses without netlink (refused to Android apps) and the boot clock. · fallbackLinks, uptime
@@ -813,4 +817,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_587 files indexed, 99 without a descriptive header._
+_592 files indexed, 99 without a descriptive header._

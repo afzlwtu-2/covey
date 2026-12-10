@@ -12,6 +12,7 @@ import 'device_software.dart';
 import 'device_status.dart';
 import 'public_shares.dart';
 import 'tailnet_panel.dart';
+import 'terminal_traffic.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
 import 'vaults.dart';
@@ -90,7 +91,6 @@ class HomeDashboard extends StatefulWidget {
 class _HomeDashboardState extends State<HomeDashboard>
     with WidgetsBindingObserver {
   Map<String, dynamic> _runtime = {};
-  bool _loading = true;
   bool _refreshing = false;
   int _shareInboxCount = 0;
   List<Map<String, dynamic>> _agentAlerts = const [];
@@ -117,7 +117,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     super.initState();
     if (ConnectionsHub.lastRuntime(widget.core) case final known?) {
       _runtime = known;
-      _loading = false;
     }
     _lifecycleState = WidgetsBinding.instance.lifecycleState;
     WidgetsBinding.instance.addObserver(this);
@@ -507,7 +506,6 @@ class _HomeDashboardState extends State<HomeDashboard>
           _terminalMeasured = traffic.$2;
         }
         _shareInboxCount = inboxCount;
-        _loading = false;
       });
     } finally {
       _refreshing = false;
@@ -553,11 +551,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (mounted) unawaited(_refresh());
   }
 
-  Future<void> _openSshSettings() async {
-    await widget.onOpenNetworks();
-    if (mounted) unawaited(_refresh());
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -566,9 +559,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     final transferMiB =
         (_activeTransfer?['mib_per_second'] as num?)?.toDouble() ?? 0;
     final tailnetRunning = tailnet['state'] == 'Running';
-    final tailnetSshEnabled =
-        (tailnet['tailscale_ssh_enabled'] ?? ssh['tailscale_ssh_enabled']) ==
-        true;
     final proxyAddress = '${tailnet['socks5_addr'] ?? ''}';
     final proxyStats = tailnet['proxy_stats'];
     final listenerState = widget.listenerState ?? _map('agent')['state'];
@@ -695,6 +685,27 @@ class _HomeDashboardState extends State<HomeDashboard>
             CoveyTrafficCard(
               snapshot: traffic,
               terminalMeasured: _terminalMeasured,
+              onOpenTerminal: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TerminalTrafficScreen(core: widget.core),
+                ),
+              ),
+              extraActive: [
+                // Connections to Termux's OpenSSH server (the laptop's system sshd is not Covey's).
+                if (Platform.isAndroid &&
+                    ((ssh['openssh_conns'] as num?)?.toInt() ?? 0) > 0)
+                  TrafficActivity(
+                    'ssh',
+                    incoming: true,
+                    count: (ssh['openssh_conns'] as num).toInt(),
+                  ),
+              ],
+              peerNames: {
+                for (final p in widget.peers)
+                  if (p is Map && p['id'] != null)
+                    '${p['id']}': '${p['name'] ?? p['id']}',
+              },
               onOpenDetails: () => Navigator.push<void>(
                 context,
                 MaterialPageRoute(
@@ -704,88 +715,6 @@ class _HomeDashboardState extends State<HomeDashboard>
             ),
             const SizedBox(height: 8),
           ],
-          Card(
-            key: const ValueKey('home-signal-ssh'),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.lock_outline, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text('SSH', style: theme.textTheme.titleMedium),
-                      ),
-                      IconButton(
-                        tooltip: 'SSH settings',
-                        icon: const Icon(Icons.settings_outlined, size: 20),
-                        onPressed: _openSshSettings,
-                      ),
-                    ],
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _SshStatus(
-                          key: const ValueKey('home-ssh-agent'),
-                          label: 'Agent',
-                          enabled: _map('agent')['agent_ssh_enabled'] == true,
-                          listening:
-                              ssh['terminal_ready'] != false &&
-                              _map('agent')['agent_ssh_enabled'] == true &&
-                              (_map('agent')['running'] == true ||
-                                  _map('agent')['file_running'] == true),
-                          connections:
-                              (_map('agent')['active_ssh'] as num?)?.toInt() ??
-                              0,
-                          loading: _loading,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _SshStatus(
-                          key: const ValueKey('home-ssh-openssh'),
-                          label: 'OpenSSH',
-                          port: (ssh['openssh_port'] as num?)?.toInt() ?? 8022,
-                          enabled: ssh['openssh_enabled'] == true,
-                          listening: ssh['openssh_running'] == true,
-                          connections:
-                              (ssh['openssh_conns'] as num?)?.toInt() ?? 0,
-                          loading: _loading,
-                        ),
-                      ),
-                      // Linux reports its system SSH server above; Tailscale SSH there belongs
-                      // to the system tailscaled, which Covey does not track.
-                      if (_runtime['os'] != 'linux') ...[
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _SshStatus(
-                            key: const ValueKey('home-ssh-tailnet'),
-                            label: 'Tailscale',
-                            port: 22,
-                            enabled: tailnetSshEnabled,
-                            listening:
-                                tailnetRunning &&
-                                tailnetSshEnabled &&
-                                ssh['terminal_ready'] != false,
-                            connections:
-                                ((tailnet['active_ssh_conns'] ??
-                                            ssh['active_ssh_conns'])
-                                        as num?)
-                                    ?.toInt() ??
-                                0,
-                            loading: _loading,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (PublicShareState.active.isNotEmpty ||
               PublicShareState.serverRunning) ...[
             const SizedBox(height: 8),
@@ -1014,86 +943,6 @@ class _PublicSharesCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SshStatus extends StatelessWidget {
-  const _SshStatus({
-    super.key,
-    required this.label,
-    this.port,
-    required this.enabled,
-    required this.listening,
-    required this.connections,
-    required this.loading,
-  });
-
-  final String label;
-
-  /// Listening port, shown muted after the name on the same line.
-  final int? port;
-  final bool enabled;
-  final bool listening;
-  final int connections;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = switch (true) {
-      _ when loading => 'Checking',
-      _ when listening && connections > 0 => 'On · $connections active',
-      _ when listening => 'On',
-      _ when enabled => 'Standby',
-      _ => 'Off',
-    };
-    final level = listening
-        ? TrafficLightLevel.green
-        : (enabled ? TrafficLightLevel.amber : TrafficLightLevel.off);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // One line at any width: the name, then the port, scaled down rather than wrapped.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(
-              text: label,
-              children: [
-                if (port != null)
-                  TextSpan(
-                    text: ' :$port',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
-            key: ValueKey('ssh-label-$label'),
-            maxLines: 1,
-            softWrap: false,
-            style: theme.textTheme.labelMedium,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            TrafficLightDot(level: level, size: 8),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                status,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

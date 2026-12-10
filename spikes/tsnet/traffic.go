@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"covey/internal/netstats"
@@ -52,6 +53,24 @@ func (t *trafficSampler) sample(ctx context.Context, b *broker, lc *local.Client
 	b.mu.Lock()
 	proxy := b.socksListener
 	b.mu.Unlock()
+	_, sessions := activeTailscaleSSHStats()
+	byPeer := map[string]int{}
+	for _, session := range sessions {
+		byPeer[session.Peer]++
+	}
+	var sshActive []netstats.Activity
+	for peer, n := range byPeer {
+		sshActive = append(sshActive, netstats.Activity{Service: netstats.ServiceSSH, Direction: netstats.DirectionIn, Peer: peer, Count: n})
+	}
+	sort.Slice(sshActive, func(i, j int) bool { return sshActive[i].Peer < sshActive[j].Peer })
+	netstats.SetActive("tailscale-ssh", sshActive)
+	var proxyActive []netstats.Activity
+	if proxy != nil {
+		if n := proxy.snapshot().Active; n > 0 {
+			proxyActive = []netstats.Activity{{Service: netstats.ServiceTerminal, Direction: netstats.DirectionOut, Count: n}}
+		}
+	}
+	netstats.SetActive("socks", proxyActive)
 	if proxy != nil {
 		rx, tx := proxy.total.rx.Load(), proxy.total.tx.Load()
 		if rx < t.proxyRx || tx < t.proxyTx { // a new proxy listener
@@ -64,6 +83,7 @@ func (t *trafficSampler) sample(ctx context.Context, b *broker, lc *local.Client
 
 // recordTraffic samples every 5 s and leaves the counts in the Covey state folder.
 func recordTraffic(ctx context.Context, b *broker, lc *local.Client, coveyState string) {
+	netstats.AutoFlush(coveyState)
 	var t trafficSampler
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
@@ -71,6 +91,8 @@ func recordTraffic(ctx context.Context, b *broker, lc *local.Client, coveyState 
 		select {
 		case <-ctx.Done():
 			t.sample(context.Background(), b, lc)
+			netstats.SetActive("tailscale-ssh", nil)
+			netstats.SetActive("socks", nil)
 			_ = netstats.Flush(coveyState)
 			return
 		case <-tick.C:

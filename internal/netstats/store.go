@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,11 +19,12 @@ import (
 func Dir(state string) string { return filepath.Join(state, "netstats") }
 
 type processFile struct {
-	PID     int      `json:"pid"`
-	Start   string   `json:"start,omitempty"` // /proc/PID/stat start time, to tell a reused PID apart
-	Boot    string   `json:"boot,omitempty"`
-	Updated int64    `json:"updated"` // Unix milliseconds
-	Records []Record `json:"records"`
+	PID     int        `json:"pid"`
+	Start   string     `json:"start,omitempty"` // /proc/PID/stat start time, to tell a reused PID apart
+	Boot    string     `json:"boot,omitempty"`
+	Updated int64      `json:"updated"` // Unix milliseconds
+	Records []Record   `json:"records"`
+	Active  []Activity `json:"active,omitempty"`
 }
 
 type totalsFile struct {
@@ -51,12 +53,8 @@ func Flush(state string) error {
 	if !dirty.Swap(false) {
 		return nil
 	}
-	recs := Records()
-	if len(recs) == 0 {
-		return nil
-	}
 	pid := os.Getpid()
-	f := processFile{PID: pid, Start: procStart(pid), Boot: bootID(), Updated: time.Now().UnixMilli(), Records: recs}
+	f := processFile{PID: pid, Start: procStart(pid), Boot: bootID(), Updated: time.Now().UnixMilli(), Records: Records(), Active: Activities()}
 	if err := os.MkdirAll(Dir(state), 0o700); err != nil {
 		dirty.Store(true)
 		return err
@@ -74,6 +72,10 @@ type Snapshot struct {
 	Since   int64    `json:"since"`   // Unix milliseconds
 	Counted int64    `json:"counted"` // Unix milliseconds: when counting started this boot
 	Records []Record `json:"records"` // merged by key
+	// Windows has the traffic of the last day and week ("day", "week").
+	Windows map[string]Window `json:"windows"`
+	// Active is what running Covey processes are doing now (SSH, files, desktop, terminal).
+	Active []Activity `json:"active"`
 	// WireRx and WireTx add up the bytes that crossed a network link (inner bytes left out).
 	WireRx int64 `json:"wire_rx"`
 	WireTx int64 `json:"wire_tx"`
@@ -135,6 +137,7 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 		add(r)
 	}
 	finished := map[Key]*Record{}
+	var active []Activity
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		name := e.Name()
@@ -155,6 +158,7 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 			add(r)
 		}
 		if alive(f) {
+			active = append(active, f.Active...)
 			continue
 		}
 		for _, r := range f.Records {
@@ -188,7 +192,7 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 			totals.Records = append(totals.Records, *r)
 		}
 	}
-	out := Snapshot{Since: totals.Since, Counted: totals.Created, Records: []Record{}}
+	out := Snapshot{Since: totals.Since, Counted: totals.Created, Records: []Record{}, Active: mergeActivities(active)}
 	for _, r := range sum {
 		out.Records = append(out.Records, *r)
 		if !r.Inner {
@@ -218,6 +222,13 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 		if err := writeJSON(filepath.Join(dir, "totals.json"), totals); err != nil {
 			return Snapshot{}, err
 		}
+	}
+	now := time.Now()
+	// Android's samples need the UID counts so the terminal's share is in every one.
+	samples := sampleHistory(dir, boot, totals.Since, out.Records, now, uid != nil || runtime.GOOS != "android")
+	out.Windows = map[string]Window{}
+	for name, span := range windowSpans {
+		out.Windows[name] = window(samples, boot, totals.Since, totals.Created, out.Records, now, span)
 	}
 	return out, nil
 }

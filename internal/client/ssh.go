@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"covey/internal/auth"
+	"covey/internal/netstats"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/protocol"
@@ -34,7 +35,16 @@ func (e *AgentSSHError) Error() string {
 
 type bufferedConn struct {
 	net.Conn
-	r *bufio.Reader
+	r   *bufio.Reader
+	end func()
+}
+
+// Close ends the session's activity too.
+func (b *bufferedConn) Close() error {
+	if b.end != nil {
+		b.end()
+	}
+	return b.Conn.Close()
 }
 
 func (b *bufferedConn) Read(p []byte) (int, error) {
@@ -113,5 +123,7 @@ func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p tra
 		_ = tlsConn.Close()
 		return nil, errors.New("unsupported agent upgrade response")
 	}
-	return &bufferedConn{Conn: tlsConn, r: br}, nil
+	svc := netstats.ServiceForPath(path)
+	netstats.MeterOf(raw).SetService(svc)
+	return &bufferedConn{Conn: tlsConn, r: br, end: netstats.Begin(svc, netstats.DirectionOut, c.DeviceID)}, nil
 }

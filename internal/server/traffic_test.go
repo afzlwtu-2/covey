@@ -54,6 +54,11 @@ func TestRequestBytesCountUnderTheirService(t *testing.T) {
 	defer cl.Close()
 	var roots any
 	_ = cl.JSON(ctx, "/v1/files/roots", nil, &roots)
+	for _, a := range netstats.Activities() {
+		if a.Service == netstats.ServiceFiles {
+			t.Fatalf("finished request still active: %+v", a)
+		}
+	}
 	cl.Close()
 	var files, covey netstats.Record
 	deadline := time.Now().Add(2 * time.Second)
@@ -68,7 +73,8 @@ func TestRequestBytesCountUnderTheirService(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if files.Tx == 0 || files.Rx == 0 {
+	// The request line arrives before its path is known, so only the response is sure to be files.
+	if files.Tx == 0 {
 		t.Fatalf("files request not counted as files: files=%+v covey=%+v", files, covey)
 	}
 }

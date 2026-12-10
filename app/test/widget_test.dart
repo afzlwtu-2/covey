@@ -1130,9 +1130,9 @@ void main() {
     // Home has no bandwidth card; Networks → Live traffic has the details.
     expect(find.byKey(const ValueKey('home-traffic-monitor')), findsNothing);
     expect(find.text('RX rate'), findsNothing);
-    expect(find.byKey(const ValueKey('home-signal-ssh')), findsOneWidget);
-    expect(find.text('OpenSSH :8022'), findsOneWidget);
-    expect(find.text('Tailscale :22'), findsOneWidget);
+    // SSH activity shows as dots in the Covey traffic card; there is no SSH card.
+    expect(find.byKey(const ValueKey('home-signal-ssh')), findsNothing);
+    expect(find.text('OpenSSH :8022'), findsNothing);
     expect(find.text('SSH status & connections'), findsNothing);
     expect(find.text('Agent & app connections'), findsNothing);
     expect(find.byKey(const ValueKey('home-signal-network')), findsNothing);
@@ -1926,9 +1926,15 @@ void main() {
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('home-signal-ssh')), findsOneWidget);
-    expect(find.text('On · 1 active'), findsOneWidget);
-    expect(find.text('On · 2 active'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-signal-ssh')), findsNothing);
+    // A paired device's SSH session into this device and this device's file transfer.
+    expect(find.byKey(const ValueKey('home-covey-traffic')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-activity-ssh-in')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-activity-files-out')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('home-activity-ssh-out')), findsNothing);
 
     await tester.scrollUntilVisible(
       find.text('2 pending device pairing request(s)'),
@@ -1966,8 +1972,6 @@ void main() {
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     expect(find.text('owner@laptop.local:2222'), findsNothing);
-    expect(find.text('OpenSSH :8022'), findsOneWidget);
-    expect(find.byTooltip('SSH settings'), findsOneWidget);
   });
 
   testWidgets('Home checks the relay when the saved Direct route is gone', (
@@ -5990,8 +5994,7 @@ class _InteractiveLocalFilesCore extends FakeCore {
             'id': 'termux_home',
             'name': 'Termux Home',
             'available': true,
-            'native_path':
-                '/data/data/com.termux/files/home',
+            'native_path': '/data/data/com.termux/files/home',
           },
           {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
         ];
@@ -6119,6 +6122,31 @@ class _HomeMonitorCore extends FakeCore {
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
     final cmd = arguments.firstOrNull ?? '';
+    if (cmd == 'netstats') {
+      return {
+        'since': DateTime.now().millisecondsSinceEpoch - 3600000,
+        'records': [
+          {
+            'service': 'ssh',
+            'transport': 'lan',
+            'link': 'wlan0',
+            'rx': 900,
+            'tx': 4000,
+          },
+          {
+            'service': 'files',
+            'transport': 'relay',
+            'link': 'wlan0',
+            'rx': 50000,
+            'tx': 100,
+          },
+        ],
+        'active': [
+          {'service': 'ssh', 'direction': 'in', 'peer': 'p1', 'count': 1},
+          {'service': 'files', 'direction': 'out', 'peer': 'p2', 'count': 1},
+        ],
+      };
+    }
     if (cmd == 'peers') {
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       return [
@@ -6754,8 +6782,7 @@ void registerNetworkRefactorTests() {
   testWidgets(
     'Terminal Files starts at the active pane and offers scoped shortcuts',
     (tester) async {
-      const home =
-          '/data/data/com.termux/files/home';
+      const home = '/data/data/com.termux/files/home';
       await tester.pumpWidget(
         MaterialApp(
           home: FileManager(
@@ -6972,8 +6999,7 @@ class _PermFileCore extends FakeCore {
           'id': 'termux_home',
           'name': 'Termux Home',
           'available': true,
-          'native_path':
-              '/data/data/com.termux/files/home',
+          'native_path': '/data/data/com.termux/files/home',
         },
         {'id': 'recycle_bin', 'name': 'Recycle Bin', 'available': true},
       ];

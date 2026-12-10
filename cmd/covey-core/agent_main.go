@@ -415,6 +415,8 @@ func runAgent() error {
 	}
 	// Records when counting started this boot, so the terminal's share starts from here.
 	_, _ = netstats.Read(*state)
+	netstats.AutoFlush(*state)
+	startTrafficHistory(ctx, *state)
 	writeAgentStatus(true)
 	stopStatus, statusDone := make(chan struct{}), make(chan struct{})
 	defer func() {

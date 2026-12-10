@@ -1495,8 +1495,10 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Home shows only the traffic Covey itself moves, never the whole device\'s: tsnet, Covey, '
-                        'Terminal, File transfers and SSH, each on its own row. Switch the rows between Service, '
-                        'Transport and Link. The chevron opens Networks → Live traffic.',
+                        'Terminal, File transfers and SSH, each on its own row, with totals for the last 24 hours '
+                        'or 7 days. Switch the rows between Service, Transport and Link. A dot beside SSH, Remote '
+                        'desktop, File transfers or Terminal shows they are in use now; tap Terminal for the '
+                        'programs using the network. The chevron opens Networks → Live traffic.',
                     rows: const [
                       (
                         'How it counts',
@@ -1513,6 +1515,28 @@ class _WikiScreenState extends State<WikiScreen> {
                             'and Link (Wi-Fi, Ethernet, Mobile data, Hotspot, USB, VPN) count bytes on the wire.',
                       ),
                       (
+                        'Activity dots',
+                        'Green while bytes flow, amber while a session is open but quiet. The arrow points into '
+                            'the device when a paired device is using this one (agent SSH, Tailscale SSH, Termux\'s '
+                            'OpenSSH, file requests, remote desktop) and out of it when this device uses a peer. '
+                            'The tooltip names the device. Home has no separate SSH card any more.',
+                      ),
+                      (
+                        '24 hours and 7 days',
+                        'The agent samples the counts every hour (on Android it asks the app for its traffic '
+                            'counter, which only the app can read), so the periods are accurate to about an hour. '
+                            'Samples older than 8 days are dropped.',
+                      ),
+                      (
+                        'Terminal programs',
+                        'Tap Terminal for the programs in Covey\'s terminal with network connections open, '
+                            'busiest first, with live rates per program. Linux lists them without root (programs '
+                            'under Covey\'s tmux server). Android refuses the connection list to apps: Standard and '
+                            'Shizuku show only the terminal\'s total, Root lists programs after Settings → Root → '
+                            'Root link diagnostics. Neither keeps per-program history, so programs appear under Now '
+                            'only; 24 h and 7 days show the terminal\'s totals.',
+                      ),
+                      (
                         'Terminal',
                         'Android: Termux runs as the Covey app, so Terminal is the app\'s own bytes (Android\'s '
                             'per-app counter) minus what Covey carried itself, plus terminal traffic through the '
@@ -1524,8 +1548,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Limits',
                         'The tsnet row comes from the Tailscale node\'s per-peer counters, which leave out control '
                             'and DERP overhead. Userspace WireGuard counts the streams inside the tunnel. Counts '
-                            'restart when the device restarts; after an update, Terminal starts counting from the '
-                            'update.',
+                            'restart when the device restarts, and the periods add up the boots inside them; after an '
+                            'update, Terminal starts counting from the update.',
                       ),
                     ],
                   ),

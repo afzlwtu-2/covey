@@ -36,7 +36,18 @@ class LanCoordinator(
      *  which holds the CPU while the agent is awake (KeepAwake). */
     @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
 
-    private fun agentLine(line: String) {
+    private fun agentLine(line: String, agent: Process? = null) {
+        if (line.startsWith("{\"uid_traffic\":") && agent != null) {
+            // The agent's hourly traffic sample: only the app can read its UID's counts.
+            val uid = android.os.Process.myUid()
+            val rx = android.net.TrafficStats.getUidRxBytes(uid)
+            val tx = android.net.TrafficStats.getUidTxBytes(uid)
+            if (rx >= 0 && tx >= 0) runCatching {
+                agent.outputStream.write("{\"uid_rx\":$rx,\"uid_tx\":$tx}\n".toByteArray())
+                agent.outputStream.flush()
+            }
+            return
+        }
         if (line.startsWith("{\"relay_connected\":")) PushWake.relayConnected()
         if (line.startsWith("{\"relay_awake\":")) KeepAwake.relayAwake(line.contains("true"))
         if (!line.startsWith("{\"relay_dozing\":")) return
@@ -630,7 +641,7 @@ class LanCoordinator(
                     }.start()
                     Thread {
                         val error = StringBuilder()
-                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { agentLine(it); if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
+                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { agentLine(it, process); if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
                         try { process.waitFor() } catch (_: Exception) {}
                         dozingChanged?.invoke(false)
                         KeepAwake.relayAwake(false)
@@ -707,7 +718,7 @@ class LanCoordinator(
                 Thread {
                     val error = try {
                         process.errorStream.bufferedReader().use { reader ->
-                            val tail = StringBuilder(); reader.forEachLine { agentLine(it); tail.append(it.take(1024)); if (tail.length > 4096) tail.delete(0, tail.length - 4096) }; tail.toString()
+                            val tail = StringBuilder(); reader.forEachLine { agentLine(it, process); tail.append(it.take(1024)); if (tail.length > 4096) tail.delete(0, tail.length - 4096) }; tail.toString()
                         }
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }

@@ -27,6 +27,36 @@ class TrafficRow {
   int get total => rx + tx;
 }
 
+/// An open session or request: a paired device using this one ([incoming]) or this device
+/// using a peer. [peer] is a device ID or a name.
+class TrafficActivity {
+  const TrafficActivity(
+    this.service, {
+    required this.incoming,
+    this.peer = '',
+    this.count = 1,
+  });
+
+  TrafficActivity.fromJson(Map m)
+    : service = '${m['service'] ?? ''}',
+      incoming = m['direction'] == 'in',
+      peer = '${m['peer'] ?? ''}',
+      count = (m['count'] as num?)?.toInt() ?? 1;
+
+  final String service;
+  final bool incoming;
+  final String peer;
+  final int count;
+}
+
+/// Services whose rows show who is using them.
+const activityServices = {'ssh', 'desktop', 'files', 'terminal'};
+
+List<TrafficActivity> trafficActivities(Map snapshot) => [
+  for (final a in (snapshot['active'] as List? ?? const []))
+    if (a is Map) TrafficActivity.fromJson(a),
+];
+
 class _Rec {
   _Rec(Map m)
     : service = '${m['service'] ?? ''}',
@@ -107,8 +137,10 @@ List<TrafficRow> trafficRows(
   Map snapshot,
   TrafficView view, {
   required bool terminalMeasured,
+  Iterable<TrafficActivity> active = const [],
 }) {
   final records = _records(snapshot);
+  final activeServices = {for (final a in active) a.service};
   switch (view) {
     case TrafficView.service:
       final rx = <String, int>{}, tx = <String, int>{};
@@ -118,7 +150,9 @@ List<TrafficRow> trafficRows(
       }
       return [
         for (final (id, label, icon) in _services)
-          if (id != 'desktop' || (rx[id] ?? 0) + (tx[id] ?? 0) > 0)
+          if (id != 'desktop' ||
+              (rx[id] ?? 0) + (tx[id] ?? 0) > 0 ||
+              activeServices.contains(id))
             TrafficRow(
               id,
               label,
@@ -168,12 +202,24 @@ class CoveyTrafficCard extends StatefulWidget {
     required this.snapshot,
     required this.terminalMeasured,
     this.onOpenDetails,
+    this.onOpenTerminal,
+    this.extraActive = const [],
+    this.peerNames = const {},
   });
 
   /// The latest `covey-core netstats` output.
   final Map snapshot;
   final bool terminalMeasured;
   final VoidCallback? onOpenDetails;
+
+  /// Opens the programs in the terminal that use the network (the Terminal row).
+  final VoidCallback? onOpenTerminal;
+
+  /// Sessions the counters cannot see, such as connections to Termux's OpenSSH server.
+  final List<TrafficActivity> extraActive;
+
+  /// Device ID → name, for the dots' tooltips.
+  final Map<String, String> peerNames;
 
   @override
   State<CoveyTrafficCard> createState() => _CoveyTrafficCardState();
@@ -189,6 +235,8 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
   // Kept for the session, so Home opens on the grouping last chosen.
   static TrafficView _lastView = TrafficView.service;
   TrafficView _view = _lastView;
+  static String _lastPeriod = 'day';
+  String _period = _lastPeriod;
   final List<_Sample> _samples = [];
 
   /// Rates average over this window; processes report every few seconds.
@@ -245,15 +293,27 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     );
   }
 
-  String _since() {
-    final since = (widget.snapshot['since'] as num?)?.toInt() ?? 0;
-    if (since <= 0) return '';
-    final d = DateTime.now().difference(
-      DateTime.fromMillisecondsSinceEpoch(since),
-    );
-    if (d.inDays > 0) return '${d.inDays} d ${d.inHours % 24} h';
-    if (d.inHours > 0) return '${d.inHours} h ${d.inMinutes % 60} min';
-    return '${d.inMinutes} min';
+  /// The totals shown: the last 24 hours or 7 days. Rates always come from the live counts.
+  Map _totals() {
+    final w = (widget.snapshot['windows'] as Map?)?[_period];
+    return w is Map ? w : widget.snapshot;
+  }
+
+  /// When the shown totals start, if Covey has been counting for less than the period.
+  String _partialSince(Map totals) {
+    final since = (totals['since'] as num?)?.toInt() ?? 0;
+    final span = _period == 'week'
+        ? const Duration(days: 7)
+        : const Duration(days: 1);
+    final start = DateTime.fromMillisecondsSinceEpoch(since);
+    if (since <= 0 ||
+        start.isBefore(
+          DateTime.now().subtract(span).add(const Duration(minutes: 30)),
+        )) {
+      return '';
+    }
+    final d = DateTime.now().difference(start);
+    return d.inHours > 0 ? '${d.inHours} h' : '${d.inMinutes} min';
   }
 
   @override
@@ -261,13 +321,19 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
     final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final active = [
+      ...trafficActivities(widget.snapshot),
+      ...widget.extraActive,
+    ];
+    final totals = _totals();
     final rows = trafficRows(
-      widget.snapshot,
+      totals,
       _view,
       terminalMeasured: widget.terminalMeasured,
+      active: active,
     );
     final (allRx, allTx) = _rate('all');
-    final since = _since();
+    final partial = _partialSince(totals);
     return Card(
       key: const ValueKey('home-covey-traffic'),
       child: Padding(
@@ -328,39 +394,125 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text(
-                  'No Covey traffic since the device started.',
+                  'No Covey traffic in the last ${_period == 'week' ? '7 days' : '24 hours'}.',
                   style: muted,
                 ),
               ),
-            for (final row in rows) _row(theme, row),
-            if (since.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4, right: 8),
-                child: Text(
-                  'Totals since the device started $since ago. Only Covey\'s own connections'
-                  '${widget.terminalMeasured ? ' and its terminal' : ''}.',
-                  style: muted,
-                ),
+            for (final row in rows)
+              _row(
+                theme,
+                row,
+                _view == TrafficView.service
+                    ? active.where((a) => a.service == row.id).toList()
+                    : const [],
               ),
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 8),
+              child: Row(
+                children: [
+                  Text('Totals:', style: muted),
+                  for (final (id, label) in const [
+                    ('day', '24 h'),
+                    ('week', '7 days'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        key: ValueKey('home-traffic-period-$id'),
+                        label: Text(label),
+                        selected: _period == id,
+                        visualDensity: const VisualDensity(
+                          horizontal: -4,
+                          vertical: -4,
+                        ),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelStyle: small,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() {
+                          _period = id;
+                          _lastPeriod = id;
+                        }),
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      partial.isNotEmpty
+                          ? 'Counting for $partial so far.'
+                          : 'Only Covey\'s own connections${widget.terminalMeasured ? ' and its terminal' : ''}.',
+                      style: muted,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _row(ThemeData theme, TrafficRow row) {
+  /// Who is using [service], one dot per direction: green while bytes flow, amber while a
+  /// session is open but quiet. The arrow points into this device for a paired device using
+  /// it, and out of it when this device uses a peer.
+  List<Widget> _dots(
+    String service,
+    List<TrafficActivity> active,
+    bool flowing,
+  ) {
+    if (!activityServices.contains(service)) return const [];
+    final dots = <Widget>[];
+    for (final incoming in [true, false]) {
+      final sessions = active.where((a) => a.incoming == incoming).toList();
+      // The terminal has no sessions here: its bytes flowing are the activity.
+      final terminalBusy = service == 'terminal' && !incoming && flowing;
+      if (sessions.isEmpty && !terminalBusy) continue;
+      String name(String peer) =>
+          widget.peerNames[peer] ?? (peer.isEmpty ? 'a device' : peer);
+      final lines = <String>[
+        for (final a in sessions)
+          incoming
+              ? '${a.peer.isEmpty ? 'A device' : name(a.peer)} → this device${a.count > 1 ? ' (${a.count})' : ''}'
+              : service == 'terminal'
+              ? 'This device\'s terminal → ${a.peer.isEmpty ? 'the network' : name(a.peer)}${a.count > 1 ? ' (${a.count})' : ''}'
+              : 'This device → ${name(a.peer)}${a.count > 1 ? ' (${a.count})' : ''}',
+        if (sessions.isEmpty) 'This device\'s terminal is using the network',
+      ];
+      dots.add(
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: ActivityDot(
+            key: ValueKey('home-activity-$service-${incoming ? 'in' : 'out'}'),
+            incoming: incoming,
+            flowing: flowing,
+            tooltip:
+                '${flowing ? 'Active' : 'Open, idle'}: ${lines.join('\n')}',
+          ),
+        ),
+      );
+    }
+    return dots;
+  }
+
+  Widget _row(ThemeData theme, TrafficRow row, List<TrafficActivity> active) {
     final small = theme.textTheme.bodySmall;
     final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final (rx, tx) = _rate('${_view.name}:${row.id}');
-    final idle = row.measured && row.total == 0;
-    return Padding(
+    final idle = row.measured && row.total == 0 && active.isEmpty;
+    final dots = _dots(row.id, active, rx > 1 || tx > 1);
+    final open = row.id == 'terminal' && _view == TrafficView.service
+        ? widget.onOpenTerminal
+        : null;
+    final line = Padding(
       key: ValueKey('home-traffic-${_view.name}-${row.id}'),
       padding: const EdgeInsets.fromLTRB(0, 3, 8, 3),
       child: Row(
         children: [
           Icon(row.icon, size: 16, color: idle ? theme.disabledColor : null),
           const SizedBox(width: 8),
-          Expanded(
+          Flexible(
             child: Text(
               row.label,
               style: idle ? muted : theme.textTheme.bodyMedium,
@@ -368,10 +520,12 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          ...dots,
+          const Spacer(),
           if (!row.measured)
             Tooltip(
-              message: 'Linux does not tell programs in the terminal apart without root.',
-              child: Text('not measured', style: muted),
+              message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
+              child: Text('live only', style: muted),
             )
           else ...[
             if (rx > 1 || tx > 1)
@@ -388,7 +542,62 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
               ),
             ),
           ],
+          if (open != null)
+            Icon(
+              Icons.chevron_right,
+              size: 16,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
         ],
+      ),
+    );
+    if (open == null) return line;
+    return InkWell(
+      key: const ValueKey('home-traffic-open-terminal'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: open,
+      child: line,
+    );
+  }
+}
+
+/// A green (bytes flowing) or amber (open, quiet) dot with an arrow into or out of this device.
+class ActivityDot extends StatelessWidget {
+  const ActivityDot({
+    super.key,
+    required this.incoming,
+    required this.flowing,
+    required this.tooltip,
+  });
+
+  final bool incoming;
+  final bool flowing;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = trafficLightColor(
+      context,
+      flowing ? TrafficLightLevel.green : TrafficLightLevel.amber,
+    );
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color,
+          boxShadow: [
+            BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 8),
+          ],
+        ),
+        child: Icon(
+          incoming ? Icons.south_west : Icons.north_east,
+          size: 11,
+          color: Colors.black,
+          semanticLabel: incoming ? 'incoming' : 'outgoing',
+        ),
       ),
     );
   }
