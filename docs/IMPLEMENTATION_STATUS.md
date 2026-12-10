@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-10T08:20Z — Release 0.1.9 (`133bee1`, tag `v0.1.9`): Terminal dot only for SSH shell and command sessions, whole row names (laptop).**
+
+- **Change (`bfff4b9`).** Terminal's dot no longer comes from traffic (app UID minus Covey on Android, SOCKS clients in the sidecar). The SSH server marks shell/exec sessions as terminal activity (SFTP, scp, rsync count as file transfers) for agent SSH and Tailscale SSH, with the peer; outgoing SSH streams from terminal tabs and commands (`agent-ssh-proxy`, `ssh-tab`, `ssh-run`, …) add an outgoing terminal activity; Termux OpenSSH connections count on Android. Row names are never ellipsised; the rate scales down and the period footer wraps.
+- **Build.** Go binaries from a clean worktree at `v0.1.9` (other session's uncommitted tmux-tabs work excluded); `scripts/check.sh`, `flutter analyze`, card and widget tests passed. APK `artifacts/android-arm64/covey-0.1.9-arm64-v8a.apk`, release signer, XXH64 `c6159f108fc5d7f0`. `main` and `v0.1.9` pushed; the GitHub workflow was not watched.
+- **Laptop (release bundle 0.1.9, rollback `.release-0.1.9.rollback.DOy4`, Xvfb 480×1000).** Idle: no dot on Terminal, all names whole. During `ssh termux 'sleep 30'` (agent-ssh-proxy over the relay) Terminal and SSH both showed a green outgoing dot and `covey netstats` listed `ssh` and `terminal` out to the POCO; both cleared when the session ended.
+- **Phones not updated.** Both were on mobile data only (POCO `ccmni1`, Vivo `rmnet_data2`, no Wi-Fi, ADB unreachable); the 134 MB APK was not pushed over cellular (DECISSIONS.md 2026-12-10T08:16Z). The phone-side incoming dot is not yet observed on 0.1.9.
+
 **2026-12-10T07:24Z — Home: activity dots instead of the SSH card, 24 h / 7 day totals, Terminal traffic screen (laptop and POCO).**
 
 - **Activity.** `internal/netstats/activity.go`: the server records incoming SSH, desktop and file requests per peer; the client records outgoing requests and upgraded SSH/desktop streams; the tsnet sidecar reports Tailscale SSH sessions (incoming, per peer) and SOCKS clients (terminal, outgoing). Running processes' activities reach `covey netstats` within about a second (`AutoFlush`). Home shows a green (bytes flowing) or amber (open, quiet) dot with an arrow (into or out of this device) beside SSH, Remote desktop, File transfers and Terminal; Android adds Termux OpenSSH connections from the status. The SSH card is removed.
