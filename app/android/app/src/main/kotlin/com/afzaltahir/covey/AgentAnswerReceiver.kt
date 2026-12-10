@@ -13,7 +13,8 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
- * Runs `covey-core agents answer PEER -` (direct route first, then covey-relay) and replaces
+ * Runs `covey-core agents answer PEER -` (direct route first, then covey-relay), or for an agent
+ * chat on this device `covey-core chat post /v1/chat/alert-answer -`, and replaces
  * the alert with what happened. The other device checks that this one still has its
  * "Terminal and commands" grant before typing anything. Standard, Shizuku and Root behave the
  * same: an app-private process and an ordinary notification.
@@ -61,7 +62,8 @@ class AgentAnswerReceiver : BroadcastReceiver() {
         val agent = intent.getStringExtra("agent").orEmpty()
         val option = intent.getStringExtra("option").orEmpty()
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString()?.trim().orEmpty()
-        if (peer.isBlank() || agent.isBlank() || (option.isEmpty() && text.isEmpty())) return
+        val localChat = peer.isBlank() && agent.startsWith("chat:")
+        if ((peer.isBlank() && !localChat) || agent.isBlank() || (option.isEmpty() && text.isEmpty())) return
         val notification = intent.getIntExtra("notification", 0)
         val title = intent.getStringExtra("title").orEmpty()
         val alertId = intent.getStringExtra("alert").orEmpty()
@@ -74,7 +76,13 @@ class AgentAnswerReceiver : BroadcastReceiver() {
                 val answer = JSONObject().put("agent", agent)
                 if (option.isNotEmpty()) answer.put("option", option) else answer.put("text", text)
                 val state = CoreRuntime.stateDir(app).path
-                CoreRuntime.execute(app, listOf("--state", state, "agents", "answer", peer, "-"), answer.toString(), parallelProbe = true)
+                val args = if (localChat) {
+                    // An agent chat on this device: its own chat API answers it.
+                    listOf("--state", state, "chat", "post", "/v1/chat/alert-answer", "-")
+                } else {
+                    listOf("--state", state, "agents", "answer", peer, "-")
+                }
+                CoreRuntime.execute(app, args, answer.toString(), parallelProbe = true)
                 show(app, notification, alertId, title, "Sent “$sent”", done = true)
             } catch (e: Exception) {
                 val reason = e.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: "unknown error"

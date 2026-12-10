@@ -555,8 +555,27 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		Cost          *struct {
 			Amount float64 `json:"amount"`
 		} `json:"cost"`
+		Commands []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Input       *struct {
+				Hint string `json:"hint"`
+			} `json:"input"`
+		} `json:"availableCommands"`
 	}
 	if json.Unmarshal(n.Update, &u) != nil {
+		return
+	}
+	if u.Kind == "available_commands_update" {
+		cmds := make([]Command, 0, len(u.Commands))
+		for _, c := range u.Commands {
+			cmd := Command{Name: strings.TrimPrefix(c.Name, "/"), Description: c.Description}
+			if c.Input != nil {
+				cmd.Hint = c.Input.Hint
+			}
+			cmds = append(cmds, cmd)
+		}
+		d.s.update(func(i *Info) { i.Commands = cmds })
 		return
 	}
 	d.mu.Lock()

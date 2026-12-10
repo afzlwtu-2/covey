@@ -40,6 +40,18 @@ type Item struct {
 	Request *Request   `json:"request,omitempty"`
 	// Streaming is true while the agent is still writing this text or thought.
 	Streaming bool `json:"streaming,omitempty"`
+	// Parent is the item ID of the subagent (agent tool call) this item belongs to.
+	Parent string `json:"parent,omitempty"`
+	// Agent describes a subagent the agent started (on agent tool items).
+	Agent *SubAgent `json:"agent,omitempty"`
+}
+
+// SubAgent is a helper agent a chat's agent started (Claude's Task, Codex's spawnAgent).
+type SubAgent struct {
+	Type       string `json:"type,omitempty"`   // subagent type or model
+	Status     string `json:"status,omitempty"` // running, done, failed
+	Background bool   `json:"background,omitempty"`
+	Summary    string `json:"summary,omitempty"`
 }
 
 // Tool is a tool call the agent made.
@@ -159,6 +171,36 @@ type Info struct {
 	Terminal     []string `json:"terminal,omitempty"` // command that continues this chat in a terminal
 	Unread       bool     `json:"unread,omitempty"`
 	TurnStarted  int64    `json:"turn_started,omitempty"` // unix ms of the running turn
+	// Account is the agent sign-in the chat runs with (an aisw profile); empty is the default.
+	Account string `json:"account,omitempty"`
+	// Group ties chats started together (parallel agents).
+	Group string `json:"group,omitempty"`
+	// Worktree is the git worktree Covey made for this chat, if any.
+	Worktree string `json:"worktree,omitempty"`
+	// Loop sends "continue" whenever a turn ends and no background work is left.
+	Loop bool `json:"loop,omitempty"`
+	// LoopNote says why the loop paused, when it did.
+	LoopNote string `json:"loop_note,omitempty"`
+	// Interaction is attended, unattended or empty (follow the device's mode).
+	Interaction string `json:"interaction,omitempty"`
+	// Failover moves the work to the next account or agent when a usage limit is hit.
+	Failover bool `json:"failover,omitempty"`
+	// Background counts the agent's background tasks (shells, subagents) still running.
+	Background int `json:"background,omitempty"`
+	// Commands are the agent's slash commands (typed as "/name args").
+	Commands []Command `json:"commands,omitempty"`
+	// Queued counts messages waiting for the running turn to end.
+	Queued int `json:"queued,omitempty"`
+	// From and Next link chats a failover moved work between.
+	From string `json:"from,omitempty"`
+	Next string `json:"next,omitempty"`
+}
+
+// Command is a slash command an agent offers.
+type Command struct {
+	Name        string `json:"name"` // without the slash
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"hint,omitempty"` // argument hint
 }
 
 // Events is what changed in a chat after a sequence number.
@@ -187,13 +229,25 @@ type CreateRequest struct {
 	Resume   string `json:"resume,omitempty"` // the agent's own session ID
 	Title    string `json:"title,omitempty"`
 	Prompt   string `json:"prompt,omitempty"`
+	Account  string `json:"account,omitempty"`
+	Group    string `json:"group,omitempty"`
+	// Worktree runs the chat in a new git worktree of Cwd on its own branch.
+	Worktree    bool   `json:"worktree,omitempty"`
+	Loop        bool   `json:"loop,omitempty"`
+	Interaction string `json:"interaction,omitempty"`
+	Failover    bool   `json:"failover,omitempty"`
+	from        string
 }
 
 // ConfigRequest changes a chat's model, mode or effort.
 type ConfigRequest struct {
-	Model  *string `json:"model,omitempty"`
-	Mode   *string `json:"mode,omitempty"`
-	Effort *string `json:"effort,omitempty"`
+	Model       *string `json:"model,omitempty"`
+	Mode        *string `json:"mode,omitempty"`
+	Effort      *string `json:"effort,omitempty"`
+	Loop        *bool   `json:"loop,omitempty"`
+	Interaction *string `json:"interaction,omitempty"`
+	Failover    *bool   `json:"failover,omitempty"`
+	Title       *string `json:"title,omitempty"`
 }
 
 // HistoryEntry is a session saved by an agent itself (started in a terminal or in Covey).
@@ -209,10 +263,31 @@ type HistoryEntry struct {
 // Quota is an agent account's usage limits.
 type Quota struct {
 	Provider string  `json:"provider"`
+	Account  string  `json:"account,omitempty"` // aisw profile; empty is the default sign-in
 	Name     string  `json:"name"`
 	Plan     string  `json:"plan,omitempty"`
 	Limits   []Limit `json:"limits,omitempty"`
 	Text     string  `json:"text,omitempty"` // the agent's own readout when it has no structured form
 	Error    string  `json:"error,omitempty"`
 	Updated  int64   `json:"updated"` // unix seconds
+	// Warmed is when Covey last started this account's 5-hour window (unix seconds).
+	Warmed int64 `json:"warmed,omitempty"`
+}
+
+// MCPServer is one MCP server an agent has configured.
+type MCPServer struct {
+	Name      string   `json:"name"`
+	Status    string   `json:"status"` // connected, pending, failed, disabled, needs-auth, unknown
+	Enabled   bool     `json:"enabled"`
+	Transport string   `json:"transport,omitempty"`
+	Scope     string   `json:"scope,omitempty"`
+	Tools     []string `json:"tools,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}
+
+// MCPList is an agent's MCP servers and what Covey can change.
+type MCPList struct {
+	Servers   []MCPServer `json:"servers"`
+	CanToggle bool        `json:"can_toggle"`
+	Note      string      `json:"note,omitempty"`
 }

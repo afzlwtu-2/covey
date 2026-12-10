@@ -38,6 +38,7 @@ func chatSocket(state string) string { return filepath.Join(state, "chat.sock") 
 func newChatManager(state string) *agentchat.Manager {
 	m := agentchat.NewManager(state, chatLauncher(state))
 	m.OnAttention = func(a agentchat.Attention) { chatAlert(state, a) }
+	m.OnNotice = func(n agentchat.Notice) { chatNotice(state, n) }
 	return m
 }
 
@@ -72,7 +73,46 @@ func chatAlert(state string, a agentchat.Attention) {
 		Host:   host,
 		Cwd:    a.Info.Cwd,
 		At:     time.Now().UnixMilli(),
-	}.Sanitize()
+	}
+	if a.Waiting && a.RequestID != "" {
+		// Buttons and a reply on the notification answer the chat (agentchat.AlertAnswer).
+		alert.Agent = agentchat.AlertAgent(a.Info.ID, a.RequestID)
+		for i, label := range agentchat.AlertOptions(a.Choices, a.Questions) {
+			alert.Options = append(alert.Options, alerts.Option{Key: fmt.Sprint(i + 1), Label: label})
+		}
+		if len(a.Questions) == 1 {
+			alert.Prompt = a.Questions[0].Question
+		}
+	}
+	alert = alert.Sanitize()
+	_, _ = alerts.Queue(state, alert)
+	switch runtime.GOOS {
+	case "android":
+		_, _ = alerts.Receive(state, alert)
+	case "linux":
+		go desktopAlert(alert)
+	}
+}
+
+// chatNotice tells the owner about a refilled limit, a stopped loop, a failover or a warm-up.
+// Refills and stopped loops ring even while a client shows the chats: they happen outside a turn.
+func chatNotice(state string, n agentchat.Notice) {
+	kind := alerts.KindInfo
+	switch n.Kind {
+	case agentchat.NoticeLoop:
+		kind = alerts.KindDone
+	case agentchat.NoticeFailover:
+		kind = alerts.KindFailed
+	case agentchat.NoticeWarmup:
+		// Quiet: the keeper's bookkeeping, visible in Accounts & limits.
+		return
+	}
+	host, _ := os.Hostname()
+	alert := alerts.Alert{ID: alerts.NewID(), Title: n.Title, Body: n.Body, Kind: kind, Source: chatAlertSource, Host: host, At: time.Now().UnixMilli()}
+	if n.Chat != nil {
+		alert.Cwd = n.Chat.Cwd
+	}
+	alert = alert.Sanitize()
 	_, _ = alerts.Queue(state, alert)
 	switch runtime.GOOS {
 	case "android":

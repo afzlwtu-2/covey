@@ -2,6 +2,7 @@
 package agentchat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -28,6 +29,70 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"quotas": m.Quotas(r.URL.Query().Get("refresh") == "1")})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
+	mux.HandleFunc("GET "+Prefix+"/accounts", func(w http.ResponseWriter, r *http.Request) {
+		mode, source := m.DeviceMode()
+		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1"), "settings": m.Settings(),
+			"mode": mode, "mode_source": source})
+	})
+	mux.HandleFunc("POST "+Prefix+"/accounts/warmup", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Provider string `json:"provider"`
+			Account  string `json:"account"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, map[string]string{"status": "started"}, m.WarmupNow(req.Provider, req.Account))
+	})
+	mux.HandleFunc("POST "+Prefix+"/alert-answer", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Agent  string `json:"agent"`
+			Option string `json:"option"`
+			Text   string `json:"text"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, map[string]string{"status": "sent"}, m.AlertAnswer(req.Agent, req.Option, req.Text))
+	})
+	mux.HandleFunc("GET "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) { send(w, m.Settings()) })
+	mux.HandleFunc("POST "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
+		var req Settings
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, m.Settings(), m.SaveSettings(req))
+	})
+	mux.HandleFunc("GET "+Prefix+"/mode", func(w http.ResponseWriter, r *http.Request) {
+		mode, source := m.DeviceMode()
+		send(w, map[string]string{"mode": mode, "source": source})
+	})
+	mux.HandleFunc("POST "+Prefix+"/mode", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Mode string `json:"mode"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		err := m.SetDeviceMode(req.Mode)
+		mode, source := m.DeviceMode()
+		reply(w, map[string]string{"mode": mode, "source": source}, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/mcp", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.MCP(r.PathValue("id"))
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/mcp", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name    string `json:"name"`
+			Enabled bool   `json:"enabled"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		list, err := m.SetMCP(r.PathValue("id"), req.Name, req.Enabled)
+		reply(w, list, err)
+	})
 	mux.HandleFunc("POST "+Prefix+"/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req CreateRequest
 		if !decode(w, r, &req) {
@@ -99,7 +164,21 @@ func (m *Manager) Handler() http.Handler {
 func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
 	home := envValue(m.Launcher.environ(), "HOME")
-	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "sessions": m.List(), "recent": m.recentDirs(home)})
+	mode, _ := m.DeviceMode()
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	type acct struct {
+		Provider string `json:"provider"`
+		Account  string `json:"account"`
+		Name     string `json:"name"`
+		Active   bool   `json:"active,omitempty"`
+	}
+	var accts []acct
+	for _, a := range m.accountList(ctx) {
+		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active})
+	}
+	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "sessions": m.List(), "recent": m.recentDirs(home),
+		"mode": mode, "accounts": accts})
 }
 
 // recentDirs lists folders chats ran in, most recent first.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -112,6 +113,15 @@ func fakeACP() {
 			}
 			_ = json.Unmarshal(m.Params, &p)
 			text := p.Prompt[0].Text
+			if strings.Contains(text, "limit") {
+				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": "You've hit your usage limit. Resets at 5pm."}})
+				continue
+			}
+			if strings.Contains(text, "finish") {
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "All tasks are complete. Nothing left to do."}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			update(map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]string{"type": "text", "text": "pondering"}})
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "Hello "}})
 			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "world"}})
@@ -235,6 +245,13 @@ func fakeClaude() {
 			case "initialize":
 				body = map[string]any{"current_permission_mode": "default", "models": []map[string]any{
 					{"value": "sonnet", "displayName": "Sonnet", "supportedEffortLevels": []string{"low", "high"}}}}
+			case "mcp_status":
+				body = map[string]any{"mcpServers": []map[string]any{
+					{"name": "docs", "status": "connected", "scope": "user", "config": map[string]any{"type": "http", "url": "https://x", "headers": map[string]string{"Authorization": "secret"}},
+						"tools": []map[string]string{{"name": "search"}}},
+					{"name": "off", "status": "disabled", "scope": "project", "config": map[string]any{"type": "stdio", "command": "x"}}}}
+			case "mcp_toggle":
+				body = map[string]any{}
 			case "get_usage":
 				body = map[string]any{"subscription_type": "max", "rate_limits_available": true, "rate_limits": map[string]any{
 					"five_hour": map[string]any{"utilization": 23.0, "resets_at": "2026-12-10T20:00:00Z"},
@@ -250,6 +267,26 @@ func fakeClaude() {
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_stop", "index": 0}})
 			f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg1", "content": []map[string]any{{"type": "text", "text": "On it"}}}})
 			f.send(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.3, "resetsAt": 1797000000}})
+			if strings.Contains(text, "bg") {
+				// A background subagent: the turn ends, the task finishes later and Claude
+				// starts a turn by itself.
+				f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg2", "content": []map[string]any{{"type": "tool_use", "id": "tu9", "name": "Task",
+					"input": map[string]any{"description": "dig", "prompt": "dig deep", "subagent_type": "Explore", "run_in_background": true}}}}})
+				f.send(map[string]any{"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": "tu9", "description": "dig", "subagent_type": "Explore", "is_backgrounded": true, "task_type": "local_agent"})
+				f.send(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []map[string]string{{"task_id": "bg1"}}})
+				f.send(map[string]any{"type": "assistant", "parent_tool_use_id": "tu9", "message": map[string]any{"id": "s1", "content": []map[string]any{{"type": "text", "text": "sub says hi"}}}})
+				f.send(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "tu9", "content": "started in background"}}}})
+				f.send(map[string]any{"type": "result", "subtype": "success", "result": "waiting", "usage": map[string]int{}})
+				go func() {
+					time.Sleep(400 * time.Millisecond)
+					f.send(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": "tu9", "status": "completed", "summary": "found it"})
+					f.send(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []map[string]string{}})
+					f.send(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-sess-1", "model": "claude-sonnet", "permissionMode": "default"})
+					f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg8", "content": []map[string]any{{"type": "text", "text": "Background done"}}}})
+					f.send(map[string]any{"type": "result", "subtype": "success", "result": "Background done", "usage": map[string]int{}})
+				}()
+				continue
+			}
 			if strings.Contains(text, "ask") {
 				tool = "AskUserQuestion"
 				f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg2", "content": []map[string]any{{"type": "tool_use", "id": "tu1", "name": "AskUserQuestion", "input": map[string]any{}}}}})

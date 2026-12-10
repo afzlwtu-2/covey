@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../agents_tab.dart';
+import 'accounts_screen.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_new.dart';
@@ -64,6 +65,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   String? _filter = _all;
 
   ChatThread? _thread;
+
+  /// A chat fills the screen (phones): only it is followed, the list waits.
+  bool _routeOpen = false;
   Timer? _poll;
   Timer? _clock;
   bool _recentOpen = true;
@@ -115,6 +119,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _refresh({bool force = false}) async {
     final client = _client;
     if (client == null || !mounted) return;
+    // Battery: while one chat fills the screen, only that chat is followed; the others keep
+    // working on their device and reach you through notifications.
+    if (_routeOpen && !force) return;
     final state = WidgetsBinding.instance.lifecycleState;
     // A desktop window out of focus is "inactive" and still visible.
     if (!force &&
@@ -201,6 +208,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       return;
     }
     final thread = ChatThread(client, host, id);
+    _routeOpen = true;
     unawaited(
       Navigator.of(context)
           .push(
@@ -215,6 +223,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           )
           .whenComplete(() {
             thread.dispose();
+            _routeOpen = false;
             unawaited(_refresh());
           }),
     );
@@ -254,6 +263,112 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (open == null || !mounted) return;
     unawaited(_refresh(force: true));
     _open(open.host, open.info, wide: wide);
+  }
+
+  /// The device's answer mode (~/.agent-mode) for the device the list shows.
+  Widget _modeChip(AgentsPalette p) {
+    final o = _overviews[_quotaTarget];
+    final mode = '${o?['mode'] ?? ''}';
+    if (mode.isEmpty) return const SizedBox.shrink();
+    final attended = mode == 'attended';
+    return IconButton(
+      key: const ValueKey('agent-mode'),
+      tooltip: attended
+          ? 'Attended: questions wait 2 minutes for you. Tap for unattended.'
+          : 'Unattended: questions get the recommended answer at once. Tap for attended.',
+      icon: Icon(attended ? Icons.person_outline : Icons.smart_toy_outlined),
+      onPressed: () async {
+        try {
+          await _client!.setMode(
+            _quotaTarget,
+            attended ? 'unattended' : 'attended',
+          );
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.maybeOf(context)
+                ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+          }
+        }
+        unawaited(_refresh(force: true));
+      },
+    );
+  }
+
+  void _accounts() {
+    final host = _quotaTarget;
+    unawaited(
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (c) => AccountsScreen(
+                client: _client!,
+                host: host,
+                hostName: _hostName(host),
+              ),
+            ),
+          )
+          .whenComplete(() => unawaited(_loadQuota())),
+    );
+  }
+
+  /// Long press on a chat: quick actions without opening it.
+  Future<void> _rowMenu(_Chat c) async {
+    final info = c.info;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.all_inclusive),
+              title: Text(
+                info['loop'] == true ? 'Stop loop mode' : 'Loop mode',
+              ),
+              onTap: () => Navigator.pop(s, 'loop'),
+            ),
+            if (c.status == 'working')
+              ListTile(
+                leading: const Icon(Icons.stop),
+                title: const Text('Stop this turn'),
+                onTap: () => Navigator.pop(s, 'cancel'),
+              ),
+            if (info['live'] == true)
+              ListTile(
+                leading: const Icon(Icons.power_settings_new),
+                title: const Text('Stop the agent (resume later)'),
+                onTap: () => Navigator.pop(s, 'stop'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Remove from Covey'),
+              onTap: () => Navigator.pop(s, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final client = _client;
+    if (v == null || client == null) return;
+    try {
+      switch (v) {
+        case 'loop':
+          await client.configure(c.host.id, c.id, {
+            'loop': info['loop'] != true,
+          });
+        case 'cancel' || 'stop':
+          await client.action(c.host.id, c.id, v);
+        case 'delete':
+          await client.delete(c.host.id, c.id);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+      }
+    }
+    unawaited(_refresh(force: true));
   }
 
   void _terminalAlerts() {
@@ -384,6 +499,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         onPressed: _client == null
                             ? null
                             : () => unawaited(_history(wide: wide)),
+                      ),
+                      _modeChip(p),
+                      IconButton(
+                        key: const ValueKey('agent-accounts'),
+                        tooltip: 'Accounts & limits',
+                        icon: const Icon(Icons.local_gas_station_outlined),
+                        onPressed: _client == null ? null : _accounts,
                       ),
                       IconButton(
                         tooltip: 'Terminal agent alerts',
@@ -697,8 +819,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final selected = wide && _thread?.id == c.id && _thread?.host == c.host.id;
     final running = status == 'working' || status == 'starting';
     final now = DateTime.now();
+    final background = (info['background'] as num?)?.toInt() ?? 0;
     final subtitle = [
-      '${info['provider_name'] ?? info['provider']}',
+      [
+        '${info['provider_name'] ?? info['provider']}',
+        if ('${info['account'] ?? ''}'.isNotEmpty) '${info['account']}',
+      ].join(' · '),
+      if (info['loop'] == true) '∞ loop',
+      if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
+      if (background > 0) '$background in background',
       if (_filter == _all && _hosts.length > 1) c.host.name,
       _tail('${info['cwd'] ?? ''}'),
     ].where((s) => s.isNotEmpty).join(' · ');
@@ -709,6 +838,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       child: InkWell(
         key: ValueKey('chat-row-${c.id}'),
         onTap: () => _open(c.host.id, info, wide: wide),
+        onLongPress: () => unawaited(_rowMenu(c)),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 10, 16, 10),
           child: Row(

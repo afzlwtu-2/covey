@@ -109,6 +109,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
+    if (t.working && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Sent to the running turn (or queued for its end).'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
     setState(() => _sending = true);
     await _run(() async {
       await client.prompt(t.host, t.id, text);
@@ -148,6 +156,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   Container(height: 1, color: p.border),
                 if (t.error != null)
                   _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
+                ..._stateBanners(p),
                 Expanded(child: _timeline(p)),
                 if (_notice != null)
                   _banner(
@@ -187,6 +196,58 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ],
     ),
   );
+
+  /// Loop, failover and background-work state.
+  List<Widget> _stateBanners(AgentsPalette p) {
+    final info = t.info;
+    final out = <Widget>[];
+    final next = '${info['next'] ?? ''}';
+    final from = '${info['from'] ?? ''}';
+    final note = '${info['loop_note'] ?? ''}';
+    final background = (info['background'] as num?)?.toInt() ?? 0;
+    final queued = (info['queued'] as num?)?.toInt() ?? 0;
+    if (next.isNotEmpty) {
+      out.add(
+        _banner(
+          p,
+          'The usage limit was reached; the work continues in a new chat (see Working).',
+          p.primary,
+          p.primary.withValues(alpha: 0.10),
+          Icons.swap_horiz,
+        ),
+      );
+    } else if (from.isNotEmpty) {
+      out.add(
+        _banner(
+          p,
+          'Took over from a chat that reached its usage limit.',
+          p.muted,
+          p.subtle,
+          Icons.swap_horiz,
+        ),
+      );
+    }
+    if (info['loop'] != true && note.isNotEmpty) {
+      out.add(_banner(p, note, p.muted, p.subtle, Icons.all_inclusive));
+    }
+    if (background > 0 || queued > 0) {
+      out.add(
+        _banner(
+          p,
+          [
+            if (background > 0)
+              '$background background task${background == 1 ? '' : 's'} running',
+            if (queued > 0)
+              '$queued message${queued == 1 ? '' : 's'} queued for the end of this turn',
+          ].join(' · '),
+          p.working,
+          p.working.withValues(alpha: 0.08),
+          Icons.hourglass_top,
+        ),
+      );
+    }
+    return out;
+  }
 
   // --- header ---
 
@@ -279,6 +340,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   value: 'terminal',
                   child: Text('Copy command to continue in a terminal'),
                 ),
+              const PopupMenuItem(value: 'mcp', child: Text('MCP servers')),
+              CheckedPopupMenuItem(
+                value: 'failover',
+                checked: info['failover'] == true,
+                child: const Text('Fail over at usage limits'),
+              ),
               const PopupMenuItem(value: 'refresh', child: Text('Reload')),
               const PopupMenuItem(
                 value: 'delete',
@@ -293,6 +360,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Future<void> _menu(String v) async {
     switch (v) {
+      case 'mcp':
+        await showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (_) => McpSheet(client: client, host: t.host, id: t.id),
+        );
+      case 'failover':
+        await _configure({'failover': t.info['failover'] != true});
       case 'stop':
         await _run(() => client.action(t.host, t.id, 'stop'));
       case 'refresh':
@@ -399,6 +475,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       final kind = it['kind'];
       if (kind == 'request' && (it['request'] as Map?)?['state'] == 'open') {
         continue; // shown in the dock
+      }
+      if ('${it['parent'] ?? ''}'.isNotEmpty &&
+          t.byId('${it['parent']}') != null) {
+        continue; // shown inside its subagent's card
       }
       if (kind == 'tool' &&
           out.isNotEmpty &&
@@ -686,6 +766,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       color: p.muted,
       height: 1.35,
     );
+    final agent = it['agent'] is Map ? it['agent'] as Map : null;
+    final children = agent == null
+        ? const <Map<String, dynamic>>[]
+        : [
+            for (final c in t.items)
+              if (c['parent'] == id) c,
+          ];
+    final agentStatus = '${agent?['status'] ?? ''}';
+    final shownStatus = agentStatus.isNotEmpty ? agentStatus : status;
     return InkWell(
       onTap: () =>
           setState(() => open ? _expanded.remove(id) : _expanded.add(id)),
@@ -730,7 +819,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ),
                     ),
                   ),
-                switch (status) {
+                if (agent != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      [
+                        if ('${agent['type'] ?? ''}'.isNotEmpty)
+                          '${agent['type']}',
+                        if (agent['background'] == true) 'background',
+                        if (children.isNotEmpty) '${children.length} steps',
+                      ].join(' · '),
+                      style: TextStyle(fontSize: 11, color: p.tertiary),
+                    ),
+                  ),
+                switch (shownStatus) {
                   'running' => SizedBox.square(
                     dimension: 14,
                     child: CircularProgressIndicator(
@@ -754,9 +856,62 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   style: mono,
                 ),
               ),
+            if (agent != null &&
+                '${agent['summary'] ?? ''}'.isNotEmpty &&
+                !open)
+              Padding(
+                padding: const EdgeInsets.only(left: 24, top: 2),
+                child: Text(
+                  '${agent['summary']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ),
             if (open) ...[
               if (input.isNotEmpty)
                 _codeBox(p, input, mono.copyWith(color: p.foreground)),
+              if (agent != null && '${agent['summary'] ?? ''}'.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: MarkdownView(
+                    data: '${agent['summary']}',
+                    selectable: false,
+                  ),
+                ),
+              if (children.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(top: 6, left: 8),
+                  padding: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(
+                    border: Border(left: BorderSide(color: p.border, width: 2)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final c
+                          in children.length > 40
+                              ? children.sublist(children.length - 40)
+                              : children)
+                        c['kind'] == 'tool'
+                            ? _tool(p, c)
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  '${c['text'] ?? ''}',
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.muted,
+                                  ),
+                                ),
+                              ),
+                    ],
+                  ),
+                ),
               for (final d in diffs)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -1135,6 +1290,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ? null
                       : () => unawaited(_pickMode(modes, mode)),
                 ),
+                _pill(
+                  p,
+                  icon: Icons.all_inclusive,
+                  label: info['loop'] == true ? 'Loop on' : 'Loop',
+                  color: info['loop'] == true ? p.primary : null,
+                  onTap: () =>
+                      unawaited(_configure({'loop': info['loop'] != true})),
+                ),
+                _pill(
+                  p,
+                  icon: Icons.question_answer_outlined,
+                  label: switch ('${info['interaction'] ?? ''}') {
+                    'attended' => 'Attended',
+                    'unattended' => 'Unattended',
+                    _ => 'Answers: device',
+                  },
+                  onTap: () => unawaited(_pickInteraction()),
+                ),
                 if (_limitLabel(info).isNotEmpty)
                   _pill(p, icon: Icons.speed, label: _limitLabel(info)),
                 if (info['usage'] is Map &&
@@ -1146,6 +1319,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   ),
               ],
             ),
+          ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _input,
+            builder: (context, v, _) => _slashSuggestions(p, v.text),
           ),
           const SizedBox(height: 6),
           Row(
@@ -1164,7 +1341,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     isDense: true,
                     hintText: blocked
                         ? 'Answer the agent above first'
-                        : 'Message ${info['provider_name'] ?? 'the agent'}…',
+                        : working
+                        ? 'Add to the running turn…'
+                        : 'Message ${info['provider_name'] ?? 'the agent'}… (/ for commands)',
                     filled: true,
                     fillColor: p.subtle.withValues(alpha: 0.6),
                     border: OutlineInputBorder(
@@ -1189,24 +1368,129 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   onPressed: () => unawaited(
                     _run(() => client.action(t.host, t.id, 'cancel')),
                   ),
-                )
-              else
-                IconButton.filled(
-                  key: const ValueKey('chat-send'),
-                  tooltip: 'Send',
-                  icon: _sending
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.arrow_upward),
-                  onPressed: blocked ? null : () => unawaited(_send()),
                 ),
+              if (working) const SizedBox(width: 6),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _input,
+                builder: (context, v, _) => working && v.text.trim().isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton.filled(
+                        key: const ValueKey('chat-send'),
+                        tooltip: 'Send',
+                        icon: _sending
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.arrow_upward),
+                        onPressed: blocked ? null : () => unawaited(_send()),
+                      ),
+              ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  /// Slash commands matching what is typed ("/co" → /compact).
+  Widget _slashSuggestions(AgentsPalette p, String text) {
+    if (!text.startsWith('/') || text.contains(' ') || text.contains('\n')) {
+      return const SizedBox.shrink();
+    }
+    final q = text.substring(1).toLowerCase();
+    final cmds = [
+      for (final c in (t.info['commands'] as List?) ?? const [])
+        if (c is Map && '${c['name']}'.toLowerCase().startsWith(q)) c,
+    ];
+    if (cmds.isEmpty) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(top: 4),
+          children: [
+            for (final c in cmds.take(30))
+              ListTile(
+                key: ValueKey('slash-${c['name']}'),
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                title: Text(
+                  '/${c['name']}${'${c['hint'] ?? ''}'.isEmpty ? '' : ' ${c['hint']}'}',
+                  style: const TextStyle(fontFamily: kAgentsMono, fontSize: 13),
+                ),
+                subtitle: '${c['description'] ?? ''}'.isEmpty
+                    ? null
+                    : Text(
+                        '${c['description']}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                onTap: () {
+                  _input.text = '/${c['name']} ';
+                  _input.selection = TextSelection.collapsed(
+                    offset: _input.text.length,
+                  );
+                  _focus.requestFocus();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickInteraction() async {
+    final cur = '${t.info['interaction'] ?? ''}';
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (v, title, sub) in const [
+              (
+                '',
+                'Follow the device',
+                'Use ~/.agent-mode, like terminal agents.',
+              ),
+              (
+                'attended',
+                'Attended',
+                'Wait two minutes for your answer, then pick the recommended option.',
+              ),
+              (
+                'unattended',
+                'Unattended',
+                'Answer questions at once with the recommended option.',
+              ),
+            ])
+              ListTile(
+                leading: Icon(
+                  v == cur
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text(title),
+                subtitle: Text(sub),
+                onTap: () => Navigator.pop(c, v),
+              ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Text('Permissions always wait for you unless YOLO is on.'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && picked != cur) {
+      await _configure({'interaction': picked});
+    }
   }
 
   Widget _pill(
@@ -1471,6 +1755,157 @@ class ModeSheet extends StatelessWidget {
               onTap: () => Navigator.pop(context, '${m['id']}'),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// The chat agent's MCP servers, with switches where the agent lets Covey change them.
+class McpSheet extends StatefulWidget {
+  const McpSheet({
+    super.key,
+    required this.client,
+    required this.host,
+    required this.id,
+  });
+
+  final ChatClient client;
+  final String? host;
+  final String id;
+
+  @override
+  State<McpSheet> createState() => _McpSheetState();
+}
+
+class _McpSheetState extends State<McpSheet> {
+  Map<String, dynamic>? list;
+  String? error;
+  final busy = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final l = await widget.client.mcp(widget.host, widget.id);
+      if (mounted) setState(() => list = l);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
+
+  Future<void> _set(String name, bool on) async {
+    setState(() => busy.add(name));
+    try {
+      final l = await widget.client.setMcp(widget.host, widget.id, name, on);
+      if (mounted) setState(() => list = l);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    } finally {
+      if (mounted) setState(() => busy.remove(name));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final l = list;
+    final servers = [
+      for (final s in (l?['servers'] as List?) ?? const [])
+        if (s is Map) s,
+    ];
+    final canToggle = l?['can_toggle'] == true;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'MCP servers',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(error!, style: TextStyle(color: p.danger)),
+              ),
+            if (l == null && error == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+            if (l != null && servers.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'No MCP servers configured.',
+                  style: TextStyle(color: p.muted),
+                ),
+              ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final s in servers)
+                    SwitchListTile(
+                      key: ValueKey('mcp-${s['name']}'),
+                      value: s['enabled'] == true,
+                      onChanged: !canToggle || busy.contains('${s['name']}')
+                          ? null
+                          : (v) => unawaited(_set('${s['name']}', v)),
+                      secondary: Icon(
+                        switch ('${s['status']}') {
+                          'connected' => Icons.check_circle,
+                          'failed' => Icons.error_outline,
+                          'needs-auth' => Icons.key,
+                          'disabled' => Icons.pause_circle_outline,
+                          _ => Icons.circle_outlined,
+                        },
+                        color: switch ('${s['status']}') {
+                          'connected' => p.success,
+                          'failed' => p.danger,
+                          'needs-auth' => p.warning,
+                          _ => p.muted,
+                        },
+                      ),
+                      title: Text('${s['name']}'),
+                      subtitle: Text(
+                        [
+                          '${s['status']}',
+                          if ('${s['transport'] ?? ''}'.isNotEmpty)
+                            '${s['transport']}',
+                          if ('${s['scope'] ?? ''}'.isNotEmpty) '${s['scope']}',
+                          if ((s['tools'] as List?)?.isNotEmpty == true)
+                            '${(s['tools'] as List).length} tools',
+                          if ('${s['error'] ?? ''}'.isNotEmpty) '${s['error']}',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if ('${l?['note'] ?? ''}'.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Text(
+                  '${l!['note']}',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

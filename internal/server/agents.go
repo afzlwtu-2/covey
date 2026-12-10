@@ -2,6 +2,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strings"
 
 	"covey/internal/agentwatch"
 )
@@ -152,6 +154,10 @@ func (s *Server) answerAgent(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_answer")
 		return
 	}
+	if strings.HasPrefix(ans.Agent, "chat:") {
+		s.answerChatAlert(w, r, peer, ans)
+		return
+	}
 	agent, err := agentwatch.Apply(s.Agents.State, ans)
 	switch {
 	case errors.Is(err, agentwatch.ErrUnknownAgent):
@@ -167,4 +173,23 @@ func (s *Server) answerAgent(w http.ResponseWriter, r *http.Request) {
 	msg, _ := json.Marshal(map[string]string{"agent_answer": peer[:min(12, len(peer))], "agent": agent.Key})
 	fmt.Fprintln(os.Stderr, string(msg))
 	send(w, http.StatusOK, map[string]any{"status": "sent", "agent": agent})
+}
+
+// answerChatAlert hands an answer from a chat alert's notification to the chat API (same
+// grant as /v1/chat: Terminal and commands, checked by agentsCaller).
+func (s *Server) answerChatAlert(w http.ResponseWriter, r *http.Request, peer string, ans agentwatch.Answer) {
+	if s.Chat == nil {
+		fail(w, http.StatusNotFound, "chat_unavailable")
+		return
+	}
+	body, _ := json.Marshal(map[string]string{"agent": ans.Agent, "option": ans.Option, "text": ans.Text})
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, chatPrefix+"/alert-answer", bytes.NewReader(body))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "answer_failed")
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	msg, _ := json.Marshal(map[string]string{"chat_answer": peer[:min(12, len(peer))]})
+	fmt.Fprintln(os.Stderr, string(msg))
+	s.Chat.ServeHTTP(w, req)
 }

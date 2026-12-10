@@ -64,6 +64,14 @@ type Session struct {
 	waiters   int
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
+
+	// Automation (automation.go).
+	queue       []string // messages for the end of the running turn
+	cancelled   bool     // the owner stopped the running turn
+	loopQuiet   int      // loop turns in a row without a tool call
+	loopTimes   []time.Time
+	loopPending bool
+	loopSent    int
 }
 
 func newSession(m *Manager, info Info) *Session {

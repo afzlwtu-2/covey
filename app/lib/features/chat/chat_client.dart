@@ -183,6 +183,61 @@ class ChatClient {
         ) as Map,
       );
 
+  /// The chat agent's MCP servers: `{servers, can_toggle, note}`.
+  Future<Map<String, dynamic>> mcp(String? host, String id) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'GET',
+          host,
+          '/sessions/$id/mcp',
+          timeout: const Duration(seconds: 75),
+        ) as Map,
+      );
+
+  Future<Map<String, dynamic>> setMcp(
+    String? host,
+    String id,
+    String name,
+    bool enabled,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/sessions/$id/mcp',
+      body: {'name': name, 'enabled': enabled},
+      timeout: const Duration(seconds: 75),
+    ) as Map,
+  );
+
+  /// Agent accounts with limits and the device's chat settings.
+  Future<Map<String, dynamic>> accounts(
+    String? host, {
+    bool refresh = false,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      'GET',
+      host,
+      '/accounts',
+      query: refresh ? {'refresh': '1'} : null,
+      timeout: const Duration(seconds: 100),
+    ) as Map,
+  );
+
+  Future<void> saveSettings(String? host, Map<String, dynamic> settings) =>
+      request('POST', host, '/settings', body: settings);
+
+  /// Sets ~/.agent-mode on that device (terminal agents read it too).
+  Future<void> setMode(String? host, String mode) =>
+      request('POST', host, '/mode', body: {'mode': mode});
+
+  Future<void> warmup(String? host, String provider, String account) => request(
+    'POST',
+    host,
+    '/accounts/warmup',
+    body: {'provider': provider, 'account': account},
+    timeout: const Duration(minutes: 7),
+  );
+
   void close() => _http.close(force: true);
 }
 
@@ -198,6 +253,9 @@ class ChatThread extends ChangeNotifier {
   final List<Map<String, dynamic>> items = [];
   final Map<String, Map<String, dynamic>> _index = {};
   bool more = false;
+
+  /// The item with [id], if loaded.
+  Map<String, dynamic>? byId(String id) => _index[id];
   bool loaded = false;
   String? error;
   int _seq = 0;

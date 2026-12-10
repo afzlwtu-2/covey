@@ -37,6 +37,10 @@ type Attention struct {
 	Waiting bool   // a permission or question is open
 	Request string // its kind: permission or question
 	Failed  bool   // the turn ended with an error
+	// The open request, so a notification can offer its answers.
+	RequestID string
+	Choices   []Choice
+	Questions []Question
 	// Watched means a client is showing the chat right now, so a notification is noise.
 	Watched bool
 }
@@ -47,6 +51,10 @@ type Manager struct {
 	Launcher *Launcher
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
 	OnAttention func(Attention)
+	// OnNotice is called for refilled limits, paused loops, failovers and warm-ups.
+	OnNotice func(Notice)
+	// NoKeeper turns the limit keeper off (tests).
+	NoKeeper bool
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -59,6 +67,18 @@ type Manager struct {
 
 	histMu sync.Mutex
 	hist   map[string]histCache
+
+	setMu     sync.Mutex // settings.json
+	acctMu    sync.Mutex
+	aiswCache aiswList
+	aiswAt    time.Time
+	agyMu     sync.Mutex // held while Antigravity's aisw account may change
+	keepMu    sync.Mutex
+	keep      map[string]*keepState
+	keepWake  chan struct{}
+	modeMu    sync.Mutex
+	modeAt    time.Time
+	modeVal   string
 }
 
 // NewManager loads saved chats; Run must be started for saving and idle stops.
@@ -67,7 +87,8 @@ func NewManager(state string, l *Launcher) *Manager {
 		l = &Launcher{}
 	}
 	m := &Manager{State: state, Launcher: l, sessions: map[string]*Session{}, pending: map[*Session]bool{},
-		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, hist: map[string]histCache{}}
+		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, hist: map[string]histCache{},
+		keepWake: make(chan struct{}, 1)}
 	entries, _ := os.ReadDir(m.sessionsDir())
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -86,6 +107,7 @@ func (m *Manager) sessionsDir() string { return filepath.Join(m.State, "agentcha
 func (m *Manager) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
+	go m.runKeeper(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -235,14 +257,34 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		}
 		m.mu.Unlock()
 	}
+	switch req.Interaction {
+	case "", ModeAttended, ModeUnattended:
+	default:
+		return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
+	}
+	if req.Account != "" {
+		if _, ok := aiswTool[p.ID]; !ok || (p.ID != "codex" && p.ID != "agy") {
+			return Info{}, fmt.Errorf("%w: %s has no aisw accounts Covey can use", ErrBadRequest, p.Name)
+		}
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		title = titleFrom(req.Prompt)
 	}
+	id := newID()
+	worktree := ""
+	if req.Worktree && req.Resume == "" {
+		wt, err := makeWorktree(cwd, id)
+		if err != nil {
+			return Info{}, err
+		}
+		cwd, worktree = wt, wt
+	}
 	now := nowMS()
-	info := Info{ID: newID(), Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
+	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
-		Status: StatusStarting, Created: now, Updated: now}
+		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover, From: req.from}
 	s := newSession(m, info)
 	m.mu.Lock()
 	m.sessions[info.ID] = s
@@ -296,19 +338,26 @@ func (m *Manager) ensureLive(s *Session) error {
 		s.fail(err)
 		return err
 	}
-	var d driver
-	switch p.Protocol {
-	case ProtoClaude:
-		d = newClaudeDriver(m, s, p)
-	case ProtoCodex:
-		d = newCodexDriver(m, s, p)
-	default:
-		d = newACPDriver(m, s, p)
-	}
 	s.setStatus(StatusStarting, "Starting "+p.Name)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if err := d.start(ctx); err != nil {
+	ap, release, err := m.prepareAccount(ctx, p, info.Account)
+	if err != nil {
+		s.fail(err)
+		return err
+	}
+	var d driver
+	switch p.Protocol {
+	case ProtoClaude:
+		d = newClaudeDriver(m, s, ap)
+	case ProtoCodex:
+		d = newCodexDriver(m, s, ap)
+	default:
+		d = newACPDriver(m, s, ap)
+	}
+	err = d.start(ctx)
+	release()
+	if err != nil {
 		d.stop()
 		s.fail(err)
 		return err
@@ -426,21 +475,12 @@ func (m *Manager) Prompt(id, text string) error {
 		}
 		i.Unread = false
 	})
-	go func() {
-		if err := m.ensureLive(s); err != nil {
-			return
-		}
-		d := s.driver()
-		if d == nil {
-			return
-		}
-		s.setStatus(StatusWorking, "Thinking")
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		if err := d.prompt(ctx, text); err != nil {
-			s.fail(err)
-		}
-	}()
+	if s.Info().busy() && s.driver() != nil {
+		// The agent is working: steer the turn or queue the message for its end.
+		go m.sendLive(s, text)
+		return nil
+	}
+	go m.deliver(s, text)
 	return nil
 }
 
@@ -454,6 +494,9 @@ func (m *Manager) Cancel(id string) error {
 	if d == nil {
 		return nil
 	}
+	s.mu.Lock()
+	s.cancelled = true
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return d.interrupt(ctx)
@@ -534,9 +577,12 @@ func (m *Manager) openRequest(s *Session, it Item) {
 		}
 	}
 	s.setStatus(StatusWaiting, "Waiting for you")
-	if m.OnAttention != nil {
-		m.OnAttention(Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind, Watched: s.watched()})
+	unattended := it.Request.Kind == RequestQuestion && m.interaction(s.Info()) == ModeUnattended
+	if m.OnAttention != nil && !unattended {
+		m.OnAttention(Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
+			Watched: s.watched(), RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions})
 	}
+	m.autoAnswer(s, it)
 }
 
 // turnDone marks the end of a turn.
@@ -547,14 +593,20 @@ func (m *Manager) turnDone(s *Session, errText string) {
 		s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: errText})
 	}
 	s.setStatus(StatusIdle, "")
-	if m.OnAttention != nil {
-		info := s.Info()
+	info := s.Info()
+	s.mu.Lock()
+	queued := len(s.queue) > 0
+	s.mu.Unlock()
+	// A loop that goes on, a queued message or a failover is not the end of the work.
+	quiet := queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText))
+	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {
 			body = errText
 		}
 		m.OnAttention(Attention{Info: info, Title: info.Title, Body: body, Failed: errText != "", Watched: s.watched()})
 	}
+	m.afterTurn(s, errText)
 }
 
 // Configure changes the model, mode or effort.
@@ -591,6 +643,43 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	}
 	if err := apply("mode", req.Mode, func(i *Info, v string) { i.Mode = v }); err != nil {
 		return Info{}, err
+	}
+	if req.Interaction != nil {
+		switch *req.Interaction {
+		case "", ModeAttended, ModeUnattended:
+		default:
+			return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
+		}
+		s.update(func(i *Info) { i.Interaction = *req.Interaction })
+		// Questions already waiting follow the new mode.
+		s.mu.Lock()
+		var open []Item
+		for _, it := range s.items {
+			if it.Request != nil && it.Request.State == "open" && it.Request.Kind == RequestQuestion {
+				open = append(open, cloneItem(*it))
+			}
+		}
+		s.mu.Unlock()
+		for _, it := range open {
+			m.autoAnswer(s, it)
+		}
+	}
+	if req.Failover != nil {
+		s.update(func(i *Info) { i.Failover = *req.Failover })
+	}
+	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
+		s.update(func(i *Info) { i.Title = strings.TrimSpace(*req.Title) })
+	}
+	if req.Loop != nil {
+		s.mu.Lock()
+		s.loopQuiet, s.loopSent, s.loopTimes = 0, 0, nil
+		s.mu.Unlock()
+		s.update(func(i *Info) { i.Loop, i.LoopNote = *req.Loop, "" })
+		if *req.Loop {
+			if info := s.Info(); !info.busy() && info.Status != StatusStarting {
+				go m.loopContinue(s)
+			}
+		}
 	}
 	// Turning YOLO on approves what is already waiting.
 	if req.Mode != nil && *req.Mode == CoveyYOLO {

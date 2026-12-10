@@ -161,6 +161,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 	d.s.update(func(i *Info) {
 		i.NativeID = res.Thread.ID
 		i.Models, i.Modes = opts, codexModes
+		i.Commands = codexCommands
 		if i.Mode == "" {
 			i.Mode = mode
 		}
@@ -220,6 +221,47 @@ func (d *codexDriver) prompt(ctx context.Context, text string) error {
 	d.turnID, d.live = res.Turn.ID, true
 	d.mu.Unlock()
 	return nil
+}
+
+// steer adds a message to the running turn (turn/steer).
+func (d *codexDriver) steer(ctx context.Context, text string) error {
+	d.mu.Lock()
+	turn := d.turnID
+	d.mu.Unlock()
+	if turn == "" {
+		return errors.New("no running turn")
+	}
+	return d.rpc.Call(ctx, "turn/steer", map[string]any{"threadId": d.thread(), "expectedTurnId": turn,
+		"input": []map[string]string{{"type": "text", "text": text}}}, nil)
+}
+
+// codexCommands are the slash commands Covey runs through the app-server.
+var codexCommands = []Command{
+	{Name: "compact", Description: "Summarize the conversation to free context"},
+	{Name: "review", Description: "Review uncommitted changes, or the changes against a branch", Hint: "[base branch]"},
+}
+
+// command runs /compact and /review; other commands go to Codex as text.
+func (d *codexDriver) command(ctx context.Context, name, args string) (bool, error) {
+	switch name {
+	case "compact":
+		if err := d.rpc.Call(ctx, "thread/compact/start", map[string]any{"threadId": d.thread()}, nil); err != nil {
+			return true, err
+		}
+		d.s.setStatus(StatusWorking, "Compacting")
+		return true, nil
+	case "review":
+		target := map[string]any{"type": "uncommittedChanges"}
+		if args != "" {
+			target = map[string]any{"type": "baseBranch", "branch": args}
+		}
+		if err := d.rpc.Call(ctx, "review/start", map[string]any{"threadId": d.thread(), "target": target, "delivery": "inline"}, nil); err != nil {
+			return true, err
+		}
+		d.s.setStatus(StatusWorking, "Reviewing")
+		return true, nil
+	}
+	return false, nil
 }
 
 func (d *codexDriver) thread() string {
@@ -501,6 +543,11 @@ func (d *codexDriver) item(raw json.RawMessage, completed, history bool) {
 		Args   json.RawMessage `json:"arguments"`
 		Result json.RawMessage `json:"result"`
 		Query  string          `json:"query"`
+		// collabAgentToolCall: a subagent Codex started or talked to.
+		Prompt    *string                    `json:"prompt"`
+		Model     *string                    `json:"model"`
+		Receivers []string                   `json:"receiverThreadIds"`
+		States    map[string]codexAgentState `json:"agentsStates"`
 	}
 	if json.Unmarshal(raw, &it) != nil || it.ID == "" {
 		return
@@ -577,9 +624,51 @@ func (d *codexDriver) item(raw json.RawMessage, completed, history bool) {
 	case "webSearch":
 		t := Tool{Name: "web_search", Kind: "fetch", Title: "Search the web: " + it.Query, Input: it.Query, Status: firstNonEmpty(status, "done")}
 		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+	case "collabAgentToolCall":
+		t := Tool{Name: it.Tool, Kind: "agent", Status: status}
+		prompt := ""
+		if it.Prompt != nil {
+			prompt = *it.Prompt
+		}
+		switch it.Tool {
+		case "spawnAgent":
+			t.Title = "Agent: " + firstNonEmpty(clipN(firstLine(prompt), 80), "subagent")
+		case "wait":
+			t.Title = "Wait for agents"
+		case "sendInput":
+			t.Title = "Message an agent"
+		case "closeAgent":
+			t.Title = "Close an agent"
+		default:
+			t.Title = "Agents: " + it.Tool
+		}
+		t.Input = clip(prompt)
+		ag := &SubAgent{Status: status}
+		if it.Model != nil {
+			ag.Type = *it.Model
+		}
+		var notes []string
+		for _, rid := range it.Receivers {
+			st, ok := it.States[rid]
+			if !ok {
+				continue
+			}
+			ag.Status = map[string]string{"pendingInit": "running", "running": "running", "completed": "done",
+				"errored": "failed", "shutdown": "done", "notFound": "failed"}[st.Status]
+			if st.Message != nil && *st.Message != "" {
+				notes = append(notes, *st.Message)
+			}
+		}
+		ag.Summary = clipN(strings.Join(notes, "\n\n"), 2000)
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t, Agent: ag})
 	case "contextCompaction":
 		d.s.upsert(Item{ID: id, Kind: KindNotice, Text: "Conversation compacted"})
 	}
+}
+
+type codexAgentState struct {
+	Status  string  `json:"status"`
+	Message *string `json:"message"`
 }
 
 // codexLimits reads a Codex rate-limit snapshot.

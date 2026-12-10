@@ -43,6 +43,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
   String? provider;
   String? cwd;
   bool yolo = false;
+  String account = '';
+  bool loop = false;
+  bool failover = false;
+  String interaction = '';
+  int count = 1;
+  bool worktree = true;
+  bool more = false;
   bool busy = false;
   String? error;
   final prompt = TextEditingController();
@@ -90,6 +97,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
       if (p is Map) p,
   ];
 
+  /// The aisw accounts of the chosen agent (empty: just its default sign-in).
+  List<Map> get _accounts => [
+    for (final a in (overview?['accounts'] as List?) ?? const [])
+      if (a is Map && a['provider'] == provider && '${a['account']}' != '') a,
+  ];
+
   Future<void> _start() async {
     if (provider == null || (cwd ?? '').isEmpty || busy) return;
     final p = _providers(overview!).firstWhere((p) => p['id'] == provider);
@@ -98,14 +111,30 @@ class _NewChatSheetState extends State<NewChatSheet> {
       error = null;
     });
     try {
-      final info = await widget.client.create(host.id, {
-        'provider': provider,
-        'cwd': cwd,
-        if (yolo)
-          'mode': '${p['yolo'] ?? ''}'.isNotEmpty ? p['yolo'] : 'covey-yolo',
-        if (prompt.text.trim().isNotEmpty) 'prompt': prompt.text.trim(),
-      });
-      if (mounted) Navigator.pop(context, OpenChat(host.id, info));
+      final group = count > 1
+          ? DateTime.now().microsecondsSinceEpoch.toRadixString(36)
+          : null;
+      final text = prompt.text.trim();
+      Map<String, dynamic>? first;
+      for (var i = 0; i < count; i++) {
+        final info = await widget.client.create(host.id, {
+          'provider': provider,
+          'cwd': cwd,
+          if (yolo)
+            'mode': '${p['yolo'] ?? ''}'.isNotEmpty ? p['yolo'] : 'covey-yolo',
+          if (text.isNotEmpty) 'prompt': text,
+          if (count > 1 && text.isNotEmpty)
+            'title': '${text.split('\n').first} · ${i + 1}/$count',
+          if (account.isNotEmpty) 'account': account,
+          if (loop) 'loop': true,
+          if (failover) 'failover': true,
+          if (interaction.isNotEmpty) 'interaction': interaction,
+          'group': ?group,
+          if (count > 1 && worktree) 'worktree': true,
+        });
+        first ??= info;
+      }
+      if (mounted) Navigator.pop(context, OpenChat(host.id, first!));
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
     } finally {
@@ -201,11 +230,41 @@ class _NewChatSheetState extends State<NewChatSheet> {
                           dark: dark,
                         ).withValues(alpha: 0.18),
                         onSelected: pr['available'] == true
-                            ? (_) => setState(() => provider = '${pr['id']}')
+                            ? (_) => setState(() {
+                                provider = '${pr['id']}';
+                                account = '';
+                              })
                             : null,
                       ),
                   ],
                 ),
+              if (_accounts.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _label(p, 'Account'),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Default'),
+                      selected: account.isEmpty,
+                      onSelected: (_) => setState(() => account = ''),
+                    ),
+                    for (final a in _accounts)
+                      ChoiceChip(
+                        key: ValueKey('new-chat-account-${a['account']}'),
+                        label: Text(
+                          a['active'] == true
+                              ? '${a['account']} (active)'
+                              : '${a['account']}',
+                        ),
+                        selected: account == '${a['account']}',
+                        onSelected: (_) =>
+                            setState(() => account = '${a['account']}'),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               _label(p, 'Folder'),
               Material(
@@ -238,6 +297,95 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   'Approve every command and edit without asking. You can change it later in the chat.',
                 ),
               ),
+              ListTile(
+                key: const ValueKey('new-chat-more'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(
+                  more ? Icons.expand_less : Icons.tune,
+                  color: p.muted,
+                ),
+                title: Text(
+                  [
+                        if (count > 1) '$count agents in parallel',
+                        if (loop) 'Loop',
+                        if (failover) 'Failover',
+                        if (interaction.isNotEmpty) interaction,
+                      ]
+                      .join(' · ')
+                      .ifEmpty('Parallel agents, loop, failover, answers'),
+                ),
+                onTap: () => setState(() => more = !more),
+              ),
+              if (more) ...[
+                _label(p, 'Agents in parallel'),
+                SegmentedButton<int>(
+                  key: const ValueKey('new-chat-count'),
+                  segments: [
+                    for (final n in const [1, 2, 3, 4, 5])
+                      ButtonSegment(value: n, label: Text('$n')),
+                  ],
+                  selected: {count},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setState(() => count = v.first),
+                ),
+                if (count > 1)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: worktree,
+                    onChanged: (v) => setState(() => worktree = v),
+                    secondary: const Icon(Icons.account_tree_outlined),
+                    title: const Text('Separate git worktrees'),
+                    subtitle: const Text(
+                      'Each agent gets its own branch covey/<id> next to the repository, so they do not edit the same files.',
+                    ),
+                  ),
+                SwitchListTile(
+                  key: const ValueKey('new-chat-loop'),
+                  contentPadding: EdgeInsets.zero,
+                  value: loop,
+                  onChanged: (v) => setState(() => loop = v),
+                  secondary: const Icon(Icons.all_inclusive),
+                  title: const Text('Loop mode'),
+                  subtitle: const Text(
+                    'Send "continue" whenever a turn and its background work end. Stops and notifies you when the agent has nothing left to do.',
+                  ),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('new-chat-failover'),
+                  contentPadding: EdgeInsets.zero,
+                  value: failover,
+                  onChanged: (v) => setState(() => failover = v),
+                  secondary: const Icon(Icons.swap_horiz),
+                  title: const Text('Fail over at usage limits'),
+                  subtitle: const Text(
+                    'When the 5-hour or weekly limit is reached, continue in the same folder with the next account or agent.',
+                  ),
+                ),
+                _label(p, 'Questions'),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: '', label: Text('Device mode')),
+                    ButtonSegment(value: 'attended', label: Text('Attended')),
+                    ButtonSegment(
+                      value: 'unattended',
+                      label: Text('Unattended'),
+                    ),
+                  ],
+                  selected: {interaction},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) =>
+                      setState(() => interaction = v.first),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Unattended answers questions at once with the recommended option; attended waits two minutes for you first. '
+                    'Permissions always wait for you unless YOLO is on.',
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ),
+              ],
               const SizedBox(height: 6),
               TextField(
                 key: const ValueKey('new-chat-prompt'),
@@ -268,7 +416,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.arrow_upward),
-                label: const Text('Start'),
+                label: Text(count > 1 ? 'Start $count agents' : 'Start'),
               ),
             ],
           ),
@@ -734,4 +882,8 @@ class _HistorySheetState extends State<HistorySheet> {
       ),
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }

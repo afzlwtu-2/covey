@@ -1473,6 +1473,55 @@ class _WikiScreenState extends State<WikiScreen> {
                             'one\'s agent alerts get it too. Tapping it opens the Agents tab.',
                       ),
                       (
+                        'While it works',
+                        'Messages sent while the agent works go into the running turn where the agent allows it '
+                            '(Claude Code, Codex\'s turn/steer) and otherwise wait for the turn to end. Type / for the '
+                            'agent\'s slash commands (Claude\'s and ACP agents\' own; /compact and /review for Codex). '
+                            'Subagents and background tasks show inside their tool card with their state and summary; '
+                            'a banner counts background tasks still running. Long press a chat in the list for loop, '
+                            'stop and remove.',
+                      ),
+                      (
+                        'MCP servers',
+                        'A chat\'s menu lists the agent\'s MCP servers with their state and tool count. Claude Code '
+                            'and Codex turn servers on or off through the running agent (Claude per folder, Codex in '
+                            'its config.toml); Antigravity through agy mcp enable/disable; Qwen and Gemini only list '
+                            'them. Server URLs and headers are never sent to the app.',
+                      ),
+                      (
+                        'Attended and unattended',
+                        'Questions follow ~/.agent-mode, like terminal agents (missing means unattended), or the '
+                            'chat\'s own choice. Unattended answers a question at once with the recommended option and '
+                            'tells the agent to record the decision; attended waits two minutes for you first. '
+                            'Permissions always wait for you unless YOLO is on. Notifications for permissions and '
+                            'single questions carry answer buttons and a reply.',
+                      ),
+                      (
+                        'Loop mode',
+                        'Sends "continue" after each turn once the agent\'s background shells and subagents have '
+                            'finished. It stops, and notifies you, when the agent writes .covey-loop-done in the folder, '
+                            'says nothing is left, does no work for three turns in a row, fails, is stopped by you, or '
+                            'loops more than 30 times in 10 minutes.',
+                      ),
+                      (
+                        'Parallel agents',
+                        'New chat → Agents in parallel starts up to five chats with the same message, each in its '
+                            'own git worktree and branch covey/<id> next to the repository when you choose.',
+                      ),
+                      (
+                        'Accounts, warm-up and failover',
+                        'Accounts & limits (the fuel pump) lists each sign-in, including aisw profiles: Codex '
+                            'profiles run with their own CODEX_HOME; Antigravity profiles need a device-wide aisw '
+                            'switch, which Covey makes only while no agy process runs and switches back after a '
+                            'limit read or warm-up. The keeper starts a free 5-hour window with one tiny prompt '
+                            '(cheapest model, lowest effort, read-only, throwaway folder) so its reset clock runs, '
+                            'never twice per window, and notifies you when a 5-hour or weekly window is full again, '
+                            'early resets included. Chats with failover on move to the next account or agent when a '
+                            'limit is reached: the old agent stops, and the new chat gets "continue" in the same '
+                            'folder to take over from the project\'s lock file, PROGRESS.md or handoff. Warm-up and '
+                            'refill alerts are on by default on Linux and off on Android.',
+                      ),
+                      (
                         'Adding agents',
                         'An agent is a description, not a plugin: install its CLI in the terminal (on Android, '
                             'Covey\'s Termux) and it appears. STATE/agentchat/providers.json adds or overrides one: '
@@ -1484,7 +1533,9 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Identical in Standard, Shizuku and Root: on Android the agents run as the app inside '
                             'Covey\'s Termux, with its environment, and the app talks to the agent over a private '
                             'Unix socket. Root and Shizuku add no speed or battery advantage. The app waits on a long '
-                            'poll that returns when something changes, so an idle chat costs no wakeups.',
+                            'poll that returns when something changes, so an idle chat costs no wakeups. On a phone, '
+                            'only the open chat is followed; the list stops refreshing and other chats keep working '
+                            'on their device and reach you through notifications.',
                       ),
                     ],
                   ),

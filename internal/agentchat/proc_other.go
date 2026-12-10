@@ -20,3 +20,5 @@ func killGroup(cmd *exec.Cmd, hard bool) error {
 	}
 	return cmd.Process.Signal(os.Interrupt)
 }
+
+func statUID(st os.FileInfo) int { return os.Getuid() }

@@ -88,7 +88,7 @@ func (m *Manager) readQuota(ctx context.Context, p Provider) Quota {
 		q.Limits, q.Text, err = m.commandQuota(ctx, p, home)
 	}
 	if err != nil {
-		q.Error = err.Error()
+		q.Error = shortError(err)
 	}
 	return q
 }

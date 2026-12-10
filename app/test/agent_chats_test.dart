@@ -56,13 +56,18 @@ class _FakeClient extends ChatClient {
     },
   };
 
+  String status = 'waiting';
+  Map<String, dynamic> extra = {};
+  final creates = <Object?>[];
+
   Map<String, dynamic> get info => {
+    ...extra,
     'id': 'c1',
     'provider': 'claude',
     'provider_name': 'Claude Code',
     'title': 'Fruit chat',
     'cwd': '/home/u/proj',
-    'status': 'waiting',
+    'status': status,
     'live': true,
     'model': 'sonnet',
     'mode': 'default',
@@ -98,6 +103,55 @@ class _FakeClient extends ChatClient {
     calls.add(key);
     bodies[key] = body;
     switch ((method, path)) {
+      case ('GET', '/sessions/c1/mcp'):
+        return {
+          'can_toggle': true,
+          'note': 'Changes apply to this folder.',
+          'servers': [
+            {
+              'name': 'docs',
+              'status': 'connected',
+              'enabled': true,
+              'transport': 'http',
+              'tools': ['search'],
+            },
+            {'name': 'off', 'status': 'disabled', 'enabled': false},
+          ],
+        };
+      case ('POST', '/sessions/c1/mcp'):
+        return {
+          'can_toggle': true,
+          'servers': [
+            {'name': 'docs', 'status': 'disabled', 'enabled': false},
+            {'name': 'off', 'status': 'disabled', 'enabled': false},
+          ],
+        };
+      case ('GET', '/accounts'):
+        return {
+          'mode': 'attended',
+          'settings': {},
+          'accounts': [
+            {
+              'provider': 'codex',
+              'account': 'gem',
+              'name': 'Codex · gem',
+              'active': true,
+              'warmup': true,
+              'can_warmup': true,
+              'alerts': true,
+              'quota': {
+                'limits': [
+                  {'window': '5h', 'used_percent': 0},
+                  {
+                    'window': 'week',
+                    'used_percent': 40,
+                    'resets_at': 1900000000,
+                  },
+                ],
+              },
+            },
+          ],
+        };
       case ('GET', ''):
         return {
           'host': 'box',
@@ -122,6 +176,16 @@ class _FakeClient extends ChatClient {
                 ]
               : [],
           'recent': ['/home/u/proj', '/home/u'],
+          'mode': 'unattended',
+          'accounts': [
+            {'provider': 'codex', 'account': '', 'name': 'Codex'},
+            {
+              'provider': 'codex',
+              'account': 'gem',
+              'name': 'Codex · gem',
+              'active': true,
+            },
+          ],
         };
       case ('GET', '/quota'):
         return {
@@ -143,6 +207,7 @@ class _FakeClient extends ChatClient {
         }
         return Completer<dynamic>().future; // long poll that never returns
       case ('POST', '/sessions'):
+        creates.add(body);
         return {...info, 'id': 'c1'};
       default:
         return {'status': 'ok'};
@@ -298,6 +363,168 @@ void main() {
     });
     // The new chat opens.
     expect(find.text('Fruit chat'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('MCP servers: list and turn one off', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.items = [
+      {'id': 'u1', 'kind': 'user', 'text': 'hello'},
+    ];
+    client.status = 'idle';
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MCP servers'));
+    await tester.pumpAndSettle();
+    expect(find.text('docs'), findsOneWidget);
+    expect(find.textContaining('1 tools'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mcp-docs')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions/c1/mcp'], {
+      'name': 'docs',
+      'enabled': false,
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('working: send into the turn, slash commands, subagents', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.status = 'working';
+    client.extra = {
+      'background': 1,
+      'loop': true,
+      'commands': [
+        {'name': 'compact', 'description': 'Free context'},
+        {'name': 'review', 'description': 'Review changes'},
+      ],
+    };
+    client.items = [
+      {'id': 'u1', 'kind': 'user', 'text': 'dig'},
+      {
+        'id': 't-9',
+        'kind': 'tool',
+        'tool': {
+          'name': 'Task',
+          'title': 'Agent: dig',
+          'kind': 'agent',
+          'status': 'done',
+        },
+        'agent': {'type': 'Explore', 'status': 'running', 'background': true},
+      },
+      {'id': 's1', 'kind': 'text', 'text': 'sub says hi', 'parent': 't-9'},
+    ];
+    await tester.pumpWidget(_app(client));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // The subagent's text is inside its card, not in the timeline.
+    expect(find.text('sub says hi'), findsNothing);
+    expect(find.textContaining('Explore · background'), findsOneWidget);
+    expect(find.textContaining('1 background task running'), findsOneWidget);
+    expect(find.text('Loop on'), findsOneWidget);
+    await tester.tap(find.text('Agent: dig'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('sub says hi'), findsOneWidget);
+
+    // Slash commands are suggested.
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), '/co');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('slash-compact')), findsOneWidget);
+    expect(find.byKey(const ValueKey('slash-review')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('slash-compact')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('chat-stop')), findsOneWidget);
+
+    // While the agent works, a message still goes out.
+    await tester.enterText(
+      find.byKey(const ValueKey('chat-input')),
+      'also add tests',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('chat-send')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.bodies['POST /sessions/c1/prompt'], {
+      'text': 'also add tests',
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new chat: three agents in parallel with loop and an account', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-account-gem')));
+    await tester.tap(find.byKey(const ValueKey('new-chat-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3'));
+    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-loop')));
+    await tester.tap(find.byKey(const ValueKey('new-chat-loop')));
+    await tester.enterText(
+      find.byKey(const ValueKey('new-chat-prompt')),
+      'Split the work',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    expect(find.text('Start 3 agents'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    expect(client.creates, hasLength(3));
+    final first = client.creates.first as Map;
+    expect(first['account'], 'gem');
+    expect(first['loop'], true);
+    expect(first['worktree'], true);
+    expect(first['title'], 'Split the work · 1/3');
+    expect((client.creates.last as Map)['group'], first['group']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('accounts: limits, warm-up switch and device mode', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(RegExp('^Unattended')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpAndSettle();
+    expect(find.text('Codex · gem (active)'), findsOneWidget);
+    expect(find.textContaining('not started'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('warmup-codex/gem')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /settings'], {
+      'accounts': {
+        'codex/gem': {'warmup': false},
+      },
+    });
+    await tester.tap(find.text('Unattended'));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /mode'], {'mode': 'unattended'});
     await tester.pumpWidget(const SizedBox());
   });
 }

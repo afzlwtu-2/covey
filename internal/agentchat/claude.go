@@ -113,7 +113,12 @@ func (d *claudeDriver) start(ctx context.Context) error {
 			Description  string   `json:"description"`
 			EffortLevels []string `json:"supportedEffortLevels"`
 		} `json:"models"`
-		Mode string `json:"current_permission_mode"`
+		Mode     string `json:"current_permission_mode"`
+		Commands []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Hint        string `json:"argumentHint"`
+		} `json:"commands"`
 	}
 	if err := d.control(ctx, map[string]any{"subtype": "initialize"}, &init); err != nil {
 		return d.exitError(err)
@@ -122,8 +127,15 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	for _, m := range init.Models {
 		models = append(models, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: m.EffortLevels})
 	}
+	cmds := make([]Command, 0, len(init.Commands))
+	for _, c := range init.Commands {
+		cmds = append(cmds, Command{Name: strings.TrimPrefix(c.Name, "/"), Description: c.Description, Hint: c.Hint})
+	}
 	d.s.update(func(i *Info) {
 		i.Models, i.Modes = models, claudeModes
+		if len(cmds) > 0 {
+			i.Commands = cmds
+		}
 		if i.Mode == "" {
 			i.Mode = init.Mode
 		}
@@ -197,6 +209,10 @@ func (d *claudeDriver) prompt(ctx context.Context, text string) error {
 	return d.write(map[string]any{"type": "user", "session_id": "", "parent_tool_use_id": nil,
 		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": text}}}})
 }
+
+// steer sends a message while a turn runs; Claude Code takes it into the running turn or the
+// next one.
+func (d *claudeDriver) steer(ctx context.Context, text string) error { return d.prompt(ctx, text) }
 
 func (d *claudeDriver) interrupt(ctx context.Context) error {
 	return d.control(ctx, map[string]any{"subtype": "interrupt"}, nil)
@@ -313,6 +329,21 @@ type claudeLine struct {
 	Usage     json.RawMessage `json:"usage"`
 	RateLimit json.RawMessage `json:"rate_limit_info"`
 	Errors    []string        `json:"errors"`
+	// Background tasks and subagents (system task_* and background_tasks_changed).
+	Tasks []struct {
+		ID string `json:"task_id"`
+	} `json:"tasks"`
+	TaskID     string `json:"task_id"`
+	ToolUseID  string `json:"tool_use_id"`
+	Desc       string `json:"description"`
+	AgentType  string `json:"subagent_type"`
+	Background bool   `json:"is_backgrounded"`
+	TaskType   string `json:"task_type"`
+	Status     string `json:"status"`
+	Summary    string `json:"summary"`
+	Patch      struct {
+		Status string `json:"status"`
+	} `json:"patch"`
 }
 
 func (d *claudeDriver) read(r io.Reader) {
@@ -346,7 +377,16 @@ func (d *claudeDriver) handle(l claudeLine) {
 	case "control_request":
 		d.controlRequest(l)
 	case "system":
+		switch l.Subtype {
+		case "background_tasks_changed", "task_started", "task_updated", "task_notification":
+			d.task(l)
+			return
+		}
 		if l.Subtype == "init" {
+			// Claude starts a turn by itself when background work it waited for ends.
+			if st := d.s.Info().Status; st == StatusIdle || st == StatusSleeping {
+				d.s.setStatus(StatusWorking, "Continuing after background work")
+			}
 			d.s.update(func(i *Info) {
 				if l.SessionID != "" && i.NativeID != l.SessionID {
 					i.NativeID = l.SessionID
@@ -510,6 +550,9 @@ func (d *claudeDriver) assistant(l claudeLine) {
 		switch c.Type {
 		case "text", "thinking":
 			if sub {
+				if c.Type == "text" && strings.TrimSpace(c.Text) != "" {
+					d.s.upsert(Item{ID: "a-" + newID(), Kind: KindText, Text: c.Text, Parent: "t-" + *l.Parent})
+				}
 				continue
 			}
 			if streamed {
@@ -532,10 +575,19 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			d.mu.Unlock()
 			t := claudeTool(c.Name, c.Input)
 			t.Status = "running"
+			it := Item{ID: id, Kind: KindTool, Tool: &t}
 			if sub {
-				t.Title = "↳ " + t.Title
+				it.Parent = "t-" + *l.Parent
 			}
-			d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+			if t.Kind == "agent" && (c.Name == "Task" || c.Name == "Agent") {
+				var in struct {
+					Type       string `json:"subagent_type"`
+					Background bool   `json:"run_in_background"`
+				}
+				_ = json.Unmarshal(c.Input, &in)
+				it.Agent = &SubAgent{Type: in.Type, Status: "running", Background: in.Background}
+			}
+			d.s.upsert(it)
 			if t.Kind == "agent" && c.Name == "TodoWrite" {
 				d.todo(c.Input)
 			}
@@ -544,6 +596,53 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			}
 		}
 	}
+}
+
+// task follows Claude's background tasks (shells and subagents): how many still run, and each
+// subagent's state on its agent tool item.
+func (d *claudeDriver) task(l claudeLine) {
+	switch l.Subtype {
+	case "background_tasks_changed":
+		n := len(l.Tasks)
+		d.s.update(func(i *Info) { i.Background = n })
+		return
+	}
+	d.mu.Lock()
+	if l.ToolUseID != "" && l.TaskID != "" {
+		d.tools["task:"+l.TaskID] = "t-" + l.ToolUseID
+	}
+	id := d.tools["task:"+l.TaskID]
+	d.mu.Unlock()
+	if id == "" {
+		return
+	}
+	status := ""
+	switch l.Subtype {
+	case "task_started":
+		status = "running"
+	case "task_updated":
+		status = l.Patch.Status
+	case "task_notification":
+		status = l.Status
+	}
+	status = map[string]string{"completed": "done", "failed": "failed", "killed": "failed", "stopped": "failed", "running": "running"}[status]
+	d.s.modify(id, func(it *Item) {
+		if it.Agent == nil {
+			it.Agent = &SubAgent{}
+		}
+		if l.AgentType != "" {
+			it.Agent.Type = l.AgentType
+		}
+		if l.Subtype == "task_started" {
+			it.Agent.Background = l.Background
+		}
+		if status != "" {
+			it.Agent.Status = status
+		}
+		if l.Summary != "" {
+			it.Agent.Summary = clipN(l.Summary, 2000)
+		}
+	})
 }
 
 // userMessage handles tool results.

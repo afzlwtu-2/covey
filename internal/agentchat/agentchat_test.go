@@ -32,6 +32,8 @@ func newTestManager(t *testing.T) (*Manager, string) {
 	home := t.TempDir()
 	l := &Launcher{Env: func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + home} }}
 	m := NewManager(state, l)
+	m.NoKeeper = true
+	loopDelay = 50 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()
@@ -231,7 +233,7 @@ func TestCodexChatApprovalAndLimits(t *testing.T) {
 
 func TestClaudeQuestionPermissionAndUsage(t *testing.T) {
 	m, _ := newTestManager(t)
-	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "please ask me"})
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "please ask me", Interaction: ModeAttended})
 	if err != nil {
 		t.Fatal(err)
 	}

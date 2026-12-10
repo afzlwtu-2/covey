@@ -90,7 +90,9 @@ internal object AgentAlerts {
         if (at > 0) builder.setWhen(at).setShowWhen(true)
         val peer = alert.optString("from_id")
         val agent = alert.optString("agent")
-        if (peer.isNotBlank() && agent.isNotBlank()) {
+        // A chat on this device has no sender: its answer goes to the local chat API.
+        val localChat = peer.isBlank() && agent.startsWith("chat:")
+        if ((peer.isNotBlank() || localChat) && agent.isNotBlank()) {
             val options = alert.optJSONArray("options")
             val choices = (0 until (options?.length() ?: 0)).mapNotNull { i ->
                 options?.optJSONObject(i)?.let { it.optString("key") to it.optString("label") }
