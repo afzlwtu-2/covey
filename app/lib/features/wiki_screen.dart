@@ -1060,6 +1060,60 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Local ADB (flutter run on this phone)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Off by default', true),
+                    ],
+                    summary:
+                        'Settings → Local ADB keeps Android’s adb daemon on 127.0.0.1:5555 for Covey’s own Termux, so adb devices '
+                        'and flutter run work on the phone itself, also after Wi-Fi drops and, once set up, after a reboot without '
+                        'opening Wireless debugging. It works like Shizuku’s start on boot and uses Termux’s adb (android-tools, '
+                        'installed when you turn it on), so the terminal shares its key and server.',
+                    rows: const [
+                      (
+                        'Pairing (once)',
+                        'Tap Pair with a code, open Wireless debugging → Pair device with pairing code, and type the code into '
+                            'Covey’s notification. Covey finds the pairing port over mDNS and runs adb pair. Android keeps the key '
+                            'until you revoke debugging authorizations. If adbd already listens on 5555 (an earlier adb tcpip), '
+                            'no pairing is needed: tap Always allow in Android’s Allow USB debugging prompt.',
+                      ),
+                      (
+                        'Each boot',
+                        'Covey turns Wireless debugging on, finds its random port over mDNS, connects and runs adb tcpip 5555, then '
+                            'turns Wireless debugging off again if it turned it on. adb lists the phone as emulator-5554 (adb finds '
+                            'port 5555 itself) or 127.0.0.1:5555. Turning Local ADB off puts adbd back on USB only if Covey '
+                            'switched it to TCP (a computer’s adb tcpip keeps working), and turns USB debugging off again if '
+                            'Covey turned it on.',
+                      ),
+                      (
+                        'Standard',
+                        'Turning Wireless debugging on from an app needs WRITE_SECURE_SETTINGS. Covey grants it to itself over its '
+                            'first adb connection (pm grant), so only the first setup needs the Settings screen.',
+                      ),
+                      (
+                        'Shizuku',
+                        'Covey grants WRITE_SECURE_SETTINGS through Shizuku at once, so even the first connection turns Wireless '
+                            'debugging on by itself. Pairing still needs the pairing code, because only Settings shows it.',
+                      ),
+                      (
+                        'Root',
+                        'Root grants the permission the same way. The opt-in Root feature Local ADB without Wi-Fi starts adbd on '
+                            '127.0.0.1:5555 with runtime properties (service.adb.tcp.port, ctl.restart adbd) after a reboot, so no '
+                            'Wi-Fi is needed. Nothing persistent is changed. Restarting adbd drops other adb sessions, such as USB.',
+                      ),
+                      (
+                        'Limits and cost',
+                        'Wireless debugging needs Wi-Fi: a boot on mobile data waits for Wi-Fi (except with the Root feature). '
+                            'Android may ask once per network to allow wireless debugging (Always allow). Port 5555 listens on every '
+                            'interface, but adbd still accepts only trusted keys. Covey does this once per boot and when you tap '
+                            'Connect now; nothing runs in between, so there is no battery cost. Some banking apps refuse to run '
+                            'while USB debugging is on.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Backing up and moving Covey',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

@@ -419,7 +419,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 	termRoot, prefix, home, cacheDir := androidTermuxDirs(stateDir)
 	tmpDir := filepath.Join(prefix, "tmp")
 
-	if mode != "base" && mode != "tools" && mode != "openssh" && mode != "ssh-client" {
+	if mode != "base" && mode != "tools" && mode != "openssh" && mode != "ssh-client" && mode != "adb" {
 		return errors.New("unsupported Termux setup mode")
 	}
 	for _, d := range []string{home, cacheDir} {
@@ -474,6 +474,13 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 		if mode == "openssh" {
 			requiredBins[0].bin = filepath.Join(prefix, "bin", "sshd")
 		}
+	}
+	if mode == "adb" {
+		// Local ADB (Settings → Local ADB) installs Termux's adb only when it is turned on.
+		requiredBins = []struct {
+			bin string
+			pkg string
+		}{{filepath.Join(prefix, "bin", "adb"), "android-tools"}}
 	}
 	var missingPkgs []string
 	for _, item := range requiredBins {

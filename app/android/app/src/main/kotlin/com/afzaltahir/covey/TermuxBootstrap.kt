@@ -76,6 +76,9 @@ internal object TermuxBootstrap {
             File(prefix(context), "bin/$it").canExecute()
         }
 
+    /** Termux's adb (android-tools), installed for Settings → Local ADB. */
+    fun hasAdb(context: Context) = isReady(context) && File(prefix(context), "bin/adb").canExecute()
+
     fun hasOpenSsh(context: Context) = isReady(context) &&
         File(prefix(context), "bin/sshd").canExecute() &&
         File(prefix(context), "etc/ssh/ssh_host_ed25519_key").isFile
@@ -90,6 +93,7 @@ internal object TermuxBootstrap {
         fun ready() = when (mode) {
             "base" -> isReady(context)
             "openssh" -> hasOpenSsh(context)
+            "adb" -> hasAdb(context)
             else -> hasTools(context)
         }
         if (ready()) return

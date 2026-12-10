@@ -400,7 +400,7 @@ func run() error {
 
 	if a[0] == "termux-setup" {
 		setup := flag.NewFlagSet("termux-setup", flag.ContinueOnError)
-		mode := setup.String("mode", "base", "base, tools, ssh-client, or openssh")
+		mode := setup.String("mode", "base", "base, tools, ssh-client, openssh, or adb")
 		archive := setup.String("archive", "", "verified upstream release archive")
 		digest := setup.String("release-sha256", "", "published upstream archive digest")
 		if err := setup.Parse(a[1:]); err != nil {

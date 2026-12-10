@@ -174,6 +174,8 @@ class MainActivity : FlutterActivity() {
         AgentAlerts.start(this)
         DeviceRing.start(this)
         ShellUserServer.start(this)
+        // Settings → Local ADB: reconnect adbd on 127.0.0.1:5555 if a restart dropped it.
+        SelfAdb.ensureAsync(this)
     }
 
     private fun ensureBellSoundPool() {
@@ -1238,6 +1240,10 @@ class MainActivity : FlutterActivity() {
                     }
                     applyAwakeSetting()
                     if (args.containsKey("agent_enabled")) lan.forceRestart()
+                    when {
+                        args[SelfAdb.PREF] == false -> SelfAdb.disableAsync(applicationContext)
+                        args[SelfAdb.PREF] == true || args[SelfAdb.PREF_ROOT_TCP] == true -> SelfAdb.ensureAsync(applicationContext)
+                    }
                     if (args.containsKey("agent_enabled") || args.containsKey(BackgroundService.PREF)) {
                         BackgroundService.sync(applicationContext)
                     }
@@ -1546,6 +1552,16 @@ class MainActivity : FlutterActivity() {
                                 runOnUiThread { result.error("terminal_setup_failed", error.message, null) }
                             }
                         }
+                        return@setMethodCallHandler
+                    }
+                    if (kind == "local-adb-pair") {
+                        SelfAdb.startPairing(applicationContext)
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    if (kind == "local-adb-connect") {
+                        SelfAdb.ensureAsync(applicationContext)
+                        result.success(null)
                         return@setMethodCallHandler
                     }
                     if (kind == "shizuku") {

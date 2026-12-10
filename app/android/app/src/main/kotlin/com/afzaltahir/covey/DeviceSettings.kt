@@ -177,7 +177,7 @@ class DeviceSettings(
             "battery_unrestricted" to BackgroundService.ignoringBatteryOptimizations(context),
             "tsnet_ssh_enabled" to prefs.getBoolean("tsnet_ssh_enabled", true),
             "tsnet_openssh_enabled" to prefs.getBoolean("tsnet_openssh_enabled", false),
-        ) + startupSettings()
+        ) + SelfAdb.snapshot(context, rootVerified) + startupSettings()
     }
 
     fun tsnetConfig(): Map<String, Any> {
@@ -220,6 +220,8 @@ class DeviceSettings(
                 "root_feature_shell_diag",
                 "root_feature_keep_terminal",
                 ShellUserServer.PREF_ROOT,
+                SelfAdb.PREF,
+                SelfAdb.PREF_ROOT_TCP,
                 "shizuku_enabled",
                 "shizuku_feature_direct_link",
                 "shizuku_feature_wifi_join",
@@ -251,6 +253,7 @@ class DeviceSettings(
             "root_feature_shell_diag",
             "root_feature_keep_terminal",
             ShellUserServer.PREF_ROOT,
+            SelfAdb.PREF_ROOT_TCP,
         ).any { values[it] == true }
         if (tryingRootFeature && values["root_enabled"] != true && !verifyRootEnabled(forceRefresh = false)) {
             result.error("root_disabled", "Enable Root access in Settings first", null)

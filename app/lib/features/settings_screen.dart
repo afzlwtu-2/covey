@@ -710,6 +710,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   'Shell-user commands',
                                   'shudo in Termux runs a command as Android\'s shell user (su 2000)',
                                 ),
+                                (
+                                  'root_feature_self_adb_tcp',
+                                  'Local ADB without Wi-Fi',
+                                  'After a reboot, Local ADB starts adbd on 127.0.0.1:5555 with runtime properties instead of Wireless debugging',
+                                ),
                               ],
                               automatic: const [
                                 (
@@ -814,6 +819,61 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ]),
                 ],
+                if (android)
+                  section('Local ADB', Icons.adb, [
+                    toggle(
+                      'self_adb_enabled',
+                      'Local ADB for flutter run',
+                      '${values['self_adb_status'] ?? 'Off'}',
+                    ),
+                    if (values['self_adb_enabled'] == true) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        key: const ValueKey('local-adb-connect'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        leading: const Icon(Icons.link),
+                        title: const Text('Connect now'),
+                        subtitle: Text(
+                          values['self_adb_boot_ready'] == true
+                              ? 'Reboots reconnect on their own (needs Wi-Fi once per boot)'
+                              : 'After the first connection, reboots reconnect on their own',
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => action(() async {
+                                await widget.core.openConnectionSetup(
+                                  'local-adb-connect',
+                                );
+                                await Future<void>.delayed(
+                                  const Duration(seconds: 6),
+                                );
+                                if (mounted) await load();
+                              }),
+                      ),
+                      ListTile(
+                        key: const ValueKey('local-adb-pair'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 6,
+                        ),
+                        leading: const Icon(Icons.pin_outlined),
+                        title: const Text('Pair with a code'),
+                        subtitle: const Text(
+                          'Once per phone: open Pair device with pairing code and type its code into Covey\'s notification',
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => action(
+                                () => widget.core.openConnectionSetup(
+                                  'local-adb-pair',
+                                ),
+                              ),
+                      ),
+                    ],
+                  ]),
                 section('Data', Icons.inventory_2_outlined, [
                   ListTile(
                     key: const ValueKey('app-data-backup'),

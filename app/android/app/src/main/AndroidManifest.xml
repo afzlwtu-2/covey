@@ -26,6 +26,10 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Local ADB: granted once with pm grant (by Root, Shizuku or Covey's own first adb
+         connection) so later boots turn Wireless debugging on without the Settings screen. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <application
         android:label="Covey"
         android:allowBackup="false"
@@ -175,6 +179,8 @@
         </receiver>
         <!-- Answers from agent alert buttons and inline replies (explicit intents only). -->
         <receiver android:name=".AgentAnswerReceiver" android:exported="false" />
+        <!-- The pairing code typed into the Local ADB notification (explicit intents only). -->
+        <receiver android:name=".SelfAdbReceiver" android:exported="false" />
         <!-- Protect from uninstall (opt-in, no device policies). -->
         <receiver android:name=".CoveyDeviceAdmin" android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">

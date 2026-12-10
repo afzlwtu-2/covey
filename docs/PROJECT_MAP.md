@@ -44,6 +44,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
 | Vaults, public shares, backups | `vaults.dart`, `public_shares.dart`, `app_backup.dart` | `internal/vault`, `internal/publicshare`, `internal/appbackup` | `AppBackup.kt`, `TermuxBackup.kt` |
 | Settings, privilege tiers, wiki | `settings_screen.dart`, `permission_wizard.dart`, `wiki_screen.dart` | — | `DeviceSettings.kt`, `PermissionManager.kt`, `UninstallGuard.kt` (Protect from uninstall) |
+| Local ADB (adbd on 127.0.0.1:5555 for Termux's adb / `flutter run`) | `settings_screen.dart` (Local ADB section) | `internal/bootstrap/termux_install.go` (`termux-setup --mode adb` installs android-tools) | `SelfAdb.kt` (pairing notification, mDNS, boot), `StartReceiver.kt` |
 | Developer Mode (logs, errors, screen control in any build) | `../core/dev_server.dart` (socket `STATE/dev.sock`, semantics tree, synthetic touches, screenshots), `settings_screen.dart` (switch), `home_dashboard.dart` (reminder) | `internal/devmode` (switch file, logcat, forwarding), `internal/server/devmode.go` (`POST /v1/dev`, Terminal grant), `cmd/covey-core/dev_cmd.go` (`covey dev`) | — |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agents tab, agent alerts and answers | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
@@ -148,6 +149,7 @@ first comment does not describe it yet; adding one improves this map.
 - `PushWake.kt` — Wake on demand: gives the agent this phone's push token and turns push wakes into agent wakes. · PushWake, CoveyPushService
 - `ResourceUsage.kt` — Samples only this Android UID, when the visible Home screen requests status. · ResourceUsage
 - `RomanUrdu.kt` — Offline Urdu-script → Roman Urdu conversion for voice typing (in-app and the Covey Voice keyboard). · RomanUrdu
+- `SelfAdb.kt` — Local ADB: keeps Android's adbd on 127.0.0.1:5555 for Covey's own Termux, so `adb devices` and `flutter run` work on the phone after a reboot without opening Wireless de… · SelfAdb, SelfAdbReceiver
 - `ShareFiles.kt` — A share target hands Flutter a URI, then stages its content only after Send. · ShareFiles
 - `ShellUserServer.kt` — Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant or root, over a private Unix socket. · ShellUserServer
 - `SpeechTyping.kt` — Voice typing for the Terminal keyboard through Android's speech recognizer. · SpeechTyping
@@ -826,4 +828,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_599 files indexed, 99 without a descriptive header._
+_600 files indexed, 99 without a descriptive header._

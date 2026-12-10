@@ -6,6 +6,7 @@ these notes after an update and when a newer release is offered.
 ## Unreleased
 
 - A new built-in Terminal also installs `ncdu`, the disk usage browser. On an existing Terminal, run `pkg install ncdu`.
+- Settings → Local ADB keeps Android's adb on 127.0.0.1:5555 for the built-in Terminal, so `adb devices` and `flutter run` work on the phone itself, also after Wi-Fi drops. Pair once by typing the Wireless debugging code into Covey's notification; after the first connection, reboots reconnect without opening Settings (Wi-Fi needed once per boot, or the opt-in Root feature Local ADB without Wi-Fi). Off by default.
 
 ## 0.1.11
 
