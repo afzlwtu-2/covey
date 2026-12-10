@@ -1476,9 +1476,35 @@ class LocalCore implements CoreBridge {
         rethrow;
       }
     }
-    if (!parallelProbe && _active != null) {
-      throw StateError('Another operation is active');
+    // Like Android's operation lock: an exclusive operation waits for the one before it
+    // instead of failing (startup's identity read used to meet an SSH config sync).
+    Completer<void>? turn;
+    if (!parallelProbe) {
+      while (_exclusive != null) {
+        await _exclusive!.future;
+      }
+      turn = _exclusive = Completer<void>();
     }
+    try {
+      return await _runProcess(args, input, op, parallelProbe, transfer);
+    } finally {
+      if (turn != null) {
+        _exclusive = null;
+        turn.complete();
+      }
+    }
+  }
+
+  /// The tail of an exclusive operation, if one runs.
+  Completer<void>? _exclusive;
+
+  Future<dynamic> _runProcess(
+    List<String> args,
+    String? input,
+    String op,
+    bool parallelProbe,
+    bool transfer,
+  ) async {
     final syncEngine = File(
       '${File(Platform.resolvedExecutable).parent.path}/covey-sync',
     );

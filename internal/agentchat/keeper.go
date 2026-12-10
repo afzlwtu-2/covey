@@ -1,0 +1,437 @@
+// Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the owner when a window is full again.
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Notice is something Covey tells the owner outside a chat's turn: a refilled limit, a paused
+// loop, a failover, a warm-up.
+type Notice struct {
+	Kind  string // refill, loop, failover, warmup
+	Title string
+	Body  string
+	Chat  *Info // the chat it is about, if any
+}
+
+// Notice kinds.
+const (
+	NoticeRefill   = "refill"
+	NoticeLoop     = "loop"
+	NoticeFailover = "failover"
+	NoticeWarmup   = "warmup"
+)
+
+func (m *Manager) notify(n Notice) {
+	if m.OnNotice != nil {
+		m.OnNotice(n)
+	}
+}
+
+// keepState is what the keeper remembers per account (STATE/agentchat/keeper.json).
+type keepState struct {
+	Limits []Limit `json:"limits,omitempty"`
+	// Receipts: window → the time until which Covey's warm-up covers it (never ping twice).
+	Receipts    map[string]int64 `json:"receipts,omitempty"`
+	Warmed      int64            `json:"warmed,omitempty"`
+	WarmupError string           `json:"warmup_error,omitempty"`
+	NextCheck   int64            `json:"next_check,omitempty"`
+}
+
+func (m *Manager) keeperFile() string { return filepath.Join(m.State, "agentchat", "keeper.json") }
+
+func (m *Manager) loadKeeper() {
+	m.keepMu.Lock()
+	defer m.keepMu.Unlock()
+	if m.keep != nil {
+		return
+	}
+	m.keep = map[string]*keepState{}
+	if b, err := os.ReadFile(m.keeperFile()); err == nil {
+		_ = json.Unmarshal(b, &m.keep)
+	}
+}
+
+// keeperState returns a copy of the keeper's records.
+func (m *Manager) keeperState() map[string]*keepState {
+	m.loadKeeper()
+	m.keepMu.Lock()
+	defer m.keepMu.Unlock()
+	out := make(map[string]*keepState, len(m.keep))
+	for k, v := range m.keep {
+		c := *v
+		out[k] = &c
+	}
+	return out
+}
+
+func (m *Manager) editKeeper(key string, fn func(*keepState)) {
+	m.loadKeeper()
+	m.keepMu.Lock()
+	ks := m.keep[key]
+	if ks == nil {
+		ks = &keepState{}
+		m.keep[key] = ks
+	}
+	if ks.Receipts == nil {
+		ks.Receipts = map[string]int64{}
+	}
+	fn(ks)
+	b, _ := json.MarshalIndent(m.keep, "", " ")
+	m.keepMu.Unlock()
+	_ = os.MkdirAll(filepath.Dir(m.keeperFile()), 0o700)
+	_ = writeAtomic(m.keeperFile(), b)
+}
+
+func (m *Manager) wakeKeeper() {
+	select {
+	case m.keepWake <- struct{}{}:
+	default:
+	}
+}
+
+// runKeeper checks accounts until ctx ends, waking near each window's reset.
+func (m *Manager) runKeeper(ctx context.Context) {
+	if m.NoKeeper {
+		return
+	}
+	select {
+	case <-time.After(20 * time.Second): // let the agent settle after start
+	case <-ctx.Done():
+		return
+	}
+	for {
+		wait := m.keepTick(ctx)
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-m.keepWake:
+		case <-t.C:
+		}
+		t.Stop()
+	}
+}
+
+// keepTick reads the watched accounts' limits, sends refill alerts and warm-ups, and returns
+// how long to wait before the next check.
+func (m *Manager) keepTick(ctx context.Context) time.Duration {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	now := time.Now().Unix()
+	next := int64(0)
+	watched := 0
+	for _, a := range m.accountList(ctx) {
+		if !a.Warmup && !a.Alerts {
+			continue
+		}
+		watched++
+		key := accountKey(a.Provider, a.Account)
+		q := m.accountQuota(ctx, a.Provider, a.Account, true)
+		if q.Error != "" || len(q.Limits) == 0 {
+			continue
+		}
+		prev := m.keeperState()[key]
+		if a.Alerts && prev != nil {
+			m.refillAlerts(a, prev, q.Limits, now)
+		}
+		m.editKeeper(key, func(ks *keepState) { ks.Limits = q.Limits })
+		if a.Warmup && a.CanWarmup && !m.accountWorking(a.Provider, a.Account) {
+			for _, l := range q.Limits {
+				if !strings.HasPrefix(l.Window, "5h") || l.UsedPercent >= 1 {
+					continue
+				}
+				if prev != nil && prev.Receipts[l.Window] > now {
+					continue
+				}
+				m.warmup(ctx, a, l.Window)
+			}
+		}
+		for _, l := range m.accountQuota(ctx, a.Provider, a.Account, false).Limits {
+			if l.ResetsAt > now && (next == 0 || l.ResetsAt < next) {
+				next = l.ResetsAt
+			}
+		}
+	}
+	wait := 20 * time.Minute
+	if watched == 0 {
+		wait = 30 * time.Minute
+	} else if next > 0 {
+		wait = time.Until(time.Unix(next+45, 0))
+	}
+	wait = min(max(wait, 3*time.Minute), 20*time.Minute)
+	for _, a := range m.accountList(ctx) {
+		m.editKeeper(accountKey(a.Provider, a.Account), func(ks *keepState) { ks.NextCheck = time.Now().Add(wait).Unix() })
+	}
+	return wait
+}
+
+// refillAlerts tells the owner when a 5-hour or weekly window that was in use is full again,
+// including early or free resets an agent's company grants.
+func (m *Manager) refillAlerts(a Account, prev *keepState, limits []Limit, now int64) {
+	for _, l := range limits {
+		if !strings.HasPrefix(l.Window, "5h") && !strings.HasPrefix(l.Window, "week") {
+			continue
+		}
+		for _, p := range prev.Limits {
+			if p.Window != l.Window || p.UsedPercent < 5 || l.UsedPercent >= 1 {
+				continue
+			}
+			if p.UsedPercent <= l.UsedPercent+4 {
+				continue
+			}
+			body := fmt.Sprintf("Was %.0f%% used, now full.", p.UsedPercent)
+			if p.ResetsAt > now+120 {
+				body += " Reset early (it was due " + time.Unix(p.ResetsAt, 0).UTC().Format("Jan 2 15:04Z") + ")."
+			}
+			m.notify(Notice{Kind: NoticeRefill, Title: a.Name + ": " + l.Window + " window is full again", Body: body})
+		}
+	}
+}
+
+// accountWorking reports whether a chat is busy on that account (it starts the window itself).
+func (m *Manager) accountWorking(provider, account string) bool {
+	for _, info := range m.List() {
+		if info.Provider == provider && info.Account == account &&
+			(info.Status == StatusWorking || info.Status == StatusWaiting || info.Status == StatusStarting) {
+			return true
+		}
+	}
+	return false
+}
+
+// warmupPrompt is the tiny prompt that starts a window.
+const warmupPrompt = "Reply with just: OK"
+
+// warmup starts an account's free 5-hour window with one tiny prompt at the lowest effort and
+// records a receipt so the window is never pinged twice.
+func (m *Manager) warmup(ctx context.Context, a Account, window string) {
+	p, err := m.provider(a.Provider)
+	if err != nil {
+		return
+	}
+	set := m.Settings()
+	err = m.ping(ctx, p, a.Account, window, set)
+	now := time.Now().Unix()
+	// Read the limits again so the receipt ends with the window Covey started.
+	q := m.accountQuota(ctx, a.Provider, a.Account, true)
+	until := now + 5*3600
+	for _, l := range q.Limits {
+		if l.Window == window && l.ResetsAt > now {
+			until = l.ResetsAt
+		}
+	}
+	key := accountKey(a.Provider, a.Account)
+	logLine := map[string]any{"chat_warmup": key, "window": window, "until": time.Unix(until, 0).UTC().Format(time.RFC3339)}
+	if err != nil {
+		logLine["error"] = clipN(err.Error(), 200)
+	}
+	if b, e := json.Marshal(logLine); e == nil {
+		fmt.Fprintln(os.Stderr, string(b))
+	}
+	m.editKeeper(key, func(ks *keepState) {
+		if err != nil {
+			ks.WarmupError = clipN(err.Error(), 300)
+			// Try again in half an hour, not every tick.
+			ks.Receipts[window] = now + 1800
+			return
+		}
+		ks.WarmupError = ""
+		ks.Warmed = now
+		ks.Receipts[window] = until
+		ks.Limits = q.Limits
+	})
+	m.quotaMu.Lock()
+	if q2, ok := m.quotas[key]; ok {
+		q2.Warmed = now
+		m.quotas[key] = q2
+	}
+	m.quotaMu.Unlock()
+	if err == nil {
+		m.notify(Notice{Kind: NoticeWarmup, Title: a.Name + ": " + window + " window started",
+			Body: "It resets at " + time.Unix(until, 0).UTC().Format("15:04Z") + "."})
+	}
+}
+
+// ping sends the warm-up prompt in a throwaway folder, read-only, with the cheapest model.
+func (m *Manager) ping(ctx context.Context, p Provider, account, window string, set Settings) error {
+	dir, err := os.MkdirTemp("", "covey-warmup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	ap := p
+	if p.ID == "agy" && account != "" {
+		// Switch aisw for the ping only, then back to what the terminal had.
+		m.agyMu.Lock()
+		defer m.agyMu.Unlock()
+		orig := m.agyActive(ctx)
+		if err := m.useAgy(ctx, account); err != nil {
+			return err
+		}
+		if orig != "" && orig != account {
+			defer func() { _ = m.useAgy(context.Background(), orig) }()
+		}
+	} else {
+		var release func()
+		ap, release, err = m.prepareAccount(ctx, p, account)
+		if err != nil {
+			return err
+		}
+		release()
+	}
+	run := func(args ...string) error {
+		cmd, err := m.Launcher.command(ctx, Provider{ID: ap.ID, Name: ap.Name, Command: ap.Command[:1], Env: ap.Env}, dir, args...)
+		if err != nil {
+			return err
+		}
+		cmd.Stdin = nil
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			text := strings.TrimSpace(ansiRE.ReplaceAllString(string(b), ""))
+			if text != "" {
+				return errors.New(lastLines(text, 3))
+			}
+			return err
+		}
+		return nil
+	}
+	switch p.ID {
+	case "codex":
+		model := set.WarmupModels["codex"]
+		effort := "low"
+		if model == "" {
+			model, effort = m.codexCheapModel(ctx, ap)
+		}
+		args := []string{"exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only"}
+		if model != "" {
+			args = append(args, "-m", model)
+		}
+		if effort != "" {
+			args = append(args, "-c", "model_reasoning_effort="+effort)
+		}
+		return run(append(args, warmupPrompt)...)
+	case "agy":
+		group := "gemini"
+		if strings.Contains(window, "other") {
+			group = "3p"
+		}
+		model := set.WarmupModels["agy/"+group]
+		if model == "" {
+			model = map[string]string{"gemini": "gemini-4-hydrogen-low", "3p": "claude-sonnet-5-5-low"}[group]
+		}
+		err := run("-p", warmupPrompt, "--model", model, "--effort", "none", "--disable-slash-commands")
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "effort") {
+			err = run("-p", warmupPrompt, "--model", model, "--disable-slash-commands")
+		}
+		return err
+	}
+	return fmt.Errorf("Covey cannot warm up %s", p.Name)
+}
+
+// codexCheapModel picks Codex's fast, affordable model and its lowest effort.
+func (m *Manager) codexCheapModel(ctx context.Context, p Provider) (string, string) {
+	cmd, stdin, conn, closed, err := startCodex(ctx, m, p, envValue(m.Launcher.environ(), "HOME"), nil, nil, nil)
+	if err != nil {
+		return "", "low"
+	}
+	defer func() {
+		_ = stdin.Close()
+		_ = killGroup(cmd, true)
+		<-closed
+	}()
+	var models struct {
+		Data []struct {
+			ID          string `json:"id"`
+			Description string `json:"description"`
+			Hidden      bool   `json:"hidden"`
+			IsDefault   bool   `json:"isDefault"`
+			Efforts     []struct {
+				Effort string `json:"reasoningEffort"`
+			} `json:"supportedReasoningEfforts"`
+		} `json:"data"`
+	}
+	if conn.Call(ctx, "model/list", map[string]any{}, &models) != nil {
+		return "", "low"
+	}
+	type cand struct {
+		id, effort string
+		score      int
+	}
+	var list []cand
+	rank := map[string]int{"none": 0, "minimal": 1, "low": 2, "medium": 3}
+	for _, md := range models.Data {
+		if md.Hidden {
+			continue
+		}
+		c := cand{id: md.ID, effort: "low"}
+		best := 99
+		for _, e := range md.Efforts {
+			if r, ok := rank[e.Effort]; ok && r < best {
+				best, c.effort = r, e.Effort
+			}
+		}
+		text := strings.ToLower(md.ID + " " + md.Description)
+		for _, w := range []string{"mini", "nano", "luna", "fast", "affordable", "cheap", "lite", "small"} {
+			if strings.Contains(text, w) {
+				c.score += 2
+			}
+		}
+		if strings.Contains(text, "legacy") {
+			c.score--
+		}
+		if md.IsDefault {
+			c.score++
+		}
+		list = append(list, c)
+	}
+	if len(list) == 0 {
+		return "", "low"
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
+	return list[0].id, list[0].effort
+}
+
+// WarmupNow starts an account's free 5-hour windows at once (the owner asked).
+func (m *Manager) WarmupNow(provider, account string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	for _, a := range m.accountList(ctx) {
+		if a.Provider != provider || a.Account != account {
+			continue
+		}
+		if !a.CanWarmup {
+			return fmt.Errorf("%w: %s has no 5-hour window Covey can start", ErrBadRequest, a.Name)
+		}
+		q := m.accountQuota(ctx, provider, account, true)
+		if q.Error != "" {
+			return errors.New(q.Error)
+		}
+		started := 0
+		for _, l := range q.Limits {
+			if strings.HasPrefix(l.Window, "5h") && l.UsedPercent < 1 {
+				m.warmup(ctx, a, l.Window)
+				started++
+			}
+		}
+		if started == 0 {
+			return fmt.Errorf("%w: no free 5-hour window to start (it is already running)", ErrBadRequest)
+		}
+		if ks := m.keeperState()[accountKey(provider, account)]; ks != nil && ks.WarmupError != "" {
+			return errors.New(ks.WarmupError)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: no such account", ErrBadRequest)
+}

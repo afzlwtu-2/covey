@@ -1,0 +1,236 @@
+// Tests for MCP lists, account limits, unattended answers, loop mode, failover and Claude's background subagents.
+package agentchat
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestDefaultAnswerPicksRecommended(t *testing.T) {
+	r := Request{Questions: []Question{
+		{ID: "0", Question: "Color?", Options: []QOption{{Label: "Red"}, {Label: "Blue (Recommended)"}}},
+		{ID: "1", Question: "Size?", Options: []QOption{{Label: "S"}, {Label: "M"}}},
+		{ID: "2", Question: "Name?"},
+	}}
+	a := defaultAnswer(r, ModeUnattended, 0)
+	if !strings.HasPrefix(a.Answers["0"][0], "Blue (Recommended)") || !strings.HasPrefix(a.Answers["1"][0], "S ") ||
+		!strings.Contains(a.Answers["2"][0], "best judgment") || !strings.Contains(a.Answers["0"][0], "record this decision") {
+		t.Fatalf("answers: %#v", a.Answers)
+	}
+}
+
+func TestParseMCPText(t *testing.T) {
+	agy := "NAME      TYPE   STATUS    COMMAND/URL\nfirebase  stdio  enabled   firebase mcp\nold       http   disabled  https://x\n"
+	got := parseMCPText(agy)
+	if len(got) != 2 || got[0].Name != "firebase" || !got[0].Enabled || got[1].Status != "disabled" || got[1].Enabled {
+		t.Fatalf("agy: %#v", got)
+	}
+	qwen := "Configured MCP servers:\n\n✓ waydroid: /x/wmctl serve (stdio) - Connected\n✗ broken: node a.js (stdio) - Disconnected\n"
+	got = parseMCPText(qwen)
+	if len(got) != 2 || got[0].Name != "broken" || got[0].Status != "failed" || got[1].Status != "connected" || got[1].Transport != "stdio" {
+		t.Fatalf("qwen: %#v", got)
+	}
+}
+
+func TestAgyLimits(t *testing.T) {
+	raw := `{"groups":[{"buckets":{"gemini-5h":{"remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+		"gemini-weekly":{"remaining_fraction":0.195,"reset_time":"2026-12-13T00:40:15Z"},
+		"3p-5h":{"remaining_fraction":0.5,"reset_in_seconds":600},"argon-weekly":{"disabled":true,"remaining_fraction":1}}}]}`
+	got := agyLimits([]byte(raw))
+	by := map[string]Limit{}
+	for _, l := range got {
+		by[l.Window] = l
+	}
+	if len(got) != 3 || by["5h · Gemini"].ResetsAt != 0 || by["5h · Gemini"].UsedPercent != 0 ||
+		int(by["week · Gemini"].UsedPercent+0.5) != 81 || by["5h · other models"].ResetsAt == 0 {
+		t.Fatalf("limits: %#v", got)
+	}
+}
+
+func TestClaudeMCPHidesConfig(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := m.MCP(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Servers) != 2 || !list.CanToggle || list.Servers[0].Name != "docs" || list.Servers[0].Transport != "http" ||
+		list.Servers[1].Enabled || len(list.Servers[0].Tools) != 1 {
+		t.Fatalf("list: %#v", list)
+	}
+	if _, err := m.SetMCP(info.ID, "off", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetMCP(info.ID, "bad name;rm", true); err == nil {
+		t.Fatal("bad name accepted")
+	}
+}
+
+func TestClaudeBackgroundSubagent(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "run bg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "background count", func(i Info, _ []Item) bool { return i.Background == 1 })
+	_, items := waitFor(t, m, info.ID, "background turn", func(i Info, items []Item) bool {
+		return i.Background == 0 && i.Status == StatusIdle && findText(items, KindText, "Background done")
+	})
+	var agent, sub *Item
+	for i := range items {
+		if items[i].ID == "t-tu9" {
+			agent = &items[i]
+		}
+		if items[i].Parent == "t-tu9" {
+			sub = &items[i]
+		}
+	}
+	if agent == nil || agent.Agent == nil || agent.Agent.Status != "done" || agent.Agent.Type != "Explore" || !agent.Agent.Background || agent.Agent.Summary != "found it" {
+		t.Fatalf("agent item: %#v", agent)
+	}
+	if sub == nil || sub.Text != "sub says hi" {
+		t.Fatalf("subagent text: %#v", sub)
+	}
+}
+
+func TestLoopStopsWhenNothingLeft(t *testing.T) {
+	m, _ := newTestManager(t)
+	var mu sync.Mutex
+	var notes []Notice
+	m.OnNotice = func(n Notice) { mu.Lock(); notes = append(notes, n); mu.Unlock() }
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "hello", Loop: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake agent never calls a tool, so the loop stops after loopQuietMax quiet turns.
+	got, items := waitFor(t, m, info.ID, "loop stop", func(i Info, _ []Item) bool { return !i.Loop && i.LoopNote != "" })
+	n := 0
+	for _, it := range items {
+		if it.Kind == KindUser && strings.HasPrefix(it.Text, "continue") {
+			n++
+		}
+	}
+	if n != loopQuietMax-1 || !strings.Contains(got.LoopNote, "did no work") {
+		t.Fatalf("continues %d, note %q", n, got.LoopNote)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(notes) != 1 || notes[0].Kind != NoticeLoop {
+		t.Fatalf("notices: %#v", notes)
+	}
+}
+
+func TestLoopDoneMarkerAndReply(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: dir, Prompt: "finish it", Loop: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := waitFor(t, m, info.ID, "done reply", func(i Info, _ []Item) bool { return !i.Loop && i.LoopNote != "" })
+	if !strings.Contains(got.LoopNote, "Nothing left") {
+		t.Fatalf("note %q", got.LoopNote)
+	}
+	// The marker file stops the loop too, and is removed.
+	if err := os.WriteFile(filepath.Join(dir, LoopDoneFile), []byte("shipped v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loop := true
+	if _, err := m.Configure(info.ID, ConfigRequest{Loop: &loop}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = waitFor(t, m, info.ID, "marker", func(i Info, _ []Item) bool { return !i.Loop && strings.Contains(i.LoopNote, "shipped v2") })
+	if _, err := os.Stat(filepath.Join(dir, LoopDoneFile)); !os.IsNotExist(err) {
+		t.Fatal("marker kept")
+	}
+}
+
+func TestFailoverAtLimit(t *testing.T) {
+	m, _ := newTestManager(t)
+	var mu sync.Mutex
+	var notes []Notice
+	m.OnNotice = func(n Notice) { mu.Lock(); notes = append(notes, n); mu.Unlock() }
+	if err := m.SaveSettings(Settings{Failover: []Target{{Provider: "fake-acp"}, {Provider: "codex"}}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: dir, Prompt: "hit the limit", Loop: true, Failover: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _ := waitFor(t, m, info.ID, "failover", func(i Info, _ []Item) bool { return i.Next != "" })
+	if old.Loop || old.Live {
+		t.Fatalf("old chat still running: %#v", old)
+	}
+	next, items := waitFor(t, m, old.Next, "next chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "Covey failover") && i.Status != StatusStarting
+	})
+	if next.Provider != "codex" || next.From != info.ID || next.Cwd != dir || !next.Loop || !next.Failover {
+		t.Fatalf("next: %#v", next)
+	}
+	if !findText(items, KindUser, "Covey failover") {
+		t.Fatalf("no handoff prompt: %#v", items)
+	}
+	mu.Lock()
+	found := false
+	for _, n := range notes {
+		found = found || n.Kind == NoticeFailover
+	}
+	mu.Unlock()
+	if !found {
+		t.Fatal("no failover notice")
+	}
+	stop := false
+	_, _ = m.Configure(next.ID, ConfigRequest{Loop: &stop})
+	_ = m.Stop(next.ID)
+}
+
+func TestUnattendedQuestion(t *testing.T) {
+	m, _ := newTestManager(t)
+	un := ModeUnattended
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "ask me", Interaction: un})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "auto answer", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindNotice, "Covey answered")
+	})
+	for _, it := range items {
+		if it.Request != nil && (it.Request.State != "answered" || !strings.HasPrefix(it.Request.Answer, "Red")) {
+			t.Fatalf("request: %#v", it.Request)
+		}
+	}
+	_ = time.Second
+}
+
+func TestDeviceModeFile(t *testing.T) {
+	m, _ := newTestManager(t)
+	if mode, _ := m.DeviceMode(); mode != ModeUnattended {
+		t.Fatalf("missing file: %s", mode)
+	}
+	if err := m.SetDeviceMode(ModeAttended); err != nil {
+		t.Fatal(err)
+	}
+	if mode, src := m.DeviceMode(); mode != ModeAttended || src != "file" {
+		t.Fatalf("mode %s %s", mode, src)
+	}
+	if err := m.SetDeviceMode("sometimes"); err == nil {
+		t.Fatal("bad mode accepted")
+	}
+}
+
+func TestSlashCommand(t *testing.T) {
+	for in, want := range map[string]string{"/compact": "compact", "/review main": "review", "hello": "", "//x": "", "/a/b": ""} {
+		name, _, ok := slashCommand(in)
+		if (want == "") == ok || name != want {
+			t.Errorf("%q: %q %v", in, name, ok)
+		}
+	}
+}
