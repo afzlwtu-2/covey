@@ -1,6 +1,6 @@
 # Implementation status
 
-**2026-12-10T05:20Z — POCO wakes from Doze over the LAN and the relay; Find a device (ring, notify, vibrate) on the POCO and the laptop.**
+**2026-12-10T05:16Z — POCO wakes from Doze over the LAN and the relay; Find a device (ring, notify, vibrate) on the POCO and the laptop.**
 
 - **POCO X6 Pro (2311DRK48G, HyperOS, release `com.termux`), physical Android evidence.** On the office LAN (`10.100.102.16`), screen off and on battery. Covey is in Android's battery allowlist (`user,com.termux`). Wake on demand was turned on for the test with a 120 s idle (`relay doze on 120`) and set back to off afterwards (`relay doze off 0`, idle back to 300 s).
   - Light Doze (`INACTIVE`), Covey relay dozing (`relays {}`): a laptop `peer-caps` over the relay was delivered as a high-priority Firebase push (`Covey.Push: wake` about 0.5 s after the dial, `covey:push-wake` + `covey:keep-awake` held) and answered in 2.79 s. Direct LAN answered in 0.35 s.
