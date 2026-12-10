@@ -367,14 +367,44 @@ func (m *Manager) useAgy(ctx context.Context, account string) error {
 	if busy := m.agyBusy(); busy != "" {
 		return fmt.Errorf("%w: %s, so Covey will not switch Antigravity to %s now", ErrBadRequest, busy, account)
 	}
-	if _, err := m.runTool(ctx, "aisw", "use", "antigravity", account, "--non-interactive", "--quiet"); err != nil {
+	return m.switchAgy(ctx, account)
+}
+
+// switchAgy runs `aisw use antigravity` and checks the result. m.agyMu must be held.
+func (m *Manager) switchAgy(ctx context.Context, account string) error {
+	_, err := m.runTool(ctx, "aisw", "use", "antigravity", account, "--non-interactive", "--quiet")
+	m.forgetAisw()
+	got := m.agyActive(ctx)
+	line, _ := json.Marshal(map[string]string{"aisw_switch": "antigravity", "to": account, "now": got})
+	fmt.Fprintln(os.Stderr, string(line))
+	if err != nil {
 		return fmt.Errorf("aisw could not switch Antigravity to %s: %w", account, err)
 	}
-	m.forgetAisw()
-	if got := m.agyActive(ctx); got != account {
+	if got != account {
 		return fmt.Errorf("aisw did not switch Antigravity to %s", account)
 	}
 	return nil
+}
+
+// restoreAgy switches Antigravity back to the profile the device had before Covey switched it
+// for a limit read or a warm-up. It does not wait for agy processes: Covey's own short agy
+// command may leave helpers behind, and leaving the owner on another account is worse.
+// m.agyMu must be held.
+func (m *Manager) restoreAgy(orig string) {
+	if orig == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if m.agyActive(ctx) == orig {
+		return
+	}
+	for range 3 {
+		if m.switchAgy(ctx, orig) == nil {
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
 
 // agyBusy says why the Antigravity account cannot change now: an agy process is running.
@@ -456,14 +486,13 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	if orig == account {
 		return run()
 	}
+	if orig == "" {
+		return nil, "", errors.New("aisw did not report the active Antigravity profile, so Covey will not switch it")
+	}
 	if err := m.useAgy(ctx, account); err != nil {
 		return nil, "", err
 	}
-	defer func() {
-		if orig != "" {
-			_ = m.useAgy(context.Background(), orig)
-		}
-	}()
+	defer m.restoreAgy(orig)
 	return run()
 }
 

@@ -1117,6 +1117,7 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
   - The keeper's first tick at 19:14Z warmed Codex osama's 5h window (reset pinned to ping + 5 h, shown as "resets in 4h 52m" eight minutes later) and both agy gemsharing 5h buckets (0.07% and 1.3% used, reset fixed); aisw was back on gymfi afterwards.
   - A Codex chat on osama (GPT-6-Luna low, unattended, loop) wrote `done.txt`, got one `continue`, wrote `.covey-loop-done` and the loop stopped with its notice. `/compact` compacted. MCP listed 15 servers; turning `shopify-dev-mcp` off and on worked (osama's `config.toml` was restored byte for byte afterwards).
   - Linux GUI: Accounts & limits and the new-chat options rendered with live data.
+- **Fix after the live run.** aisw was later found on gemsharing: one switch at 22:52:51Z had no switch back, because the restore reused the guarded `useAgy`, which refuses while any `agy` process runs. Restores now go through `restoreAgy` (no busy check, three tries, each switch logged as `aisw_switch`), and limit reads and warm-ups refuse to switch when the active profile is unknown. The profile was set back to gymfi by hand and the fixed agent deployed at 23:38Z.
 - **Not exercised.** Phones/Waydroid (Android notification answer buttons, narrow layout on a device, peers over LAN/relay), Claude live (not logged in under the agent), an agy chat on a non-active aisw account, a real limit-triggered failover, a real refill alert, Codex subagents (`collabAgentToolCall`) live.
 
 ## 2026-12-10 agent chats without a terminal
