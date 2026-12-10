@@ -32,13 +32,13 @@ func cliTrafficService(command string) string {
 	return netstats.ServiceCovey
 }
 
-// startTrafficFlush records this process's counters every 15 s so a long SSH
-// session or transfer shows up while it runs; the returned func flushes once more.
+// startTrafficFlush records this process's counters every 2 s while they change, so Home
+// shows a transfer's rate as it runs; the returned func flushes once more.
 func startTrafficFlush(state string) func() {
 	netstats.AutoFlush(state)
 	stop := make(chan struct{})
 	go func() {
-		t := time.NewTicker(15 * time.Second)
+		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
 		for {
 			select {

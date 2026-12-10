@@ -426,7 +426,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                           vertical: -4,
                         ),
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        labelStyle: small,
+                        labelStyle: TextStyle(fontSize: small?.fontSize),
                         showCheckmark: false,
                         onSelected: (_) => setState(() {
                           _period = id;
