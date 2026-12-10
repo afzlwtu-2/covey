@@ -404,6 +404,9 @@ func (d *claudeDriver) handle(l claudeLine) {
 			if errText == "" && l.Subtype == "error_during_execution" {
 				errText = "" // an interrupt ends the turn this way
 			}
+			if strings.Contains(errText, "Not logged in") {
+				errText += ". Sign in once with claude on this device, or set the command Covey runs (a login wrapper) in agentchat/providers.json."
+			}
 		}
 		d.m.turnDone(d.s, errText)
 	}

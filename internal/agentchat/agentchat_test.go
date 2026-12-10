@@ -407,3 +407,54 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("missing agent: %d %+v", res.StatusCode, e)
 	}
 }
+
+func TestTurnErrorRepeatedAsReplyShowsOnce(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x"})
+	s.upsert(Item{ID: "u", Kind: KindUser, Text: "hi"})
+	s.appendText("t", KindText, "Not logged in · Please run /login")
+	s.finishStreaming()
+	m.turnDone(s, "Not logged in · Please run /login. Sign in once")
+	m.turnDone(s, "Not logged in · Please run /login. Sign in once")
+	items, _ := s.Before("", 10)
+	if len(items) != 2 || items[1].Kind != KindError || items[1].Text != "Not logged in · Please run /login. Sign in once" {
+		t.Fatalf("items: %+v", items)
+	}
+	// A different error after a normal reply is added.
+	s.appendText("t2", KindText, "Done.")
+	s.finishStreaming()
+	m.turnDone(s, "rate limited")
+	items, _ = s.Before("", 10)
+	if len(items) != 4 || items[3].Kind != KindError {
+		t.Fatalf("items: %+v", items)
+	}
+}
+
+func TestEventsResetWhenClientIsAhead(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x"})
+	s.upsert(Item{ID: "a", Kind: KindUser, Text: "hi"})
+	ev := s.Events(context.Background(), s.Info().Seq+50, time.Second)
+	if !ev.Reset || len(ev.Items) != 1 {
+		t.Fatalf("events: %+v", ev)
+	}
+}
+
+func TestAttentionSkipsWatchedChats(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	var got []Attention
+	m.OnAttention = func(a Attention) { got = append(got, a) }
+	s := newSession(m, Info{ID: "x", Title: "T"})
+	s.mu.Lock()
+	s.lastPoll = time.Time{}
+	s.mu.Unlock()
+	m.turnDone(s, "")
+	if len(got) != 1 || got[0].Watched || got[0].Failed || got[0].Body != "Finished" {
+		t.Fatalf("unwatched: %+v", got)
+	}
+	_ = s.Events(context.Background(), 0, 0) // a client looks at it
+	m.turnDone(s, "boom")
+	if len(got) != 2 || !got[1].Watched || !got[1].Failed {
+		t.Fatalf("watched: %+v", got)
+	}
+}

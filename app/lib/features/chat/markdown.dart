@@ -1,0 +1,768 @@
+// A small Markdown renderer for agent messages (no package dependency).
+//
+// Supports headings, paragraphs, bold, italic, strikethrough, inline code, fenced code blocks
+// (monospace, horizontally scrollable, with a copy button), bullet and numbered lists with
+// nesting, links, block quotes, horizontal rules and simple pipe tables. It is written for
+// streaming input: an unterminated code fence renders as an open code block and unmatched inline
+// markers render as plain text, so every partial message still draws.
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'agents_style.dart';
+
+// ---------------------------------------------------------------------------------------------
+// Block model and parser
+
+sealed class MdBlock {
+  const MdBlock();
+}
+
+class MdHeading extends MdBlock {
+  const MdHeading(this.level, this.text);
+  final int level;
+  final String text;
+}
+
+class MdParagraph extends MdBlock {
+  const MdParagraph(this.text);
+  final String text;
+}
+
+class MdCodeBlock extends MdBlock {
+  const MdCodeBlock(this.language, this.code, {required this.closed});
+  final String language;
+  final String code;
+
+  /// False while the closing fence has not arrived yet (streaming).
+  final bool closed;
+}
+
+class MdListItem {
+  const MdListItem({
+    required this.depth,
+    required this.ordered,
+    required this.number,
+    required this.text,
+  });
+  final int depth;
+  final bool ordered;
+  final int number;
+  final String text;
+}
+
+class MdList extends MdBlock {
+  const MdList(this.items);
+  final List<MdListItem> items;
+}
+
+class MdQuote extends MdBlock {
+  const MdQuote(this.children);
+  final List<MdBlock> children;
+}
+
+class MdRule extends MdBlock {
+  const MdRule();
+}
+
+class MdTable extends MdBlock {
+  const MdTable(this.rows);
+  final List<List<String>> rows;
+}
+
+final _fenceRe = RegExp(r'^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)');
+final _headingRe = RegExp(r'^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$');
+final _ruleRe = RegExp(r'^ {0,3}([-*_])(?:\s*\1){2,}\s*$');
+final _listRe = RegExp(r'^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$');
+final _quoteRe = RegExp(r'^ {0,3}>\s?(.*)$');
+
+bool _isTableLine(String l) {
+  final t = l.trim();
+  return t.startsWith('|') && t.indexOf('|', 1) > 0;
+}
+
+bool _startsBlock(String line) =>
+    _fenceRe.hasMatch(line) ||
+    _headingRe.hasMatch(line) ||
+    _ruleRe.hasMatch(line) ||
+    _listRe.hasMatch(line) ||
+    _quoteRe.hasMatch(line) ||
+    _isTableLine(line);
+
+/// Parses Markdown into blocks. Never throws; partial input is allowed.
+List<MdBlock> parseMarkdown(String source) {
+  final lines = source.replaceAll('\r\n', '\n').split('\n');
+  final blocks = <MdBlock>[];
+  var i = 0;
+  while (i < lines.length) {
+    final line = lines[i];
+    if (line.trim().isEmpty) {
+      i++;
+      continue;
+    }
+    final fence = _fenceRe.firstMatch(line);
+    if (fence != null) {
+      final marker = fence.group(1)!;
+      final lang = fence.group(2) ?? '';
+      final body = <String>[];
+      var closed = false;
+      i++;
+      while (i < lines.length) {
+        final t = lines[i].trim();
+        if (t.length >= marker.length &&
+            t.startsWith(marker) &&
+            t.replaceAll(marker[0], '').isEmpty) {
+          closed = true;
+          i++;
+          break;
+        }
+        body.add(lines[i]);
+        i++;
+      }
+      blocks.add(MdCodeBlock(lang, body.join('\n'), closed: closed));
+      continue;
+    }
+    final heading = _headingRe.firstMatch(line);
+    if (heading != null) {
+      blocks.add(MdHeading(heading.group(1)!.length, heading.group(2) ?? ''));
+      i++;
+      continue;
+    }
+    if (_ruleRe.hasMatch(line)) {
+      blocks.add(const MdRule());
+      i++;
+      continue;
+    }
+    if (_quoteRe.hasMatch(line)) {
+      final inner = <String>[];
+      while (i < lines.length && lines[i].trim().isNotEmpty) {
+        final q = _quoteRe.firstMatch(lines[i]);
+        // Lazy continuation: a plain line continues the quote's paragraph.
+        if (q == null && _startsBlock(lines[i])) break;
+        inner.add(q?.group(1) ?? lines[i]);
+        i++;
+      }
+      blocks.add(MdQuote(parseMarkdown(inner.join('\n'))));
+      continue;
+    }
+    if (_isTableLine(line)) {
+      final rows = <List<String>>[];
+      while (i < lines.length && _isTableLine(lines[i])) {
+        var t = lines[i].trim();
+        t = t.substring(1);
+        if (t.endsWith('|')) t = t.substring(0, t.length - 1);
+        final cells = t.split('|').map((c) => c.trim()).toList();
+        final separator = cells.every(
+          (c) => RegExp(r'^:?-{1,}:?$').hasMatch(c),
+        );
+        if (!separator) rows.add(cells);
+        i++;
+      }
+      blocks.add(MdTable(rows));
+      continue;
+    }
+    if (_listRe.hasMatch(line)) {
+      final items = <MdListItem>[];
+      final indents = <int>[];
+      while (i < lines.length) {
+        final l = lines[i];
+        final m = _listRe.firstMatch(l);
+        if (m != null) {
+          final indent = m.group(1)!.replaceAll('\t', '    ').length;
+          while (indents.isNotEmpty && indents.last > indent) {
+            indents.removeLast();
+          }
+          if (indents.isEmpty || indents.last < indent) indents.add(indent);
+          final marker = m.group(2)!;
+          final ordered = !'-*+'.contains(marker);
+          items.add(
+            MdListItem(
+              depth: (indents.length - 1).clamp(0, 6),
+              ordered: ordered,
+              number: ordered
+                  ? int.tryParse(marker.substring(0, marker.length - 1)) ?? 1
+                  : 0,
+              text: m.group(3)!,
+            ),
+          );
+          i++;
+          continue;
+        }
+        if (l.trim().isEmpty) {
+          // A blank line keeps the list open only if another item follows.
+          var j = i + 1;
+          while (j < lines.length && lines[j].trim().isEmpty) {
+            j++;
+          }
+          if (j < lines.length && _listRe.hasMatch(lines[j])) {
+            i = j;
+            continue;
+          }
+          break;
+        }
+        if (_startsBlock(l)) break;
+        // Continuation line of the previous item.
+        final last = items.removeLast();
+        items.add(
+          MdListItem(
+            depth: last.depth,
+            ordered: last.ordered,
+            number: last.number,
+            text: '${last.text} ${l.trim()}',
+          ),
+        );
+        i++;
+      }
+      blocks.add(MdList(items));
+      continue;
+    }
+    // Paragraph.
+    final buf = StringBuffer();
+    while (i < lines.length &&
+        lines[i].trim().isNotEmpty &&
+        (buf.isEmpty || !_startsBlock(lines[i]))) {
+      final l = lines[i];
+      if (buf.isNotEmpty) buf.write(' ');
+      if (l.endsWith('  ') || l.endsWith('\\')) {
+        buf.write(l.trimLeft().replaceFirst(RegExp(r'(\s{2,}|\\)$'), ''));
+        buf.write('\n');
+      } else {
+        buf.write(l.trim());
+      }
+      i++;
+    }
+    blocks.add(MdParagraph(buf.toString().replaceAll('\n ', '\n')));
+  }
+  return blocks;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inline parser
+
+/// One inline run with its formatting.
+class MdInline {
+  const MdInline(
+    this.text, {
+    this.bold = false,
+    this.italic = false,
+    this.strike = false,
+    this.code = false,
+    this.link,
+  });
+  final String text;
+  final bool bold;
+  final bool italic;
+  final bool strike;
+  final bool code;
+  final String? link;
+}
+
+bool _isWordChar(String c) => RegExp(r'[A-Za-z0-9]').hasMatch(c);
+
+/// Splits [text] into formatted runs. Unmatched markers stay literal.
+List<MdInline> parseInline(
+  String text, {
+  bool bold = false,
+  bool italic = false,
+  bool strike = false,
+  String? link,
+}) {
+  final out = <MdInline>[];
+  final buf = StringBuffer();
+  void flush() {
+    if (buf.isEmpty) return;
+    out.add(
+      MdInline(
+        buf.toString(),
+        bold: bold,
+        italic: italic,
+        strike: strike,
+        link: link,
+      ),
+    );
+    buf.clear();
+  }
+
+  var i = 0;
+  while (i < text.length) {
+    final c = text[i];
+    final prev = i > 0 ? text[i - 1] : ' ';
+    // Escapes.
+    if (c == '\\' && i + 1 < text.length) {
+      final n = text[i + 1];
+      if (r'\`*_{}[]()#+-.!|~<>'.contains(n)) {
+        buf.write(n);
+        i += 2;
+        continue;
+      }
+    }
+    // Code spans.
+    if (c == '`') {
+      var n = 0;
+      while (i + n < text.length && text[i + n] == '`') {
+        n++;
+      }
+      final fence = '`' * n;
+      var j = text.indexOf(fence, i + n);
+      while (j >= 0 && j + n < text.length && text[j + n] == '`') {
+        j = text.indexOf(fence, j + n + 1);
+      }
+      if (j >= i + n) {
+        flush();
+        var code = text.substring(i + n, j);
+        if (code.length > 2 && code.startsWith(' ') && code.endsWith(' ')) {
+          code = code.substring(1, code.length - 1);
+        }
+        out.add(MdInline(code, code: true, link: link));
+        i = j + n;
+        continue;
+      }
+      buf.write(fence);
+      i += n;
+      continue;
+    }
+    // Bold / strikethrough (double markers).
+    if (i + 1 < text.length &&
+        (c == '*' || c == '_' || c == '~') &&
+        text[i + 1] == c) {
+      final marker = '$c$c';
+      final canOpen =
+          i + 2 < text.length &&
+          text[i + 2] != ' ' &&
+          (c != '_' || !_isWordChar(prev));
+      if (canOpen) {
+        final j = text.indexOf(marker, i + 2);
+        if (j > i + 2 && text[j - 1] != ' ') {
+          flush();
+          out.addAll(
+            parseInline(
+              text.substring(i + 2, j),
+              bold: bold || c != '~',
+              italic: italic,
+              strike: strike || c == '~',
+              link: link,
+            ),
+          );
+          i = j + 2;
+          continue;
+        }
+      }
+      buf.write(marker);
+      i += 2;
+      continue;
+    }
+    // Italic (single markers).
+    if (c == '*' || c == '_') {
+      final canOpen =
+          i + 1 < text.length &&
+          text[i + 1] != ' ' &&
+          (c != '_' || !_isWordChar(prev));
+      if (canOpen) {
+        var j = i + 1;
+        while (true) {
+          j = text.indexOf(c, j);
+          if (j < 0) break;
+          final doubled = j + 1 < text.length && text[j + 1] == c;
+          final after = j + 1 < text.length ? text[j + 1] : ' ';
+          if (!doubled &&
+              text[j - 1] != ' ' &&
+              (c != '_' || !_isWordChar(after))) {
+            break;
+          }
+          j += doubled ? 2 : 1;
+        }
+        if (j > i + 1) {
+          flush();
+          out.addAll(
+            parseInline(
+              text.substring(i + 1, j),
+              bold: bold,
+              italic: true,
+              strike: strike,
+              link: link,
+            ),
+          );
+          i = j + 1;
+          continue;
+        }
+      }
+      buf.write(c);
+      i++;
+      continue;
+    }
+    // Links: [label](url).
+    if (c == '[' && link == null) {
+      final close = _matchBracket(text, i);
+      if (close > 0 && close + 1 < text.length && text[close + 1] == '(') {
+        final end = text.indexOf(')', close + 2);
+        if (end > 0) {
+          final url = text.substring(close + 2, end).trim().split(' ').first;
+          flush();
+          out.addAll(
+            parseInline(
+              text.substring(i + 1, close),
+              bold: bold,
+              italic: italic,
+              strike: strike,
+              link: url,
+            ),
+          );
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    // Autolinks: <https://...>.
+    if (c == '<' && link == null) {
+      final end = text.indexOf('>', i + 1);
+      if (end > 0) {
+        final inner = text.substring(i + 1, end);
+        if (RegExp(r'^https?://\S+$').hasMatch(inner)) {
+          flush();
+          out.add(MdInline(inner, bold: bold, italic: italic, link: inner));
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    // Bare URLs.
+    if (c == 'h' &&
+        link == null &&
+        (i == 0 || ' \n(\t'.contains(prev)) &&
+        (text.startsWith('http://', i) || text.startsWith('https://', i))) {
+      var end = i;
+      while (end < text.length && !' \n\t<>'.contains(text[end])) {
+        end++;
+      }
+      while (end > i && '.,;:!?)\'"'.contains(text[end - 1])) {
+        end--;
+      }
+      final url = text.substring(i, end);
+      if (url.length > 8) {
+        flush();
+        out.add(MdInline(url, bold: bold, italic: italic, link: url));
+        i = end;
+        continue;
+      }
+    }
+    buf.write(c);
+    i++;
+  }
+  flush();
+  return out;
+}
+
+int _matchBracket(String text, int open) {
+  var depth = 0;
+  for (var i = open; i < text.length; i++) {
+    final c = text[i];
+    if (c == '\\') {
+      i++;
+      continue;
+    }
+    if (c == '[') depth++;
+    if (c == ']') {
+      depth--;
+      if (depth == 0) return i;
+    }
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Widget
+
+/// Renders Markdown with T3-like typography.
+class MarkdownView extends StatefulWidget {
+  const MarkdownView({
+    super.key,
+    required this.data,
+    this.onLinkTap,
+    this.baseStyle,
+    this.selectable = true,
+  });
+
+  final String data;
+
+  /// Called with the URL of a tapped link; by default the URL is copied to the clipboard.
+  final ValueChanged<String>? onLinkTap;
+  final TextStyle? baseStyle;
+  final bool selectable;
+
+  @override
+  State<MarkdownView> createState() => _MarkdownViewState();
+}
+
+class _MarkdownViewState extends State<MarkdownView> {
+  final _recognizers = <TapGestureRecognizer>[];
+  String? _parsedFor;
+  List<MdBlock> _blocks = const [];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _openLink(String url) {
+    if (widget.onLinkTap != null) {
+      widget.onLinkTap!(url);
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: url));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text('Link copied: $url')));
+  }
+
+  TextStyle _base(AgentsPalette p) =>
+      widget.baseStyle ??
+      TextStyle(fontSize: 15, height: 1.5, color: p.foreground);
+
+  List<InlineSpan> _spans(String text, TextStyle base, AgentsPalette p) {
+    return [for (final run in parseInline(text)) _span(run, base, p)];
+  }
+
+  InlineSpan _span(MdInline run, TextStyle base, AgentsPalette p) {
+    var style = base;
+    if (run.bold) style = style.copyWith(fontWeight: FontWeight.w700);
+    if (run.italic) style = style.copyWith(fontStyle: FontStyle.italic);
+    if (run.strike) {
+      style = style.copyWith(decoration: TextDecoration.lineThrough);
+    }
+    if (run.code) {
+      style = style.copyWith(
+        fontFamily: kAgentsMono,
+        fontSize: (base.fontSize ?? 15) * 0.86,
+        backgroundColor: p.subtle,
+      );
+    }
+    TapGestureRecognizer? recognizer;
+    if (run.link != null) {
+      style = style.copyWith(
+        color: p.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: p.primary.withValues(alpha: 0.4),
+      );
+      final url = run.link!;
+      recognizer = TapGestureRecognizer()..onTap = () => _openLink(url);
+      _recognizers.add(recognizer);
+    }
+    return TextSpan(text: run.text, style: style, recognizer: recognizer);
+  }
+
+  Widget _rich(List<InlineSpan> spans) => Text.rich(TextSpan(children: spans));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    if (_parsedFor != widget.data) {
+      _blocks = parseMarkdown(widget.data);
+      _parsedFor = widget.data;
+    }
+    _disposeRecognizers();
+    final base = _base(p);
+    final children = <Widget>[];
+    for (var i = 0; i < _blocks.length; i++) {
+      if (i > 0) children.add(const SizedBox(height: 10));
+      children.add(_block(_blocks[i], i, base, p));
+    }
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+    return widget.selectable ? SelectionArea(child: column) : column;
+  }
+
+  Widget _block(MdBlock block, int index, TextStyle base, AgentsPalette p) {
+    switch (block) {
+      case MdHeading(:final level, :final text):
+        final size = switch (level) {
+          1 => 22.0,
+          2 => 19.0,
+          3 => 17.0,
+          _ => 15.0,
+        };
+        return Padding(
+          padding: EdgeInsets.only(top: level <= 2 ? 6 : 2),
+          child: _rich(
+            _spans(
+              text,
+              base.copyWith(
+                fontSize: size,
+                fontWeight: FontWeight.w700,
+                height: 1.3,
+              ),
+              p,
+            ),
+          ),
+        );
+      case MdParagraph(:final text):
+        return _rich(_spans(text, base, p));
+      case MdCodeBlock():
+        return MarkdownCodeBlock(
+          key: ValueKey('md-code-$index'),
+          block: block,
+          index: index,
+        );
+      case MdList(:final items):
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in items)
+              Padding(
+                padding: EdgeInsets.only(left: item.depth * 18.0, bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: item.ordered ? 26 : 18,
+                      child: Text(
+                        item.ordered ? '${item.number}.' : '•',
+                        style: base.copyWith(
+                          color: p.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Expanded(child: _rich(_spans(item.text, base, p))),
+                  ],
+                ),
+              ),
+          ],
+        );
+      case MdQuote(:final children):
+        return Container(
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+          decoration: BoxDecoration(
+            color: p.subtle.withValues(alpha: 0.5),
+            border: Border(left: BorderSide(color: p.border, width: 3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var j = 0; j < children.length; j++) ...[
+                if (j > 0) const SizedBox(height: 8),
+                _block(
+                  children[j],
+                  index * 100 + j,
+                  base.copyWith(color: p.muted),
+                  p,
+                ),
+              ],
+            ],
+          ),
+        );
+      case MdRule():
+        return Container(height: 1, color: p.border);
+      case MdTable(:final rows):
+        if (rows.isEmpty) return const SizedBox.shrink();
+        final cols = rows.map((r) => r.length).reduce((a, b) => a > b ? a : b);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            defaultColumnWidth: const IntrinsicColumnWidth(),
+            border: TableBorder.all(color: p.border),
+            children: [
+              for (var r = 0; r < rows.length; r++)
+                TableRow(
+                  decoration: r == 0 ? BoxDecoration(color: p.subtle) : null,
+                  children: [
+                    for (var c = 0; c < cols; c++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: _rich(
+                          _spans(
+                            c < rows[r].length ? rows[r][c] : '',
+                            base.copyWith(
+                              fontSize: 14,
+                              fontWeight: r == 0 ? FontWeight.w700 : null,
+                            ),
+                            p,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+    }
+  }
+}
+
+/// A fenced code block: monospace, horizontally scrollable, with a copy button.
+class MarkdownCodeBlock extends StatelessWidget {
+  const MarkdownCodeBlock({super.key, required this.block, this.index = 0});
+
+  final MdCodeBlock block;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: p.codeBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 2, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    block.language.isEmpty ? 'code' : block.language,
+                    style: TextStyle(fontSize: 11, color: p.muted),
+                  ),
+                ),
+                IconButton(
+                  key: ValueKey('md-code-copy-$index'),
+                  tooltip: 'Copy code',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  icon: Icon(Icons.copy_outlined, color: p.muted),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: block.code));
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(content: Text('Code copied')),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Text(
+              block.code,
+              softWrap: false,
+              style: TextStyle(
+                fontFamily: kAgentsMono,
+                fontSize: 12.5,
+                height: 1.45,
+                color: p.foreground,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

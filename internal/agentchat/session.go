@@ -60,6 +60,7 @@ type Session struct {
 	saved     map[string]string
 	infoDirty bool
 	lastUse   time.Time
+	lastPoll  time.Time // the last Events call, for watched
 	waiters   int
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
@@ -287,10 +288,21 @@ func (s *Session) closeOpenRequests(state string) {
 	}
 }
 
+// watched reports whether a client is following the chat (a long poll is open or just ended).
+func (s *Session) watched() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiters > 0 || time.Since(s.lastPoll) < 5*time.Second
+}
+
 // Events waits up to wait for changes after seq and returns them.
 func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) Events {
 	s.mu.Lock()
 	s.lastUse = time.Now()
+	s.lastPoll = s.lastUse
+	if after > s.info.Seq {
+		after = 0 // the agent restarted from its journal: the client starts over
+	}
 	if after > 0 && after >= s.info.Seq && wait > 0 {
 		ch := s.changed
 		s.waiters++
@@ -310,6 +322,7 @@ func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) E
 		s.mu.Lock()
 		s.waiters--
 		s.lastUse = time.Now()
+		s.lastPoll = s.lastUse
 	}
 	defer s.mu.Unlock()
 	return s.eventsLocked(after)

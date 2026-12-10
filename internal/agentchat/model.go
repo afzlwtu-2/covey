@@ -13,6 +13,12 @@ const (
 	KindError   = "error"
 )
 
+// Request kinds.
+const (
+	RequestPermission = "permission"
+	RequestQuestion   = "question"
+)
+
 // Session states.
 const (
 	StatusStarting = "starting"

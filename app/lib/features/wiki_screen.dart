@@ -1426,6 +1426,70 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Agent chats (no terminal)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Long poll, no timers', true),
+                    ],
+                    summary:
+                        'The Agents tab chats with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI and '
+                        'OpenCode on this device or a paired one, without a terminal. The Covey agent runs each '
+                        'CLI in its own structured mode (Claude\'s stream-json control protocol, codex app-server, '
+                        'ACP for the others), so nothing extra is installed and your own logins, settings and '
+                        'sessions are used.',
+                    rows: const [
+                      (
+                        'In a chat',
+                        'Formatted replies, collapsible thoughts, tool steps with their diffs, the plan, and a '
+                            'status with elapsed time. Permissions and questions appear above the message box: allow '
+                            'once, for the chat, or deny; pick one or several options or type your own answer. The '
+                            'pills change the model and effort and the permission mode, up to YOLO (the agent\'s own '
+                            'bypass mode, or Covey approving everything for agents without one). Stop interrupts the '
+                            'turn.',
+                      ),
+                      (
+                        'Limits',
+                        'Usage limits shows each agent\'s 5-hour, weekly or monthly windows with the time to reset, '
+                            'from the agent itself (Claude\'s usage request, Codex rate limits, agy usage). A sign-in '
+                            'that does not report limits says so.',
+                      ),
+                      (
+                        'Resume',
+                        'History lists the sessions each agent saved on that device, including ones started in a '
+                            'terminal, and resumes one as a chat. A chat\'s menu copies the command that continues it '
+                            'in a terminal; stop the chat first, because one session can have one live process. A '
+                            'chat left alone for 20 minutes stops its agent and resumes it with the next message.',
+                      ),
+                      (
+                        'Other devices',
+                        'The device chips show a paired device\'s chats through its Covey agent over mTLS (direct '
+                            'first, then covey-relay). That device must give this one Terminal and commands, because '
+                            'its agents run commands there.',
+                      ),
+                      (
+                        'Alerts',
+                        'When a chat needs you or finishes and no Covey window shows it, Android posts it to the '
+                            'Agent alerts channel and Linux shows a desktop notification; devices subscribed to this '
+                            'one\'s agent alerts get it too. Tapping it opens the Agents tab.',
+                      ),
+                      (
+                        'Adding agents',
+                        'An agent is a description, not a plugin: install its CLI in the terminal (on Android, '
+                            'Covey\'s Termux) and it appears. STATE/agentchat/providers.json adds or overrides one: '
+                            'id, name, protocol (claude, codex or acp), command, and optional terminal, usage, yolo '
+                            'and env. Use it to start an agent through your own login wrapper.',
+                      ),
+                      (
+                        'Tiers',
+                        'Identical in Standard, Shizuku and Root: on Android the agents run as the app inside '
+                            'Covey\'s Termux, with its environment, and the app talks to the agent over a private '
+                            'Unix socket. Root and Shizuku add no speed or battery advantage. The app waits on a long '
+                            'poll that returns when something changes, so an idle chat costs no wakeups.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Prompt box and agent alerts',
                     badges: const [
                       ('Standard · Shizuku · Root', false),
@@ -1446,7 +1510,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Subscribing',
-                        'Open the Agents tab and tap Get alerts on a paired device. That device must have given '
+                        'Open Agents → Terminal agent alerts (the bell) and tap Get alerts on a paired device. That device must have given '
                             'this one Terminal and commands (Devices → device → access), because answering an agent '
                             'types into its terminal. It then adds Covey\'s hooks to Claude Code '
                             '(~/.claude/settings.json: prompt, tool, Notification and Stop) and Codex '
@@ -1466,7 +1530,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Status and answers',
-                        'The Agents tab lists each agent on a subscribed device as waiting, working, done or '
+                        'Terminal agent alerts lists each agent on a subscribed device as waiting, working, done or '
                             'failed, with its tmux session. A waiting agent shows the question and its numbered '
                             'choices read off the pane; tap one, type an answer, or press Esc. The Android alert has '
                             'the same choices as buttons and an inline Reply. The answer is typed into that agent\'s '

@@ -1,0 +1,1477 @@
+/// One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a dock for the agent's permissions and questions, and the composer with model, mode and effort pills.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'agents_style.dart';
+import 'chat_client.dart';
+import 'diff_view.dart';
+import 'markdown.dart';
+import 'provider_mark.dart';
+
+/// Display name of a Covey host (null is this device).
+typedef HostName = String Function(String? host);
+
+/// Shows a chat. [onClose] is set when it fills a route; a split view leaves it null.
+class ChatThreadView extends StatefulWidget {
+  const ChatThreadView({
+    super.key,
+    required this.thread,
+    required this.hostName,
+    this.onClose,
+    this.onDeleted,
+  });
+
+  final ChatThread thread;
+  final HostName hostName;
+  final VoidCallback? onClose;
+  final VoidCallback? onDeleted;
+
+  @override
+  State<ChatThreadView> createState() => _ChatThreadViewState();
+}
+
+class _ChatThreadViewState extends State<ChatThreadView> {
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
+  final _expanded = <String>{};
+  final _selected = <String, Set<String>>{};
+  final _other = <String, TextEditingController>{};
+  Timer? _tick;
+  bool _sending = false;
+  String? _notice;
+
+  ChatThread get t => widget.thread;
+  ChatClient get client => t.client;
+
+  @override
+  void initState() {
+    super.initState();
+    t.addListener(_changed);
+    t.start();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && t.working) setState(() {});
+    });
+    unawaited(client.action(t.host, t.id, 'read').catchError((_) {}));
+  }
+
+  @override
+  void didUpdateWidget(ChatThreadView old) {
+    super.didUpdateWidget(old);
+    if (old.thread != widget.thread) {
+      old.thread.removeListener(_changed);
+      widget.thread.addListener(_changed);
+      widget.thread.start();
+    }
+  }
+
+  @override
+  void dispose() {
+    t.removeListener(_changed);
+    _tick?.cancel();
+    _input.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    for (final c in _other.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String _lastStatus = '';
+
+  void _changed() {
+    if (!mounted) return;
+    // A turn that ends while the chat is open has been seen.
+    final status = t.status;
+    if (status != _lastStatus) {
+      if (_lastStatus.isNotEmpty && (status == 'idle' || status == 'waiting')) {
+        unawaited(client.action(t.host, t.id, 'read').catchError((_) {}));
+      }
+      _lastStatus = status;
+    }
+    setState(() {});
+  }
+
+  Future<void> _run(Future<void> Function() fn) async {
+    try {
+      await fn();
+      if (mounted && _notice != null) setState(() => _notice = null);
+    } catch (e) {
+      if (mounted) setState(() => _notice = agentsErrorText(e));
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    await _run(() async {
+      await client.prompt(t.host, t.id, text);
+      _input.clear();
+    });
+    if (mounted) setState(() => _sending = false);
+  }
+
+  Future<void> _answer(Map<String, dynamic> answer) =>
+      _run(() => client.answer(t.host, t.id, answer));
+
+  Future<void> _configure(Map<String, dynamic> change) =>
+      _run(() async => client.configure(t.host, t.id, change));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final req = t.openRequest;
+    return Material(
+      color: p.screen,
+      child: SafeArea(
+        top: widget.onClose != null,
+        // Wide desktop windows keep lines readable.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: Column(
+              children: [
+                _header(p),
+                if (t.working)
+                  LinearProgressIndicator(
+                    minHeight: 2,
+                    color: p.working,
+                    backgroundColor: Colors.transparent,
+                  )
+                else
+                  Container(height: 1, color: p.border),
+                if (t.error != null)
+                  _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
+                Expanded(child: _timeline(p)),
+                if (_notice != null)
+                  _banner(
+                    p,
+                    _notice!,
+                    p.danger,
+                    p.dangerBg,
+                    Icons.error_outline,
+                  ),
+                if (req != null) _dock(p, req),
+                _composer(p, blocked: req != null),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _banner(
+    AgentsPalette p,
+    String text,
+    Color fg,
+    Color bg,
+    IconData icon,
+  ) => Container(
+    width: double.infinity,
+    color: bg,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Row(
+      children: [
+        Icon(icon, size: 16, color: fg),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, style: TextStyle(color: fg, fontSize: 13)),
+        ),
+      ],
+    ),
+  );
+
+  // --- header ---
+
+  Widget _header(AgentsPalette p) {
+    final info = t.info;
+    final provider = '${info['provider'] ?? ''}';
+    final cwd = '${info['cwd'] ?? ''}';
+    final status = t.status;
+    final started = (info['turn_started'] as num?)?.toInt() ?? 0;
+    final elapsed = started > 0
+        ? agentsElapsed(
+            DateTime.now().difference(
+              DateTime.fromMillisecondsSinceEpoch(started),
+            ),
+          )
+        : '';
+    final activity = '${info['activity'] ?? ''}';
+    final statusLabel = switch (status) {
+      'working' => [
+        if (activity.isNotEmpty) activity else 'Working',
+        if (elapsed.isNotEmpty) elapsed,
+      ].join(' · '),
+      'waiting' => 'Needs you',
+      'starting' => 'Starting',
+      'sleeping' => 'Asleep',
+      'error' => 'Error',
+      'idle' => 'Ready',
+      _ => status,
+    };
+    final statusColor = switch (status) {
+      'working' || 'starting' => p.working,
+      'waiting' => p.warning,
+      'error' => p.danger,
+      _ => p.muted,
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+      child: Row(
+        children: [
+          if (widget.onClose != null)
+            IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back),
+              onPressed: widget.onClose,
+            )
+          else
+            const SizedBox(width: 12),
+          ProviderMark(providerId: provider, size: 22, running: t.working),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${info['title'] ?? 'Chat'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: p.foreground,
+                  ),
+                ),
+                Text(
+                  [
+                    '${info['provider_name'] ?? provider}',
+                    widget.hostName(t.host),
+                    _shortPath(cwd),
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ],
+            ),
+          ),
+          if (status.isNotEmpty)
+            AgentsPill(label: statusLabel, color: statusColor),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => unawaited(_menu(v)),
+            itemBuilder: (_) => [
+              if (info['live'] == true)
+                const PopupMenuItem(
+                  value: 'stop',
+                  child: Text('Stop the agent (resume later)'),
+                ),
+              if ((info['terminal'] as List?)?.isNotEmpty == true)
+                const PopupMenuItem(
+                  value: 'terminal',
+                  child: Text('Copy command to continue in a terminal'),
+                ),
+              const PopupMenuItem(value: 'refresh', child: Text('Reload')),
+              const PopupMenuItem(
+                value: 'delete',
+                child: Text('Remove from Covey'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _menu(String v) async {
+    switch (v) {
+      case 'stop':
+        await _run(() => client.action(t.host, t.id, 'stop'));
+      case 'refresh':
+        t.resync();
+      case 'terminal':
+        final cmd = [
+          for (final a in (t.info['terminal'] as List?) ?? const [])
+            _shellQuote('$a'),
+        ].join(' ');
+        final cwd = '${t.info['cwd'] ?? ''}';
+        await Clipboard.setData(
+          ClipboardData(
+            text: cwd.isEmpty ? cmd : 'cd ${_shellQuote(cwd)} && $cmd',
+          ),
+        );
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Copied. Stop the agent here before continuing it in a terminal.',
+              ),
+            ),
+          );
+        }
+      case 'delete':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Remove this chat from Covey?'),
+            content: const Text(
+              'The agent stops. Its own saved session stays, so you can resume it again from History.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Remove'),
+              ),
+            ],
+          ),
+        );
+        if (ok == true) {
+          await _run(() => client.delete(t.host, t.id));
+          widget.onDeleted?.call();
+        }
+    }
+  }
+
+  // --- timeline ---
+
+  Widget _timeline(AgentsPalette p) {
+    if (!t.loaded) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    final blocks = _blocks();
+    final extra = t.more ? 1 : 0;
+    if (blocks.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            t.status == 'starting'
+                ? 'Starting the agent…'
+                : 'Send a message to start.',
+            style: TextStyle(color: p.muted),
+          ),
+        ),
+      );
+    }
+    return SelectionArea(
+      child: ListView.builder(
+        controller: _scroll,
+        reverse: true,
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
+        itemCount: blocks.length + extra,
+        itemBuilder: (context, i) {
+          if (i == blocks.length) {
+            return Center(
+              child: TextButton(
+                onPressed: () => unawaited(_run(t.loadOlder)),
+                child: const Text('Show earlier messages'),
+              ),
+            );
+          }
+          final b = blocks[blocks.length - 1 - i];
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            child: b.length > 1 || b.first['kind'] == 'tool'
+                ? _toolGroup(p, b)
+                : _item(p, b.first),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Groups consecutive tool steps into one card.
+  List<List<Map<String, dynamic>>> _blocks() {
+    final out = <List<Map<String, dynamic>>>[];
+    for (final it in t.items) {
+      final kind = it['kind'];
+      if (kind == 'request' && (it['request'] as Map?)?['state'] == 'open') {
+        continue; // shown in the dock
+      }
+      if (kind == 'tool' &&
+          out.isNotEmpty &&
+          out.last.first['kind'] == 'tool') {
+        out.last.add(it);
+      } else {
+        out.add([it]);
+      }
+    }
+    return out;
+  }
+
+  Widget _item(AgentsPalette p, Map<String, dynamic> it) {
+    final text = '${it['text'] ?? ''}';
+    switch (it['kind']) {
+      case 'user':
+        return Align(
+          alignment: Alignment.centerRight,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.userBubble,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text(
+                text,
+                style: TextStyle(
+                  color: p.onUserBubble,
+                  fontSize: 15,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
+        );
+      case 'text':
+        return MarkdownView(data: text, selectable: false);
+      case 'thought':
+        return _thought(p, it);
+      case 'plan':
+        return _plan(p, it);
+      case 'request':
+        return _answeredRequest(p, it);
+      case 'error':
+        return AgentsCard(
+          color: p.dangerBg,
+          borderColor: p.danger.withValues(alpha: 0.3),
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline, size: 18, color: p.danger),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(color: p.danger, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        );
+      default:
+        return Center(
+          child: Text(text, style: TextStyle(color: p.tertiary, fontSize: 12)),
+        );
+    }
+  }
+
+  Widget _thought(AgentsPalette p, Map<String, dynamic> it) {
+    final id = '${it['id']}';
+    final text = '${it['text'] ?? ''}'.trim();
+    final streaming = it['streaming'] == true;
+    final open = _expanded.contains(id);
+    final last = text
+        .split('\n')
+        .lastWhere((l) => l.trim().isNotEmpty, orElse: () => '');
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () =>
+          setState(() => open ? _expanded.remove(id) : _expanded.add(id)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.psychology_outlined, size: 16, color: p.tertiary),
+                const SizedBox(width: 6),
+                Text(
+                  streaming ? 'Thinking…' : 'Thought',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: p.tertiary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: p.tertiary,
+                ),
+              ],
+            ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.only(left: 22, top: 4),
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 13, color: p.muted, height: 1.4),
+                ),
+              )
+            else if (streaming && last.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 22, top: 2),
+                child: Text(
+                  last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: p.tertiary),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _plan(AgentsPalette p, Map<String, dynamic> it) {
+    final steps = [
+      for (final s in (it['plan'] as List?) ?? const [])
+        if (s is Map) s,
+    ];
+    final done = steps.where((s) => s['status'] == 'completed').length;
+    return AgentsCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Plan · $done of ${steps.length} done',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: p.foreground,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final s in steps)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    switch (s['status']) {
+                      'completed' => Icons.check_circle,
+                      'in_progress' => Icons.radio_button_checked,
+                      _ => Icons.radio_button_unchecked,
+                    },
+                    size: 16,
+                    color: switch (s['status']) {
+                      'completed' => p.success,
+                      'in_progress' => p.working,
+                      _ => p.tertiary,
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${s['text']}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: s['status'] == 'completed'
+                            ? p.muted
+                            : p.foreground,
+                        decoration: s['status'] == 'completed'
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _answeredRequest(AgentsPalette p, Map<String, dynamic> it) {
+    final r = Map<String, dynamic>.from(it['request'] as Map? ?? const {});
+    final answered = r['state'] == 'answered';
+    return Row(
+      children: [
+        Icon(
+          answered ? Icons.check : Icons.block,
+          size: 15,
+          color: answered ? p.success : p.tertiary,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            answered
+                ? '${r['title']} → ${r['answer'] ?? 'answered'}'
+                : '${r['title']} (no longer needed)',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: p.muted),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _toolGroup(AgentsPalette p, List<Map<String, dynamic>> tools) {
+    final running = tools
+        .where((t) => (t['tool'] as Map?)?['status'] == 'running')
+        .length;
+    final edits = <String>{};
+    var added = 0, removed = 0;
+    for (final it in tools) {
+      for (final d in ((it['tool'] as Map?)?['diffs'] as List?) ?? const []) {
+        if (d is Map) {
+          edits.add(_base('${d['path']}'));
+          added += (d['added'] as num?)?.toInt() ?? 0;
+          removed += (d['removed'] as num?)?.toInt() ?? 0;
+        }
+      }
+    }
+    return AgentsCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (tools.length > 2 || edits.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+              child: Text(
+                [
+                  '${tools.length} step${tools.length == 1 ? '' : 's'}',
+                  if (running > 0) '$running running',
+                  if (edits.isNotEmpty)
+                    'edited ${edits.length} file${edits.length == 1 ? '' : 's'} (+$added −$removed)',
+                ].join(' · '),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: p.tertiary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          for (final it in tools) _tool(p, it),
+        ],
+      ),
+    );
+  }
+
+  Widget _tool(AgentsPalette p, Map<String, dynamic> it) {
+    final id = '${it['id']}';
+    final tool = Map<String, dynamic>.from(it['tool'] as Map? ?? const {});
+    final status = '${tool['status'] ?? ''}';
+    final open = _expanded.contains(id);
+    final input = '${tool['input'] ?? ''}';
+    final output = '${tool['output'] ?? ''}';
+    final diffs = [
+      for (final d in (tool['diffs'] as List?) ?? const [])
+        if (d is Map) d,
+    ];
+    final icon = switch (tool['kind']) {
+      'exec' => Icons.terminal,
+      'edit' => Icons.edit_outlined,
+      'read' => Icons.description_outlined,
+      'search' => Icons.search,
+      'fetch' => Icons.public,
+      'agent' => Icons.account_tree_outlined,
+      _ => Icons.build_outlined,
+    };
+    final mono = TextStyle(
+      fontFamily: kAgentsMono,
+      fontSize: 12,
+      color: p.muted,
+      height: 1.35,
+    );
+    return InkWell(
+      onTap: () =>
+          setState(() => open ? _expanded.remove(id) : _expanded.add(id)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: p.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${tool['title'] ?? tool['name'] ?? 'Tool'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: p.foreground),
+                  ),
+                ),
+                if (diffs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text:
+                                '+${diffs.fold<int>(0, (a, d) => a + ((d['added'] as num?)?.toInt() ?? 0))} ',
+                            style: TextStyle(color: p.diffAddFg),
+                          ),
+                          TextSpan(
+                            text:
+                                '−${diffs.fold<int>(0, (a, d) => a + ((d['removed'] as num?)?.toInt() ?? 0))}',
+                            style: TextStyle(color: p.diffDelFg),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: kAgentsMono,
+                      ),
+                    ),
+                  ),
+                switch (status) {
+                  'running' => SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: p.working,
+                    ),
+                  ),
+                  'failed' => Icon(Icons.close, size: 16, color: p.danger),
+                  'declined' => Icon(Icons.block, size: 16, color: p.warning),
+                  _ => Icon(Icons.check, size: 16, color: p.success),
+                },
+              ],
+            ),
+            if (!open && input.isNotEmpty && tool['kind'] == 'exec')
+              Padding(
+                padding: const EdgeInsets.only(left: 24, top: 2),
+                child: Text(
+                  input,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: mono,
+                ),
+              ),
+            if (open) ...[
+              if (input.isNotEmpty)
+                _codeBox(p, input, mono.copyWith(color: p.foreground)),
+              for (final d in diffs)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: DiffView(diff: '${d['patch'] ?? ''}', maxLines: 300),
+                ),
+              if (output.trim().isNotEmpty)
+                _codeBox(p, output.trimRight(), mono),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _codeBox(AgentsPalette p, String text, TextStyle style) => Container(
+    margin: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.all(10),
+    constraints: const BoxConstraints(maxHeight: 280),
+    decoration: BoxDecoration(
+      color: p.codeBg,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: p.border),
+    ),
+    child: SingleChildScrollView(child: Text(text, style: style)),
+  );
+
+  // --- dock: the agent waits for an answer ---
+
+  Widget _dock(AgentsPalette p, Map<String, dynamic> item) {
+    final id = '${item['id']}';
+    final r = Map<String, dynamic>.from(item['request'] as Map);
+    final questions = [
+      for (final q in (r['questions'] as List?) ?? const [])
+        if (q is Map) Map<String, dynamic>.from(q),
+    ];
+    final choices = [
+      for (final c in (r['choices'] as List?) ?? const [])
+        if (c is Map) c,
+    ];
+    final diffs = [
+      for (final d in (r['diffs'] as List?) ?? const [])
+        if (d is Map) d,
+    ];
+    final detail = '${r['detail'] ?? ''}'.trim();
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+      ),
+      margin: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(kAgentsCardRadius),
+        border: Border.all(color: p.warning.withValues(alpha: 0.6), width: 1.4),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  questions.isNotEmpty
+                      ? Icons.help_outline
+                      : Icons.shield_outlined,
+                  size: 18,
+                  color: p.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${r['title'] ?? 'The agent needs you'}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: p.foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (detail.isNotEmpty && questions.isEmpty)
+              _codeBox(
+                p,
+                detail,
+                TextStyle(
+                  fontFamily: kAgentsMono,
+                  fontSize: 12,
+                  color: p.foreground,
+                ),
+              ),
+            for (final d in diffs)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: DiffView(diff: '${d['patch'] ?? ''}', maxLines: 80),
+              ),
+            if (questions.isNotEmpty)
+              ..._questions(p, id, questions)
+            else ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  for (final c in choices)
+                    switch (c['kind']) {
+                      'allow' => FilledButton(
+                        onPressed: () => unawaited(
+                          _answer({'request': id, 'choice': c['id']}),
+                        ),
+                        child: Text('${c['label']}'),
+                      ),
+                      'allow_always' => FilledButton.tonal(
+                        onPressed: () => unawaited(
+                          _answer({'request': id, 'choice': c['id']}),
+                        ),
+                        child: Text('${c['label']}'),
+                      ),
+                      _ => OutlinedButton(
+                        onPressed: () => unawaited(
+                          _answer({'request': id, 'choice': c['id']}),
+                        ),
+                        child: Text('${c['label']}'),
+                      ),
+                    },
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _questions(
+    AgentsPalette p,
+    String id,
+    List<Map<String, dynamic>> qs,
+  ) {
+    // One single-choice question answers on the first tap.
+    final quick = qs.length == 1 && qs.first['multi'] != true;
+    final out = <Widget>[];
+    for (final q in qs) {
+      final qid = '${q['id']}';
+      final key = '$id|$qid';
+      final sel = _selected.putIfAbsent(key, () => <String>{});
+      final other = _other.putIfAbsent(key, TextEditingController.new);
+      final multi = q['multi'] == true;
+      if (qs.length > 1 ||
+          '${q['question']}' != '${qs.first['question']}' ||
+          qs.length == 1 && q['header'] != null) {
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            child: Text(
+              [
+                if ('${q['header'] ?? ''}'.isNotEmpty) '${q['header']}',
+                if (qs.length > 1) '${q['question']}',
+              ].join(' · '),
+              style: TextStyle(
+                fontSize: 12,
+                color: p.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+      }
+      for (final o in (q['options'] as List?) ?? const []) {
+        if (o is! Map) continue;
+        final label = '${o['label']}';
+        final on = sel.contains(label);
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                minimumSize: const Size.fromHeight(48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                backgroundColor: on ? p.primary.withValues(alpha: 0.12) : null,
+                side: BorderSide(color: on ? p.primary : p.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: () {
+                if (quick) {
+                  unawaited(
+                    _answer({
+                      'request': id,
+                      'answers': {
+                        qid: [label],
+                      },
+                    }),
+                  );
+                  return;
+                }
+                setState(() {
+                  if (multi) {
+                    on ? sel.remove(label) : sel.add(label);
+                  } else {
+                    sel
+                      ..clear()
+                      ..add(label);
+                  }
+                });
+              },
+              child: Row(
+                children: [
+                  if (multi) ...[
+                    Icon(
+                      on ? Icons.check_box : Icons.check_box_outline_blank,
+                      size: 18,
+                      color: p.primary,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: p.foreground,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if ('${o['description'] ?? ''}'.isNotEmpty)
+                          Text(
+                            '${o['description']}',
+                            style: TextStyle(fontSize: 12, color: p.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      if (q['other'] == true || ((q['options'] as List?)?.isEmpty ?? true)) {
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              controller: other,
+              minLines: 1,
+              maxLines: 4,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Or type your own answer',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                suffixIcon: quick
+                    ? IconButton(
+                        icon: const Icon(Icons.send),
+                        onPressed: () {
+                          final text = other.text.trim();
+                          if (text.isEmpty) return;
+                          unawaited(
+                            _answer({
+                              'request': id,
+                              'answers': {
+                                qid: [text],
+                              },
+                            }),
+                          );
+                        },
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    out.add(
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(
+              onPressed: () => unawaited(_answer({'request': id})),
+              child: const Text('Dismiss'),
+            ),
+            if (!quick) ...[
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () {
+                  final answers = <String, List<String>>{};
+                  for (final q in qs) {
+                    final key = '$id|${q['id']}';
+                    final v = [...?_selected[key]];
+                    final typed = _other[key]?.text.trim() ?? '';
+                    if (typed.isNotEmpty) v.add(typed);
+                    if (v.isNotEmpty) answers['${q['id']}'] = v;
+                  }
+                  unawaited(_answer({'request': id, 'answers': answers}));
+                },
+                child: const Text('Answer'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    return out;
+  }
+
+  // --- composer ---
+
+  Widget _composer(AgentsPalette p, {required bool blocked}) {
+    final info = t.info;
+    final models = [
+      for (final m in (info['models'] as List?) ?? const [])
+        if (m is Map) m,
+    ];
+    final modes = [
+      for (final m in (info['modes'] as List?) ?? const [])
+        if (m is Map) m,
+    ];
+    final model = '${info['model'] ?? ''}';
+    final mode = '${info['mode'] ?? ''}';
+    final effort = '${info['effort'] ?? ''}';
+    final modelName = models.firstWhere(
+      (m) => m['id'] == model,
+      orElse: () => {'name': model},
+    )['name'];
+    final modeName = modes.firstWhere(
+      (m) => m['id'] == mode,
+      orElse: () => {'name': mode},
+    )['name'];
+    final yolo = _isYolo(mode, '$modeName');
+    final working = t.working;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.card,
+        border: Border(top: BorderSide(color: p.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _pill(
+                  p,
+                  icon: Icons.auto_awesome,
+                  label: [
+                    '$modelName'.isEmpty ? 'Model' : '$modelName',
+                    if (effort.isNotEmpty) effort,
+                  ].join(' · '),
+                  onTap: models.isEmpty
+                      ? null
+                      : () => unawaited(_pickModel(models, model, effort)),
+                ),
+                _pill(
+                  p,
+                  icon: yolo ? Icons.bolt : Icons.shield_outlined,
+                  label: '$modeName'.isEmpty ? 'Mode' : '$modeName',
+                  color: yolo ? p.danger : null,
+                  onTap: modes.isEmpty
+                      ? null
+                      : () => unawaited(_pickMode(modes, mode)),
+                ),
+                if (_limitLabel(info).isNotEmpty)
+                  _pill(p, icon: Icons.speed, label: _limitLabel(info)),
+                if (info['usage'] is Map &&
+                    ((info['usage'] as Map)['context_size'] as num? ?? 0) > 0)
+                  _pill(
+                    p,
+                    icon: Icons.data_usage,
+                    label: _contextLabel(info['usage'] as Map),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('chat-input'),
+                  controller: _input,
+                  focusNode: _focus,
+                  minLines: 1,
+                  maxLines: 6,
+                  textInputAction: TextInputAction.newline,
+                  enabled: !blocked,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: blocked
+                        ? 'Answer the agent above first'
+                        : 'Message ${info['provider_name'] ?? 'the agent'}…',
+                    filled: true,
+                    fillColor: p.subtle.withValues(alpha: 0.6),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                  ),
+                  onSubmitted: (_) => unawaited(_send()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (working)
+                IconButton.filled(
+                  key: const ValueKey('chat-stop'),
+                  tooltip: 'Stop',
+                  style: IconButton.styleFrom(backgroundColor: p.danger),
+                  icon: const Icon(Icons.stop),
+                  onPressed: () => unawaited(
+                    _run(() => client.action(t.host, t.id, 'cancel')),
+                  ),
+                )
+              else
+                IconButton.filled(
+                  key: const ValueKey('chat-send'),
+                  tooltip: 'Send',
+                  icon: _sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.arrow_upward),
+                  onPressed: blocked ? null : () => unawaited(_send()),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(
+    AgentsPalette p, {
+    required IconData icon,
+    required String label,
+    Color? color,
+    VoidCallback? onTap,
+  }) {
+    final c = color ?? p.muted;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Material(
+        color: color == null
+            ? p.subtle.withValues(alpha: 0.6)
+            : c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: c),
+                const SizedBox(width: 5),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: color ?? p.foreground,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (onTap != null)
+                  Icon(Icons.arrow_drop_down, size: 16, color: c),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickModel(List<Map> models, String model, String effort) async {
+    final r = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => ModelSheet(models: models, model: model, effort: effort),
+    );
+    if (r == null) return;
+    await _configure({
+      if (r['model'] != model) 'model': r['model'],
+      if ((r['effort'] ?? '') != effort && (r['effort'] ?? '').isNotEmpty)
+        'effort': r['effort'],
+    });
+  }
+
+  Future<void> _pickMode(List<Map> modes, String mode) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => ModeSheet(modes: modes, mode: mode),
+    );
+    if (picked != null && picked != mode) await _configure({'mode': picked});
+  }
+}
+
+bool _isYolo(String id, String name) =>
+    id == 'covey-yolo' ||
+    id == 'yolo' ||
+    id == 'bypassPermissions' ||
+    name.toLowerCase().contains('yolo');
+
+String _limitLabel(Map info) {
+  final limits = [
+    for (final l in (info['limits'] as List?) ?? const [])
+      if (l is Map) l,
+  ];
+  if (limits.isEmpty) return '';
+  final l = limits.first;
+  final left = (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
+      .clamp(0, 100)
+      .round();
+  return '${l['window']} $left% left';
+}
+
+String _contextLabel(Map usage) {
+  final used = (usage['context_used'] as num?)?.toDouble() ?? 0;
+  final size = (usage['context_size'] as num?)?.toDouble() ?? 1;
+  return 'context ${(used * 100 / size).clamp(0, 100).round()}%';
+}
+
+String _base(String path) {
+  final i = path.lastIndexOf('/');
+  return i >= 0 ? path.substring(i + 1) : path;
+}
+
+String _shortPath(String path) {
+  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts.sublist(parts.length - 2).join('/')}';
+}
+
+String _shellQuote(String s) => RegExp(r'^[A-Za-z0-9_./=:@%+-]+$').hasMatch(s)
+    ? s
+    : "'${s.replaceAll("'", "'\\''")}'";
+
+/// Picks a model and, when the model offers them, an effort.
+class ModelSheet extends StatefulWidget {
+  const ModelSheet({
+    super.key,
+    required this.models,
+    required this.model,
+    required this.effort,
+  });
+
+  final List<Map> models;
+  final String model;
+  final String effort;
+
+  @override
+  State<ModelSheet> createState() => _ModelSheetState();
+}
+
+class _ModelSheetState extends State<ModelSheet> {
+  late String model = widget.model;
+  late String effort = widget.effort;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final current = widget.models.firstWhere(
+      (m) => m['id'] == model,
+      orElse: () => const {},
+    );
+    final efforts = [
+      for (final e in (current['efforts'] as List?) ?? const []) '$e',
+    ];
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'Model',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final m in widget.models)
+                    ListTile(
+                      dense: true,
+                      selected: m['id'] == model,
+                      leading: Icon(
+                        m['id'] == model
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                      ),
+                      title: Text('${m['name'] ?? m['id']}'),
+                      subtitle: '${m['description'] ?? ''}'.isEmpty
+                          ? null
+                          : Text(
+                              '${m['description']}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      onTap: () => setState(() => model = '${m['id']}'),
+                    ),
+                ],
+              ),
+            ),
+            if (efforts.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                child: Text(
+                  'Effort',
+                  style: TextStyle(color: p.muted, fontSize: 12),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in efforts)
+                      ChoiceChip(
+                        label: Text(e),
+                        selected: e == effort,
+                        onSelected: (_) => setState(() => effort = e),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: FilledButton(
+                onPressed: () =>
+                    Navigator.pop(context, {'model': model, 'effort': effort}),
+                child: const Text('Use'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Picks a permission mode; YOLO is marked in the danger colour.
+class ModeSheet extends StatelessWidget {
+  const ModeSheet({super.key, required this.modes, required this.mode});
+
+  final List<Map> modes;
+  final String mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              'Permissions',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          for (final m in modes)
+            ListTile(
+              selected: m['id'] == mode,
+              leading: Icon(
+                _isYolo('${m['id']}', '${m['name']}')
+                    ? Icons.bolt
+                    : Icons.shield_outlined,
+                color: _isYolo('${m['id']}', '${m['name']}') ? p.danger : null,
+              ),
+              title: Text('${m['name'] ?? m['id']}'),
+              subtitle: '${m['description'] ?? ''}'.isEmpty
+                  ? null
+                  : Text('${m['description']}'),
+              trailing: m['id'] == mode ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(context, '${m['id']}'),
+            ),
+        ],
+      ),
+    );
+  }
+}

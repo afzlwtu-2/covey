@@ -1,0 +1,805 @@
+/// Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; a split view on wide screens, a pushed chat on phones.
+library;
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/bridge.dart';
+import '../agents_tab.dart';
+import 'agents_style.dart';
+import 'chat_client.dart';
+import 'chat_new.dart';
+import 'chat_thread.dart';
+import 'provider_mark.dart';
+
+/// The Agents tab.
+class AgentChatsTab extends StatefulWidget {
+  const AgentChatsTab({
+    super.key,
+    required this.core,
+    required this.peers,
+    this.selfId,
+    this.onOpenTerminal,
+    this.client,
+    this.pollEvery = const Duration(seconds: 4),
+  });
+
+  final CoreBridge core;
+  final List peers;
+  final String? selfId;
+  final void Function(Map<String, dynamic> peer)? onOpenTerminal;
+
+  /// Overrides the socket client (tests).
+  final ChatClient? client;
+  final Duration pollEvery;
+
+  @override
+  State<AgentChatsTab> createState() => _AgentChatsTabState();
+}
+
+class _Chat {
+  _Chat(this.host, this.info);
+  final ChatHost host;
+  final Map<String, dynamic> info;
+  String get id => '${info['id']}';
+  String get status => '${info['status'] ?? ''}';
+  int get updated => (info['updated'] as num?)?.toInt() ?? 0;
+}
+
+class _AgentChatsTabState extends State<AgentChatsTab> {
+  ChatClient? _client;
+  String? _clientError;
+  final _overviews = <String?, Map<String, dynamic>>{};
+  final _errors = <String?, String>{};
+  final _loading = <String?>{};
+  List<Map<String, dynamic>> _quotas = [];
+  String? _quotaHost;
+  bool _quotaOpen = true;
+  bool _quotaLoading = false;
+  DateTime? _quotaAt;
+
+  /// Host chip filter; [_all] shows every device.
+  static const _all = '\u0000all';
+  String? _filter = _all;
+
+  ChatThread? _thread;
+  Timer? _poll;
+  Timer? _clock;
+  bool _recentOpen = true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.client != null) {
+      _client = widget.client;
+    } else if (widget.core is LocalCore) {
+      _client = ChatClient('${(widget.core as LocalCore).stateDir}/chat.sock');
+    } else {
+      _clientError = 'Agent chats need the Covey agent on this device.';
+    }
+    unawaited(_refresh());
+    unawaited(_loadQuota());
+    _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _clock?.cancel();
+    _thread?.dispose();
+    if (widget.client == null) _client?.close();
+    super.dispose();
+  }
+
+  List<ChatHost> get _hosts => [
+    const ChatHost(null, 'This device'),
+    for (final p in widget.peers.whereType<Map>())
+      if (p['status'] == 'paired' && p['id'] != widget.selfId)
+        ChatHost('${p['id']}', '${p['name'] ?? p['id']}'),
+  ];
+
+  String _hostName(String? id) {
+    if (id == null) return 'This device';
+    for (final h in _hosts) {
+      if (h.id == id) return h.name;
+    }
+    return id;
+  }
+
+  ChatHost _host(String? id) => ChatHost(id, _hostName(id));
+
+  Future<void> _refresh({bool force = false}) async {
+    final client = _client;
+    if (client == null || !mounted) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    // A desktop window out of focus is "inactive" and still visible.
+    if (!force &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.detached)) {
+      return;
+    }
+    final hosts = _hosts.where((h) => _filter == _all || h.id == _filter);
+    await Future.wait([
+      for (final h in hosts)
+        // Devices that refused (old Covey, no grant) are retried only on demand.
+        if (force || h.id == null || !_errors.containsKey(h.id))
+          _refreshHost(client, h.id),
+    ]);
+  }
+
+  Future<void> _refreshHost(ChatClient client, String? host) async {
+    if (_loading.contains(host)) return;
+    _loading.add(host);
+    try {
+      final o = await client.overview(host);
+      if (!mounted) return;
+      setState(() {
+        _overviews[host] = o;
+        _errors.remove(host);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errors[host] = agentsErrorText(e);
+        if (host != null) _overviews.remove(host);
+      });
+    } finally {
+      _loading.remove(host);
+    }
+  }
+
+  String? get _quotaTarget => _filter == _all ? null : _filter;
+
+  Future<void> _loadQuota({bool refresh = false}) async {
+    final client = _client;
+    if (client == null) return;
+    final host = _quotaTarget;
+    setState(() => _quotaLoading = true);
+    try {
+      final q = await client.quota(host, refresh: refresh);
+      if (!mounted) return;
+      setState(() {
+        _quotas = q;
+        _quotaHost = host;
+        _quotaAt = DateTime.now();
+      });
+    } catch (_) {
+      if (mounted && _quotaHost != host) setState(() => _quotas = []);
+    } finally {
+      if (mounted) setState(() => _quotaLoading = false);
+    }
+  }
+
+  List<_Chat> get _chats {
+    final out = <_Chat>[];
+    for (final e in _overviews.entries) {
+      if (_filter != _all && e.key != _filter) continue;
+      for (final s in (e.value['sessions'] as List?) ?? const []) {
+        if (s is Map) {
+          out.add(_Chat(_host(e.key), Map<String, dynamic>.from(s)));
+        }
+      }
+    }
+    out.sort((a, b) => b.updated.compareTo(a.updated));
+    return out;
+  }
+
+  bool _wide(BoxConstraints c) => c.maxWidth >= 900;
+
+  void _open(String? host, Map<String, dynamic> info, {required bool wide}) {
+    final client = _client!;
+    final id = '${info['id']}';
+    if (wide) {
+      if (_thread?.id == id && _thread?.host == host) return;
+      _thread?.dispose();
+      setState(() => _thread = ChatThread(client, host, id));
+      return;
+    }
+    final thread = ChatThread(client, host, id);
+    unawaited(
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (c) => ChatThreadView(
+                thread: thread,
+                hostName: _hostName,
+                onClose: () => Navigator.pop(c),
+                onDeleted: () => Navigator.pop(c),
+              ),
+            ),
+          )
+          .whenComplete(() {
+            thread.dispose();
+            unawaited(_refresh());
+          }),
+    );
+  }
+
+  Future<void> _newChat({required bool wide}) async {
+    final client = _client;
+    if (client == null) return;
+    final open = await showModalBottomSheet<OpenChat>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => NewChatSheet(
+        client: client,
+        hosts: _hosts,
+        host: _host(_filter == _all ? null : _filter),
+      ),
+    );
+    if (open == null || !mounted) return;
+    unawaited(_refresh(force: true));
+    _open(open.host, open.info, wide: wide);
+  }
+
+  Future<void> _history({required bool wide}) async {
+    final client = _client;
+    if (client == null) return;
+    final open = await showModalBottomSheet<OpenChat>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => HistorySheet(
+        client: client,
+        hosts: _hosts,
+        host: _host(_filter == _all ? null : _filter),
+      ),
+    );
+    if (open == null || !mounted) return;
+    unawaited(_refresh(force: true));
+    _open(open.host, open.info, wide: wide);
+  }
+
+  void _terminalAlerts() {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (c) => Scaffold(
+            appBar: AppBar(title: const Text('Terminal agent alerts')),
+            body: AgentsTab(
+              core: widget.core,
+              peers: widget.peers,
+              selfId: widget.selfId,
+              onOpenTerminal: widget.onOpenTerminal,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final wide = _wide(c);
+        final list = _list(p, wide: wide);
+        if (!wide) return list;
+        final t = _thread;
+        return Row(
+          children: [
+            SizedBox(width: 360, child: list),
+            Container(width: 1, color: p.border),
+            Expanded(
+              child: t == null
+                  ? ColoredBox(
+                      color: p.screen,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.forum_outlined,
+                              size: 40,
+                              color: p.tertiary,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Pick a chat or start a new one',
+                              style: TextStyle(color: p.muted),
+                            ),
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              onPressed: () => unawaited(_newChat(wide: true)),
+                              icon: const Icon(Icons.add),
+                              label: const Text('New chat'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ChatThreadView(
+                      key: ValueKey('${t.host}|${t.id}'),
+                      thread: t,
+                      hostName: _hostName,
+                      onDeleted: () {
+                        _thread?.dispose();
+                        setState(() => _thread = null);
+                        unawaited(_refresh(force: true));
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _list(AgentsPalette p, {required bool wide}) {
+    final chats = _chats;
+    final waiting = chats.where((c) => c.status == 'waiting').toList();
+    final working = chats
+        .where((c) => c.status == 'working' || c.status == 'starting')
+        .toList();
+    final rest = chats
+        .where((c) => !waiting.contains(c) && !working.contains(c))
+        .toList();
+    final hosts = _hosts;
+    final localError = _errors[null];
+    return Material(
+      color: p.screen,
+      child: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                _refresh(force: true),
+                _loadQuota(refresh: true),
+              ]);
+            },
+            child: ListView(
+              key: const ValueKey('agent-chats'),
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    kAgentsPagePadding,
+                    10,
+                    8,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Agents',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: p.foreground,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('agent-history'),
+                        tooltip: 'Resume a session',
+                        icon: const Icon(Icons.history),
+                        onPressed: _client == null
+                            ? null
+                            : () => unawaited(_history(wide: wide)),
+                      ),
+                      IconButton(
+                        tooltip: 'Terminal agent alerts',
+                        icon: const Icon(Icons.notifications_active_outlined),
+                        onPressed: _terminalAlerts,
+                      ),
+                    ],
+                  ),
+                ),
+                if (hosts.length > 1)
+                  SizedBox(
+                    height: 46,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      children: [
+                        _hostChip(p, _all, 'All devices'),
+                        for (final h in hosts) _hostChip(p, h.id, h.name),
+                      ],
+                    ),
+                  ),
+                if (_clientError != null || localError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: AgentsCard(
+                      color: p.warningBg,
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        _clientError ?? localError!,
+                        style: TextStyle(color: p.warning),
+                      ),
+                    ),
+                  ),
+                if (_filter != _all &&
+                    _filter != null &&
+                    _errors[_filter] != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: AgentsCard(
+                      color: p.warningBg,
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        '${_errors[_filter]}',
+                        style: TextStyle(color: p.warning),
+                      ),
+                    ),
+                  ),
+                _quotaStrip(p),
+                if (waiting.isNotEmpty) ...[
+                  AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
+                  for (final c in waiting) _row(p, c, wide: wide),
+                ],
+                if (working.isNotEmpty) ...[
+                  AgentsSectionHeader(label: 'Working · ${working.length}'),
+                  for (final c in working) _row(p, c, wide: wide),
+                ],
+                if (rest.isNotEmpty) ...[
+                  AgentsSectionHeader(
+                    label: 'Recent',
+                    expanded: _recentOpen,
+                    onToggle: () => setState(() => _recentOpen = !_recentOpen),
+                  ),
+                  if (_recentOpen)
+                    for (final c in rest) _row(p, c, wide: wide),
+                ],
+                if (chats.isEmpty && _client != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.smart_toy_outlined,
+                          size: 44,
+                          color: p.tertiary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                          'on this device or a paired one, without a terminal.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.muted),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          onPressed: () => unawaited(_history(wide: wide)),
+                          icon: const Icon(Icons.history),
+                          label: const Text(
+                            'Resume a session started in a terminal',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.extended(
+              key: const ValueKey('agent-new-chat'),
+              heroTag: 'agent-new-chat',
+              onPressed: _client == null
+                  ? null
+                  : () => unawaited(_newChat(wide: wide)),
+              icon: const Icon(Icons.add),
+              label: const Text('New chat'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hostChip(AgentsPalette p, String? id, String label) {
+    final failed = id != _all && _errors.containsKey(id);
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(label),
+        avatar: failed
+            ? Icon(Icons.cloud_off, size: 14, color: p.warning)
+            : null,
+        selected: _filter == id,
+        onSelected: (_) {
+          setState(() => _filter = id);
+          unawaited(_refresh(force: true));
+          if (_quotaHost != _quotaTarget) unawaited(_loadQuota());
+        },
+      ),
+    );
+  }
+
+  Widget _quotaStrip(AgentsPalette p) {
+    final quotas = [
+      for (final q in _quotas)
+        if ((q['limits'] as List?)?.isNotEmpty == true ||
+            '${q['text'] ?? ''}'.isNotEmpty ||
+            '${q['error'] ?? ''}'.isNotEmpty)
+          q,
+    ];
+    if (quotas.isEmpty && !_quotaLoading) return const SizedBox.shrink();
+    final now = DateTime.now();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: AgentsCard(
+        padding: const EdgeInsets.fromLTRB(14, 4, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _quotaOpen = !_quotaOpen),
+              child: Row(
+                children: [
+                  Icon(Icons.speed, size: 16, color: p.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: p.foreground,
+                      ),
+                    ),
+                  ),
+                  if (_quotaAt != null)
+                    Text(
+                      agentsRelativeTime(_quotaAt, now),
+                      style: TextStyle(fontSize: 11, color: p.tertiary),
+                    ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Check again',
+                    icon: _quotaLoading
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 1.6),
+                          )
+                        : const Icon(Icons.refresh, size: 18),
+                    onPressed: _quotaLoading
+                        ? null
+                        : () => unawaited(_loadQuota(refresh: true)),
+                  ),
+                  Icon(
+                    _quotaOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: p.muted,
+                  ),
+                ],
+              ),
+            ),
+            if (_quotaOpen)
+              for (final q in quotas) _quotaRow(p, q, now),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quotaRow(AgentsPalette p, Map<String, dynamic> q, DateTime now) {
+    final limits = [
+      for (final l in (q['limits'] as List?) ?? const [])
+        if (l is Map) l,
+    ];
+    final text = '${q['text'] ?? ''}'.trim();
+    final error = '${q['error'] ?? ''}'.trim();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, right: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              ProviderMark(providerId: '${q['provider']}', size: 16),
+              const SizedBox(width: 6),
+              Text(
+                '${q['name'] ?? q['provider']}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.foreground,
+                ),
+              ),
+              if ('${q['plan'] ?? ''}'.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                AgentsPill(label: '${q['plan']}', color: p.muted),
+              ],
+            ],
+          ),
+          for (final l in limits)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: _limitBar(p, l, now),
+            ),
+          if (limits.isEmpty && text.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                text,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: p.muted,
+                  fontFamily: kAgentsMono,
+                ),
+              ),
+            ),
+          if (limits.isEmpty && text.isEmpty && error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                error,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: p.tertiary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _limitBar(AgentsPalette p, Map l, DateTime now) {
+    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0)
+        .clamp(0, 100)
+        .toDouble();
+    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
+    final color = used >= 90 ? p.danger : (used >= 70 ? p.warning : p.success);
+    return Row(
+      children: [
+        SizedBox(
+          width: 44,
+          child: Text(
+            '${l['window']}',
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: used / 100,
+              minHeight: 6,
+              color: color,
+              backgroundColor: p.subtle,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 136,
+          child: Text(
+            '${(100 - used).round()}% left · ${resets > 0 ? agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now).replaceFirst('resets in ', '↻ ') : ''}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(AgentsPalette p, _Chat c, {required bool wide}) {
+    final info = c.info;
+    final status = c.status;
+    final selected = wide && _thread?.id == c.id && _thread?.host == c.host.id;
+    final running = status == 'working' || status == 'starting';
+    final now = DateTime.now();
+    final subtitle = [
+      '${info['provider_name'] ?? info['provider']}',
+      if (_filter == _all && _hosts.length > 1) c.host.name,
+      _tail('${info['cwd'] ?? ''}'),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    final activity = '${info['activity'] ?? ''}';
+    final error = '${info['error'] ?? ''}';
+    return Material(
+      color: selected ? p.primary.withValues(alpha: 0.10) : Colors.transparent,
+      child: InkWell(
+        key: ValueKey('chat-row-${c.id}'),
+        onTap: () => _open(c.host.id, info, wide: wide),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 10, 16, 10),
+          child: Row(
+            children: [
+              ProviderMark(
+                providerId: '${info['provider']}',
+                size: 26,
+                running: running,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${info['title'] ?? ''}'.isEmpty
+                          ? 'New chat'
+                          : '${info['title']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: p.foreground,
+                        fontWeight: info['unread'] == true
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      status == 'working' && activity.isNotEmpty
+                          ? activity
+                          : status == 'error' && error.isNotEmpty
+                          ? error
+                          : subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: status == 'error'
+                            ? p.danger
+                            : (running ? p.working : p.muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    agentsRelativeTime(
+                      DateTime.fromMillisecondsSinceEpoch(c.updated),
+                      now,
+                    ),
+                    style: TextStyle(fontSize: 11, color: p.tertiary),
+                  ),
+                  const SizedBox(height: 4),
+                  switch (status) {
+                    'waiting' => AgentsPill(
+                      label: 'Needs you',
+                      color: p.warning,
+                      icon: Icons.front_hand_outlined,
+                    ),
+                    'working' || 'starting' => AgentsPill(
+                      label: 'Working',
+                      color: p.working,
+                    ),
+                    'error' => AgentsPill(label: 'Error', color: p.danger),
+                    _ when info['unread'] == true => Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: p.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    _ => const SizedBox(height: 8),
+                  },
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _tail(String path) {
+  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
+  return parts.isEmpty ? path : parts.last;
+}

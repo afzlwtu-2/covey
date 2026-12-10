@@ -11,7 +11,7 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
-import 'features/agents_tab.dart';
+import 'features/chat/chat_list.dart';
 import 'features/covey_keyboard.dart';
 import 'features/device_groups.dart';
 import 'features/covey_mark.dart';
@@ -1465,7 +1465,9 @@ class _BridgeHomeState extends State<BridgeHome> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: _terminalFilesVisible ? double.infinity : 1000,
+                    maxWidth: _terminalFilesVisible || tab == 3
+                        ? double.infinity
+                        : 1000,
                   ),
                   child: Column(
                     children: [
@@ -1491,7 +1493,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                               switch (tab) {
                                 0 => home(),
                                 1 => devices(),
-                                3 => AgentsTab(
+                                3 => AgentChatsTab(
                                   core: widget.core,
                                   peers: peers,
                                   selfId: identity?['id'] as String?,
@@ -2114,8 +2116,8 @@ class _BridgeHomeState extends State<BridgeHome> {
   /// offers no SSH, opens its page, which finds a route and says what is missing.
   /// Opens a terminal to the paired device an agent alert came from.
   Future<void> _openAgentAlert(Map<String, dynamic> alert) async {
-    if ('${alert['agent'] ?? ''}'.isNotEmpty) {
-      // An agent alert: its status, choices and reply box are on the Agents tab.
+    if ('${alert['agent'] ?? ''}'.isNotEmpty || alert['source'] == 'chat') {
+      // An agent alert or an agent chat: both are answered on the Agents tab.
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _terminalOpen = false);
       _selectTab(3);

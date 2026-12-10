@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- Agents tab: chat with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI or OpenCode on this device or a paired one, without a terminal. Replies are formatted and show thoughts, tool steps with diffs and plans. Allow or deny permissions and answer questions (pick options or type your own). Switch the model, effort and permission mode up to YOLO from the message box. Usage limits show each agent's 5-hour and weekly windows with reset times. History resumes any session an agent saved, including ones started in a terminal. On a wide Linux window the chat list and the chat sit side by side. A chat that needs you notifies you when no Covey window shows it. Terminal agent alerts moved to the bell at the top of the tab.
 - A new built-in Terminal also installs `ncdu`, the disk usage browser. On an existing Terminal, run `pkg install ncdu`.
 - Settings → Local ADB keeps Android's adb on 127.0.0.1:5555 for the built-in Terminal, so `adb devices` and `flutter run` work on the phone itself, also after Wi-Fi drops. Pair once by typing the Wireless debugging code into Covey's notification; after the first connection, reboots reconnect without opening Settings (Wi-Fi needed once per boot, or the opt-in Root feature Local ADB without Wi-Fi). Off by default.
 

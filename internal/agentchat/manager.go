@@ -29,12 +29,24 @@ var (
 	ErrBadRequest = errors.New("bad request")
 )
 
+// Attention is a chat that wants the owner: it waits for an answer or finished a turn.
+type Attention struct {
+	Info    Info
+	Title   string
+	Body    string
+	Waiting bool   // a permission or question is open
+	Request string // its kind: permission or question
+	Failed  bool   // the turn ended with an error
+	// Watched means a client is showing the chat right now, so a notification is noise.
+	Watched bool
+}
+
 // Manager runs chats on this device.
 type Manager struct {
 	State    string
 	Launcher *Launcher
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
-	OnAttention func(info Info, title, body string)
+	OnAttention func(Attention)
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -344,12 +356,31 @@ func (s *Session) fail(err error) {
 	})
 }
 
-// lastErrorIs reports whether the chat's last item is this error (agents often send it twice).
+// lastErrorIs reports whether the last item already shows text as an error.
+// A reply with the same text (Claude repeats its error as the turn's answer)
+// becomes that error.
 func (s *Session) lastErrorIs(text string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := len(s.items)
-	return n > 0 && s.items[n-1].Kind == KindError && s.items[n-1].Text == text
+	if n == 0 {
+		s.mu.Unlock()
+		return false
+	}
+	last := s.items[n-1]
+	prev := strings.TrimSpace(last.Text)
+	if prev == "" || !strings.HasPrefix(text, prev) {
+		s.mu.Unlock()
+		return false
+	}
+	s.mu.Unlock()
+	if last.Kind == KindError {
+		return last.Text == text
+	}
+	if last.Kind == KindText {
+		s.modify(last.ID, func(it *Item) { it.Kind = KindError; it.Text = text })
+		return true
+	}
+	return false
 }
 
 func (s *Session) stopDriver() {
@@ -504,7 +535,7 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	}
 	s.setStatus(StatusWaiting, "Waiting for you")
 	if m.OnAttention != nil {
-		m.OnAttention(s.Info(), it.Request.Title, it.Request.Detail)
+		m.OnAttention(Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind, Watched: s.watched()})
 	}
 }
 
@@ -522,7 +553,7 @@ func (m *Manager) turnDone(s *Session, errText string) {
 		if errText != "" {
 			body = errText
 		}
-		m.OnAttention(info, info.Title, body)
+		m.OnAttention(Attention{Info: info, Title: info.Title, Body: body, Failed: errText != "", Watched: s.watched()})
 	}
 }
 

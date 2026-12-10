@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"covey/internal/agentchat"
+	"covey/internal/alerts"
 	"covey/internal/bootstrap"
 	"covey/internal/storage"
 )
@@ -35,8 +36,54 @@ func chatSocket(state string) string { return filepath.Join(state, "chat.sock") 
 
 // newChatManager creates the agent's chat manager.
 func newChatManager(state string) *agentchat.Manager {
-	return agentchat.NewManager(state, chatLauncher(state))
+	m := agentchat.NewManager(state, chatLauncher(state))
+	m.OnAttention = func(a agentchat.Attention) { chatAlert(state, a) }
+	return m
 }
+
+// chatAlert tells the owner a chat needs them or finished, the way terminal agents' hooks do:
+// a notification here (Android's inbox, a Linux desktop notification) and an alert to the
+// devices subscribed to this one's agents. Nothing is sent while a client shows the chat.
+func chatAlert(state string, a agentchat.Attention) {
+	if a.Watched {
+		return
+	}
+	kind := alerts.KindDone
+	switch {
+	case a.Waiting:
+		kind = alerts.KindApproval
+		if a.Request == agentchat.RequestQuestion {
+			kind = alerts.KindQuestion
+		}
+	case a.Failed:
+		kind = alerts.KindFailed
+	}
+	host, _ := os.Hostname()
+	title := a.Info.ProviderName
+	if t := strings.TrimSpace(a.Title); t != "" {
+		title += ": " + t
+	}
+	alert := alerts.Alert{
+		ID:     alerts.NewID(),
+		Title:  title,
+		Body:   a.Body,
+		Kind:   kind,
+		Source: chatAlertSource,
+		Host:   host,
+		Cwd:    a.Info.Cwd,
+		At:     time.Now().UnixMilli(),
+	}.Sanitize()
+	_, _ = alerts.Queue(state, alert)
+	switch runtime.GOOS {
+	case "android":
+		_, _ = alerts.Receive(state, alert)
+	case "linux":
+		go desktopAlert(alert)
+	}
+}
+
+// chatAlertSource marks alerts from agent chats, which open the Agents tab instead of a terminal.
+const chatAlertSource = "chat"
 
 // chatLauncher runs agents the way a terminal on this device would.
 func chatLauncher(state string) *agentchat.Launcher {
