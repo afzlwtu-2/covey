@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.11
+
+- tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the green check on the tab already says it finished.
+
 ## What's new in 0.1.10
 
 - The built-in Termux's tmux bar shows a state icon on every tab: coding agents waiting, working, finished or failed, and ordinary commands (editors, pagers, ssh, top, package downloads, sudo) with their own icons. Updating Covey applies the new bar, even to a tmux that is already running.

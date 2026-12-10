@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.11
 
 - tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the tab's check icon already says it finished. Covey's Claude hook now records your prompt on the tab, and an update clears labels left by the old behaviour.
 
