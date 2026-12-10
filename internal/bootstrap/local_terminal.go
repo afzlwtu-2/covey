@@ -386,8 +386,8 @@ exec %q shell-user -- "$@"
 	}
 	existingTmux, tmuxErr := os.ReadFile(tmuxCfgPath)
 	expectedDefaultShellLine := fmt.Sprintf("set -g default-shell %q", defaultShell)
-	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V10") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
-		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V10 (ported from laptop ~/.tmux.conf for Android touchscreen)
+	if os.IsNotExist(tmuxErr) || pathChanged || !strings.Contains(string(existingTmux), "COVEY_TMUX_V11") || !strings.Contains(string(existingTmux), expectedDefaultShellLine) || !strings.Contains(string(existingTmux), "STARSHIP_CONFIG") {
+		tmuxCfg := fmt.Sprintf(`# COVEY_TMUX_V11 (ported from laptop ~/.tmux.conf for Android touchscreen)
 # -------------------------------------------------------------------
 # 0. Covey / Termux Environment Propagation
 # -------------------------------------------------------------------
@@ -431,27 +431,36 @@ set -g renumber-windows on
 # -------------------------------------------------------------------
 # 1b. Status Bar: the laptop's window list, compact for a phone
 # -------------------------------------------------------------------
-# Same layout as the laptop's tmux bar under Alacritty: no left part, one tab per window
-# ("<agent icon> <topic or directory>"), the current tab bold with a ▍ marker. Only text
-# colours are set, as ANSI names, so it follows Covey's terminal theme; names are cut short
-# and the right part is left empty to keep the bar to one short line.
+# Same bar as the laptop's tmux under Alacritty: no left part, one tab per window
+# "<icon>  <topic>", the current tab bold with a ▍ marker. Every icon is a Nerd Font
+# glyph in a filled circle (Covey's terminal font):
+#   yellow ? waiting for you   red ✕ error   green ✓ finished   blue ▶ working
+#   grey dot: agent that has not worked yet; grey chevron: shell at its prompt;
+#   cyan: a program is running (pencil editors, eye pagers, arrows ssh, pie top,
+#   pause sleep, download pkg/apt/curl, crown sudo, else its first letter);
+#   green ✓ also when a program finished while you were in another window.
+# A finished agent keeps its green ✓ after you look; only the label turns plain.
+# "covey tmux-tabs refresh" (internal/tmuxtabs) sets the @agent_* options on each
+# status-interval and prints one icon and count per agent state on the right.
+# Only text colours are set, as ANSI names, so the bar follows Covey's theme.
+# A symbol before a space is drawn two cells wide, hence two spaces after icons.
 set -g status on
 set -g status-position bottom
-set -g status-interval 5
+set -g status-interval 3
 set -g status-style 'fg=brightblack,bg=default'
 set -g message-style 'fg=magenta,bg=default'
 set -g message-command-style 'fg=magenta,bg=default'
 set -g status-left-length 0
 set -g status-left ''
-set -g status-right-length 0
-set -g status-right ''
+set -g status-right-length 24
+set -g status-right '#(%s tmux-tabs refresh #{q:session_name})'
 set -g window-status-style 'default'
 set -g window-status-current-style 'default'
 set -g window-status-bell-style 'fg=yellow,bold'
 set -g window-status-activity-style 'default'
 set -g window-status-separator '#[fg=brightblack]│'
-set -g window-status-format '#{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon} ,}#[#{?#{@agent_style},#{@agent_style},fg=brightblack}]#{=12:#{?#{@agent_label},#{@agent_label},#{b:pane_current_path}}}#[default]'
-set -g window-status-current-format '#[fg=magenta,bold]▍#{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon} ,}#{=16:#{?#{@agent_label_cur},#{@agent_label_cur},#{b:pane_current_path}}}#[default]'
+set -g window-status-format ' #{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon}  ,}#[#{?#{@agent_style},#{@agent_style},fg=brightblack}]#{=12:#{?#{@agent_label},#{@agent_label},#{b:pane_current_path}}} #[default]'
+set -g window-status-current-format '#[fg=magenta,bold]▍#{?#{@agent_icon},#[#{@agent_icon_style}]#{@agent_icon}  ,}#[fg=magenta#,bold]#{=16:#{?#{@agent_label_cur},#{@agent_label_cur},#{b:pane_current_path}}} #[default]'
 
 # -------------------------------------------------------------------
 # 2. Touchscreen Ergonomics & Smooth Finger Scrolling
@@ -523,8 +532,11 @@ set -g visual-bell off
 setw -g monitor-bell on
 `, defaultShell, defaultCmd, prefix, home, home, tmpDir, tmpDir, prefix, ldPreloadLine,
 			cacheDir, cacheDir, prefix, home, filepath.Join(termRoot, "files"), ctx.AppRoot, ctx.AppPkg,
-			prefix, prefix, prefix, prefix, home, home, cacheDir, stateDir, tailnetSock, home, prefix)
-		_ = os.WriteFile(tmuxCfgPath, []byte(tmuxCfg), 0o644)
+			prefix, prefix, prefix, prefix, home, home, cacheDir, stateDir, tailnetSock, home, prefix,
+			filepath.Join(prefix, "bin", "covey"))
+		if err := os.WriteFile(tmuxCfgPath, []byte(tmuxCfg), 0o644); err == nil {
+			reloadRunningTmux(prefix, home, tmpDir)
+		}
 	}
 
 	if err := installTermuxFastfetchLauncher(prefix, home); err != nil {

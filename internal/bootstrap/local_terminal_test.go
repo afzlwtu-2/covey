@@ -180,8 +180,11 @@ func TestConfigureTermuxPrefixUpgradesSSHConfigAndTsnetWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmuxCfg := string(tmuxRaw)
-	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V10") || !strings.Contains(tmuxCfg, "set -g status on") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || strings.Contains(tmuxCfg, "LD_LIBRARY_PATH") {
+	if !strings.Contains(tmuxCfg, "COVEY_TMUX_V11") || !strings.Contains(tmuxCfg, "set -g status on") || !strings.Contains(tmuxCfg, "unbind-key -T root MouseDrag1Pane") || !strings.Contains(tmuxCfg, "bind-key -n M-v copy-mode") || strings.Contains(tmuxCfg, "LD_LIBRARY_PATH") {
 		t.Fatalf("unexpected tmux config: %s", tmuxCfg)
+	}
+	if !strings.Contains(tmuxCfg, "set -g status-right '#("+filepath.Join(prefix, "bin", "covey")+" tmux-tabs refresh #{q:session_name})'") || strings.Contains(tmuxCfg, "%!") {
+		t.Fatalf("tmux config does not run covey tmux-tabs from status-right: %s", tmuxCfg)
 	}
 }
 

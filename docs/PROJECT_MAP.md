@@ -320,6 +320,7 @@ first comment does not describe it yet; adding one improves this map.
 - `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
 - `tailnet_pair.go` — (no header) · tailnetPairMatch, tailnetPairCommand
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
+- `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
@@ -412,7 +413,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `termux_backup.go` — TermuxBackupOptions controls which relative paths under Termux Home are archived and which folder/file patterns are excluded. · TermuxBackupInfo, TermuxBackupReport, TermuxBackupOptions, TermuxBackupEntry, ListTermuxBackupEntries, WriteTermuxBackup, WriteTermuxBackupWithOptions, RestoreTermuxBackup
 - `termux_install.go` — fastfetch loads Android media libraries. · SetupTermuxEnvironment
 - `termux_mirrors.go` — Picks the two or three fastest up-to-date Termux package mirrors for this network, points APT and pkg at them and removes the other mirror definitions, so updates never… · termuxMirror, termuxMirrorChoice, termuxMirrorScore, termuxMirrorsDir, termuxChosenMirrors, termuxMirrorChoicePath, parseTermuxMirror, termuxMirrorFiles, listTermuxMirrors, termuxPackageArch +7
-- `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
+- `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, reloadRunningTmux, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
 - `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
 - `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
 - tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
@@ -680,6 +681,13 @@ Package tailnetipc defines the private, versioned app-local tsnet sidecar API.
 - `protocol.go` — (no header) · Request, Path, Peer, SSHSession, ProxyDestination, ProxyStats, Response, Client
 - tests: `protocol_test.go`
 
+### `internal/tmuxtabs/`
+
+Package tmuxtabs gives every tmux window tab a filled-circle state icon, for the Termux tmux bar.
+
+- `tabs.go` — processTable maps each visible process to its children, read once per refresh from /proc/*/stat (works where /proc/<pid>/task/*/children is missing, as on some Android k… · Classify, AgentState, PlainState, CommandIcon, Compact, Refresh, Main
+- tests: `tabs_test.go`
+
 ### `internal/transfer/`
 
 Package transfer stages resumable, checksum-verified one-off downloads.
@@ -817,4 +825,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_593 files indexed, 99 without a descriptive header._
+_596 files indexed, 99 without a descriptive header._

@@ -28,6 +28,30 @@ func tmuxResponsive(tmuxBin string, tmuxArgs, env []string, dir string) bool {
 	return ctx.Err() == nil
 }
 
+// reloadRunningTmux makes a tmux server that is already running read a
+// rewritten ~/.tmux.conf, so a configuration upgrade (a new status bar after a
+// Go-only update) shows without restarting the terminal. Without a server, or
+// without Termux's tmux, it does nothing; errors are ignored.
+func reloadRunningTmux(prefix, home, tmpDir string) {
+	tmuxBin := filepath.Join(prefix, "bin", "tmux")
+	if st, err := os.Stat(tmuxBin); err != nil || st.Mode()&0o111 == 0 {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, "tmux-"+strconv.Itoa(os.Getuid()), "default")); err != nil {
+		return
+	}
+	conf := filepath.Join(home, ".tmux.conf")
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tmuxBin, "-f", conf, "source-file", conf)
+	cmd.Env = []string{"HOME=" + home, "PREFIX=" + prefix, "TMPDIR=" + tmpDir, "TMUX_TMPDIR=" + tmpDir,
+		"PATH=" + filepath.Join(prefix, "bin") + ":/system/bin", "TERM=xterm-256color"}
+	cmd.Dir = home
+	cmd.WaitDelay = time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	_ = cmd.Run()
+}
+
 // recoverUnresponsiveTmux is only for Android's app-private tmux, whose
 // binary and UID belong to Covey alone. It kills this user's tmux processes when the server no
 // longer answers, plus every same-user process left in a foreign (frozen)
