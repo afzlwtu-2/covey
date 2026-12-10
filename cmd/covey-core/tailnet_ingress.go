@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/server"
 	"covey/internal/transport/tailscaled"
 	"encoding/json"
@@ -94,7 +95,9 @@ func listenSidecarIngress(ctx context.Context, state string, srv *server.Server)
 	if err := os.Chmod(path, 0600); err != nil {
 		return
 	}
-	_ = srv.ServeWithTailnetTags(ctx, sidecarListener{listener}, func(_ context.Context, conn net.Conn) []string {
+	// Connections from the app's Tailscale node travel inside it: the node counts the wire bytes.
+	metered := &netstats.Listener{Listener: sidecarListener{listener}, Key: netstats.Key{Transport: netstats.TransportTailnet, Link: "tsnet", Inner: true}}
+	_ = srv.ServeWithTailnetTags(ctx, metered, func(_ context.Context, conn net.Conn) []string {
 		// TLS has already consumed the private sidecar preface before a handler runs.
 		return conn.(*sidecarConn).tags
 	})

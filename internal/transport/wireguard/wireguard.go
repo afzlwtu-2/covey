@@ -5,6 +5,7 @@ package wireguard
 import (
 	"bufio"
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
 	"crypto/ecdh"
@@ -583,7 +584,11 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	peer, hasPeer := p.findPeer(c.DeviceID, c.Endpoint)
 	if !p.TunnelOnly && hasPeer && peer.DirectLANEndpoint != "" {
 		if _, ok := tryDirectLAN(ctx, peer.DirectLANEndpoint); ok {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", peer.DirectLANEndpoint)
+			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", peer.DirectLANEndpoint)
+			if err != nil {
+				return nil, err
+			}
+			return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportLAN}), nil
 		}
 	}
 	backend := DetectBackend(p.BackendMode)
@@ -592,13 +597,21 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 		if cfgErr != nil || !p.endpointInScopedRoutes(cfg, c.Endpoint) {
 			return nil, errors.New("WireGuard kernel dial denied: endpoint is outside app-only scoped tunnel CIDRs")
 		}
-		return (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, "tcp", c.Endpoint)
+		conn, err := (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, "tcp", c.Endpoint)
+		if err != nil {
+			return nil, err
+		}
+		return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportWireGuard}), nil
 	}
 	if p.Control.Socket == "" {
 		return nil, errors.New("WireGuard userspace control socket unavailable")
 	}
 	_, conn, err := p.Control.Exchange(ctx, tailnetipc.Request{Operation: "stream", Target: c.Endpoint, LegacyStream: true})
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	// The userspace WireGuard process does not report its wire bytes; the stream's are close.
+	return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportWireGuard, Link: "wireguard"}), nil
 }
 
 func (*Provider) Listen(context.Context, string) (net.Listener, error) {

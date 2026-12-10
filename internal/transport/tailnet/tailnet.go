@@ -2,6 +2,7 @@ package tailnet
 
 import (
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
 	"errors"
@@ -57,13 +58,21 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 		if req.NetworkHandle != "" && req.NetworkHandle != p.SystemVPN.handle {
 			return nil, &net.OpError{Op: "dial", Net: "tailscale", Err: tailnetipc.ErrNetworkBinding}
 		}
-		return p.SystemVPN.dial(ctx, c.Endpoint)
+		conn, err := p.SystemVPN.dial(ctx, c.Endpoint)
+		if err != nil {
+			return nil, err
+		}
+		return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportTailnet}), nil
 	}
 	_, conn, err := p.Control.Exchange(ctx, req)
 	if errors.Is(err, tailnetipc.ErrNetworkBinding) {
 		err = &net.OpError{Op: "dial", Net: "tailscale", Err: err}
 	}
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	// The stream runs inside the app's Tailscale node, which counts the wire bytes.
+	return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportTailnet, Link: "tsnet", Inner: true}), nil
 }
 func (*Provider) Listen(context.Context, string) (net.Listener, error) {
 	return nil, errors.New("the tsnet sidecar owns the listener")

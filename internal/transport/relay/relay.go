@@ -26,6 +26,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"covey/internal/netstats"
+
 	"covey/internal/transport"
 )
 
@@ -219,7 +221,11 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || net.ParseIP(host) != nil {
-		return d.DialContext(ctx, network, addr)
+		conn, err := d.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return netstats.Dialed(ctx, conn, ID), nil
 	}
 	resolve := c.Resolve
 	if resolve == nil {
@@ -242,7 +248,7 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 	for _, ip := range ips {
 		conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
 		if err == nil {
-			return conn, nil
+			return netstats.Dialed(ctx, conn, ID), nil
 		}
 		errs = append(errs, err)
 	}
@@ -310,8 +316,12 @@ func readMsg(ctx context.Context, ws *websocket.Conn) (serverMsg, error) {
 	return m, json.Unmarshal(b, &m)
 }
 
-func (c *Client) wrap(ws *websocket.Conn, relayName string) net.Conn {
-	return newWSConn(ws, relayName, c.pingEvery(), c.pingTimeout())
+// wrap turns a stream socket into a connection; meter is its TCP connection's (from the
+// slot the stream was opened with), so a server can count the stream's service.
+func (c *Client) wrap(ws *websocket.Conn, relayName string, meter *netstats.Meter) net.Conn {
+	w := newWSConn(ws, relayName, c.pingEvery(), c.pingTimeout())
+	w.meter = meter
+	return w
 }
 
 // keepalive pings so carrier NAT mappings stay open and a dead path closes in seconds.
@@ -348,12 +358,13 @@ func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
 	results := make(chan result, len(c.Relays))
 	for _, ep := range c.Relays {
 		go func(ep Endpoint) {
-			ws, _, err := c.open(ctx, ep, "dial", target, "")
+			slot := &netstats.Slot{}
+			ws, _, err := c.open(netstats.WithSlot(ctx, slot), ep, "dial", target, "")
 			if err != nil {
 				results <- result{err: err}
 				return
 			}
-			results <- result{conn: c.wrap(ws, ep.Name)}
+			results <- result{conn: c.wrap(ws, ep.Name, slot.Meter())}
 		}(ep)
 	}
 	var errs []error
@@ -918,14 +929,15 @@ func (l *Listener) control(ep Endpoint) {
 func (l *Listener) accept(ep Endpoint, stream string) {
 	ctx, cancel := context.WithTimeout(l.ctx, 8*time.Second)
 	defer cancel()
-	ws, m, err := l.client.open(ctx, ep, "accept", "", stream)
+	slot := &netstats.Slot{}
+	ws, m, err := l.client.open(netstats.WithSlot(ctx, slot), ep, "accept", "", stream)
 	if err != nil || m.T != "incoming" {
 		if ws != nil {
 			ws.CloseNow()
 		}
 		return
 	}
-	l.deliver(l.client.wrap(ws, ep.Name))
+	l.deliver(l.client.wrap(ws, ep.Name, slot.Meter()))
 }
 
 // park keeps one idle authenticated connection; when a dial claims it, it becomes a stream
@@ -943,7 +955,8 @@ func (l *Listener) park(ep Endpoint) {
 			attempt = -1
 			continue
 		}
-		ws, m, err := l.client.open(l.ctx, ep, "park", "", "")
+		slot := &netstats.Slot{}
+		ws, m, err := l.client.open(netstats.WithSlot(l.ctx, slot), ep, "park", "", "")
 		if err != nil || m.T != "parked" {
 			if ws != nil {
 				ws.CloseNow()
@@ -974,7 +987,7 @@ func (l *Listener) park(ep Endpoint) {
 		m, err = readMsg(ctx, ws)
 		cancel()
 		if err == nil && m.T == "incoming" {
-			go l.deliver(l.client.wrap(ws, ep.Name))
+			go l.deliver(l.client.wrap(ws, ep.Name, slot.Meter()))
 			continue
 		}
 		ws.CloseNow()

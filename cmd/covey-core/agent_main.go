@@ -7,6 +7,7 @@ import (
 	"covey/internal/filesproviders"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
+	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/publicshare"
 	"covey/internal/server"
@@ -367,7 +368,7 @@ func runAgent() error {
 					defer dstop()
 				}
 			}
-			_ = newSrv().Serve(dctx, agentActivity.track(dln))
+			_ = newSrv().Serve(dctx, netstats.Listen(agentActivity.track(dln), netstats.TransportLAN))
 		}()
 	}
 
@@ -379,7 +380,7 @@ func runAgent() error {
 		primaryAddress := primaryLn.Addr().String()
 		primaryMu.Unlock()
 		overlays.refresh(ctx, primaryAddress, func(ln net.Listener, source server.TailnetTagSource) {
-			go func() { _ = newSrv().ServeWithTailnetTags(ctx, agentActivity.track(ln), source) }()
+			go func() { _ = newSrv().ServeWithTailnetTags(ctx, netstats.Listen(agentActivity.track(ln), ""), source) }()
 		})
 	}
 	syncManager := synccontrol.New(ctx, *state, s, providers)
@@ -409,7 +410,11 @@ func runAgent() error {
 			(runtime.GOOS != "linux" || os.Geteuid() != 0)
 		status.AgentStatsSnapshot = sharedStats.Snapshot()
 		_ = publisher.publish(status)
+		// The app reads these while it shows traffic; this loop is fast only then.
+		_ = netstats.Flush(*state)
 	}
+	// Records when counting started this boot, so the terminal's share starts from here.
+	_, _ = netstats.Read(*state)
 	writeAgentStatus(true)
 	stopStatus, statusDone := make(chan struct{}), make(chan struct{})
 	defer func() {
@@ -534,7 +539,7 @@ func runAgent() error {
 		}
 	}
 	if watchLAN {
-		go func() { _ = newSrv().Serve(ctx, agentActivity.track(ln)) }()
+		go func() { _ = newSrv().Serve(ctx, netstats.Listen(agentActivity.track(ln), netstats.TransportLAN)) }()
 		ticker := time.NewTicker(2500 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -557,13 +562,15 @@ func runAgent() error {
 					newLn, _, _, _, berr := bindPrimary(ni, nc)
 					if berr == nil {
 						fmt.Fprintf(os.Stderr, "{\"lan_rebound\":\"%s\",\"interface\":\"%s\"}\n", nc, ni)
-						go func(l net.Listener) { _ = newSrv().Serve(ctx, agentActivity.track(l)) }(newLn)
+						go func(l net.Listener) {
+							_ = newSrv().Serve(ctx, netstats.Listen(agentActivity.track(l), netstats.TransportLAN))
+						}(newLn)
 					}
 				}
 			}
 		}
 	}
-	return newSrv().Serve(ctx, agentActivity.track(ln))
+	return newSrv().Serve(ctx, netstats.Listen(agentActivity.track(ln), netstats.TransportLAN))
 }
 
 // agentMain runs the background agent (`covey agent …`).

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/dev_server.dart';
 import 'connections_hub.dart';
+import 'covey_traffic_card.dart';
 import 'device_ring.dart';
 import 'device_software.dart';
 import 'device_status.dart';
@@ -100,6 +101,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   bool _savingAwake = false;
 
   Map<String, dynamic>? _activeTransfer;
+
+  /// `covey-core netstats`: Covey's own traffic since boot, by service, transport and link.
+  Map<String, dynamic>? _netstats;
+  bool _terminalMeasured = false;
   StreamSubscription<Map<String, dynamic>>? _transferSub;
   StreamSubscription<Map<String, dynamic>>? _networkSub;
   Timer? _pollTimer;
@@ -492,15 +497,41 @@ class _HomeDashboardState extends State<HomeDashboard>
       final snap = results[0] as Map<String, dynamic>;
       ConnectionsHub.rememberRuntime(widget.core, snap);
       final inboxCount = results[1] as int;
+      final traffic = await _readCoveyTraffic(snap);
+      if (!mounted || !_monitoring) return;
 
       setState(() {
         _runtime = snap;
+        if (traffic != null) {
+          _netstats = traffic.$1;
+          _terminalMeasured = traffic.$2;
+        }
         _shareInboxCount = inboxCount;
         _loading = false;
       });
     } finally {
       _refreshing = false;
     }
+  }
+
+  /// Covey's own counts. Android passes its UID's bytes since boot: the terminal runs as
+  /// the app, so its share is what the UID moved that Covey did not carry itself.
+  Future<(Map<String, dynamic>, bool)?> _readCoveyTraffic(
+    Map<String, dynamic> snap,
+  ) async {
+    final args = ['netstats'];
+    final traffic = snap['traffic'];
+    if (Platform.isAndroid && traffic is Map) {
+      final rx = traffic['uid_rx_bytes'], tx = traffic['uid_tx_bytes'];
+      if (rx is num && tx is num && rx >= 0 && tx >= 0) {
+        args.addAll(['${rx.toInt()}', '${tx.toInt()}']);
+      }
+    }
+    try {
+      final r = await widget.core.run(args);
+      if (r is Map) return (Map<String, dynamic>.from(r), args.length == 3);
+    } catch (_) {}
+    return null;
   }
 
   Map<String, dynamic> _map(String key) {
@@ -658,6 +689,19 @@ class _HomeDashboardState extends State<HomeDashboard>
           ],
           if (_awakeSettings != null) ...[
             _keepAwakeCard(),
+            const SizedBox(height: 8),
+          ],
+          if (_netstats case final traffic?) ...[
+            CoveyTrafficCard(
+              snapshot: traffic,
+              terminalMeasured: _terminalMeasured,
+              onOpenDetails: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TrafficDetails(core: widget.core),
+                ),
+              ),
+            ),
             const SizedBox(height: 8),
           ],
           Card(

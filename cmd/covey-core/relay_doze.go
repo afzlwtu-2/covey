@@ -149,3 +149,6 @@ func (c *activityConn) Close() error {
 	})
 	return c.Conn.Close()
 }
+
+// Unwrap lets netstats find the meter of the connection underneath (relay streams carry one).
+func (c *activityConn) Unwrap() net.Conn { return c.Conn }

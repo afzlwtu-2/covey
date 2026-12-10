@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/sshserver"
 	"covey/internal/tailnetipc"
 	"encoding/json"
@@ -329,12 +330,14 @@ type countedSSHStream struct {
 func (s *countedSSHStream) Read(buf []byte) (int, error) {
 	n, err := s.Conn.Read(buf)
 	s.traffic.rx.Add(uint64(n))
+	netstats.Add(tsnetSSHKey, int64(n), 0)
 	return n, err
 }
 
 func (s *countedSSHStream) Write(buf []byte) (int, error) {
 	n, err := s.Conn.Write(buf)
 	s.traffic.tx.Add(uint64(n))
+	netstats.Add(tsnetSSHKey, 0, int64(n))
 	return n, err
 }
 

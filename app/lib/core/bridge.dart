@@ -1393,6 +1393,8 @@ class LocalCore implements CoreBridge {
           'agents',
           // Finding a device must not wait for anything else either.
           'ring',
+          // Home's traffic card reads counter files only.
+          'netstats',
           // Opening a tmux window and reading SSH names never wait for a peer.
           'terminal-open',
           'terminal-files',

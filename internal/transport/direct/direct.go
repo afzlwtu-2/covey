@@ -3,6 +3,7 @@ package direct
 
 import (
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/transport"
 	"errors"
@@ -67,7 +68,11 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 		return nil, errors.New("route policy denies bulk connection")
 	}
 	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl}
-	return d.DialContext(ctx, "tcp4", c.Endpoint)
+	conn, err := d.DialContext(ctx, "tcp4", c.Endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportLAN}), nil
 }
 func (p *Provider) Listen(ctx context.Context, endpoint string) (net.Listener, error) {
 	host, _, err := net.SplitHostPort(endpoint)

@@ -1488,6 +1488,49 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Covey traffic (Home)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Covey only', true),
+                    ],
+                    summary:
+                        'Home shows only the traffic Covey itself moves, never the whole device\'s: tsnet, Covey, '
+                        'Terminal, File transfers and SSH, each on its own row. Switch the rows between Service, '
+                        'Transport and Link. The chevron opens Networks → Live traffic.',
+                    rows: const [
+                      (
+                        'How it counts',
+                        'Every Covey process (agent, commands, the app\'s Tailscale node) counts the bytes on its own '
+                            'connections and leaves the totals in its state folder; the card adds them up since the '
+                            'device started. A connection counts as File transfers or SSH while it serves that '
+                            'request and as Covey (pairing, status, discovery, relay keepalives, alerts) otherwise.',
+                      ),
+                      (
+                        'Service, Transport, Link',
+                        'Service counts each byte once by what it was for; the tsnet row is everything the app\'s '
+                            'own Tailscale node carried, including SSH, files and terminal traffic inside it. '
+                            'Transport (Direct LAN, Covey relay, Tailscale, WireGuard, Internet for the terminal) '
+                            'and Link (Wi-Fi, Ethernet, Mobile data, Hotspot, USB, VPN) count bytes on the wire.',
+                      ),
+                      (
+                        'Terminal',
+                        'Android: Termux runs as the Covey app, so Terminal is the app\'s own bytes (Android\'s '
+                            'per-app counter) minus what Covey carried itself, plus terminal traffic through the '
+                            'app\'s Tailscale SOCKS proxy. It is the same in all three tiers and costs no battery: '
+                            'the counters are read only while Home is open. Linux cannot tell the terminal\'s '
+                            'programs apart without root, so the row says not measured.',
+                      ),
+                      (
+                        'Limits',
+                        'The tsnet row comes from the Tailscale node\'s per-peer counters, which leave out control '
+                            'and DERP overhead. Userspace WireGuard counts the streams inside the tunnel. Counts '
+                            'restart when the device restarts; after an update, Terminal starts counting from the '
+                            'update.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Remote desktop (see and control screens)',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"covey/internal/netstats"
 )
 
 // wsConn is a net.Conn over binary WebSocket messages with ordinary deadline semantics:
@@ -32,7 +34,12 @@ type wsConn struct {
 
 	done      chan struct{}
 	closeOnce sync.Once
+
+	meter *netstats.Meter // the TCP connection's, which counts the bytes
 }
+
+// Meter lets a server count this stream's bytes as the service it serves.
+func (c *wsConn) Meter() *netstats.Meter { return c.meter }
 
 // maxWrite keeps each WebSocket message small: under the relay's limit, and short enough
 // that keystrokes are not queued behind a large frame on a slow link.

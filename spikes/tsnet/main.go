@@ -617,6 +617,7 @@ func run() error {
 			}()
 		}
 	}()
+	go recordTraffic(ctx, b, lc, filepath.Dir(*state))
 	fmt.Println(`{"version":1,"ready":true,"userspace":true}`)
 	for {
 		conn, e := ln.Accept()

@@ -4,6 +4,7 @@ package tailscaled
 
 import (
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
 	"encoding/json"
@@ -188,7 +189,11 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if local == nil {
 		return nil, errors.New("system Tailscale has no IPv4 address")
 	}
-	return (&net.Dialer{Timeout: 8 * time.Second, LocalAddr: &net.TCPAddr{IP: local}}).DialContext(ctx, "tcp4", c.Endpoint)
+	conn, err := (&net.Dialer{Timeout: 8 * time.Second, LocalAddr: &net.TCPAddr{IP: local}}).DialContext(ctx, "tcp4", c.Endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return netstats.Wrap(conn, netstats.Key{Transport: netstats.TransportTailnet}), nil
 }
 func (*Provider) Listen(context.Context, string) (net.Listener, error) {
 	return nil, errors.New("use an explicitly bound agent listener on the existing tailnet IP")

@@ -10,6 +10,7 @@ import (
 	"covey/internal/features"
 	"covey/internal/files"
 	"covey/internal/filesproviders"
+	"covey/internal/netstats"
 	"covey/internal/remotedesk"
 	"covey/internal/ring"
 	"covey/internal/storage"
@@ -194,6 +195,15 @@ func (s *Server) Handler() http.Handler {
 			fail(w, 426, "unsupported_protocol_version")
 			return
 		}
+		if m, _ := r.Context().Value(meterKey{}).(*netstats.Meter); m != nil {
+			// The connection's bytes count as this request's service until the next request.
+			// SSH and remote desktop take the connection over, so they keep theirs.
+			svc := netstats.ServiceForPath(r.URL.Path)
+			m.SetService(svc)
+			if svc != netstats.ServiceSSH && svc != netstats.ServiceDesktop {
+				defer m.SetService(netstats.ServiceCovey)
+			}
+		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)
@@ -235,6 +245,10 @@ func (s *Server) Handler() http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 }
+
+// meterKey holds the connection's netstats meter in a request context.
+type meterKey struct{}
+
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return s.ServeWithTailnetTags(ctx, ln, nil)
 }
@@ -247,12 +261,16 @@ func (s *Server) ServeWithTailnetTags(ctx context.Context, ln net.Listener, sour
 		BaseContext: func(net.Listener) context.Context { return serveCtx },
 		TLSConfig:   s.Identity.ServerTLS(),
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			if m := netstats.MeterOf(conn); m != nil {
+				ctx = context.WithValue(ctx, meterKey{}, m)
+			}
 			if source == nil {
 				return ctx
 			}
 			if tlsConn, ok := conn.(*tls.Conn); ok {
 				conn = tlsConn.NetConn()
 			}
+			conn = netstats.Unwrap(conn)
 			return context.WithValue(ctx, tailnetTagsKey{}, func(ctx context.Context) []string {
 				return source(ctx, conn)
 			})

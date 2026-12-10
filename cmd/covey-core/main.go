@@ -10,6 +10,7 @@ import (
 	"covey/internal/discovery"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
+	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/remotedesk"
 	"covey/internal/server"
@@ -530,6 +531,11 @@ func run() error {
 		return bootstrap.OpenAndroidTerminalDirectory(ctx, *state, a[2], client)
 	}
 
+	if a[0] == "netstats" {
+		return netstatsCommand(*state, a[1:])
+	}
+	netstats.SetDefaultService(cliTrafficService(a[0]))
+	defer startTrafficFlush(*state)()
 	if relayAffectingCommands[a[0]] {
 		defer touchAgentWake(*state, agentWakeRelay)
 	}
