@@ -202,7 +202,7 @@ first comment does not describe it yet; adding one improves this map.
 - `connections_hub.dart` — (no header) · ConnectionsHub
 - `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
 - `covey_mark.dart` — The launcher's covey of machines, drawn at app-bar size. · CoveyMark, LauncherIcon
-- `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal, files, SSH) by service, transport or link. · TrafficView, TrafficRow, TrafficActivity, CoveyTrafficCard, ActivityDot
+- `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link. · TrafficView, TrafficRow, TrafficActivity, CoveyTrafficCard, ActivityDot
 - `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
 - `device_access.dart` — What a paired device may use on this device, in plain words. · DeviceAccessCard
 - `device_addresses.dart` — Advertisements never authenticate a device. · DeviceAddresses
@@ -416,7 +416,7 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 - `tmux_recovery.go` — tmuxResponsive asks the tmux server for its sessions. · tmuxResponsive, reloadRunningTmux, recoverUnresponsiveTmux, forEachUserProcess, envValue, refreshTmuxServerEnvironment
 - `uninstall.go` — Uninstall removes the standard Linux SSH bootstrap installation on an authenticated host after verifying its locally stored Covey identity. · UninstallRequest, Uninstall, UninstallSSHHost
 - `uninstall_linux.sh` — Invoked through confirmed SSH and sudo, with a verified installation identity.
-- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `uninstall_test.go`
+- tests: `detached_terminal_test.go`, `discover_test.go`, `external_terminal_test.go`, `guest_test.go`, `install_app_test.go`, `local_terminal_test.go`, `maintain_test.go`, `ssh_session_test.go`, `ssh_test.go`, `terminal_directories_test.go`, `termux_backup_test.go`, `termux_mirrors_test.go`, `termux_test.go`, `tmux_recovery_test.go`, `tmux_reload_test.go`, `uninstall_test.go`
 
 ### `internal/client/`
 
@@ -825,4 +825,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_596 files indexed, 99 without a descriptive header._
+_597 files indexed, 99 without a descriptive header._

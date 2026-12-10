@@ -1929,12 +1929,18 @@ void main() {
     expect(find.byKey(const ValueKey('home-signal-ssh')), findsNothing);
     // A paired device's SSH session into this device and this device's file transfer.
     expect(find.byKey(const ValueKey('home-covey-traffic')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-activity-ssh-in')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-activity-terminal-in')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('home-activity-files-out')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('home-activity-ssh-out')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('home-activity-terminal-out')),
+      findsNothing,
+    );
 
     await tester.scrollUntilVisible(
       find.text('2 pending device pairing request(s)'),

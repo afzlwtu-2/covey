@@ -1495,9 +1495,9 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Home shows only the traffic Covey itself moves, never the whole device\'s: tsnet, Covey, '
-                        'Terminal, File transfers and SSH, each on its own row, with totals for the last 24 hours '
-                        'or 7 days. Switch the rows between Service, Transport and Link. A dot beside SSH, Remote '
-                        'desktop, File transfers or Terminal shows they are in use now; tap Terminal for the '
+                        'Terminal (which includes SSH) and File transfers, each on its own row, with totals for the '
+                        'last 24 hours or 7 days. Switch the rows between Service, Transport and Link. A dot beside '
+                        'Remote desktop, File transfers or Terminal shows they are in use now; tap Terminal for the '
                         'programs using the network. The chevron opens Networks → Live traffic.',
                     rows: const [
                       (
@@ -1545,7 +1545,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'per-app counter) minus what Covey carried itself, plus terminal traffic through the '
                             'app\'s Tailscale SOCKS proxy. It is the same in all three tiers and costs no battery: '
                             'the counters are read only while Home is open. Linux cannot tell the terminal\'s '
-                            'programs apart without root, so the row says not measured.',
+                            'programs apart without root, so there the row totals only SSH (marked +). SSH shells, '
+                            'commands and tunnels to and from paired devices count in the Terminal row too.',
                       ),
                       (
                         'Limits',

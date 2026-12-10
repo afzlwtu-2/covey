@@ -60,16 +60,10 @@ void main() {
       TrafficView.service,
       terminalMeasured: true,
     );
-    expect(rows.map((r) => r.id), [
-      'tsnet',
-      'covey',
-      'terminal',
-      'files',
-      'ssh',
-    ]);
-    expect(_row(rows, 'ssh').total, 6000);
+    expect(rows.map((r) => r.id), ['tsnet', 'covey', 'terminal', 'files']);
     expect(_row(rows, 'tsnet').total, 8000);
-    expect(_row(rows, 'terminal').total, 750);
+    // SSH is part of the Terminal row.
+    expect(_row(rows, 'terminal').total, 750 + 6000);
   });
 
   test('transports and links count wire bytes only', () {
@@ -111,8 +105,10 @@ void main() {
       ),
     );
     expect(find.text('Covey traffic'), findsOneWidget);
-    expect(find.text('SSH'), findsOneWidget);
-    expect(find.text('live only'), findsOneWidget);
+    expect(find.text('SSH'), findsNothing); // part of Terminal
+    // Linux without root: the Terminal row totals its SSH bytes only, marked with +.
+    expect(find.text('live only'), findsNothing);
+    expect(find.textContaining('+'), findsOneWidget);
     await tester.tap(find.text('Transport'));
     await tester.pumpAndSettle();
     expect(find.text('Covey relay'), findsOneWidget);
@@ -164,6 +160,13 @@ void main() {
       ..._snapshot,
       'active': [
         {'service': 'ssh', 'direction': 'in', 'peer': 'id-vivo', 'count': 1},
+        // The same session reported as Terminal too: listed once.
+        {
+          'service': 'terminal',
+          'direction': 'in',
+          'peer': 'id-vivo',
+          'count': 1,
+        },
         {'service': 'files', 'direction': 'out', 'peer': 'id-poco', 'count': 2},
       ],
     };
@@ -183,18 +186,25 @@ void main() {
       find.text('Service'),
     ); // the card keeps the last grouping chosen
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home-activity-ssh-in')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-activity-ssh-out')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('home-activity-terminal-in')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home-activity-terminal-out')),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey('home-activity-files-out')),
       findsOneWidget,
     );
     final dot = tester.widget<ActivityDot>(
-      find.byKey(const ValueKey('home-activity-ssh-in')),
+      find.byKey(const ValueKey('home-activity-terminal-in')),
     );
     expect(dot.incoming, isTrue);
     expect(dot.flowing, isFalse); // no bytes measured yet: open but quiet
     expect(dot.tooltip, contains('Vivo V50 → this device'));
+    expect('→ this device'.allMatches(dot.tooltip).length, 1);
     final files = tester.widget<ActivityDot>(
       find.byKey(const ValueKey('home-activity-files-out')),
     );
@@ -253,7 +263,7 @@ void main() {
     'Terminal has a dot only for an SSH session, and its name stays whole',
     (tester) async {
       // A 360 dp phone: the test font draws every glyph as a full square, about 1.6x real width.
-    tester.view.physicalSize = const Size(560, 900);
+      tester.view.physicalSize = const Size(560, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       Map snap(int terminalBytes, List active) => {

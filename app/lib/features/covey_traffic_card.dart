@@ -1,4 +1,4 @@
-// Compact Home card with Covey's own traffic (tsnet, Covey, terminal, files, SSH) by service, transport or link.
+// Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link.
 import 'package:material_ui/material_ui.dart';
 
 import 'traffic_light.dart';
@@ -50,12 +50,31 @@ class TrafficActivity {
 }
 
 /// Services whose rows show who is using them.
-const activityServices = {'ssh', 'desktop', 'files', 'terminal'};
+const activityServices = {'desktop', 'files', 'terminal'};
+
+/// The card's row for a counted service: SSH is shown as part of the Terminal row.
+String serviceRow(String service) => service == 'ssh' ? 'terminal' : service;
 
 List<TrafficActivity> trafficActivities(Map snapshot) => [
   for (final a in (snapshot['active'] as List? ?? const []))
     if (a is Map) TrafficActivity.fromJson(a),
 ];
+
+/// The sessions shown on [row]. An SSH terminal session is reported both as SSH and as
+/// Terminal, so one device in one direction is listed once, with its larger count.
+List<TrafficActivity> rowActivities(
+  Iterable<TrafficActivity> active,
+  String row,
+) {
+  final merged = <(bool, String), TrafficActivity>{};
+  for (final a in active) {
+    if (serviceRow(a.service) != row) continue;
+    final key = (a.incoming, a.peer);
+    final old = merged[key];
+    if (old == null || a.count > old.count) merged[key] = a;
+  }
+  return merged.values.toList();
+}
 
 class _Rec {
   _Rec(Map m)
@@ -92,7 +111,6 @@ const _services = <(String, String, IconData)>[
   ('covey', 'Covey', Icons.sync_alt),
   ('terminal', 'Terminal', Icons.terminal),
   ('files', 'File transfers', Icons.folder_copy_outlined),
-  ('ssh', 'SSH', Icons.lock_outline),
   ('desktop', 'Remote desktop', Icons.desktop_windows_outlined),
 ];
 
@@ -131,6 +149,7 @@ const _transports = <String, (String, IconData)>{
 ///
 /// Services count each byte once, by what it was for; tsnet is everything the app's own
 /// Tailscale node carried, including the SSH, files and terminal bytes that went through it.
+/// SSH is counted in the Terminal row: shells, commands and tunnels to and from paired devices.
 /// Transports and links count only bytes on the wire. [terminalMeasured] is false where the
 /// platform cannot tell the terminal's bytes apart (Linux without root).
 List<TrafficRow> trafficRows(
@@ -140,13 +159,14 @@ List<TrafficRow> trafficRows(
   Iterable<TrafficActivity> active = const [],
 }) {
   final records = _records(snapshot);
-  final activeServices = {for (final a in active) a.service};
+  final activeServices = {for (final a in active) serviceRow(a.service)};
   switch (view) {
     case TrafficView.service:
       final rx = <String, int>{}, tx = <String, int>{};
       for (final r in records) {
-        rx[r.service] = (rx[r.service] ?? 0) + r.rx;
-        tx[r.service] = (tx[r.service] ?? 0) + r.tx;
+        final id = serviceRow(r.service);
+        rx[id] = (rx[id] ?? 0) + r.rx;
+        tx[id] = (tx[id] ?? 0) + r.tx;
       }
       return [
         for (final (id, label, icon) in _services)
@@ -258,6 +278,13 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final bytes = <String, (int, int)>{};
     final wire = trafficWire(widget.snapshot);
     bytes['all'] = (wire.rx, wire.tx);
+    var sshRx = 0, sshTx = 0;
+    for (final r in _records(widget.snapshot)) {
+      if (r.service != 'ssh') continue;
+      sshRx += r.rx;
+      sshTx += r.tx;
+    }
+    bytes['ssh'] = (sshRx, sshTx);
     for (final v in TrafficView.values) {
       for (final r in trafficRows(
         widget.snapshot,
@@ -403,7 +430,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                 theme,
                 row,
                 _view == TrafficView.service
-                    ? active.where((a) => a.service == row.id).toList()
+                    ? rowActivities(active, row.id)
                     : const [],
               ),
             Padding(
@@ -495,9 +522,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final (rx, tx) = _rate('${_view.name}:${row.id}');
     final idle = row.measured && row.total == 0 && active.isEmpty;
     // A terminal session's bytes travel as SSH, so its dot is green while SSH moves bytes.
-    final (frx, ftx) = row.id == 'terminal'
-        ? _rate('${_view.name}:ssh')
-        : (rx, tx);
+    final (frx, ftx) = row.id == 'terminal' ? _rate('ssh') : (rx, tx);
     final dots = _dots(row.id, active, frx > 1 || ftx > 1);
     final open = row.id == 'terminal' && _view == TrafficView.service
         ? widget.onOpenTerminal
@@ -521,7 +546,9 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
           ),
           ...dots,
           const SizedBox(width: 8),
-          if (!row.measured)
+          // Where the terminal's own programs are not counted (Linux without root), the row
+          // still totals its SSH bytes.
+          if (!row.measured && row.total == 0)
             Expanded(
               flex: 2,
               child: Align(
@@ -548,10 +575,13 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
             ),
             SizedBox(
               width: 72,
-              child: Text(
-                formatBytesCompact(row.total),
-                textAlign: TextAlign.end,
-                style: small?.copyWith(fontWeight: FontWeight.w600),
+              child: Tooltip(
+                message: row.measured ? '' : 'SSH only: Linux keeps no per-program totals for the terminal without root. Tap to see the programs using the network now.',
+                child: Text(
+                  '${formatBytesCompact(row.total)}${row.measured ? '' : '+'}',
+                  textAlign: TextAlign.end,
+                  style: small?.copyWith(fontWeight: FontWeight.w600),
+                ),
               ),
             ),
           ],

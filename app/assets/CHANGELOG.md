@@ -6,6 +6,7 @@ these notes after an update and when a newer release is offered.
 ## 0.1.10
 
 - The built-in Termux's tmux bar gives every tab a state icon in a filled circle: coding agents show waiting, working, finished or error, and ordinary commands get their own icon too (editors, pagers, ssh, top, package downloads, sudo, or the program's first letter), with a tick when a program finished in another tab. The right side counts agents per state. Updating Covey rewrites the tmux settings, and a running tmux picks up the new bar at once.
+- Home's Covey traffic card folds SSH into the Terminal row: its bytes, rates and the dot for an SSH shell, command or tunnel with another device now show there, and a session is listed once. On Linux without root the row totals SSH only (marked +).
 
 ## 0.1.9
 
