@@ -1,6 +1,7 @@
 package tmuxtabs
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -106,5 +107,62 @@ func TestCompact(t *testing.T) {
 	}
 	if got := Compact("Phone wake over LAN with idle timeout", 18); got != "Phone wake over…" {
 		t.Errorf("Compact 18 = %q (laptop width)", got)
+	}
+}
+
+func TestPromptLabelSkipsInjectedMessages(t *testing.T) {
+	cases := map[string]string{
+		"fix the tmux bar":                           "fix the tmux bar",
+		"  two\nlines\tand  spaces ":                 "two lines and spaces",
+		"<task-notification>\n<task-id>b1</task-id>": "",
+		"<system-reminder>x</system-reminder>":       "",
+		"<command-name>/loop</command-name>":         "",
+		"a <b> tag in the middle":                    "a <b> tag in the middle",
+		strings.Repeat("x", PromptWidth+5):           strings.Repeat("x", PromptWidth),
+	}
+	for in, want := range cases {
+		if got := PromptLabel(in); got != want {
+			t.Errorf("PromptLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	pane := map[string]string{"pane_title": "✳ Claude Code", "host_short": "h", "pane_current_path": "/x/proj",
+		"@agent_prompt": "<task-notification> <task-id>b1</task-id>"}
+	if got := agentLabel(pane, "claude"); got != "claude·proj" {
+		t.Errorf("label with an injected prompt = %q", got)
+	}
+	pane["@agent_prompt"] = "fix the bar"
+	if got := agentLabel(pane, "claude"); got != "fix the bar" {
+		t.Errorf("label with a real prompt = %q", got)
+	}
+}
+
+func TestSetPanePromptKeepsTheRealPrompt(t *testing.T) {
+	system, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not installed")
+	}
+	// A private server only: never the developer's own tmux.
+	dir := t.TempDir()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", dir)
+	t.Setenv("HOME", dir)
+	if out, err := exec.Command(system, "-f", "/dev/null", "new-session", "-d", "-s", "p").CombinedOutput(); err != nil {
+		t.Fatalf("new-session: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command(system, "kill-server").Run() })
+	pane := strings.TrimSpace(tmux("display", "-p", "-t", "p", "#{pane_id}"))
+	show := func(name string) string { return strings.TrimSpace(tmux("show", "-pqv", "-t", pane, name)) }
+
+	SetPanePrompt(pane, "investigate the\nspare laptop")
+	if got := show("@agent_prompt"); got != "investigate the spare laptop" {
+		t.Fatalf("prompt = %q", got)
+	}
+	tmux("set", "-pq", "-t", pane, "@agent_hook", "")
+	SetPanePrompt(pane, "<task-notification>\n<task-id>b1</task-id>")
+	if got := show("@agent_prompt"); got != "investigate the spare laptop" {
+		t.Fatalf("prompt after a task notification = %q", got)
+	}
+	if got := show("@agent_hook"); got != "run" {
+		t.Fatalf("hook after a task notification = %q", got)
 	}
 }

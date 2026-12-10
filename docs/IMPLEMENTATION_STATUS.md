@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-10T09:39Z — tmux tabs keep the real prompt, not `<task-notification>` (loopback/unit evidence; ships with the next update).**
+
+- **Cause.** Claude delivers background-task results (and reminders, slash-command output) as tag-wrapped prompts, which fire `UserPromptSubmit`; the laptop's `tmux-agent-hook` stored that text as `@agent_prompt`, so tabs read `<task-notification>…`.
+- **Covey.** `tmuxtabs.PromptLabel` drops tag-wrapped messages; tab labels ignore them and `covey tmux-tabs refresh` unsets stored ones (the upgrade path: the new core cleans old values on its first refresh). `covey notify --hook claude` now records real prompts on `$TMUX_PANE` (`SetPanePrompt`, also `@agent_hook run`), so Covey's Termux gets prompt labels wherever Covey's Claude hooks are installed, and it prints nothing on `UserPromptSubmit` (Claude adds that output to the conversation). Tests: `PromptLabel`, `agentLabel`, `SetPanePrompt` on a private tmux server, `alerts.ClaudePrompt`; `scripts/check.sh` passed with the owner's tmux servers untouched.
+- **Laptop.** Source `~/@Projects/mine/cosmic-extension-osama/tmux` (commit `bd54a55`), installed to `~/.local/bin`: the hook keeps the last real prompt, `tmux-agents` ignores injected ones (50/50 checks). The live tab that showed `<task-notification>` was relabelled from its transcript. Not yet on the phones or the installed laptop core (next release).
+
 **2026-12-10T09:24Z — Release 0.1.10 (`c6cfd0f`, tag `v0.1.10`): tmux bar with state icons applied on upgrade; SSH folded into the Terminal traffic row (POCO, laptop).**
 
 - **Changes.** `a4b33ea`: the Termux tmux bar (`COVEY_TMUX_V11`) shows per-tab state icons for agents and ordinary commands; upgrades rewrite `~/.tmux.conf` and a running tmux sources it (`reloadRunningTmux`, covered by `internal/bootstrap/tmux_reload_test.go`, whose cleanup now only touches its private server). `c6cfd0f`: Home's traffic card folds SSH into the Terminal row (bytes, rates, dot; one session listed once).

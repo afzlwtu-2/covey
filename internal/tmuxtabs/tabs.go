@@ -72,6 +72,9 @@ var (
 	// The agent's input line: Claude "❯", codex "›", agy ">", qwen "*   Type your message".
 	input  = regexp.MustCompile(`^\s*(?:❯|›|>(?:\s|$)|\*\s{2,}\S)`)
 	option = regexp.MustCompile(`^\s*[❯›>●]\s*\d+\.`) // a selected dialog option, e.g. "❯ 1. Yes"
+	// Messages Claude delivers as prompts, wrapped in a tag: background-task results
+	// (<task-notification>), reminders, slash-command output. They are not the user's topic.
+	injected = regexp.MustCompile(`^\s*<[a-z][a-z0-9_-]*>`)
 	// Claude sets the title to "<status glyph> <topic>"; drop the glyph.
 	titleGlyph = regexp.MustCompile(`^[^\pL\pN_(\["'~/.]+\s*`)
 )
@@ -353,6 +356,36 @@ func Compact(text string, width int) string {
 	return strings.TrimRight(cut, " -:,") + "…"
 }
 
+// PromptWidth is how much of a prompt is kept on the pane for its tab label.
+const PromptWidth = 120
+
+// PromptLabel turns a submitted prompt into the pane's @agent_prompt: one line, at most
+// PromptWidth characters, or "" for a message Claude injected (keep the last real prompt; the
+// tab's state icon already shows that a task finished).
+func PromptLabel(prompt string) string {
+	if injected.MatchString(prompt) {
+		return ""
+	}
+	r := []rune(strings.Join(strings.Fields(prompt), " "))
+	if len(r) > PromptWidth {
+		r = r[:PromptWidth]
+	}
+	return string(r)
+}
+
+// SetPanePrompt records a submitted prompt on a tmux pane (TMUX_PANE in an agent's hook) and marks
+// the agent as working, so its tab shows the topic and the run icon at once.
+func SetPanePrompt(pane, prompt string) {
+	if pane == "" {
+		return
+	}
+	args := []string{"set", "-pq", "-t", pane, "@agent_hook", "run"}
+	if label := PromptLabel(prompt); label != "" {
+		args = append(args, ";", "set", "-pq", "-t", pane, "@agent_prompt", label)
+	}
+	tmux(args...)
+}
+
 func agentLabel(p map[string]string, agent string) string {
 	title := strings.TrimSpace(titleGlyph.ReplaceAllString(p["pane_title"], ""))
 	lower := strings.ToLower(title)
@@ -360,8 +393,8 @@ func agentLabel(p map[string]string, agent string) string {
 	if title != "" && !generic && title != p["host_short"] {
 		return title
 	}
-	if p["@agent_prompt"] != "" {
-		return p["@agent_prompt"]
+	if prompt := PromptLabel(p["@agent_prompt"]); prompt != "" {
+		return prompt
 	}
 	return agent + "·" + compactDir(p["pane_current_path"])
 }
@@ -433,6 +466,10 @@ func Refresh(currentSession string) string {
 				newHook = ""
 			}
 			set("-p", p["pane_id"], "@agent_hook", newHook, hook)
+			// Drop an injected message stored by an older hook; the label falls back meanwhile.
+			if p["@agent_prompt"] != "" && PromptLabel(p["@agent_prompt"]) == "" {
+				set("-p", p["pane_id"], "@agent_prompt", "", p["@agent_prompt"])
+			}
 			label = agentLabel(p, agent)
 		} else {
 			state = PlainState(p["pane_current_command"], p["@agent_pane_state"], seen)

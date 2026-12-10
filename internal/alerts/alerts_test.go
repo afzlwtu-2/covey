@@ -99,3 +99,12 @@ func TestQueueWritesPrivateOutbox(t *testing.T) {
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
 }
+
+func TestClaudePrompt(t *testing.T) {
+	if p, ok := ClaudePrompt([]byte(`{"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>x"}`)); !ok || p != "<task-notification>x" {
+		t.Fatalf("UserPromptSubmit = %q, %v", p, ok)
+	}
+	if _, ok := ClaudePrompt([]byte(`{"hook_event_name":"PostToolUse"}`)); ok {
+		t.Fatal("PostToolUse reported as a prompt")
+	}
+}

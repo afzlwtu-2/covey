@@ -36,6 +36,18 @@ func ClaudeWorkEvent(raw []byte) (bool, string) {
 	return false, ev.Cwd
 }
 
+// ClaudePrompt returns the text of a Claude Code UserPromptSubmit event, and whether raw is one.
+func ClaudePrompt(raw []byte) (string, bool) {
+	var ev struct {
+		Event  string `json:"hook_event_name"`
+		Prompt string `json:"prompt"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || ev.Event != "UserPromptSubmit" {
+		return "", false
+	}
+	return ev.Prompt, true
+}
+
 // ParseClaudeHook builds an alert from a Claude Code Notification or Stop hook event (stdin JSON).
 func ParseClaudeHook(raw []byte) (Alert, error) {
 	var ev struct {

@@ -368,7 +368,7 @@ Package agentwatch keeps which paired devices subscribe to this device's agent a
 Package alerts carries "an agent needs you" alerts between paired devices: the alert format, the private outbox and inbox, the received-alert history and hook parsers.
 
 - `alerts.go` — Alert is one "needs you" or "finished" message from a program on a paired device. · Alert, Option, Clip, NewID, Dir, OutboxDir, InboxDir, SentPath, WritePrivate, Queue +6
-- `hooks.go` — Turns Claude Code hook events and Codex notify events into alerts. · ClaudeWorkEvent, ParseClaudeHook, ParseCodexEvent
+- `hooks.go` — Turns Claude Code hook events and Codex notify events into alerts. · ClaudeWorkEvent, ClaudePrompt, ParseClaudeHook, ParseCodexEvent
 - tests: `alerts_test.go`
 
 ### `internal/appbackup/`
@@ -685,7 +685,7 @@ Package tailnetipc defines the private, versioned app-local tsnet sidecar API.
 
 Package tmuxtabs gives every tmux window tab a filled-circle state icon, for the Termux tmux bar.
 
-- `tabs.go` — processTable maps each visible process to its children, read once per refresh from /proc/*/stat (works where /proc/<pid>/task/*/children is missing, as on some Android k… · Classify, AgentState, PlainState, CommandIcon, Compact, Refresh, Main
+- `tabs.go` — processTable maps each visible process to its children, read once per refresh from /proc/*/stat (works where /proc/<pid>/task/*/children is missing, as on some Android k… · Classify, AgentState, PlainState, CommandIcon, Compact, PromptLabel, SetPanePrompt, Refresh, Main
 - tests: `tabs_test.go`
 
 ### `internal/transfer/`

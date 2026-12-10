@@ -16,6 +16,7 @@ import (
 
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
+	"covey/internal/tmuxtabs"
 )
 
 const notifyUsage = `notify [--title T] [--body B] [--kind approval|question|done|failed|info] [--source S] [--always]
@@ -119,8 +120,17 @@ func notifyCommand(state string, a []string) error {
 			if err != nil {
 				return err
 			}
+			prompt, submitted := alerts.ClaudePrompt(raw)
+			if submitted && os.Getenv("TMUX") != "" {
+				// The tab shows the real prompt; injected ones (<task-notification>) are skipped.
+				tmuxtabs.SetPanePrompt(os.Getenv("TMUX_PANE"), prompt)
+			}
 			if working, cwd := alerts.ClaudeWorkEvent(raw); working {
 				recordWorking(state, "claude", cwd)
+				if submitted {
+					// Claude adds a UserPromptSubmit hook's output to the conversation: print nothing.
+					return nil
+				}
 				return output(map[string]string{"status": "working"})
 			}
 			var perr error

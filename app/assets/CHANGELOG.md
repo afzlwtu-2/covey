@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the tab's check icon already says it finished. Covey's Claude hook now records your prompt on the tab, and an update clears labels left by the old behaviour.
+
 ## 0.1.10
 
 - The built-in Termux's tmux bar gives every tab a state icon in a filled circle: coding agents show waiting, working, finished or error, and ordinary commands get their own icon too (editors, pagers, ssh, top, package downloads, sudo, or the program's first letter), with a tick when a program finished in another tab. The right side counts agents per state. Updating Covey rewrites the tmux settings, and a running tmux picks up the new bar at once.
