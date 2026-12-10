@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- Find a device: ring, notify or vibrate a paired device from its Devices page (Find) or from Home → Find a device. Ring plays the alarm at full volume even on silent, and any hardware button on the phone stops it. A dozing phone is woken through the relay's push first.
 - Android: Covey now installs as com.termux, and its built-in Termux uses Termux's own folders, so packages from the Termux repositories run unmodified. It replaces the official Termux app (both cannot be installed together). Move from the old app with Back up Covey data and Back up Termux Home, then restore both in the new one. Why: docs/WHY_COM_TERMUX.md.
 - shudo runs a command as Android's shell user (ADB rights) from Termux, through Shizuku or Root, and Android programs started from Termux no longer receive Termux's libraries.
 - Settings → Diagnostics → Developer mode: this device's Termux and paired devices with Terminal and commands can read Covey's logs and errors, list what is on screen, tap, type, scroll, go back and take screenshots (covey dev), in release builds too. Home shows a reminder while it is on.

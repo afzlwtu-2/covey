@@ -1,8 +1,13 @@
 //go:build !linux || android
 
-// Desktop notifications are Linux-only; Android shows alerts from the app (AgentAlerts.kt).
+// Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt).
 package main
 
-import "covey/internal/alerts"
+import (
+	"covey/internal/alerts"
+	"covey/internal/ring"
+)
 
 func desktopAlert(alerts.Alert) {}
+
+func desktopRing(ring.Event) {}

@@ -20,6 +20,7 @@ import 'folder_name_dialog.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
 import 'ssh_bootstrap.dart';
+import 'device_ring.dart';
 import 'device_access.dart';
 import 'device_status.dart';
 import 'device_groups.dart' show friendlyCoreError;
@@ -4344,6 +4345,13 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                   onPressed: busy || route == null ? null : _openDeviceFiles,
                   icon: const Icon(Icons.folder_open),
                   label: const Text('Files'),
+                ),
+                // Rings through the relay's push wake too, so it needs no open route.
+                DeviceRingButton(
+                  core: widget.core,
+                  peerId: widget.peer['id'] as String,
+                  name: _deviceName,
+                  enabled: !busy,
                 ),
                 // Always shown so the row does not change shape when the device answers;
                 // usable only once connected and the device offers remote desktop.

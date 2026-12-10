@@ -458,6 +458,7 @@ func runAgent() error {
 		srv.StateDir = *state
 		srv.DisableAgentSSH = *disableAgentSSH
 		srv.Alerts = receiveAlert(*state)
+		srv.Ring = receiveRing(*state)
 		srv.Agents = agentWatch(*state)
 		srv.SharedFiles = sharedFiles
 		if apk := os.Getenv("COVEY_APP_PACKAGE"); runtime.GOOS == "android" && filepath.IsAbs(apk) {

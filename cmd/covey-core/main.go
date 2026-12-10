@@ -611,7 +611,7 @@ func run() error {
 			}
 			return newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint)
 		})
-	case "agents":
+	case "agents", "ring":
 		if !explicitRouteFlag("interface") && !explicitRouteFlag("lan-cidr") {
 			// From a notification button nobody passes the link: use the app's saved one, else
 			// the one the running agent listens on.
@@ -625,7 +625,11 @@ func run() error {
 		if explicitRouteFlag("transport") {
 			transport = *transportID
 		}
-		return agentsCommand(s, *state, a, os.Stdin, newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint))
+		dial := newPeerDialer(s, id, *state, func() (string, string) { return *iface, *cidr }, transport, *endpoint)
+		if a[0] == "ring" {
+			return ringCommand(s, *state, a, dial)
+		}
+		return agentsCommand(s, *state, a, os.Stdin, dial)
 	case "peer-maintain":
 		if len(a) != 3 || a[2] != "-" {
 			return errors.New("peer-maintain PEER - (reads a JSON request from stdin)")

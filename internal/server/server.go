@@ -11,6 +11,7 @@ import (
 	"covey/internal/files"
 	"covey/internal/filesproviders"
 	"covey/internal/remotedesk"
+	"covey/internal/ring"
 	"covey/internal/storage"
 	"covey/internal/synccontrol"
 	"covey/internal/transfer"
@@ -124,7 +125,9 @@ type Server struct {
 	Alerts func(context.Context, alerts.Alert) (bool, error)
 	// Agents serves paired devices' Agents tab (subscriptions, agent status, answers).
 	Agents *AgentWatch
-	slots  chan struct{}
+	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
+	Ring  func(context.Context, ring.Event) error
+	slots chan struct{}
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -161,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+protocol.IntroducePath, s.introduce)
 	mux.HandleFunc("POST "+protocol.RelayOfferPath, s.relayOffer)
 	mux.HandleFunc("POST "+alerts.Path, s.receiveAlert)
+	mux.HandleFunc("POST "+ring.Path, s.receiveRing)
 	mux.HandleFunc("GET "+agentwatch.ListPath, s.listAgents)
 	mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
 	mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
@@ -356,6 +360,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Agents != nil {
 		available = append(available, agentwatch.Feature)
+	}
+	if s.Ring != nil {
+		available = append(available, ring.Feature)
 	}
 	if s.TermuxFiles {
 		available = append(available, protocol.TermuxFilesFeature)

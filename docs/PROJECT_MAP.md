@@ -47,6 +47,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Developer Mode (logs, errors, screen control in any build) | `../core/dev_server.dart` (socket `STATE/dev.sock`, semantics tree, synthetic touches, screenshots), `settings_screen.dart` (switch), `home_dashboard.dart` (reminder) | `internal/devmode` (switch file, logcat, forwarding), `internal/server/devmode.go` (`POST /v1/dev`, Terminal grant), `cmd/covey-core/dev_cmd.go` (`covey dev`) | — |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agents tab, agent alerts and answers | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
+| Find a device (ring, notify, vibrate) | `device_ring.dart` (Find button, Home sheet), `remote_files.dart`, `home_dashboard.dart` | `internal/ring`, `internal/server/ring.go` (`POST /v1/ring`), `cmd/covey-core/ring_cmd.go` (`covey ring`), `ring_desktop_linux.go` | `DeviceRing.kt` (inbox watcher, alarm at full volume, hardware-button stop, `RingActivity`) |
 | Wake on demand (push wakes) | `relay_screen.dart` (switch), `wiki_screen.dart` (device behavior) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (Firebase service and partial wake lock), `LanCoordinator.kt` (agent relay connection event) |
 | Updates, migrations | `app_updates.dart`, `changelog.dart`, `update_migrations.dart` (foreground update screen), `device_software.dart` (peer upgrade, app, ghost mode) | `internal/migrate`, `cmd/covey-core/app_update.go`, `migrate_cmd.go`, `peer_maintain.go` + `internal/bootstrap/maintain.go` (Linux peer upgrade/ghost over Agent SSH) | `AppUpdates.kt`, `GoBinaryManager.kt` |
 | Linux desktop shell and tray | `../core/linux_shell.dart`, `linux_tray_settings.dart` | `internal/linuxtray`, `cmd/covey-core/tray_linux.go` | — |
@@ -125,6 +126,7 @@ first comment does not describe it yet; adding one improves this map.
 - `DesktopHostService.kt` — Foreground service that owns the screen capture while a paired device views this phone. · DesktopHostService
 - `DesktopViewer.kt` — Remote desktop viewer. · DesktopViewer
 - `DetachedTerminal.kt` — Launches in the app's original UID, groups and sandbox through a compatible su. · DetachedTerminal
+- `DeviceRing.kt` — Rings, notifies or vibrates this phone when a paired device asks (to find it), raising the alarm volume to full even in silent mode; any hardware button stops it. · DeviceRing, DeviceRingReceiver, RingActivity
 - `DeviceSettings.kt` — Permission opt-ins and execution-mode settings. · DeviceSettings
 - `DirectLinkController.kt` — Manages 5GHz/6GHz Wi-Fi 6 LocalOnlyHotspot and Wi-Fi Direct (P2P GO) setup on Android, cleanly respecting Root -> Shizuku -> Standard Android API privilege tiers, plus a… · DirectLinkController
 - `DocumentsGateway.kt` — Authenticated, read-only loopback adapter for the packaged Go file provider. · DocumentsGateway
@@ -204,6 +206,7 @@ first comment does not describe it yet; adding one improves this map.
 - `device_addresses.dart` — Advertisements never authenticate a device. · DeviceAddresses
 - `device_groups.dart` — Plain-words names for the access scopes a group (or a device) can hold. · DeviceGroup, DeviceGroups, DeviceGroupsScreen
 - `device_introduce.dart` — On a paired device's page: pair that device with another of my devices through this one, so the two need no invitation. · DeviceIntroduceCard
+- `device_ring.dart` — Ring, notify or vibrate a paired device (to find it or get attention), from its details page or from Home. · RingMode, DeviceRingButton
 - `device_software.dart` — This device's app and Go core, read once per launch. · LocalSoftware, DeviceSoftwareCard
 - `device_status.dart` — (no header) · DeviceBattery, DeviceBatteryLabel, BatteryGlyph
 - `folder_exclusions.dart` — Lazy, exact-path exclusions, shared by local copy/move and network pulls. · FolderExclusions
@@ -254,7 +257,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -267,7 +270,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `agents_cmd.go` — `covey agents`: subscribes this device to a paired device's agent alerts (on, paused, off), reads that device's agent status and sends answers into its agent panes. · peerAPIError, peerJSON, agentsCommand, ensureSubscribedHooks, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
 - `alert_desktop_linux.go` — Shows an alert from a paired device as a Linux desktop notification. · desktopAlert
-- `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts from the app (AgentAlerts.kt). · desktopAlert
+- `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
 - `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertPeerDialer, newAlertDialer, newPeerDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, agentWatch, receiveAlert +3
 - `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
@@ -299,6 +302,8 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_bench.go` — relayBench measures each relay from the owner: ping round trips to the relay and echo round trips through it (owner → relay → throwaway echo identity on this machine → r… · latencyStats, summarize, relayBench
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +9
 - `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
+- `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
+- `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · desktopRing
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `share_folder.go` — (no header) · sendSharedFolder
 - `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku or root access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
@@ -557,6 +562,12 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `uinput_linux.go` — uinputInput turns covey-rd/1 events into uinput events. · UinputSelfTest
 - tests: `clipboard_linux_test.go`, `clipboard_test.go`, `gst_linux_test.go`, `kms_linux_test.go`, `remotedesk_test.go`, `uinput_live_test.go`
 
+### `internal/ring/`
+
+Package ring lets a paired device ring, notify or vibrate this one (to find it, or to get attention): the request format and the private inbox the app plays from.
+
+- `ring.go` — Request is what the sender posts. · Request, Event, ValidMode, InboxDir, Receive
+
 ### `internal/server/`
 
 - `actions.go` — (no header) · agentActions
@@ -567,6 +578,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
 - `link_lease.go` — The local Agent owns the deadline; losing the network/control client does not cancel rollback. · signalLeaseBegun, leaseSignal
 - `relay_offer.go` — relayOffer saves the relays a relay owner offers.
+- `ring.go` — Receives ring, notify and vibrate requests from paired devices (POST /v1/ring).
 - `server.go` — AgentStats tracks live connection and byte counters across listeners. · AgentStats, AgentStatsSnapshot, Server, New
 - `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
@@ -578,7 +590,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 - `terminal_files.go` — (no header)
 - `termux_files.go` — (no header) · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -786,4 +798,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_568 files indexed, 99 without a descriptive header._
+_576 files indexed, 99 without a descriptive header._

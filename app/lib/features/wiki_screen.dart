@@ -1437,6 +1437,57 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Find a device (ring, notify, vibrate)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('No polling', true),
+                    ],
+                    summary:
+                        'Rings, notifies or vibrates a paired device: Find on its Devices page, or Home → Find a '
+                        'device for all of them. Any hardware button on the rung phone stops it.',
+                    rows: const [
+                      (
+                        'Modes',
+                        'Ring plays the alarm sound on the alarm stream, raised to full volume, so it is heard '
+                            'in silent and vibrate mode, with vibration and a full-screen page on the lock screen, '
+                            'for up to a minute. The alarm volume is put back afterwards. Vibrate buzzes for about '
+                            'four seconds, also in silent mode, with a silent notification. Notify posts an ordinary '
+                            'notification with the phone\'s notification sound (silent mode applies). Stop ringing '
+                            'silences a ring from the device that started it.',
+                      ),
+                      (
+                        'Stopping',
+                        'Volume keys stop it on the ring page, on the lock screen and with the screen off '
+                            '(a remote-volume media session receives them). The power button stops it through the '
+                            'screen turning off or on. The notification\'s Stop button and swiping it away work too. '
+                            'On Linux it is a desktop notification, and Ring repeats the alarm sound until stopped '
+                            'or a minute passes.',
+                      ),
+                      (
+                        'Delivery and permission',
+                        'The request goes over mTLS, direct first and then covey-relay. A dial to a dozing phone '
+                            'makes the relay send a push (Wake on demand), so a phone in Doze rings within a few '
+                            'seconds. The rung device accepts it from a paired device that may send it text '
+                            '(Send text in that device\'s access), the same rule as agent alerts.',
+                      ),
+                      (
+                        'Do Not Disturb',
+                        'Alarms pass Do Not Disturb\'s default "Alarms" exception. If Do Not Disturb blocks alarms '
+                            '(Total silence), the ring lifts it only when Covey has Do Not Disturb access '
+                            '(Android Settings → Notifications → Do Not Disturb access), and restores it afterwards. '
+                            'Root and Shizuku can grant that access once with cmd notification allow_dnd com.termux; '
+                            'otherwise all three tiers behave the same, with no speed or battery difference.',
+                      ),
+                      (
+                        'Xiaomi, HyperOS and other vendors',
+                        'The ring page needs the vendor\'s "Show on lock screen" and "Display pop-up windows while '
+                            'running in the background" permissions for Covey. Without them the phone still rings '
+                            'and vibrates, and the notification and buttons stop it.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Remote desktop (see and control screens)',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

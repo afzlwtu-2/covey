@@ -172,6 +172,7 @@ class MainActivity : FlutterActivity() {
         receiveShareIntent(intent)
         receiveAlertIntent(intent)
         AgentAlerts.start(this)
+        DeviceRing.start(this)
         ShellUserServer.start(this)
     }
 

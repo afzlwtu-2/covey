@@ -1391,6 +1391,8 @@ class LocalCore implements CoreBridge {
           'tray',
           // The Agents tab polls; it must never queue behind a transfer.
           'agents',
+          // Finding a device must not wait for anything else either.
+          'ring',
           // Opening a tmux window and reading SSH names never wait for a peer.
           'terminal-open',
           'terminal-files',

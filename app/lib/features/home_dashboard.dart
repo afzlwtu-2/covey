@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/bridge.dart';
 import '../core/dev_server.dart';
 import 'connections_hub.dart';
+import 'device_ring.dart';
 import 'device_software.dart';
 import 'device_status.dart';
 import 'public_shares.dart';
@@ -97,7 +98,6 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// Android settings for "Stay reachable offline" (keep_awake_offline and keep_awake_reason).
   Map<String, dynamic>? _awakeSettings;
   bool _savingAwake = false;
-
 
   Map<String, dynamic>? _activeTransfer;
   StreamSubscription<Map<String, dynamic>>? _transferSub;
@@ -550,8 +550,7 @@ class _HomeDashboardState extends State<HomeDashboard>
         _HomeAlert(
           level: TrafficLightLevel.amber,
           title: 'Developer mode is on',
-          detail:
-              'This device\'s Termux and paired devices with Terminal and commands can read Covey\'s logs and control its screens.',
+          detail: 'This device\'s Termux and paired devices with Terminal and commands can read Covey\'s logs and control its screens.',
           actionLabel: 'Turn off',
           onAction: () => unawaited(
             DevServer.setMode(widget.core.run, false).catchError((_) {}),
@@ -767,6 +766,17 @@ class _HomeDashboardState extends State<HomeDashboard>
                     icon: const Icon(Icons.folder_outlined, size: 18),
                     label: const Text('Files'),
                   ),
+                OutlinedButton.icon(
+                  key: const ValueKey('home-find-device'),
+                  onPressed: () => unawaited(
+                    showRingDevicesSheet(context, widget.core, widget.peers),
+                  ),
+                  icon: const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 18,
+                  ),
+                  label: const Text('Find a device'),
+                ),
                 OutlinedButton.icon(
                   key: const ValueKey('home-open-vaults'),
                   onPressed: () => Navigator.push(
