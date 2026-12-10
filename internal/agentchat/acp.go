@@ -1,0 +1,669 @@
+// ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents).
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+type acpDriver struct {
+	m *Manager
+	s *Session
+	p Provider
+
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	rpc    *rpcConn
+	closed chan struct{}
+	stderr *tailBuffer
+
+	mu        sync.Mutex
+	sessionID string
+	caps      acpCaps
+	config    []acpConfigOption
+	pending   map[string]acpPending // item ID → permission request
+	curText   string                // item ID of the text or thought being streamed
+	curKind   string
+	replaying bool // drop history the agent replays on session/load
+	importing bool // keep it: the chat has no items yet
+}
+
+type acpPending struct {
+	id      json.RawMessage
+	options []acpPermOption
+}
+
+type acpCaps struct {
+	LoadSession bool `json:"loadSession"`
+	Session     struct {
+		Resume *struct{} `json:"resume"`
+		List   *struct{} `json:"list"`
+	} `json:"sessionCapabilities"`
+}
+
+type acpConfigOption struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Category     string `json:"category"`
+	Type         string `json:"type"`
+	CurrentValue string `json:"currentValue"`
+	Options      []struct {
+		Value       string `json:"value"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"options"`
+}
+
+type acpPermOption struct {
+	OptionID string `json:"optionId"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+}
+
+type acpSessionResult struct {
+	SessionID string `json:"sessionId"`
+	Models    *struct {
+		Current   string `json:"currentModelId"`
+		Available []struct {
+			ID          string `json:"modelId"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"availableModels"`
+	} `json:"models"`
+	Modes *struct {
+		Current   string   `json:"currentModeId"`
+		Available []Option `json:"availableModes"`
+	} `json:"modes"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
+}
+
+func newACPDriver(m *Manager, s *Session, p Provider) *acpDriver {
+	return &acpDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
+		pending: map[string]acpPending{}}
+}
+
+// launchRPC starts an agent process that speaks JSON-RPC on stdio.
+func launchRPC(m *Manager, p Provider, dir string, stderr io.Writer, onRequest func(json.RawMessage, string, json.RawMessage),
+	onNotify func(string, json.RawMessage), args ...string) (*exec.Cmd, io.WriteCloser, *rpcConn, chan struct{}, error) {
+	cmd, err := m.Launcher.command(context.Background(), p, dir, args...)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	closed := make(chan struct{})
+	conn := newRPCConn(stdout, stdin, onRequest, onNotify)
+	go func() {
+		_ = cmd.Wait()
+		<-conn.Done()
+		close(closed)
+	}()
+	return cmd, stdin, conn, closed, nil
+}
+
+func acpInitParams() map[string]any {
+	return map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
+		"clientInfo":         map[string]string{"name": "covey", "title": "Covey", "version": "1"}}
+}
+
+func (d *acpDriver) start(ctx context.Context) error {
+	info := d.s.Info()
+	cmd, stdin, conn, closed, err := launchRPC(d.m, d.p, info.Cwd, d.stderr, d.onRequest, d.onNotify)
+	if err != nil {
+		return err
+	}
+	d.cmd, d.stdin, d.rpc = cmd, stdin, conn
+	go func() { <-closed; close(d.closed) }()
+	var init struct {
+		Caps acpCaps `json:"agentCapabilities"`
+	}
+	if err := d.rpc.Call(ctx, "initialize", acpInitParams(), &init); err != nil {
+		return d.exitError(err)
+	}
+	d.caps = init.Caps
+	var res acpSessionResult
+	base := map[string]any{"cwd": info.Cwd, "mcpServers": []any{}}
+	if info.NativeID != "" {
+		base["sessionId"] = info.NativeID
+		d.s.mu.Lock()
+		empty := len(d.s.items) == 0
+		d.s.mu.Unlock()
+		switch {
+		case !empty && init.Caps.Session.Resume != nil:
+			err = d.rpc.Call(ctx, "session/resume", base, &res)
+		case init.Caps.LoadSession:
+			d.mu.Lock()
+			d.replaying, d.importing = true, empty
+			d.mu.Unlock()
+			err = d.rpc.Call(ctx, "session/load", base, &res)
+			d.mu.Lock()
+			d.replaying, d.importing = false, false
+			d.curText = ""
+			d.mu.Unlock()
+			d.s.finishStreaming()
+		case init.Caps.Session.Resume != nil:
+			err = d.rpc.Call(ctx, "session/resume", base, &res)
+		default:
+			err = errors.New(d.p.Name + " cannot reopen saved sessions")
+		}
+		res.SessionID = info.NativeID
+	} else {
+		err = d.rpc.Call(ctx, "session/new", base, &res)
+	}
+	if err != nil {
+		if re, ok := err.(*rpcError); ok && re.Code == rpcAuthRequired {
+			return fmt.Errorf("%s needs you to sign in: run %s once in a terminal", d.p.Name, d.p.Command[0])
+		}
+		return d.exitError(err)
+	}
+	d.mu.Lock()
+	d.sessionID = res.SessionID
+	d.config = res.ConfigOptions
+	d.mu.Unlock()
+	d.s.update(func(i *Info) {
+		i.NativeID = res.SessionID
+		d.applyOptions(i, res)
+	})
+	// Bring the agent to the settings chosen in Covey.
+	if info.Model != "" && info.Model != d.s.Info().Model {
+		_ = d.configure(ctx, "model", info.Model)
+	}
+	if info.Mode != "" && info.Mode != CoveyYOLO && info.Mode != d.s.Info().Mode {
+		_ = d.configure(ctx, "mode", info.Mode)
+	}
+	if info.Effort != "" {
+		_ = d.configure(ctx, "effort", info.Effort)
+	}
+	d.s.update(func(i *Info) {
+		if info.Mode != "" {
+			i.Mode = info.Mode
+		}
+		if info.Model != "" {
+			i.Model = info.Model
+		}
+		if info.Effort != "" {
+			i.Effort = info.Effort
+		}
+	})
+	return nil
+}
+
+// applyOptions fills models, modes and effort from a session result or config update.
+func (d *acpDriver) applyOptions(i *Info, res acpSessionResult) {
+	var efforts []string
+	for _, c := range res.ConfigOptions {
+		switch c.Category {
+		case "model":
+			i.Models = i.Models[:0:0]
+			for _, o := range c.Options {
+				i.Models = append(i.Models, Option{ID: o.Value, Name: o.Name, Description: o.Description})
+			}
+			i.Model = c.CurrentValue
+		case "mode":
+			i.Modes = i.Modes[:0:0]
+			for _, o := range c.Options {
+				i.Modes = append(i.Modes, Option{ID: o.Value, Name: o.Name, Description: o.Description})
+			}
+			if i.Mode != CoveyYOLO {
+				i.Mode = c.CurrentValue
+			}
+		case "thought_level":
+			for _, o := range c.Options {
+				efforts = append(efforts, o.Value)
+			}
+			i.Effort = c.CurrentValue
+		}
+	}
+	if len(i.Models) == 0 && res.Models != nil {
+		for _, m := range res.Models.Available {
+			i.Models = append(i.Models, Option{ID: m.ID, Name: m.Name, Description: m.Description})
+		}
+		i.Model = res.Models.Current
+	}
+	if len(i.Modes) == 0 && res.Modes != nil {
+		i.Modes = res.Modes.Available
+		if i.Mode != CoveyYOLO {
+			i.Mode = res.Modes.Current
+		}
+	}
+	if len(efforts) > 0 {
+		for k := range i.Models {
+			i.Models[k].Efforts = efforts
+		}
+	}
+	addCoveyYOLO(i, d.p)
+}
+
+// addCoveyYOLO offers Covey's approve-everything mode when the agent has none of its own.
+func addCoveyYOLO(i *Info, p Provider) {
+	for _, m := range i.Modes {
+		if m.ID == CoveyYOLO || (p.YOLO != "" && m.ID == p.YOLO) {
+			return
+		}
+	}
+	i.Modes = append(i.Modes, Option{ID: CoveyYOLO, Name: "YOLO", Description: "Covey approves every request"})
+}
+
+func (d *acpDriver) exitError(err error) error {
+	select {
+	case <-d.closed:
+	case <-time.After(300 * time.Millisecond):
+		return err
+	}
+	if tail := strings.TrimSpace(d.stderr.String()); tail != "" {
+		return fmt.Errorf("%s stopped: %s", d.p.Name, lastLines(tail, 6))
+	}
+	return fmt.Errorf("%s stopped before it was ready", d.p.Name)
+}
+
+func (d *acpDriver) sid() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.sessionID
+}
+
+func (d *acpDriver) prompt(ctx context.Context, text string) error {
+	d.mu.Lock()
+	d.curText = ""
+	d.mu.Unlock()
+	go func() {
+		var res struct {
+			StopReason string `json:"stopReason"`
+		}
+		err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
+			"prompt": []map[string]string{{"type": "text", "text": text}}}, &res)
+		d.mu.Lock()
+		d.curText = ""
+		d.mu.Unlock()
+		msg := ""
+		switch {
+		case errors.Is(err, errConnClosed):
+			return // the exit is reported by the manager
+		case err != nil:
+			msg = err.Error()
+		case res.StopReason == "refusal":
+			msg = "The agent refused to continue."
+		case res.StopReason == "max_tokens" || res.StopReason == "max_turn_requests":
+			msg = "The agent stopped: " + strings.ReplaceAll(res.StopReason, "_", " ") + "."
+		}
+		d.m.turnDone(d.s, msg)
+	}()
+	return nil
+}
+
+func (d *acpDriver) interrupt(ctx context.Context) error {
+	// Open permission requests are cancelled first, as ACP requires.
+	d.mu.Lock()
+	pend := d.pending
+	d.pending = map[string]acpPending{}
+	d.mu.Unlock()
+	for _, p := range pend {
+		d.rpc.reply(p.id, map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil)
+	}
+	return d.rpc.Notify("session/cancel", map[string]string{"sessionId": d.sid()})
+}
+
+func (d *acpDriver) configOption(category string) *acpConfigOption {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.config {
+		if d.config[i].Category == category {
+			c := d.config[i]
+			return &c
+		}
+	}
+	return nil
+}
+
+func (d *acpDriver) configure(ctx context.Context, key, value string) error {
+	category := map[string]string{"model": "model", "mode": "mode", "effort": "thought_level"}[key]
+	if category == "" {
+		return fmt.Errorf("%w: %s", ErrBadRequest, key)
+	}
+	if c := d.configOption(category); c != nil {
+		var res struct {
+			ConfigOptions []acpConfigOption `json:"configOptions"`
+		}
+		if err := d.rpc.Call(ctx, "session/set_config_option", map[string]any{"sessionId": d.sid(), "configId": c.ID, "value": value}, &res); err != nil {
+			return err
+		}
+		if len(res.ConfigOptions) > 0 {
+			d.mu.Lock()
+			d.config = res.ConfigOptions
+			d.mu.Unlock()
+		}
+		return nil
+	}
+	switch key {
+	case "mode":
+		return d.rpc.Call(ctx, "session/set_mode", map[string]any{"sessionId": d.sid(), "modeId": value}, nil)
+	case "model":
+		return d.rpc.Call(ctx, "session/set_model", map[string]any{"sessionId": d.sid(), "modelId": value}, nil)
+	}
+	return fmt.Errorf("%s has no %s setting", d.p.Name, key)
+}
+
+func (d *acpDriver) answer(ctx context.Context, a Answer) error {
+	d.mu.Lock()
+	p, ok := d.pending[a.Request]
+	delete(d.pending, a.Request)
+	d.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: request is gone", ErrBadRequest)
+	}
+	if a.Choice == "" {
+		d.rpc.reply(p.id, map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}, nil)
+		return nil
+	}
+	d.rpc.reply(p.id, map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": a.Choice}}, nil)
+	return nil
+}
+
+func (d *acpDriver) stop() {
+	if d.stdin != nil {
+		_ = d.stdin.Close()
+	}
+	if d.cmd == nil || d.cmd.Process == nil {
+		return
+	}
+	select {
+	case <-d.closed:
+		return
+	case <-time.After(1500 * time.Millisecond):
+	}
+	_ = killGroup(d.cmd, false)
+	select {
+	case <-d.closed:
+	case <-time.After(3 * time.Second):
+		_ = killGroup(d.cmd, true)
+	}
+}
+
+func (d *acpDriver) done() <-chan struct{} { return d.closed }
+
+func (d *acpDriver) onRequest(id json.RawMessage, method string, params json.RawMessage) {
+	if method != "session/request_permission" {
+		d.rpc.reply(id, nil, &rpcError{Code: rpcMethodNotFound, Message: "Covey does not provide " + method})
+		return
+	}
+	var req struct {
+		ToolCall acpToolCall     `json:"toolCall"`
+		Options  []acpPermOption `json:"options"`
+	}
+	if json.Unmarshal(params, &req) != nil {
+		d.rpc.reply(id, nil, &rpcError{Code: rpcInvalidParams, Message: "bad permission request"})
+		return
+	}
+	itemID := "r-" + newID()
+	d.mu.Lock()
+	d.pending[itemID] = acpPending{id: id, options: req.Options}
+	d.mu.Unlock()
+	tool, _ := d.s.item("t-" + req.ToolCall.ID)
+	t := Tool{}
+	if tool.Tool != nil {
+		t = *tool.Tool
+	}
+	req.ToolCall.apply(&t)
+	r := &Request{Kind: "permission", Title: firstNonEmpty(t.Title, "Allow this action?"), Detail: t.Input, Diffs: t.Diffs}
+	for _, o := range req.Options {
+		kind := "deny"
+		switch o.Kind {
+		case "allow_once":
+			kind = "allow"
+		case "allow_always":
+			kind = "allow_always"
+		}
+		r.Choices = append(r.Choices, Choice{ID: o.OptionID, Label: o.Name, Kind: kind})
+	}
+	d.m.openRequest(d.s, Item{ID: itemID, Request: r})
+}
+
+type acpToolCall struct {
+	ID        string                  `json:"toolCallId"`
+	Title     *string                 `json:"title"`
+	Kind      *string                 `json:"kind"`
+	Status    *string                 `json:"status"`
+	Content   []acpContent            `json:"content"`
+	Locations []struct{ Path string } `json:"locations"`
+	RawInput  json.RawMessage         `json:"rawInput"`
+	RawOutput json.RawMessage         `json:"rawOutput"`
+}
+
+type acpContent struct {
+	Type    string `json:"type"`
+	Content struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+	Path    string  `json:"path"`
+	OldText *string `json:"oldText"`
+	NewText string  `json:"newText"`
+}
+
+// apply copies a tool call (or an update to it) onto t.
+func (c acpToolCall) apply(t *Tool) {
+	if c.Title != nil {
+		t.Title = *c.Title
+		if t.Name == "" {
+			t.Name = *c.Title
+		}
+	}
+	if c.Kind != nil {
+		t.Kind = map[string]string{"read": "read", "edit": "edit", "delete": "edit", "move": "edit", "search": "search",
+			"execute": "exec", "think": "agent", "fetch": "fetch"}[*c.Kind]
+		if t.Kind == "" {
+			t.Kind = "other"
+		}
+	}
+	if c.Status != nil {
+		t.Status = map[string]string{"pending": "running", "in_progress": "running", "completed": "done", "failed": "failed"}[*c.Status]
+	}
+	if len(c.RawInput) > 0 && t.Input == "" {
+		var in map[string]any
+		if json.Unmarshal(c.RawInput, &in) == nil {
+			for _, k := range []string{"command", "cmd", "file_path", "path", "absolute_path", "pattern", "query", "url"} {
+				if v, ok := in[k].(string); ok && v != "" {
+					t.Input = v
+					break
+				}
+				if v, ok := in[k].([]any); ok && len(v) > 0 {
+					parts := make([]string, 0, len(v))
+					for _, x := range v {
+						parts = append(parts, fmt.Sprint(x))
+					}
+					t.Input = strings.Join(parts, " ")
+					break
+				}
+			}
+		}
+	}
+	if t.Input == "" && len(c.Locations) > 0 {
+		t.Input = c.Locations[0].Path
+	}
+	var out strings.Builder
+	var diffs []Diff
+	for _, ct := range c.Content {
+		switch ct.Type {
+		case "content":
+			if ct.Content.Type == "text" {
+				out.WriteString(ct.Content.Text)
+			}
+		case "diff":
+			diffs = append(diffs, diffOf(ct.Path, ct.OldText, ct.NewText))
+		}
+	}
+	if out.Len() > 0 {
+		t.Output = clip(out.String())
+	} else if len(c.RawOutput) > 0 && t.Output == "" {
+		var s string
+		if json.Unmarshal(c.RawOutput, &s) == nil {
+			t.Output = clip(s)
+		} else if m := map[string]any{}; json.Unmarshal(c.RawOutput, &m) == nil {
+			for _, k := range []string{"output", "stdout", "content", "result"} {
+				if v, ok := m[k].(string); ok {
+					t.Output = clip(v)
+					break
+				}
+			}
+		}
+	}
+	if len(diffs) > 0 {
+		t.Diffs = diffs
+	}
+}
+
+func (d *acpDriver) onNotify(method string, params json.RawMessage) {
+	if method != "session/update" {
+		return
+	}
+	var n struct {
+		Update json.RawMessage `json:"update"`
+	}
+	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	var u struct {
+		Kind    string          `json:"sessionUpdate"`
+		Content json.RawMessage `json:"content"`
+		Entries []struct {
+			Content string `json:"content"`
+			Status  string `json:"status"`
+		} `json:"entries"`
+		ModeID        string            `json:"currentModeId"`
+		ConfigOptions []acpConfigOption `json:"configOptions"`
+		Title         *string           `json:"title"`
+		Used          int64             `json:"used"`
+		Size          int64             `json:"size"`
+		Cost          *struct {
+			Amount float64 `json:"amount"`
+		} `json:"cost"`
+	}
+	if json.Unmarshal(n.Update, &u) != nil {
+		return
+	}
+	d.mu.Lock()
+	replaying, importing := d.replaying, d.importing
+	d.mu.Unlock()
+	if replaying && !importing {
+		return
+	}
+	switch u.Kind {
+	case "agent_message_chunk", "agent_thought_chunk", "user_message_chunk":
+		var chunk struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(u.Content, &chunk) != nil || chunk.Type != "text" {
+			return
+		}
+		kind := map[string]string{"agent_message_chunk": KindText, "agent_thought_chunk": KindThought, "user_message_chunk": KindUser}[u.Kind]
+		d.mu.Lock()
+		if d.curKind != kind || d.curText == "" {
+			if d.curText != "" {
+				prev := d.curText
+				d.mu.Unlock()
+				d.s.finishStreaming(prev)
+				d.mu.Lock()
+			}
+			d.curText, d.curKind = kind+"-"+newID(), kind
+		}
+		id := d.curText
+		d.mu.Unlock()
+		d.s.appendText(id, kind, chunk.Text)
+		if !replaying && kind == KindThought {
+			d.s.setStatusIfWorking("Thinking")
+		} else if !replaying && kind == KindText {
+			d.s.setStatusIfWorking("Writing")
+		}
+	case "tool_call", "tool_call_update":
+		d.endText()
+		var c acpToolCall
+		if json.Unmarshal(n.Update, &c) != nil || c.ID == "" {
+			return
+		}
+		id := "t-" + c.ID
+		it, ok := d.s.item(id)
+		t := Tool{}
+		if ok && it.Tool != nil {
+			t = *it.Tool
+		}
+		c.apply(&t)
+		if t.Status == "" {
+			t.Status = "running"
+		}
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+		if !replaying && t.Status == "running" {
+			d.s.setStatusIfWorking(firstNonEmpty(t.Title, "Working"))
+		}
+	case "plan":
+		d.endText()
+		steps := make([]PlanStep, 0, len(u.Entries))
+		for _, e := range u.Entries {
+			steps = append(steps, PlanStep{Text: e.Content, Status: e.Status})
+		}
+		d.s.upsert(Item{ID: "plan-" + d.s.info.ID, Kind: KindPlan, Plan: steps})
+	case "current_mode_update":
+		d.s.update(func(i *Info) {
+			if i.Mode != CoveyYOLO {
+				i.Mode = u.ModeID
+			}
+		})
+	case "config_option_update":
+		d.mu.Lock()
+		d.config = u.ConfigOptions
+		d.mu.Unlock()
+		d.s.update(func(i *Info) { d.applyOptions(i, acpSessionResult{ConfigOptions: u.ConfigOptions}) })
+	case "session_info_update":
+		if u.Title != nil && strings.TrimSpace(*u.Title) != "" {
+			d.s.update(func(i *Info) { i.Title = *u.Title })
+		}
+	case "usage_update":
+		d.s.update(func(i *Info) {
+			if i.Usage == nil {
+				i.Usage = &Usage{}
+			}
+			i.Usage.ContextUsed, i.Usage.ContextSize = u.Used, u.Size
+			if u.Cost != nil {
+				i.Usage.CostUSD = u.Cost.Amount
+			}
+		})
+	}
+}
+
+func (d *acpDriver) endText() {
+	d.mu.Lock()
+	id := d.curText
+	d.curText = ""
+	d.mu.Unlock()
+	if id != "" {
+		d.s.finishStreaming(id)
+	}
+}
+
+// setStatusIfWorking updates the activity line while a turn runs.
+func (s *Session) setStatusIfWorking(activity string) {
+	s.mu.Lock()
+	working := s.info.Status == StatusWorking && s.info.Activity != activity
+	s.mu.Unlock()
+	if working {
+		s.update(func(i *Info) { i.Activity = activity })
+	}
+}

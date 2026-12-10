@@ -1,0 +1,196 @@
+// HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link.
+package agentchat
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Prefix is where the API lives.
+const Prefix = "/v1/chat"
+
+// Handler serves the API. Callers check who may use it before handing requests over.
+func (m *Manager) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+Prefix, m.apiOverview)
+	mux.HandleFunc("GET "+Prefix+"/history", func(w http.ResponseWriter, r *http.Request) {
+		send(w, m.History(r.URL.Query().Get("provider"), r.URL.Query().Get("refresh") == "1"))
+	})
+	mux.HandleFunc("GET "+Prefix+"/quota", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"quotas": m.Quotas(r.URL.Query().Get("refresh") == "1")})
+	})
+	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
+	mux.HandleFunc("POST "+Prefix+"/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var req CreateRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		info, err := m.Create(req)
+		reply(w, info, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/events", func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Get(r.PathValue("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+		wait = min(max(wait, 0), 55)
+		send(w, s.Events(r.Context(), after, time.Duration(wait)*time.Second))
+	})
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/items", func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Get(r.PathValue("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		items, more := s.Before(r.URL.Query().Get("before"), limit)
+		send(w, map[string]any{"items": items, "more": more})
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text string `json:"text"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, map[string]string{"status": "sent"}, m.Prompt(r.PathValue("id"), req.Text))
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
+		var a Answer
+		if !decode(w, r, &a) {
+			return
+		}
+		reply(w, map[string]string{"status": "answered"}, m.Answer(r.PathValue("id"), a))
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/config", func(w http.ResponseWriter, r *http.Request) {
+		var req ConfigRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		info, err := m.Configure(r.PathValue("id"), req)
+		reply(w, info, err)
+	})
+	action := func(name string, fn func(string) error) {
+		mux.HandleFunc("POST "+Prefix+"/sessions/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {
+			reply(w, map[string]string{"status": "ok"}, fn(r.PathValue("id")))
+		})
+	}
+	action("cancel", m.Cancel)
+	action("stop", m.Stop)
+	action("start", m.Start)
+	action("read", func(id string) error { m.MarkRead(id); return nil })
+	mux.HandleFunc("DELETE "+Prefix+"/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"status": "deleted"}, m.Delete(r.PathValue("id")))
+	})
+	return mux
+}
+
+func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
+	host, _ := os.Hostname()
+	home := envValue(m.Launcher.environ(), "HOME")
+	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "sessions": m.List(), "recent": m.recentDirs(home)})
+}
+
+// recentDirs lists folders chats ran in, most recent first.
+func (m *Manager) recentDirs(home string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, info := range m.List() {
+		if info.Cwd != "" && !seen[info.Cwd] {
+			seen[info.Cwd] = true
+			out = append(out, info.Cwd)
+		}
+	}
+	if home != "" && !seen[home] {
+		out = append(out, home)
+	}
+	if len(out) > 12 {
+		out = out[:12]
+	}
+	return out
+}
+
+// apiDirs lists the subfolders of a folder for the folder picker.
+func (m *Manager) apiDirs(w http.ResponseWriter, r *http.Request) {
+	dir := r.URL.Query().Get("path")
+	if dir == "" {
+		dir = envValue(m.Launcher.environ(), "HOME")
+	}
+	dir = filepath.Clean(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		fail(w, errors.Join(ErrBadRequest, err))
+		return
+	}
+	hidden := r.URL.Query().Get("hidden") == "1"
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") && !hidden {
+			continue
+		}
+		if e.IsDir() {
+			names = append(names, e.Name())
+		} else if e.Type()&os.ModeSymlink != 0 {
+			if st, err := os.Stat(filepath.Join(dir, e.Name())); err == nil && st.IsDir() {
+				names = append(names, e.Name())
+			}
+		}
+	}
+	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
+	_, gitErr := os.Stat(filepath.Join(dir, ".git"))
+	send(w, map[string]any{"path": dir, "parent": filepath.Dir(dir), "dirs": names, "git": gitErr == nil})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
+		fail(w, errors.Join(ErrBadRequest, err))
+		return false
+	}
+	return true
+}
+
+func send(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func reply(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	send(w, v)
+}
+
+func fail(w http.ResponseWriter, err error) {
+	code, status := "chat_failed", http.StatusBadGateway
+	var ni *NotInstalledError
+	switch {
+	case errors.Is(err, ErrNoSession):
+		code, status = "chat_gone", http.StatusNotFound
+	case errors.Is(err, ErrNoProvider):
+		code, status = "unknown_agent", http.StatusNotFound
+	case errors.As(err, &ni):
+		code, status = "agent_not_installed", http.StatusNotFound
+	case errors.Is(err, ErrBadRequest):
+		code, status = "bad_request", http.StatusBadRequest
+	}
+	msg := err.Error()
+	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+": ")
+	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+"\n")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+}

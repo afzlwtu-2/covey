@@ -1,0 +1,409 @@
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// newTestManager returns a manager whose claude, codex and "fake-acp" providers are fake agents.
+func newTestManager(t *testing.T) (*Manager, string) {
+	t.Helper()
+	state := t.TempDir()
+	exe, _ := os.Executable()
+	prov := []Provider{
+		{ID: "fake-acp", Name: "Fake ACP", Protocol: ProtoACP, Command: []string{exe}, Env: map[string]string{"AGENTCHAT_FAKE": "acp"}},
+		{ID: "codex", Name: "Codex", Protocol: ProtoCodex, Command: []string{exe}, Env: map[string]string{"AGENTCHAT_FAKE": "codex"}, Terminal: []string{"codex", "resume", "{id}"}, YOLO: "yolo"},
+		{ID: "claude", Name: "Claude Code", Protocol: ProtoClaude, Command: []string{exe}, Env: map[string]string{"AGENTCHAT_FAKE": "claude"}, Terminal: []string{"claude", "--resume", "{id}"}, YOLO: "bypassPermissions"},
+	}
+	b, _ := json.Marshal(prov)
+	if err := os.MkdirAll(filepath.Dir(CustomProvidersFile(state)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CustomProvidersFile(state), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	l := &Launcher{Env: func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + home} }}
+	m := NewManager(state, l)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return m, state
+}
+
+func waitFor(t *testing.T, m *Manager, id string, what string, cond func(Info, []Item) bool) (Info, []Item) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		s, err := m.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev := s.Events(context.Background(), 0, 0)
+		if cond(*ev.Info, ev.Items) {
+			return *ev.Info, ev.Items
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s, _ := m.Get(id)
+	ev := s.Events(context.Background(), 0, 0)
+	b, _ := json.MarshalIndent(ev, "", " ")
+	t.Fatalf("timed out waiting for %s:\n%s", what, b)
+	return Info{}, nil
+}
+
+func openRequest(items []Item) *Item {
+	for i := range items {
+		if items[i].Request != nil && items[i].Request.State == "open" {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+func findText(items []Item, kind, text string) bool {
+	for _, it := range items {
+		if it.Kind == kind && strings.Contains(it.Text, text) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestACPChatPermissionAndJournal(t *testing.T) {
+	m, state := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "please edit a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "permission", func(i Info, items []Item) bool { return i.Status == StatusWaiting && openRequest(items) != nil })
+	req := openRequest(items)
+	if len(req.Request.Choices) != 2 || req.Request.Choices[0].Kind != "allow" || req.Request.Choices[1].Kind != "deny" {
+		t.Fatalf("choices: %+v", req.Request.Choices)
+	}
+	if req.Request.Title != "Edit a.txt" || len(req.Request.Diffs) != 1 || req.Request.Diffs[0].Added != 1 {
+		t.Fatalf("request: %+v\nitems: %+v", req.Request, items)
+	}
+	if !findText(items, KindText, "Hello world") || !findText(items, KindThought, "pondering") {
+		t.Fatalf("streamed text missing: %+v", items)
+	}
+	if err := m.Answer(info.ID, Answer{Request: req.ID, Choice: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	got, items := waitFor(t, m, info.ID, "idle", func(i Info, items []Item) bool { return i.Status == StatusIdle })
+	var tool *Tool
+	for _, it := range items {
+		if it.Tool != nil {
+			tool = it.Tool
+		}
+	}
+	if tool == nil || tool.Status != "done" || tool.Output != "edited" {
+		t.Fatalf("tool: %+v", tool)
+	}
+	if got.NativeID != "acp-session-1" || got.Model != "m1" || len(got.Models) != 2 {
+		t.Fatalf("info: %+v", got)
+	}
+	// The agent has no YOLO mode, so Covey offers its own.
+	if got.Modes[len(got.Modes)-1].ID != CoveyYOLO {
+		t.Fatalf("modes: %+v", got.Modes)
+	}
+	// Answering twice is refused.
+	if err := m.Answer(info.ID, Answer{Request: req.ID, Choice: "yes"}); err == nil {
+		t.Fatal("second answer accepted")
+	}
+	// A reloaded manager has the journal, asleep.
+	m.flush()
+	m2 := NewManager(state, m.Launcher)
+	s2, err := m2.Get(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := s2.Events(context.Background(), 0, 0)
+	if ev.Info.Status != StatusSleeping || !findText(ev.Items, KindText, "Hello world") || !findText(ev.Items, KindUser, "please edit") {
+		t.Fatalf("reloaded: %+v", ev)
+	}
+}
+
+func TestCoveyYOLOApprovesPermissions(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Mode: CoveyYOLO, Prompt: "edit please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "idle after auto-approval", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Tool != nil && it.Tool.Status == "done" {
+				return i.Status == StatusIdle
+			}
+		}
+		return false
+	})
+	for _, it := range items {
+		if it.Request != nil && it.Request.State != "answered" {
+			t.Fatalf("request not auto-answered: %+v", it.Request)
+		}
+	}
+}
+
+func TestACPResumeImportsHistoryAndConfig(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Resume: "acp-old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "imported history", func(i Info, items []Item) bool { return i.Status == StatusIdle && len(items) >= 2 })
+	if !findText(items, KindUser, "old question") || !findText(items, KindText, "old answer") {
+		t.Fatalf("history: %+v", items)
+	}
+	for _, it := range items {
+		if it.Streaming {
+			t.Fatalf("replayed item still streaming: %+v", it)
+		}
+	}
+	got, err := m.Configure(info.ID, ConfigRequest{Mode: ptr("auto")})
+	if err != nil || got.Mode != "auto" {
+		t.Fatalf("configure: %+v %v", got, err)
+	}
+	res := m.History("fake-acp", true)
+	if len(res.Entries) != 1 || res.Entries[0].NativeID != "acp-old" || res.Entries[0].Chat != info.ID {
+		t.Fatalf("history: %+v", res)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func TestCodexChatApprovalAndLimits(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "list files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, items := waitFor(t, m, info.ID, "approval", func(i Info, items []Item) bool { return openRequest(items) != nil })
+	if got.Model != "gpt-x" || got.Effort != "medium" || got.Mode != "auto" || got.NativeID != "thread-1" {
+		t.Fatalf("info: %+v", got)
+	}
+	if strings.Join(got.Terminal, " ") != "codex resume thread-1" {
+		t.Fatalf("terminal: %v", got.Terminal)
+	}
+	if !findText(items, KindText, "Sure, running it.") {
+		t.Fatalf("text: %+v", items)
+	}
+	req := openRequest(items)
+	if err := m.Answer(info.ID, Answer{Request: req.ID, Choice: "accept"}); err != nil {
+		t.Fatal(err)
+	}
+	got, items = waitFor(t, m, info.ID, "turn end", func(i Info, items []Item) bool { return i.Status == StatusIdle && len(i.Limits) > 0 })
+	if got.Limits[0].Window != "5h" || got.Limits[0].UsedPercent != 41 {
+		t.Fatalf("limits: %+v", got.Limits)
+	}
+	ok := false
+	for _, it := range items {
+		if it.Tool != nil && it.Tool.Status == "done" && it.Tool.Input == "ls" && strings.Contains(it.Tool.Output, "file.txt") {
+			ok = true
+		}
+	}
+	if !ok {
+		t.Fatalf("command item: %+v", items)
+	}
+	q := m.Quotas(true)
+	var cq *Quota
+	for i := range q {
+		if q[i].Provider == "codex" {
+			cq = &q[i]
+		}
+	}
+	if cq == nil || cq.Plan != "plus" || len(cq.Limits) != 2 || cq.Limits[1].Window != "week" {
+		t.Fatalf("quota: %+v", q)
+	}
+	h := m.History("codex", true)
+	if len(h.Entries) != 1 || h.Entries[0].Title != "fix the bug" || h.Entries[0].Updated != 1796000000000 {
+		t.Fatalf("history: %+v", h)
+	}
+}
+
+func TestClaudeQuestionPermissionAndUsage(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "please ask me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, items := waitFor(t, m, info.ID, "question", func(i Info, items []Item) bool { return openRequest(items) != nil })
+	req := openRequest(items)
+	if req.Request.Kind != "question" || req.Request.Title != "Which color?" || len(req.Request.Questions[0].Options) != 2 {
+		t.Fatalf("question: %+v", req.Request)
+	}
+	if got.NativeID != "claude-sess-1" || len(got.Models) != 1 || got.Models[0].Efforts[1] != "high" {
+		t.Fatalf("info: %+v", got)
+	}
+	if len(got.Limits) != 1 || got.Limits[0].Window != "5h" || got.Limits[0].UsedPercent != 30 {
+		t.Fatalf("event limits: %+v", got.Limits)
+	}
+	n := 0
+	for _, it := range items {
+		if it.Kind == KindText && it.Text == "On it" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("streamed text shown %d times: %+v", n, items)
+	}
+	if err := m.Answer(info.ID, Answer{Request: req.ID, Answers: map[string][]string{"0": {"Blue"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, items = waitFor(t, m, info.ID, "idle", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "Done with")
+	})
+	answered := false
+	for _, it := range items {
+		if it.Request != nil && it.Request.State == "answered" && it.Request.Answer == "Blue" {
+			answered = true
+		}
+	}
+	if !answered {
+		t.Fatalf("answer not recorded: %+v", items)
+	}
+
+	// A permission, denied.
+	if err := m.Prompt(info.ID, "run ls"); err != nil {
+		t.Fatal(err)
+	}
+	_, items = waitFor(t, m, info.ID, "permission", func(i Info, items []Item) bool { return openRequest(items) != nil })
+	req = openRequest(items)
+	if req.Request.Kind != "permission" || req.Request.Detail != "ls" || req.Request.Choices[2].Kind != "deny" {
+		t.Fatalf("permission: %+v", req.Request)
+	}
+	if err := m.Answer(info.ID, Answer{Request: req.ID, Choice: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "denied tool", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Tool != nil && it.Tool.Name == "Bash" && it.Tool.Output == "denied" {
+				return i.Status == StatusIdle
+			}
+		}
+		return false
+	})
+
+	q := m.Quotas(true)
+	for _, x := range q {
+		if x.Provider == "claude" {
+			if x.Plan != "max" || len(x.Limits) != 2 || x.Limits[0].Window != "5h" || x.Limits[0].UsedPercent != 23 || x.Limits[0].ResetsAt == 0 {
+				t.Fatalf("claude quota: %+v", x)
+			}
+			return
+		}
+	}
+	t.Fatalf("no claude quota: %+v", q)
+}
+
+func TestEventsCoalesceDeltas(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x"})
+	s.upsert(Item{ID: "a", Kind: KindUser, Text: "hi"})
+	s.appendText("t", KindText, "Hel")
+	seq := s.Info().Seq
+	s.appendText("t", KindText, "lo")
+	s.appendText("t", KindText, " there")
+	ev := s.Events(context.Background(), seq, 0)
+	if ev.Reset || len(ev.Items) != 0 || len(ev.Deltas) != 1 || ev.Deltas[0].Text != "lo there" {
+		t.Fatalf("deltas: %+v", ev)
+	}
+	// A new item in the range is sent whole, with no delta for it.
+	seq = ev.Seq
+	s.appendText("u", KindText, "new")
+	s.appendText("u", KindText, "er")
+	ev = s.Events(context.Background(), seq, 0)
+	if len(ev.Items) != 1 || ev.Items[0].Text != "newer" || len(ev.Deltas) != 0 {
+		t.Fatalf("new item: %+v", ev)
+	}
+	// A fresh client gets everything.
+	ev = s.Events(context.Background(), 0, 0)
+	if !ev.Reset || len(ev.Items) != 3 || ev.Info == nil {
+		t.Fatalf("reset: %+v", ev)
+	}
+	// Long-poll wakes on a change.
+	done := make(chan Events)
+	go func() { done <- s.Events(context.Background(), s.Info().Seq, 5*time.Second) }()
+	time.Sleep(50 * time.Millisecond)
+	s.appendText("u", KindText, "!")
+	select {
+	case ev := <-done:
+		if len(ev.Deltas) != 1 || ev.Deltas[0].Text != "!" {
+			t.Fatalf("woken: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("long poll did not wake")
+	}
+}
+
+func TestParseLimitsShapes(t *testing.T) {
+	l := parseLimits(json.RawMessage(`{"five_hour":{"utilization":12.5,"resets_at":"2026-12-10T20:00:00+00:00"},"seven_day":{"utilization":40,"resets_at":null},"extra":null}`))
+	if len(l) != 2 || l[0].Window != "5h" || l[0].UsedPercent != 12.5 || l[0].ResetsAt == 0 || l[1].Window != "week" {
+		t.Fatalf("usage: %+v", l)
+	}
+	l = parseLimits(json.RawMessage(`{"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.8,"resetsAt":1797000000000}`))
+	if len(l) != 1 || l[0].Window != "week" || l[0].UsedPercent != 80 || l[0].ResetsAt != 1797000000 {
+		t.Fatalf("event: %+v", l)
+	}
+	if got := textLimits("Gemini 5-hour: 40% used\nWeekly quota 75% remaining\nnothing here"); len(got) != 2 || got[0].Window != "5h" || got[1].UsedPercent != 25 {
+		t.Fatalf("text: %+v", got)
+	}
+	if windowName(300) != "5h" || windowName(10080) != "week" || windowName(43200) != "month" || windowName(120) != "2h" {
+		t.Fatal("window names")
+	}
+}
+
+func TestAPI(t *testing.T) {
+	m, _ := newTestManager(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	res, err := http.Get(srv.URL + Prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ov struct {
+		Providers []ProviderStatus `json:"providers"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&ov)
+	res.Body.Close()
+	found := false
+	for _, p := range ov.Providers {
+		if p.ID == "fake-acp" && p.Available && p.Custom {
+			found = true
+		}
+		if p.ID == "gemini" && p.Available {
+			t.Fatal("gemini should not be found on the test PATH")
+		}
+	}
+	if !found {
+		t.Fatalf("providers: %+v", ov.Providers)
+	}
+	for path, want := range map[string]int{
+		Prefix + "/sessions/nope/events":       http.StatusNotFound,
+		Prefix + "/dirs?path=/nonexistent-dir": http.StatusBadRequest,
+	} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s: %d, want %d", path, res.StatusCode, want)
+		}
+	}
+	res, _ = http.Post(srv.URL+Prefix+"/sessions", "application/json", strings.NewReader(`{"provider":"gemini","cwd":"/"}`))
+	var e struct{ Code string }
+	_ = json.NewDecoder(res.Body).Decode(&e)
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound || e.Code != "agent_not_installed" {
+		t.Fatalf("missing agent: %d %+v", res.StatusCode, e)
+	}
+}

@@ -1,0 +1,532 @@
+// A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk.
+package agentchat
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// maxOps is how many changes a client can be behind before it gets a full reset.
+	maxOps = 4000
+	// resetItems is how many recent items a reset sends; older ones are fetched on demand.
+	resetItems = 120
+	maxOutput  = 12 << 10
+)
+
+// driver speaks one agent protocol for one session.
+type driver interface {
+	// start launches the agent and opens a new session or resumes s.info.NativeID.
+	start(ctx context.Context) error
+	// prompt starts a turn; it returns once the agent accepted it.
+	prompt(ctx context.Context, text string) error
+	interrupt(ctx context.Context) error
+	// answer replies to an open request (its item ID is a.Request).
+	answer(ctx context.Context, a Answer) error
+	// configure applies a model, mode or effort change.
+	configure(ctx context.Context, key, value string) error
+	stop()
+	done() <-chan struct{}
+}
+
+type op struct {
+	seq   int64
+	item  string // item ID changed in full
+	delta string // item ID with appended text
+	text  string
+	info  bool
+}
+
+// Session is one chat.
+type Session struct {
+	m   *Manager
+	dir string
+
+	mu      sync.Mutex
+	info    Info
+	items   []*Item
+	index   map[string]*Item
+	ops     []op
+	changed chan struct{}
+	drv     driver
+	// saved is the item version last written to the journal (by ID).
+	saved     map[string]string
+	infoDirty bool
+	lastUse   time.Time
+	waiters   int
+	// busy serializes starting the agent, so a prompt waits for a start in progress.
+	busy sync.Mutex
+}
+
+func newSession(m *Manager, info Info) *Session {
+	return &Session{
+		m: m, dir: filepath.Join(m.sessionsDir(), info.ID), info: info,
+		index: map[string]*Item{}, changed: make(chan struct{}), saved: map[string]string{},
+		lastUse: time.Now(),
+	}
+}
+
+func nowMS() int64 { return time.Now().UnixMilli() }
+
+// bumpLocked records a change and wakes waiting clients. s.mu must be held.
+func (s *Session) bumpLocked(o op) {
+	s.info.Seq++
+	o.seq = s.info.Seq
+	s.ops = append(s.ops, o)
+	if len(s.ops) > maxOps {
+		s.ops = append([]op(nil), s.ops[len(s.ops)-maxOps/2:]...)
+	}
+	s.info.Updated = nowMS()
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+// Info returns a copy of the chat's description.
+func (s *Session) Info() Info {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.info
+}
+
+// update changes the chat's description.
+func (s *Session) update(fn func(*Info)) {
+	s.mu.Lock()
+	fn(&s.info)
+	s.infoDirty = true
+	s.bumpLocked(op{info: true})
+	s.mu.Unlock()
+	s.m.saveSoon(s)
+}
+
+func (s *Session) setStatus(status, activity string) {
+	s.update(func(i *Info) {
+		if status == StatusWorking && i.Status != StatusWorking && i.Status != StatusWaiting {
+			i.TurnStarted = nowMS()
+		}
+		if status == StatusIdle || status == StatusSleeping || status == StatusError {
+			i.TurnStarted = 0
+			if status == StatusIdle {
+				i.Unread = true
+			}
+		}
+		i.Status, i.Activity = status, activity
+		if status != StatusError {
+			i.Error = ""
+		}
+	})
+}
+
+// cloneItem deep-copies an item. Stored items are never changed in place: clients hold
+// copies that share nothing with them.
+func cloneItem(it Item) Item {
+	if it.Tool != nil {
+		t := *it.Tool
+		t.Diffs = append([]Diff(nil), t.Diffs...)
+		it.Tool = &t
+	}
+	if it.Request != nil {
+		r := *it.Request
+		r.Choices = append([]Choice(nil), r.Choices...)
+		r.Diffs = append([]Diff(nil), r.Diffs...)
+		r.Questions = make([]Question, len(it.Request.Questions))
+		for i, q := range it.Request.Questions {
+			q.Options = append([]QOption(nil), q.Options...)
+			r.Questions[i] = q
+		}
+		it.Request = &r
+	}
+	it.Plan = append([]PlanStep(nil), it.Plan...)
+	return it
+}
+
+// upsert adds an item or replaces the one with its ID.
+func (s *Session) upsert(it Item) {
+	it = cloneItem(it)
+	if it.Time == 0 {
+		it.Time = nowMS()
+	}
+	if it.Tool != nil && len(it.Tool.Output) > maxOutput {
+		it.Tool.Output = "…" + it.Tool.Output[len(it.Tool.Output)-maxOutput:]
+	}
+	s.mu.Lock()
+	if old := s.index[it.ID]; old != nil {
+		if it.Time == 0 || old.Time < it.Time {
+			it.Time = old.Time
+		}
+		*old = it
+	} else {
+		cp := it
+		s.items = append(s.items, &cp)
+		s.index[it.ID] = &cp
+	}
+	s.bumpLocked(op{item: it.ID})
+	s.mu.Unlock()
+	if !it.Streaming {
+		s.m.saveSoon(s)
+	}
+}
+
+// item returns a copy of an item.
+func (s *Session) item(id string) (Item, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if it := s.index[id]; it != nil {
+		return cloneItem(*it), true
+	}
+	return Item{}, false
+}
+
+// modify changes an existing item in place.
+func (s *Session) modify(id string, fn func(*Item)) bool {
+	s.mu.Lock()
+	it := s.index[id]
+	if it == nil {
+		s.mu.Unlock()
+		return false
+	}
+	c := cloneItem(*it)
+	fn(&c)
+	*it = c
+	s.bumpLocked(op{item: id})
+	streaming := it.Streaming
+	s.mu.Unlock()
+	if !streaming {
+		s.m.saveSoon(s)
+	}
+	return true
+}
+
+// appendText streams text into a text or thought item, creating it when needed.
+func (s *Session) appendText(id, kind, text string) {
+	if text == "" {
+		return
+	}
+	s.mu.Lock()
+	if it := s.index[id]; it != nil {
+		it.Text += text
+		it.Streaming = true
+		s.bumpLocked(op{delta: id, text: text})
+		s.mu.Unlock()
+		return
+	}
+	it := &Item{ID: id, Kind: kind, Time: nowMS(), Text: text, Streaming: true}
+	s.items = append(s.items, it)
+	s.index[id] = it
+	s.bumpLocked(op{item: id})
+	s.mu.Unlock()
+}
+
+// finishStreaming marks streamed items complete (at the end of a turn or a message).
+func (s *Session) finishStreaming(ids ...string) {
+	s.mu.Lock()
+	changed := false
+	for _, it := range s.items {
+		if !it.Streaming {
+			continue
+		}
+		if len(ids) > 0 && !contains(ids, it.ID) {
+			continue
+		}
+		it.Streaming = false
+		s.bumpLocked(op{item: it.ID})
+		changed = true
+	}
+	s.mu.Unlock()
+	if changed {
+		s.m.saveSoon(s)
+	}
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// openRequests counts requests still waiting for an answer.
+func (s *Session) openRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, it := range s.items {
+		if it.Request != nil && it.Request.State == "open" {
+			n++
+		}
+	}
+	return n
+}
+
+// closeOpenRequests marks every open request cancelled (the turn ended or the agent quit).
+func (s *Session) closeOpenRequests(state string) {
+	s.mu.Lock()
+	var ids []string
+	for _, it := range s.items {
+		if it.Request != nil && it.Request.State == "open" {
+			c := cloneItem(*it)
+			c.Request.State = state
+			*it = c
+			ids = append(ids, it.ID)
+		}
+	}
+	for _, id := range ids {
+		s.bumpLocked(op{item: id})
+	}
+	s.mu.Unlock()
+	if len(ids) > 0 {
+		s.m.saveSoon(s)
+	}
+}
+
+// Events waits up to wait for changes after seq and returns them.
+func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) Events {
+	s.mu.Lock()
+	s.lastUse = time.Now()
+	if after > 0 && after >= s.info.Seq && wait > 0 {
+		ch := s.changed
+		s.waiters++
+		s.mu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-ch:
+			// Let a burst of streamed text arrive together.
+			select {
+			case <-time.After(120 * time.Millisecond):
+			case <-ctx.Done():
+			}
+		case <-t.C:
+		case <-ctx.Done():
+		}
+		t.Stop()
+		s.mu.Lock()
+		s.waiters--
+		s.lastUse = time.Now()
+	}
+	defer s.mu.Unlock()
+	return s.eventsLocked(after)
+}
+
+func (s *Session) eventsLocked(after int64) Events {
+	ev := Events{Seq: s.info.Seq}
+	if after > 0 && after >= s.info.Seq {
+		return ev
+	}
+	first := int64(-1)
+	if len(s.ops) > 0 {
+		first = s.ops[0].seq
+	}
+	if after <= 0 || first < 0 || after < first-1 {
+		info := s.info
+		ev.Reset, ev.Info = true, &info
+		start := 0
+		if len(s.items) > resetItems {
+			start, ev.More = len(s.items)-resetItems, true
+		}
+		for _, it := range s.items[start:] {
+			ev.Items = append(ev.Items, *it)
+		}
+		return ev
+	}
+	full := map[string]bool{}
+	var order []string
+	deltas := map[string]*strings.Builder{}
+	var dorder []string
+	infoChanged := false
+	for _, o := range s.ops {
+		if o.seq <= after {
+			continue
+		}
+		switch {
+		case o.info:
+			infoChanged = true
+		case o.item != "":
+			if !full[o.item] {
+				full[o.item] = true
+				order = append(order, o.item)
+			}
+		case o.delta != "":
+			if deltas[o.delta] == nil {
+				deltas[o.delta] = &strings.Builder{}
+				dorder = append(dorder, o.delta)
+			}
+			deltas[o.delta].WriteString(o.text)
+		}
+	}
+	if infoChanged {
+		info := s.info
+		ev.Info = &info
+	}
+	// Keep the timeline's order for new items.
+	pos := map[string]int{}
+	for i, it := range s.items {
+		pos[it.ID] = i
+	}
+	sortByPos(order, pos)
+	for _, id := range order {
+		if it := s.index[id]; it != nil {
+			ev.Items = append(ev.Items, *it)
+		}
+	}
+	for _, id := range dorder {
+		if !full[id] {
+			ev.Deltas = append(ev.Deltas, Delta{ID: id, Text: deltas[id].String()})
+		}
+	}
+	return ev
+}
+
+func sortByPos(ids []string, pos map[string]int) {
+	for i := 1; i < len(ids); i++ {
+		for j := i; j > 0 && pos[ids[j]] < pos[ids[j-1]]; j-- {
+			ids[j], ids[j-1] = ids[j-1], ids[j]
+		}
+	}
+}
+
+// Before returns up to limit items older than the item with ID before.
+func (s *Session) Before(before string, limit int) ([]Item, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	end := len(s.items)
+	if before != "" {
+		for i, it := range s.items {
+			if it.ID == before {
+				end = i
+				break
+			}
+		}
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	start := max(0, end-limit)
+	out := make([]Item, 0, end-start)
+	for _, it := range s.items[start:end] {
+		out = append(out, *it)
+	}
+	return out, start > 0
+}
+
+// --- journal ---
+
+// save writes the description and appends items that changed since the last save.
+func (s *Session) save() error {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	info := s.info
+	var lines [][]byte
+	for _, it := range s.items {
+		if it.Streaming {
+			continue
+		}
+		b, err := json.Marshal(it)
+		if err != nil {
+			continue
+		}
+		if s.saved[it.ID] == string(b) {
+			continue
+		}
+		s.saved[it.ID] = string(b)
+		lines = append(lines, b)
+	}
+	s.infoDirty = false
+	total := len(s.saved)
+	s.mu.Unlock()
+	if len(lines) > 0 {
+		f, err := os.OpenFile(filepath.Join(s.dir, "items.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			_, _ = f.Write(append(l, '\n'))
+		}
+		_ = f.Close()
+		if st, err := os.Stat(filepath.Join(s.dir, "items.jsonl")); err == nil && st.Size() > 2<<20 && st.Size() > int64(total)*4096 {
+			s.compact()
+		}
+	}
+	info.Live = false
+	b, _ := json.MarshalIndent(info, "", " ")
+	return writeAtomic(filepath.Join(s.dir, "info.json"), b)
+}
+
+// compact rewrites the journal with only the latest version of each item.
+func (s *Session) compact() {
+	s.mu.Lock()
+	var buf []byte
+	for _, it := range s.items {
+		if it.Streaming {
+			continue
+		}
+		b, _ := json.Marshal(it)
+		buf = append(append(buf, b...), '\n')
+	}
+	s.mu.Unlock()
+	_ = writeAtomic(filepath.Join(s.dir, "items.jsonl"), buf)
+}
+
+func writeAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// loadSession reads a chat from its journal.
+func loadSession(m *Manager, dir string) (*Session, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "info.json"))
+	if err != nil {
+		return nil, err
+	}
+	var info Info
+	if err := json.Unmarshal(raw, &info); err != nil || info.ID == "" {
+		return nil, errors.New("bad chat description")
+	}
+	s := newSession(m, info)
+	s.dir = dir
+	if f, err := os.Open(filepath.Join(dir, "items.jsonl")); err == nil {
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		for sc.Scan() {
+			var it Item
+			if json.Unmarshal(sc.Bytes(), &it) != nil || it.ID == "" {
+				continue
+			}
+			s.saved[it.ID] = sc.Text()
+			if old := s.index[it.ID]; old != nil {
+				*old = it
+			} else {
+				cp := it
+				s.items = append(s.items, &cp)
+				s.index[it.ID] = &cp
+			}
+		}
+		_ = f.Close()
+	}
+	for _, it := range s.items {
+		if it.Request != nil && it.Request.State == "open" {
+			it.Request.State = "cancelled"
+		}
+		if it.Tool != nil && it.Tool.Status == "running" {
+			it.Tool.Status = "failed"
+		}
+	}
+	s.info.Live = false
+	if s.info.Status != StatusError {
+		s.info.Status = StatusSleeping
+	}
+	s.info.Activity, s.info.TurnStarted = "", 0
+	return s, nil
+}

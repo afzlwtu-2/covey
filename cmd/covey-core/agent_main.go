@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"covey/internal/agentchat"
 	"covey/internal/auth"
 	"covey/internal/discovery"
 	"covey/internal/filesproviders"
@@ -21,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -457,8 +459,17 @@ func runAgent() error {
 			timer.Reset(statusInterval(fastUntil))
 		}
 	}()
+	// Chats belong to the main agent; Android's second (direct-link) agent leaves them alone.
+	var chatMgr *agentchat.Manager
+	var chatHandler http.Handler
+	if os.Getenv("COVEY_DIRECT_AGENT") != "1" {
+		chatMgr = newChatManager(*state)
+		chatHandler = chatMgr.Handler()
+		go chatMgr.Run(ctx)
+	}
 	newSrv = func() *server.Server {
 		srv := server.New(s, id, providers)
+		srv.Chat = chatHandler
 		srv.Stats = sharedStats
 		srv.Sync = syncManager
 		srv.TermuxFiles = *termuxFiles
@@ -521,14 +532,18 @@ func runAgent() error {
 		go listenSidecarIngress(ctx, *state, newSrv())
 	}
 	go runRelayListener(ctx, *state, s, id, newSrv)
-	go runAlertOutbox(ctx, *state, s, id, func() (string, string) {
+	agentRoute := func() (string, string) {
 		primaryMu.Lock()
 		defer primaryMu.Unlock()
 		if currentPrimaryP == nil {
 			return activeIface, activeCIDR
 		}
 		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
-	})
+	}
+	go runAlertOutbox(ctx, *state, s, id, agentRoute)
+	if chatMgr != nil {
+		go runChatSocket(ctx, *state, chatMgr, s, newAlertDialer(s, id, *state, agentRoute))
+	}
 	refreshRoutes()
 	lbPort := *loopbackPort
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {

@@ -1,0 +1,308 @@
+// Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock with a /peer/<id>/ proxy to paired devices, and `covey chat`.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"covey/internal/agentchat"
+	"covey/internal/bootstrap"
+	"covey/internal/storage"
+)
+
+const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
+chat post PATH -                 POST stdin as JSON
+chat delete PATH
+PATH may start with /peer/<device>/ to reach a paired device`
+
+// chatSocket is the app's private socket to the agent's chats.
+func chatSocket(state string) string { return filepath.Join(state, "chat.sock") }
+
+// newChatManager creates the agent's chat manager.
+func newChatManager(state string) *agentchat.Manager {
+	return agentchat.NewManager(state, chatLauncher(state))
+}
+
+// chatLauncher runs agents the way a terminal on this device would.
+func chatLauncher(state string) *agentchat.Launcher {
+	if runtime.GOOS == "android" {
+		return &agentchat.Launcher{
+			Env: func() []string {
+				_, _, _, env, err := bootstrap.PrepareLocalTerminalEnvironment(state, "sh")
+				if err != nil {
+					return []string{"PATH=/system/bin"}
+				}
+				return env
+			},
+			Shell: termuxShell(state),
+		}
+	}
+	return &agentchat.Launcher{Env: loginEnvironment, Shell: "/bin/sh"}
+}
+
+func termuxShell(state string) string {
+	// STATE is <data>/files/covey; Termux's prefix is <data>/files/usr.
+	sh := filepath.Join(filepath.Dir(filepath.Clean(state)), "usr", "bin", "sh")
+	if st, err := os.Stat(sh); err == nil && !st.IsDir() {
+		return sh
+	}
+	return "/system/bin/sh"
+}
+
+// loginEnvironment is the user's login-shell environment, so agents find the same PATH, API
+// settings and tools as in a terminal even though the agent runs as a systemd service.
+func loginEnvironment() []string {
+	env := os.Environ()
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = passwdShell()
+	}
+	if shell != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		const marker = "__COVEY_ENV__"
+		cmd := exec.CommandContext(ctx, shell, "-l", "-c", "printf '\\n"+marker+"\\n'; env -0")
+		cmd.Stdin = nil
+		if out, err := cmd.Output(); err == nil {
+			if i := bytes.Index(out, []byte(marker+"\n")); i >= 0 {
+				var login []string
+				for _, kv := range bytes.Split(out[i+len(marker)+1:], []byte{0}) {
+					if s := string(kv); strings.Contains(s, "=") && !strings.HasPrefix(s, "_=") && !strings.HasPrefix(s, "SHLVL=") {
+						login = append(login, s)
+					}
+				}
+				if len(login) > 3 {
+					// Keep the session's own variables the login shell does not set.
+					have := map[string]bool{}
+					for _, kv := range login {
+						k, _, _ := strings.Cut(kv, "=")
+						have[k] = true
+					}
+					for _, kv := range env {
+						k, _, _ := strings.Cut(kv, "=")
+						if !have[k] {
+							login = append(login, kv)
+						}
+					}
+					env = login
+				}
+			}
+		}
+	}
+	return withUserBins(env)
+}
+
+// withUserBins adds the usual per-user program folders that exist but are missing from PATH.
+func withUserBins(env []string) []string {
+	home, _ := os.UserHomeDir()
+	path := ""
+	idx := -1
+	for i, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path, idx = v, i
+		}
+	}
+	parts := filepath.SplitList(path)
+	seen := map[string]bool{}
+	for _, p := range parts {
+		seen[p] = true
+	}
+	for _, d := range []string{".local/bin", "bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", "go/bin", ".deno/bin"} {
+		p := filepath.Join(home, d)
+		if st, err := os.Stat(p); err == nil && st.IsDir() && !seen[p] {
+			parts = append(parts, p)
+			seen[p] = true
+		}
+	}
+	for _, p := range []string{"/usr/local/bin", "/usr/bin", "/bin"} {
+		if !seen[p] {
+			parts = append(parts, p)
+		}
+	}
+	kv := "PATH=" + strings.Join(parts, string(os.PathListSeparator))
+	if idx >= 0 {
+		env[idx] = kv
+	} else {
+		env = append(env, kv)
+	}
+	return env
+}
+
+func passwdShell() string {
+	f, err := os.Open("/etc/passwd")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	uid := fmt.Sprint(os.Getuid())
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Split(sc.Text(), ":")
+		if len(fields) >= 7 && fields[2] == uid {
+			return fields[6]
+		}
+	}
+	return ""
+}
+
+// runChatSocket serves the chat API to the app on STATE/chat.sock until ctx ends. Paths under
+// /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
+func runChatSocket(ctx context.Context, state string, m *agentchat.Manager, s *storage.Store, dial alertPeerDialer) {
+	path := chatSocket(state)
+	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		// Another agent with this state serves chats; never take its socket.
+		_ = c.Close()
+		fmt.Fprintln(os.Stderr, `{"chat_socket":"in use by another agent"}`)
+		return
+	}
+	_ = os.Remove(path)
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, `{"chat_socket":"`+err.Error()+`"}`)
+		return
+	}
+	_ = os.Chmod(path, 0o600)
+	local := m.Handler()
+	proxies := &peerProxies{dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if rest, ok := strings.CutPrefix(r.URL.Path, "/peer/"); ok {
+				peer, sub, _ := strings.Cut(rest, "/")
+				proxies.serve(w, r, peer, "/"+sub)
+				return
+			}
+			local.ServeHTTP(w, r)
+		}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+		_ = os.Remove(path)
+	}()
+	_ = srv.Serve(ln)
+}
+
+type peerProxies struct {
+	dial  alertPeerDialer
+	store *storage.Store
+	mu    sync.Mutex
+	m     map[string]*httputil.ReverseProxy
+}
+
+func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path string) {
+	if !strings.HasPrefix(path, agentchat.Prefix) {
+		http.Error(w, `{"code":"not_found"}`, http.StatusNotFound)
+		return
+	}
+	peer, err := p.store.Peer(peerID)
+	if err != nil || peer.Status != "paired" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": "unknown_device", "message": "That device is not paired."})
+		return
+	}
+	p.mu.Lock()
+	rp := p.m[peer.ID]
+	if rp == nil {
+		id := peer.ID
+		rp = &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "https", "covey.peer", "covey.peer"
+				pr.Out.Header.Set("X-Covey-Version", "1")
+			},
+			Transport: &http.Transport{
+				DialTLSContext:  func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, id) },
+				IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4,
+			},
+			FlushInterval: -1,
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadGateway)
+				_ = json.NewEncoder(w).Encode(map[string]string{"code": "peer_unreachable", "message": "Cannot reach the device: " + err.Error()})
+			},
+		}
+		p.m[id] = rp
+	}
+	p.mu.Unlock()
+	r2 := r.Clone(r.Context())
+	r2.URL.Path, r2.URL.RawPath = path, ""
+	rp.ServeHTTP(w, r2)
+}
+
+// chatCommand talks to the running agent's chat API over its socket.
+func chatCommand(state string, args []string, stdin io.Reader) error {
+	if len(args) < 2 {
+		return errors.New(chatUsage)
+	}
+	method, path := http.MethodGet, args[1]
+	rest := args[2:]
+	switch strings.ToLower(args[1]) {
+	case "get", "post", "delete":
+		if len(args) < 3 {
+			return errors.New(chatUsage)
+		}
+		method, path, rest = strings.ToUpper(args[1]), args[2], args[3:]
+	}
+	var body io.Reader
+	if method == http.MethodPost {
+		body = strings.NewReader("{}")
+		if len(rest) > 0 && rest[0] == "-" {
+			b, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+			if err != nil {
+				return err
+			}
+			body = bytes.NewReader(b)
+		}
+	}
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", chatSocket(state))
+	}}, Timeout: 90 * time.Second}
+	req, err := http.NewRequest(method, "http://covey"+path, body)
+	if err != nil {
+		return err
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("the Covey agent is not running (%w)", err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
+	if res.StatusCode >= 300 {
+		var e struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		return errors.New(firstNonEmptyString(e.Message, e.Code, res.Status))
+	}
+	_, err = os.Stdout.Write(raw)
+	return err
+}
+
+func firstNonEmptyString(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}

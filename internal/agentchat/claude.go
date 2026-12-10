@@ -1,0 +1,821 @@
+// Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode changes, usage).
+package agentchat
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+type claudeDriver struct {
+	m *Manager
+	s *Session
+	p Provider
+
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	wmu    sync.Mutex
+	closed chan struct{}
+	stderr *tailBuffer
+
+	mu       sync.Mutex
+	next     int
+	waiting  map[string]chan claudeControl // our control requests
+	requests map[string]claudeRequest      // item ID → agent's can_use_tool request
+	tools    map[string]string             // tool_use_id → item ID
+	streamID string                        // current streamed text/thought item
+	blocks   map[int]string                // content block index → item ID while streaming
+	msgSeq   int
+	curMsg   string
+	streamed map[string]bool // message IDs whose text arrived as partial messages
+}
+
+type claudeRequest struct {
+	requestID string
+	tool      string
+	input     json.RawMessage
+}
+
+type claudeControl struct {
+	Subtype  string          `json:"subtype"`
+	ID       string          `json:"request_id"`
+	Error    string          `json:"error"`
+	Response json.RawMessage `json:"response"`
+}
+
+func newClaudeDriver(m *Manager, s *Session, p Provider) *claudeDriver {
+	return &claudeDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
+		waiting: map[string]chan claudeControl{}, requests: map[string]claudeRequest{},
+		tools: map[string]string{}, blocks: map[int]string{}, streamed: map[string]bool{}}
+}
+
+// claudeModes are Claude Code's permission modes.
+var claudeModes = []Option{
+	{ID: "default", Name: "Ask", Description: "Ask before edits and commands"},
+	{ID: "acceptEdits", Name: "Accept edits", Description: "Edit files without asking; ask before commands"},
+	{ID: "plan", Name: "Plan", Description: "Read and plan only"},
+	{ID: "auto", Name: "Auto", Description: "A classifier approves safe actions"},
+	{ID: "bypassPermissions", Name: "YOLO", Description: "Approve everything"},
+}
+
+func (d *claudeDriver) start(ctx context.Context) error {
+	info := d.s.Info()
+	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--allow-dangerously-skip-permissions"}
+	if info.Model != "" {
+		args = append(args, "--model", info.Model)
+	}
+	if info.Mode != "" && info.Mode != CoveyYOLO {
+		args = append(args, "--permission-mode", info.Mode)
+	}
+	if info.Effort != "" {
+		args = append(args, "--effort", info.Effort)
+	}
+	if info.NativeID != "" {
+		args = append(args, "--resume", info.NativeID)
+	}
+	cmd, err := d.m.Launcher.command(context.Background(), d.p, info.Cwd, args...)
+	if err != nil {
+		return err
+	}
+	// Covey's own Claude Code session variables must not leak into the agent.
+	cmd.Env = filterEnv(cmd.Env, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
+		"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ATTENDED")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = d.stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	d.cmd, d.stdin = cmd, stdin
+	go d.read(stdout)
+	go func() {
+		_ = cmd.Wait()
+		close(d.closed)
+	}()
+	var init struct {
+		Models []struct {
+			Value        string   `json:"value"`
+			DisplayName  string   `json:"displayName"`
+			Description  string   `json:"description"`
+			EffortLevels []string `json:"supportedEffortLevels"`
+		} `json:"models"`
+		Mode string `json:"current_permission_mode"`
+	}
+	if err := d.control(ctx, map[string]any{"subtype": "initialize"}, &init); err != nil {
+		return d.exitError(err)
+	}
+	models := make([]Option, 0, len(init.Models))
+	for _, m := range init.Models {
+		models = append(models, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: m.EffortLevels})
+	}
+	d.s.update(func(i *Info) {
+		i.Models, i.Modes = models, claudeModes
+		if i.Mode == "" {
+			i.Mode = init.Mode
+		}
+		if i.Model == "" && len(models) > 0 {
+			i.Model = models[0].ID
+		}
+	})
+	return nil
+}
+
+func (d *claudeDriver) exitError(err error) error {
+	select {
+	case <-d.closed:
+		if tail := strings.TrimSpace(d.stderr.String()); tail != "" {
+			return fmt.Errorf("Claude Code stopped: %s", lastLines(tail, 6))
+		}
+		return errors.New("Claude Code stopped before it was ready")
+	default:
+		return err
+	}
+}
+
+func (d *claudeDriver) write(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	select {
+	case <-d.closed:
+		return errConnClosed
+	default:
+	}
+	_, err = d.stdin.Write(append(b, '\n'))
+	return err
+}
+
+func (d *claudeDriver) control(ctx context.Context, req map[string]any, out any) error {
+	d.mu.Lock()
+	d.next++
+	id := fmt.Sprintf("covey-%d", d.next)
+	ch := make(chan claudeControl, 1)
+	d.waiting[id] = ch
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		delete(d.waiting, id)
+		d.mu.Unlock()
+	}()
+	if err := d.write(map[string]any{"type": "control_request", "request_id": id, "request": req}); err != nil {
+		return err
+	}
+	select {
+	case r := <-ch:
+		if r.Subtype == "error" {
+			return errors.New(r.Error)
+		}
+		if out != nil && len(r.Response) > 0 {
+			return json.Unmarshal(r.Response, out)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-d.closed:
+		return errConnClosed
+	}
+}
+
+func (d *claudeDriver) prompt(ctx context.Context, text string) error {
+	return d.write(map[string]any{"type": "user", "session_id": "", "parent_tool_use_id": nil,
+		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": text}}}})
+}
+
+func (d *claudeDriver) interrupt(ctx context.Context) error {
+	return d.control(ctx, map[string]any{"subtype": "interrupt"}, nil)
+}
+
+func (d *claudeDriver) configure(ctx context.Context, key, value string) error {
+	switch key {
+	case "model":
+		return d.control(ctx, map[string]any{"subtype": "set_model", "model": value}, nil)
+	case "mode":
+		return d.control(ctx, map[string]any{"subtype": "set_permission_mode", "mode": value}, nil)
+	case "effort":
+		// Claude Code takes the effort at start; the next turn resumes with it.
+		go d.stop()
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrBadRequest, key)
+}
+
+func (d *claudeDriver) answer(ctx context.Context, a Answer) error {
+	d.mu.Lock()
+	req, ok := d.requests[a.Request]
+	delete(d.requests, a.Request)
+	d.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: request is gone", ErrBadRequest)
+	}
+	var resp map[string]any
+	if req.tool == "AskUserQuestion" {
+		var input map[string]any
+		_ = json.Unmarshal(req.input, &input)
+		if input == nil {
+			input = map[string]any{}
+		}
+		answers := map[string]string{}
+		it, _ := d.s.item(a.Request)
+		if it.Request != nil {
+			for _, q := range it.Request.Questions {
+				if v := a.Answers[q.ID]; len(v) > 0 {
+					answers[q.Question] = strings.Join(v, ", ")
+				}
+			}
+		}
+		if len(answers) == 0 && a.Text == "" {
+			resp = map[string]any{"behavior": "deny", "message": "The user dismissed the question."}
+		} else {
+			if len(answers) == 0 && it.Request != nil && len(it.Request.Questions) > 0 {
+				answers[it.Request.Questions[0].Question] = a.Text
+			}
+			input["answers"] = answers
+			resp = map[string]any{"behavior": "allow", "updatedInput": input}
+		}
+	} else {
+		switch a.Choice {
+		case "allow", "allow_always":
+			resp = map[string]any{"behavior": "allow", "updatedInput": json.RawMessage(req.input)}
+			if a.Choice == "allow_always" {
+				resp["updatedPermissions"] = []map[string]any{{"type": "addRules", "behavior": "allow",
+					"destination": "session", "rules": []map[string]string{{"toolName": req.tool}}}}
+			}
+		default:
+			msg := "The user declined this action."
+			if a.Text != "" {
+				msg = "The user declined: " + a.Text
+			}
+			resp = map[string]any{"behavior": "deny", "message": msg}
+		}
+	}
+	return d.write(map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "success", "request_id": req.requestID, "response": resp}})
+}
+
+func (d *claudeDriver) stop() {
+	d.wmu.Lock()
+	if d.stdin != nil {
+		_ = d.stdin.Close()
+	}
+	d.wmu.Unlock()
+	if d.cmd == nil || d.cmd.Process == nil {
+		return
+	}
+	select {
+	case <-d.closed:
+		return
+	case <-time.After(1500 * time.Millisecond):
+	}
+	_ = killGroup(d.cmd, false)
+	select {
+	case <-d.closed:
+	case <-time.After(3 * time.Second):
+		_ = killGroup(d.cmd, true)
+	}
+}
+
+func (d *claudeDriver) done() <-chan struct{} { return d.closed }
+
+// --- reading the stream ---
+
+type claudeLine struct {
+	Type      string          `json:"type"`
+	Subtype   string          `json:"subtype"`
+	SessionID string          `json:"session_id"`
+	RequestID string          `json:"request_id"`
+	Request   json.RawMessage `json:"request"`
+	Response  json.RawMessage `json:"response"`
+	Message   json.RawMessage `json:"message"`
+	Event     json.RawMessage `json:"event"`
+	Parent    *string         `json:"parent_tool_use_id"`
+	Model     string          `json:"model"`
+	Mode      string          `json:"permissionMode"`
+	Result    string          `json:"result"`
+	IsError   bool            `json:"is_error"`
+	Cost      float64         `json:"total_cost_usd"`
+	Usage     json.RawMessage `json:"usage"`
+	RateLimit json.RawMessage `json:"rate_limit_info"`
+	Errors    []string        `json:"errors"`
+}
+
+func (d *claudeDriver) read(r io.Reader) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var l claudeLine
+		if json.Unmarshal(line, &l) != nil {
+			continue
+		}
+		d.handle(l)
+	}
+}
+
+func (d *claudeDriver) handle(l claudeLine) {
+	switch l.Type {
+	case "control_response":
+		var r claudeControl
+		if json.Unmarshal(l.Response, &r) == nil {
+			d.mu.Lock()
+			ch := d.waiting[r.ID]
+			d.mu.Unlock()
+			if ch != nil {
+				ch <- r
+			}
+		}
+	case "control_request":
+		d.controlRequest(l)
+	case "system":
+		if l.Subtype == "init" {
+			d.s.update(func(i *Info) {
+				if l.SessionID != "" && i.NativeID != l.SessionID {
+					i.NativeID = l.SessionID
+					i.Terminal = terminalCommand(d.p, l.SessionID)
+				}
+				if l.Model != "" {
+					i.Model = modelAlias(i.Models, l.Model, i.Model)
+				}
+				if l.Mode != "" && i.Mode != CoveyYOLO {
+					i.Mode = l.Mode
+				}
+			})
+		} else if l.Subtype == "compact_boundary" {
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Conversation compacted"})
+		}
+	case "stream_event":
+		if l.Parent == nil || *l.Parent == "" {
+			d.streamEvent(l.Event)
+		}
+	case "assistant":
+		d.assistant(l)
+	case "user":
+		d.userMessage(l)
+	case "rate_limit_event":
+		if limits := parseLimits(l.RateLimit); len(limits) > 0 {
+			d.s.update(func(i *Info) { i.Limits = mergeLimits(i.Limits, limits) })
+			d.m.noteLimits(d.p, limits)
+		}
+	case "result":
+		d.mu.Lock()
+		d.blocks = map[int]string{}
+		d.streamed = map[string]bool{}
+		d.mu.Unlock()
+		var u struct {
+			In    int64 `json:"input_tokens"`
+			Out   int64 `json:"output_tokens"`
+			Cache int64 `json:"cache_read_input_tokens"`
+			New   int64 `json:"cache_creation_input_tokens"`
+		}
+		_ = json.Unmarshal(l.Usage, &u)
+		d.s.update(func(i *Info) {
+			if i.Usage == nil {
+				i.Usage = &Usage{}
+			}
+			i.Usage.CostUSD = l.Cost
+			i.Usage.InputTokens += u.In + u.Cache + u.New
+			i.Usage.OutputTokens += u.Out
+		})
+		errText := ""
+		if l.IsError || (l.Subtype != "" && l.Subtype != "success") {
+			errText = strings.TrimSpace(l.Result)
+			if errText == "" && len(l.Errors) > 0 {
+				errText = strings.Join(l.Errors, "; ")
+			}
+			if errText == "" && l.Subtype == "error_during_execution" {
+				errText = "" // an interrupt ends the turn this way
+			}
+		}
+		d.m.turnDone(d.s, errText)
+	}
+}
+
+// streamEvent applies a partial message (Anthropic streaming events) for live text.
+func (d *claudeDriver) streamEvent(raw json.RawMessage) {
+	var ev struct {
+		Type    string `json:"type"`
+		Index   int    `json:"index"`
+		Message struct {
+			ID string `json:"id"`
+		} `json:"message"`
+		Block struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
+		} `json:"delta"`
+	}
+	if json.Unmarshal(raw, &ev) != nil {
+		return
+	}
+	switch ev.Type {
+	case "message_start":
+		d.mu.Lock()
+		d.msgSeq++
+		d.blocks = map[int]string{}
+		d.curMsg = ev.Message.ID
+		d.mu.Unlock()
+	case "content_block_start":
+		kind := ""
+		switch ev.Block.Type {
+		case "text":
+			kind = KindText
+		case "thinking":
+			kind = KindThought
+		}
+		if kind != "" {
+			d.mu.Lock()
+			d.blocks[ev.Index] = fmt.Sprintf("c%d-%d-%s", d.msgSeq, ev.Index, newID()[:6])
+			if d.curMsg != "" {
+				d.streamed[d.curMsg] = true
+			}
+			d.mu.Unlock()
+		}
+		if ev.Block.Type == "thinking" {
+			d.s.setStatus(StatusWorking, "Thinking")
+		}
+	case "content_block_delta":
+		d.mu.Lock()
+		id := d.blocks[ev.Index]
+		d.mu.Unlock()
+		if id == "" {
+			return
+		}
+		switch ev.Delta.Type {
+		case "text_delta":
+			d.s.appendText(id, KindText, ev.Delta.Text)
+		case "thinking_delta":
+			d.s.appendText(id, KindThought, ev.Delta.Thinking)
+		}
+	case "content_block_stop":
+		d.mu.Lock()
+		id := d.blocks[ev.Index]
+		d.mu.Unlock()
+		if id != "" {
+			d.s.finishStreaming(id)
+		}
+	}
+}
+
+type claudeContent struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   bool            `json:"is_error"`
+}
+
+// assistant handles a complete assistant message: text that was not streamed, and tool calls.
+func (d *claudeDriver) assistant(l claudeLine) {
+	var msg struct {
+		ID      string          `json:"id"`
+		Content []claudeContent `json:"content"`
+	}
+	if json.Unmarshal(l.Message, &msg) != nil {
+		return
+	}
+	sub := l.Parent != nil && *l.Parent != ""
+	d.mu.Lock()
+	streamed := msg.ID != "" && d.streamed[msg.ID]
+	d.mu.Unlock()
+	for _, c := range msg.Content {
+		switch c.Type {
+		case "text", "thinking":
+			if sub {
+				continue
+			}
+			if streamed {
+				continue // already shown live
+			}
+			kind, text := KindText, c.Text
+			if c.Type == "thinking" {
+				kind, text = KindThought, c.Thinking
+			}
+			if strings.TrimSpace(text) != "" {
+				d.s.upsert(Item{ID: "a-" + newID(), Kind: kind, Text: text})
+			}
+		case "tool_use":
+			if c.Name == "AskUserQuestion" {
+				continue // shown as a question when Claude asks for it
+			}
+			id := "t-" + c.ID
+			d.mu.Lock()
+			d.tools[c.ID] = id
+			d.mu.Unlock()
+			t := claudeTool(c.Name, c.Input)
+			t.Status = "running"
+			if sub {
+				t.Title = "↳ " + t.Title
+			}
+			d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+			if t.Kind == "agent" && c.Name == "TodoWrite" {
+				d.todo(c.Input)
+			}
+			if !sub {
+				d.s.setStatus(StatusWorking, t.Title)
+			}
+		}
+	}
+}
+
+// userMessage handles tool results.
+func (d *claudeDriver) userMessage(l claudeLine) {
+	var msg struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(l.Message, &msg) != nil {
+		return
+	}
+	var blocks []claudeContent
+	if json.Unmarshal(msg.Content, &blocks) != nil {
+		return
+	}
+	for _, b := range blocks {
+		if b.Type != "tool_result" {
+			continue
+		}
+		d.mu.Lock()
+		id := d.tools[b.ToolUseID]
+		d.mu.Unlock()
+		if id == "" {
+			continue
+		}
+		out := toolResultText(b.Content)
+		d.s.modify(id, func(it *Item) {
+			if it.Tool == nil {
+				return
+			}
+			it.Tool.Output = clip(out)
+			switch {
+			case strings.Contains(out, "declined") || strings.Contains(out, "doesn't want to proceed"):
+				it.Tool.Status = "declined"
+			case b.IsError:
+				it.Tool.Status = "failed"
+			default:
+				it.Tool.Status = "done"
+			}
+		})
+	}
+	d.s.mu.Lock()
+	waiting := d.s.info.Status == StatusWaiting
+	d.s.mu.Unlock()
+	if !waiting {
+		d.s.setStatus(StatusWorking, "Thinking")
+	}
+}
+
+func (d *claudeDriver) todo(input json.RawMessage) {
+	var in struct {
+		Todos []struct {
+			Content string `json:"content"`
+			Status  string `json:"status"`
+		} `json:"todos"`
+	}
+	if json.Unmarshal(input, &in) != nil || len(in.Todos) == 0 {
+		return
+	}
+	steps := make([]PlanStep, 0, len(in.Todos))
+	for _, t := range in.Todos {
+		steps = append(steps, PlanStep{Text: t.Content, Status: t.Status})
+	}
+	d.s.upsert(Item{ID: "plan-" + d.s.info.ID, Kind: KindPlan, Plan: steps})
+}
+
+// controlRequest handles can_use_tool: a permission or AskUserQuestion.
+func (d *claudeDriver) controlRequest(l claudeLine) {
+	var req struct {
+		Subtype   string          `json:"subtype"`
+		Tool      string          `json:"tool_name"`
+		Input     json.RawMessage `json:"input"`
+		ToolUseID string          `json:"tool_use_id"`
+		Reason    string          `json:"decision_reason"`
+		Desc      string          `json:"description"`
+	}
+	if json.Unmarshal(l.Request, &req) != nil {
+		return
+	}
+	if req.Subtype != "can_use_tool" {
+		_ = d.write(map[string]any{"type": "control_response", "response": map[string]any{
+			"subtype": "error", "request_id": l.RequestID, "error": "not supported by Covey"}})
+		return
+	}
+	id := "r-" + l.RequestID
+	d.mu.Lock()
+	d.requests[id] = claudeRequest{requestID: l.RequestID, tool: req.Tool, input: req.Input}
+	d.mu.Unlock()
+	if req.Tool == "AskUserQuestion" {
+		var in struct {
+			Questions []struct {
+				Question string    `json:"question"`
+				Header   string    `json:"header"`
+				Multi    bool      `json:"multiSelect"`
+				Options  []QOption `json:"options"`
+			} `json:"questions"`
+		}
+		_ = json.Unmarshal(req.Input, &in)
+		r := &Request{Kind: "question", Title: "Claude has a question"}
+		for i, q := range in.Questions {
+			r.Questions = append(r.Questions, Question{ID: fmt.Sprint(i), Header: q.Header, Question: q.Question,
+				Options: q.Options, Multi: q.Multi, Other: true})
+		}
+		if len(r.Questions) == 1 {
+			r.Title = r.Questions[0].Question
+		}
+		d.m.openRequest(d.s, Item{ID: id, Request: r})
+		return
+	}
+	t := claudeTool(req.Tool, req.Input)
+	r := &Request{Kind: "permission", Title: "Allow " + t.Title + "?", Detail: t.Input, Diffs: t.Diffs,
+		Choices: []Choice{{ID: "allow", Label: "Allow once", Kind: "allow"},
+			{ID: "allow_always", Label: "Allow " + req.Tool + " for this chat", Kind: "allow_always"},
+			{ID: "deny", Label: "Deny", Kind: "deny"}}}
+	if req.Reason != "" {
+		r.Detail = strings.TrimSpace(r.Detail + "\n" + req.Reason)
+	}
+	d.m.openRequest(d.s, Item{ID: id, Request: r})
+}
+
+// claudeTool describes a Claude Code tool call.
+func claudeTool(name string, input json.RawMessage) Tool {
+	var in map[string]any
+	_ = json.Unmarshal(input, &in)
+	str := func(k string) string { s, _ := in[k].(string); return s }
+	t := Tool{Name: name, Title: name, Kind: "other"}
+	switch name {
+	case "Bash":
+		t.Kind, t.Input = "exec", str("command")
+		t.Title = firstNonEmpty(str("description"), "Run a command")
+	case "Read":
+		t.Kind, t.Input, t.Title = "read", str("file_path"), "Read "+baseName(str("file_path"))
+	case "Write":
+		t.Kind, t.Input, t.Title = "edit", str("file_path"), "Write "+baseName(str("file_path"))
+		t.Diffs = []Diff{diffOf(str("file_path"), nil, str("content"))}
+	case "Edit", "MultiEdit":
+		t.Kind, t.Input, t.Title = "edit", str("file_path"), "Edit "+baseName(str("file_path"))
+		if name == "Edit" {
+			old := str("old_string")
+			t.Diffs = []Diff{diffOf(str("file_path"), &old, str("new_string"))}
+		}
+	case "NotebookEdit":
+		t.Kind, t.Input, t.Title = "edit", str("notebook_path"), "Edit "+baseName(str("notebook_path"))
+	case "Glob", "Grep":
+		t.Kind, t.Input = "search", firstNonEmpty(str("pattern"), str("query"))
+		t.Title = "Search " + t.Input
+	case "WebFetch":
+		t.Kind, t.Input, t.Title = "fetch", str("url"), "Fetch "+str("url")
+	case "WebSearch":
+		t.Kind, t.Input, t.Title = "fetch", str("query"), "Search the web: "+str("query")
+	case "Task", "Agent":
+		t.Kind, t.Input, t.Title = "agent", str("prompt"), "Agent: "+firstNonEmpty(str("description"), "task")
+	case "TodoWrite":
+		t.Kind, t.Title = "agent", "Update the plan"
+	case "ExitPlanMode":
+		t.Kind, t.Input, t.Title = "other", str("plan"), "Plan ready"
+	default:
+		if len(input) > 0 && string(input) != "{}" {
+			t.Input = clipN(string(input), 600)
+		}
+	}
+	return t
+}
+
+func diffOf(path string, old *string, new string) Diff {
+	patch := unifiedDiff(path, old, new)
+	d := Diff{Path: path, Patch: clip(patch)}
+	for _, line := range strings.Split(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+		case strings.HasPrefix(line, "+"):
+			d.Added++
+		case strings.HasPrefix(line, "-"):
+			d.Gone++
+		}
+	}
+	return d
+}
+
+func toolResultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var b strings.Builder
+		for _, p := range parts {
+			if p.Type == "text" {
+				b.WriteString(p.Text)
+			}
+		}
+		return b.String()
+	}
+	return ""
+}
+
+// modelAlias maps a resolved model ID back to the alias the agent listed.
+func modelAlias(models []Option, resolved, current string) string {
+	if current != "" {
+		return current
+	}
+	for _, m := range models {
+		if m.ID == resolved {
+			return m.ID
+		}
+	}
+	return resolved
+}
+
+func filterEnv(env []string, drop ...string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if !contains(drop, k) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func baseName(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func clip(s string) string { return clipN(s, maxOutput) }
+
+func clipN(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// tailBuffer keeps the end of an agent's stderr for error messages.
+type tailBuffer struct {
+	mu  sync.Mutex
+	b   []byte
+	max int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.b = append(t.b, p...)
+	if len(t.b) > t.max {
+		t.b = append([]byte(nil), t.b[len(t.b)-t.max:]...)
+	}
+	t.mu.Unlock()
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.b)
+}

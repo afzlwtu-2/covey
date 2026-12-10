@@ -1,0 +1,629 @@
+// Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat.
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+// codexModes are Covey's names for Codex's approval and sandbox presets.
+var codexModes = []Option{
+	{ID: "read-only", Name: "Read only", Description: "Read files; ask before any change"},
+	{ID: "auto", Name: "Auto", Description: "Work in this folder; ask before leaving it or using the network"},
+	{ID: "ask", Name: "Ask", Description: "Ask before commands that are not known safe"},
+	{ID: "yolo", Name: "YOLO", Description: "Full access, never ask"},
+}
+
+func codexPolicy(mode string) (approval string, sandboxMode string, sandboxPolicy map[string]any) {
+	switch mode {
+	case "read-only":
+		return "on-request", "read-only", map[string]any{"type": "readOnly"}
+	case "ask":
+		return "untrusted", "workspace-write", map[string]any{"type": "workspaceWrite"}
+	case "yolo":
+		return "never", "danger-full-access", map[string]any{"type": "dangerFullAccess"}
+	default:
+		return "on-request", "workspace-write", map[string]any{"type": "workspaceWrite"}
+	}
+}
+
+type codexDriver struct {
+	m *Manager
+	s *Session
+	p Provider
+
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	rpc    *rpcConn
+	closed chan struct{}
+	stderr *tailBuffer
+
+	mu       sync.Mutex
+	threadID string
+	turnID   string
+	pending  map[string]codexPending // item ID → server request
+	live     bool                    // a turn runs
+}
+
+type codexPending struct {
+	id     json.RawMessage
+	method string
+}
+
+func newCodexDriver(m *Manager, s *Session, p Provider) *codexDriver {
+	return &codexDriver{m: m, s: s, p: p, closed: make(chan struct{}), stderr: &tailBuffer{max: 4096},
+		pending: map[string]codexPending{}}
+}
+
+// startCodex launches `codex app-server` and completes its handshake.
+func startCodex(ctx context.Context, m *Manager, p Provider, dir string, stderr io.Writer,
+	onRequest func(json.RawMessage, string, json.RawMessage), onNotify func(string, json.RawMessage)) (*exec.Cmd, io.WriteCloser, *rpcConn, chan struct{}, error) {
+	cmd, stdin, conn, closed, err := launchRPC(m, p, dir, stderr, onRequest, onNotify)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := conn.Call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "covey", "title": "Covey", "version": "1"}}, nil); err != nil {
+		_ = killGroup(cmd, true)
+		return nil, nil, nil, nil, err
+	}
+	_ = conn.Notify("initialized", nil)
+	return cmd, stdin, conn, closed, nil
+}
+
+func (d *codexDriver) start(ctx context.Context) error {
+	info := d.s.Info()
+	cmd, stdin, conn, closed, err := startCodex(ctx, d.m, d.p, info.Cwd, d.stderr, d.onRequest, d.onNotify)
+	if err != nil {
+		return d.exitError(err)
+	}
+	d.cmd, d.stdin, d.rpc = cmd, stdin, conn
+	go func() { <-closed; close(d.closed) }()
+
+	var models struct {
+		Data []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"displayName"`
+			Description string `json:"description"`
+			Hidden      bool   `json:"hidden"`
+			IsDefault   bool   `json:"isDefault"`
+			Efforts     []struct {
+				Effort string `json:"reasoningEffort"`
+			} `json:"supportedReasoningEfforts"`
+			DefaultEffort string `json:"defaultReasoningEffort"`
+		} `json:"data"`
+	}
+	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
+	var opts []Option
+	defModel, defEffort := "", ""
+	for _, m := range models.Data {
+		if m.Hidden {
+			continue
+		}
+		o := Option{ID: m.ID, Name: m.DisplayName, Description: m.Description}
+		for _, e := range m.Efforts {
+			o.Efforts = append(o.Efforts, e.Effort)
+		}
+		opts = append(opts, o)
+		if m.IsDefault {
+			defModel, defEffort = m.ID, m.DefaultEffort
+		}
+	}
+	mode := info.Mode
+	if mode == "" {
+		mode = "auto"
+	}
+	approval, sandbox, _ := codexPolicy(mode)
+	params := map[string]any{"cwd": info.Cwd, "approvalPolicy": approval, "sandbox": sandbox}
+	if info.Model != "" {
+		params["model"] = info.Model
+	}
+	var res struct {
+		Model  string `json:"model"`
+		Effort string `json:"reasoningEffort"`
+		Thread struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Turns []struct {
+				Items []json.RawMessage `json:"items"`
+			} `json:"turns"`
+		} `json:"thread"`
+	}
+	if info.NativeID != "" {
+		params["threadId"] = info.NativeID
+		d.s.mu.Lock()
+		empty := len(d.s.items) == 0
+		d.s.mu.Unlock()
+		params["excludeTurns"] = !empty
+		err = d.rpc.Call(ctx, "thread/resume", params, &res)
+		if err == nil && empty {
+			for _, t := range res.Thread.Turns {
+				for _, raw := range t.Items {
+					d.item(raw, true, true)
+				}
+			}
+		}
+	} else {
+		err = d.rpc.Call(ctx, "thread/start", params, &res)
+	}
+	if err != nil {
+		return d.exitError(err)
+	}
+	d.mu.Lock()
+	d.threadID = res.Thread.ID
+	d.mu.Unlock()
+	d.s.update(func(i *Info) {
+		i.NativeID = res.Thread.ID
+		i.Models, i.Modes = opts, codexModes
+		if i.Mode == "" {
+			i.Mode = mode
+		}
+		i.Model = firstNonEmpty(i.Model, res.Model, defModel)
+		i.Effort = firstNonEmpty(i.Effort, res.Effort, defEffort)
+		if res.Thread.Name != "" && (i.Title == "" || i.Title == "New chat") {
+			i.Title = res.Thread.Name
+		}
+	})
+	return nil
+}
+
+func (d *codexDriver) exitError(err error) error {
+	select {
+	case <-d.closed:
+	case <-time.After(300 * time.Millisecond):
+	}
+	if tail := strings.TrimSpace(d.stderr.String()); tail != "" && (d.rpc == nil || isClosed(d.closed)) {
+		return fmt.Errorf("Codex stopped: %s", lastLines(tail, 6))
+	}
+	if re, ok := err.(*rpcError); ok {
+		return errors.New("Codex: " + re.Message)
+	}
+	return err
+}
+
+func isClosed(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func (d *codexDriver) prompt(ctx context.Context, text string) error {
+	info := d.s.Info()
+	_, _, sandbox := codexPolicy(info.Mode)
+	approval, _, _ := codexPolicy(info.Mode)
+	params := map[string]any{"threadId": d.thread(), "input": []map[string]string{{"type": "text", "text": text}},
+		"approvalPolicy": approval, "sandboxPolicy": sandbox}
+	if info.Model != "" {
+		params["model"] = info.Model
+	}
+	if info.Effort != "" {
+		params["effort"] = info.Effort
+	}
+	var res struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if err := d.rpc.Call(ctx, "turn/start", params, &res); err != nil {
+		return d.exitError(err)
+	}
+	d.mu.Lock()
+	d.turnID, d.live = res.Turn.ID, true
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *codexDriver) thread() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.threadID
+}
+
+func (d *codexDriver) interrupt(ctx context.Context) error {
+	d.mu.Lock()
+	turn := d.turnID
+	d.mu.Unlock()
+	if turn == "" {
+		return nil
+	}
+	return d.rpc.Call(ctx, "turn/interrupt", map[string]string{"threadId": d.thread(), "turnId": turn}, nil)
+}
+
+func (d *codexDriver) configure(ctx context.Context, key, value string) error {
+	// Codex takes model, effort and policy with each turn.
+	switch key {
+	case "model", "effort", "mode":
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrBadRequest, key)
+}
+
+func (d *codexDriver) answer(ctx context.Context, a Answer) error {
+	d.mu.Lock()
+	p, ok := d.pending[a.Request]
+	delete(d.pending, a.Request)
+	d.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: request is gone", ErrBadRequest)
+	}
+	switch p.method {
+	case "item/tool/requestUserInput":
+		answers := map[string]any{}
+		for id, v := range a.Answers {
+			answers[id] = map[string]any{"answers": v}
+		}
+		d.rpc.reply(p.id, map[string]any{"answers": answers}, nil)
+	case "item/permissions/requestApproval":
+		if a.Choice == "accept" || a.Choice == "acceptForSession" {
+			// Grant what was asked for.
+			it, _ := d.s.item(a.Request)
+			var perms json.RawMessage
+			if it.Request != nil {
+				perms = json.RawMessage(it.Request.Detail)
+			}
+			scope := "turn"
+			if a.Choice == "acceptForSession" {
+				scope = "session"
+			}
+			if !json.Valid(perms) {
+				perms = json.RawMessage(`{}`)
+			}
+			d.rpc.reply(p.id, map[string]any{"permissions": perms, "scope": scope}, nil)
+		} else {
+			d.rpc.reply(p.id, map[string]any{"permissions": map[string]any{}}, nil)
+		}
+	default:
+		decision := a.Choice
+		if decision == "" {
+			decision = "cancel"
+		}
+		d.rpc.reply(p.id, map[string]any{"decision": decision}, nil)
+	}
+	return nil
+}
+
+func (d *codexDriver) stop() {
+	if d.stdin != nil {
+		_ = d.stdin.Close()
+	}
+	if d.cmd == nil || d.cmd.Process == nil {
+		return
+	}
+	select {
+	case <-d.closed:
+		return
+	case <-time.After(1500 * time.Millisecond):
+	}
+	_ = killGroup(d.cmd, false)
+	select {
+	case <-d.closed:
+	case <-time.After(3 * time.Second):
+		_ = killGroup(d.cmd, true)
+	}
+}
+
+func (d *codexDriver) done() <-chan struct{} { return d.closed }
+
+var codexChoices = []Choice{
+	{ID: "accept", Label: "Allow once", Kind: "allow"},
+	{ID: "acceptForSession", Label: "Allow for this chat", Kind: "allow_always"},
+	{ID: "decline", Label: "Deny", Kind: "deny"},
+}
+
+func (d *codexDriver) onRequest(id json.RawMessage, method string, params json.RawMessage) {
+	var p struct {
+		ItemID      string          `json:"itemId"`
+		Command     string          `json:"command"`
+		Cwd         string          `json:"cwd"`
+		Reason      string          `json:"reason"`
+		GrantRoot   string          `json:"grantRoot"`
+		Permissions json.RawMessage `json:"permissions"`
+		Questions   []struct {
+			ID       string    `json:"id"`
+			Header   string    `json:"header"`
+			Question string    `json:"question"`
+			IsOther  bool      `json:"isOther"`
+			Options  []QOption `json:"options"`
+		} `json:"questions"`
+	}
+	_ = json.Unmarshal(params, &p)
+	itemID := "r-" + newID()
+	var r *Request
+	switch method {
+	case "item/commandExecution/requestApproval":
+		r = &Request{Kind: "permission", Title: "Run this command?", Detail: firstNonEmpty(p.Command, p.Reason), Choices: codexChoices}
+		if p.Reason != "" && p.Command != "" {
+			r.Detail = p.Command + "\n" + p.Reason
+		}
+	case "item/fileChange/requestApproval":
+		r = &Request{Kind: "permission", Title: "Apply these changes?", Detail: firstNonEmpty(p.Reason, p.GrantRoot), Choices: codexChoices}
+		if it, ok := d.s.item("t-" + p.ItemID); ok && it.Tool != nil {
+			r.Diffs = it.Tool.Diffs
+		}
+	case "item/permissions/requestApproval":
+		r = &Request{Kind: "permission", Title: "Grant more access?", Detail: string(p.Permissions), Choices: codexChoices}
+		if p.Reason != "" {
+			r.Title = p.Reason
+		}
+	case "item/tool/requestUserInput":
+		r = &Request{Kind: "question", Title: "Codex has a question"}
+		for _, q := range p.Questions {
+			r.Questions = append(r.Questions, Question{ID: q.ID, Header: q.Header, Question: q.Question, Options: q.Options, Other: q.IsOther || len(q.Options) == 0})
+		}
+		if len(r.Questions) == 1 {
+			r.Title = r.Questions[0].Question
+		}
+	case "mcpServer/elicitation/request":
+		d.rpc.reply(id, map[string]any{"action": "decline"}, nil)
+		return
+	default:
+		d.rpc.reply(id, nil, &rpcError{Code: rpcMethodNotFound, Message: "Covey does not provide " + method})
+		return
+	}
+	d.mu.Lock()
+	d.pending[itemID] = codexPending{id: id, method: method}
+	d.mu.Unlock()
+	d.m.openRequest(d.s, Item{ID: itemID, Request: r})
+}
+
+func (d *codexDriver) onNotify(method string, params json.RawMessage) {
+	var p struct {
+		Item       json.RawMessage                 `json:"item"`
+		ItemID     string                          `json:"itemId"`
+		Delta      string                          `json:"delta"`
+		Name       string                          `json:"name"`
+		Plan       []struct{ Step, Status string } `json:"plan"`
+		RateLimits json.RawMessage                 `json:"rateLimits"`
+		WillRetry  bool                            `json:"willRetry"`
+		Error      struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Turn struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"turn"`
+		TokenUsage struct {
+			Total struct {
+				Input  int64 `json:"inputTokens"`
+				Output int64 `json:"outputTokens"`
+				Total  int64 `json:"totalTokens"`
+			} `json:"total"`
+			Last struct {
+				Total int64 `json:"totalTokens"`
+			} `json:"last"`
+			Window int64 `json:"modelContextWindow"`
+		} `json:"tokenUsage"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return
+	}
+	switch method {
+	case "turn/started":
+		d.mu.Lock()
+		d.turnID, d.live = p.Turn.ID, true
+		d.mu.Unlock()
+	case "item/started", "item/completed":
+		d.item(p.Item, method == "item/completed", false)
+	case "item/agentMessage/delta":
+		d.s.appendText("t-"+p.ItemID, KindText, p.Delta)
+		d.s.setStatusIfWorking("Writing")
+	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
+		d.s.appendText("t-"+p.ItemID, KindThought, p.Delta)
+		d.s.setStatusIfWorking("Thinking")
+	case "item/reasoning/summaryPartAdded":
+		d.s.appendText("t-"+p.ItemID, KindThought, "\n\n")
+	case "item/commandExecution/outputDelta":
+		d.s.modify("t-"+p.ItemID, func(it *Item) {
+			if it.Tool != nil {
+				it.Tool.Output += p.Delta
+				if len(it.Tool.Output) > maxOutput {
+					it.Tool.Output = "…" + it.Tool.Output[len(it.Tool.Output)-maxOutput:]
+				}
+			}
+		})
+	case "turn/plan/updated":
+		steps := make([]PlanStep, 0, len(p.Plan))
+		for _, s := range p.Plan {
+			status := map[string]string{"inProgress": "in_progress", "completed": "completed"}[s.Status]
+			if status == "" {
+				status = "pending"
+			}
+			steps = append(steps, PlanStep{Text: s.Step, Status: status})
+		}
+		d.s.upsert(Item{ID: "plan-" + d.s.info.ID, Kind: KindPlan, Plan: steps})
+	case "thread/name/updated":
+		if p.Name != "" {
+			d.s.update(func(i *Info) { i.Title = p.Name })
+		}
+	case "thread/tokenUsage/updated":
+		d.s.update(func(i *Info) {
+			if i.Usage == nil {
+				i.Usage = &Usage{}
+			}
+			i.Usage.InputTokens, i.Usage.OutputTokens = p.TokenUsage.Total.Input, p.TokenUsage.Total.Output
+			i.Usage.ContextUsed, i.Usage.ContextSize = p.TokenUsage.Last.Total, p.TokenUsage.Window
+		})
+	case "account/rateLimits/updated":
+		if limits := codexLimits(p.RateLimits); len(limits) > 0 {
+			d.s.update(func(i *Info) { i.Limits = limits })
+			d.m.noteLimits(d.p, limits)
+		}
+	case "error":
+		if !p.WillRetry && p.Error.Message != "" {
+			d.s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: p.Error.Message})
+		}
+	case "turn/completed":
+		d.mu.Lock()
+		d.live, d.turnID = false, ""
+		d.mu.Unlock()
+		msg := ""
+		if p.Turn.Status == "failed" && p.Turn.Error != nil {
+			msg = p.Turn.Error.Message
+		}
+		d.m.turnDone(d.s, msg)
+	}
+}
+
+// item maps a Codex thread item onto the chat. history is true for items read back on resume.
+func (d *codexDriver) item(raw json.RawMessage, completed, history bool) {
+	var it struct {
+		Type    string `json:"type"`
+		ID      string `json:"id"`
+		Text    string `json:"text"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Summary  []string `json:"summary"`
+		Reason   []string `json:"-"`
+		Command  string   `json:"command"`
+		Output   string   `json:"aggregatedOutput"`
+		Status   string   `json:"status"`
+		ExitCode *int     `json:"exitCode"`
+		Changes  []struct {
+			Path string `json:"path"`
+			Diff string `json:"diff"`
+		} `json:"changes"`
+		Server string          `json:"server"`
+		Tool   string          `json:"tool"`
+		Args   json.RawMessage `json:"arguments"`
+		Result json.RawMessage `json:"result"`
+		Query  string          `json:"query"`
+	}
+	if json.Unmarshal(raw, &it) != nil || it.ID == "" {
+		return
+	}
+	id := "t-" + it.ID
+	status := map[string]string{"inProgress": "running", "completed": "done", "failed": "failed", "declined": "declined"}[it.Status]
+	switch it.Type {
+	case "userMessage":
+		if !history {
+			return // Covey shows the prompt itself
+		}
+		var b strings.Builder
+		for _, c := range it.Content {
+			if c.Type == "text" {
+				b.WriteString(c.Text)
+			}
+		}
+		d.s.upsert(Item{ID: id, Kind: KindUser, Text: b.String()})
+	case "agentMessage", "plan":
+		if completed || history {
+			d.s.upsert(Item{ID: id, Kind: KindText, Text: it.Text})
+		}
+	case "reasoning":
+		if completed || history {
+			text := strings.Join(it.Summary, "\n\n")
+			if strings.TrimSpace(text) == "" {
+				if cur, ok := d.s.item(id); ok {
+					text = cur.Text
+				}
+			}
+			if strings.TrimSpace(text) != "" {
+				d.s.upsert(Item{ID: id, Kind: KindThought, Text: text})
+			}
+		}
+	case "commandExecution":
+		t := Tool{Name: "shell", Kind: "exec", Title: "Run a command", Input: it.Command, Status: status}
+		if cur, ok := d.s.item(id); ok && cur.Tool != nil && it.Output == "" {
+			t.Output = cur.Tool.Output
+		} else {
+			t.Output = clip(it.Output)
+		}
+		if it.ExitCode != nil && *it.ExitCode != 0 && t.Status == "done" {
+			t.Status = "failed"
+		}
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+		if !history && status == "running" {
+			d.s.setStatusIfWorking(clipN(it.Command, 80))
+		}
+	case "fileChange":
+		t := Tool{Name: "apply_patch", Kind: "edit", Status: status}
+		var paths []string
+		for _, c := range it.Changes {
+			paths = append(paths, baseName(c.Path))
+			df := Diff{Path: c.Path, Patch: clip(c.Diff)}
+			for _, line := range strings.Split(c.Diff, "\n") {
+				switch {
+				case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+				case strings.HasPrefix(line, "+"):
+					df.Added++
+				case strings.HasPrefix(line, "-"):
+					df.Gone++
+				}
+			}
+			t.Diffs = append(t.Diffs, df)
+		}
+		t.Title = "Edit " + strings.Join(paths, ", ")
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+	case "mcpToolCall":
+		t := Tool{Name: it.Server + "." + it.Tool, Kind: "other", Title: it.Tool, Input: clipN(string(it.Args), 600), Status: status}
+		if len(it.Result) > 0 && string(it.Result) != "null" {
+			t.Output = clip(string(it.Result))
+		}
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+	case "webSearch":
+		t := Tool{Name: "web_search", Kind: "fetch", Title: "Search the web: " + it.Query, Input: it.Query, Status: firstNonEmpty(status, "done")}
+		d.s.upsert(Item{ID: id, Kind: KindTool, Tool: &t})
+	case "contextCompaction":
+		d.s.upsert(Item{ID: id, Kind: KindNotice, Text: "Conversation compacted"})
+	}
+}
+
+// codexLimits reads a Codex rate-limit snapshot.
+func codexLimits(raw json.RawMessage) []Limit {
+	var rl struct {
+		Primary, Secondary *struct {
+			Used     float64 `json:"usedPercent"`
+			Minutes  int64   `json:"windowDurationMins"`
+			ResetsAt int64   `json:"resetsAt"`
+		}
+	}
+	if json.Unmarshal(raw, &rl) != nil {
+		return nil
+	}
+	var out []Limit
+	for _, w := range []*struct {
+		Used     float64 `json:"usedPercent"`
+		Minutes  int64   `json:"windowDurationMins"`
+		ResetsAt int64   `json:"resetsAt"`
+	}{rl.Primary, rl.Secondary} {
+		if w == nil {
+			continue
+		}
+		out = append(out, Limit{Window: windowName(w.Minutes), UsedPercent: w.Used, ResetsAt: w.ResetsAt})
+	}
+	return out
+}
+
+func windowName(minutes int64) string {
+	switch {
+	case minutes <= 0:
+		return "limit"
+	case minutes == 300:
+		return "5h"
+	case minutes == 1440:
+		return "day"
+	case minutes == 10080:
+		return "week"
+	case minutes >= 40000 && minutes <= 45000:
+		return "month"
+	case minutes%1440 == 0:
+		return fmt.Sprintf("%dd", minutes/1440)
+	case minutes%60 == 0:
+		return fmt.Sprintf("%dh", minutes/60)
+	}
+	return fmt.Sprintf("%dm", minutes)
+}

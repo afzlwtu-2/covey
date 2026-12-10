@@ -273,6 +273,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
+- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatLauncher, termuxShell, loginEnvironment, withUserBins, passwdShell, runChatSocket, peerProxies, chatCommand +1
 - `agents_cmd.go` — `covey agents`: subscribes this device to a paired device's agent alerts (on, paused, off), reads that device's agent status and sends answers into its agent panes. · peerAPIError, peerJSON, agentsCommand, ensureSubscribedHooks, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
 - `alert_desktop_linux.go` — Shows an alert from a paired device as a Linux desktop notification. · desktopAlert
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
@@ -355,6 +356,26 @@ first comment does not describe it yet; adding one improves this map.
 Package actions implements finite, typed diagnostics for an approved peer.
 
 - `presets.go` — (no header) · Preset, Presets, Known, Run
+
+### `internal/agentchat/`
+
+Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen Code and any ACP agent) inside the Covey agent, in each CLI's own structured protocol, s…
+
+- `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +2
+- `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail
+- `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeContent, claudeTool, diffOf, toolResultText, modelAlias +7
+- `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, isClosed, codexLimits, windowName
+- `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
+- `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
+- `manager.go` — Manager owns this device's agent chats: it starts and resumes agent processes, routes prompts, answers and settings to them, stops idle ones and keeps their journals. · Manager, NewManager
+- `model.go` — Item is one entry of a chat: a message, a thought, a tool call, a plan or a request. · Item, Tool, Diff, PlanStep, Request, Choice, Question, QOption, Answer, Option +9
+- `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup
+- `proc_other.go` — (no header) · setProcAttr, killGroup
+- `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
+- `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
+- `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
+- `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
+- tests: `agentchat_test.go`, `fake_test.go`
 
 ### `internal/agentwatch/`
 
@@ -595,6 +616,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `actions.go` — (no header) · agentActions
 - `agents.go` — Serves a paired device's Agents tab: its alert subscription (on, paused, off), the status of each coding agent here and answers typed into their panes. · AgentWatch
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to (POST /v1/alerts).
+- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and…
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
@@ -828,4 +850,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_600 files indexed, 99 without a descriptive header._
+_618 files indexed, 100 without a descriptive header._

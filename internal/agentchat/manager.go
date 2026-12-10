@@ -1,0 +1,632 @@
+// Manager owns this device's agent chats: it starts and resumes agent processes, routes prompts, answers and settings to them, stops idle ones and keeps their journals.
+package agentchat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// CoveyYOLO is the mode Covey adds for agents without their own "approve everything" mode:
+// Covey answers each permission request with the agent's allow choice.
+const CoveyYOLO = "covey-yolo"
+
+// IdleStop is how long an idle chat keeps its agent process when nobody is watching it.
+var IdleStop = 20 * time.Minute
+
+// Errors the API maps to status codes.
+var (
+	ErrNoSession  = errors.New("no such chat")
+	ErrNoProvider = errors.New("unknown agent")
+	ErrBadRequest = errors.New("bad request")
+)
+
+// Manager runs chats on this device.
+type Manager struct {
+	State    string
+	Launcher *Launcher
+	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
+	OnAttention func(info Info, title, body string)
+
+	mu       sync.Mutex
+	sessions map[string]*Session
+	saveMu   sync.Mutex
+	pending  map[*Session]bool
+	saveWake chan struct{}
+
+	quotaMu sync.Mutex
+	quotas  map[string]Quota
+
+	histMu sync.Mutex
+	hist   map[string]histCache
+}
+
+// NewManager loads saved chats; Run must be started for saving and idle stops.
+func NewManager(state string, l *Launcher) *Manager {
+	if l == nil {
+		l = &Launcher{}
+	}
+	m := &Manager{State: state, Launcher: l, sessions: map[string]*Session{}, pending: map[*Session]bool{},
+		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, hist: map[string]histCache{}}
+	entries, _ := os.ReadDir(m.sessionsDir())
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if s, err := loadSession(m, filepath.Join(m.sessionsDir(), e.Name())); err == nil {
+			m.sessions[s.info.ID] = s
+		}
+	}
+	return m
+}
+
+func (m *Manager) sessionsDir() string { return filepath.Join(m.State, "agentchat", "sessions") }
+
+// Run saves journals and stops idle agents until ctx ends, then stops every agent.
+func (m *Manager) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			m.flush()
+			m.mu.Lock()
+			list := make([]*Session, 0, len(m.sessions))
+			for _, s := range m.sessions {
+				list = append(list, s)
+			}
+			m.mu.Unlock()
+			for _, s := range list {
+				s.stopDriver()
+			}
+			m.flush()
+			return
+		case <-m.saveWake:
+			time.Sleep(400 * time.Millisecond)
+			m.flush()
+		case <-tick.C:
+			m.stopIdle()
+		}
+	}
+}
+
+func (m *Manager) saveSoon(s *Session) {
+	m.saveMu.Lock()
+	m.pending[s] = true
+	m.saveMu.Unlock()
+	select {
+	case m.saveWake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) flush() {
+	m.saveMu.Lock()
+	list := m.pending
+	m.pending = map[*Session]bool{}
+	m.saveMu.Unlock()
+	for s := range list {
+		m.mu.Lock()
+		_, alive := m.sessions[s.info.ID]
+		m.mu.Unlock()
+		if alive {
+			_ = s.save()
+		}
+	}
+}
+
+func (m *Manager) stopIdle() {
+	m.mu.Lock()
+	var idle []*Session
+	for _, s := range m.sessions {
+		s.mu.Lock()
+		if s.drv != nil && s.info.Status == StatusIdle && s.waiters == 0 && time.Since(s.lastUse) > IdleStop {
+			idle = append(idle, s)
+		}
+		s.mu.Unlock()
+	}
+	m.mu.Unlock()
+	for _, s := range idle {
+		s.stopDriver()
+	}
+}
+
+// Providers lists the agents and whether each is installed here.
+func (m *Manager) Providers() []ProviderStatus {
+	list, custom := loadProviders(m.State)
+	out := make([]ProviderStatus, 0, len(list))
+	for _, p := range list {
+		path := ""
+		if len(p.Command) > 0 {
+			path = m.Launcher.lookPath(p.Command[0])
+		}
+		out = append(out, ProviderStatus{Provider: p, Available: path != "", Path: path, Custom: custom[p.ID]})
+	}
+	return out
+}
+
+func (m *Manager) provider(id string) (Provider, error) {
+	list, _ := loadProviders(m.State)
+	for _, p := range list {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return Provider{}, ErrNoProvider
+}
+
+// List returns every chat, newest first.
+func (m *Manager) List() []Info {
+	m.mu.Lock()
+	out := make([]Info, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		info := s.Info()
+		info.Models, info.Modes = nil, nil
+		out = append(out, info)
+	}
+	m.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
+	return out
+}
+
+// Get returns a chat.
+func (m *Manager) Get(id string) (*Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sessions[id]; s != nil {
+		return s, nil
+	}
+	return nil, ErrNoSession
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Create starts a chat (or resumes an agent's saved session) and sends its first prompt.
+func (m *Manager) Create(req CreateRequest) (Info, error) {
+	p, err := m.provider(req.Provider)
+	if err != nil {
+		return Info{}, err
+	}
+	cwd := strings.TrimSpace(req.Cwd)
+	if cwd == "" {
+		cwd = envValue(m.Launcher.environ(), "HOME")
+	}
+	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+		return Info{}, fmt.Errorf("%w: folder %s does not exist", ErrBadRequest, cwd)
+	}
+	if len(p.Command) == 0 || m.Launcher.lookPath(p.Command[0]) == "" {
+		return Info{}, &NotInstalledError{Name: p.Name, Program: strings.Join(p.Command, " ")}
+	}
+	if req.Resume != "" {
+		// One Covey chat per saved session.
+		m.mu.Lock()
+		for _, s := range m.sessions {
+			if s.info.Provider == p.ID && s.info.NativeID == req.Resume {
+				m.mu.Unlock()
+				if req.Prompt != "" {
+					_ = m.Prompt(s.info.ID, req.Prompt)
+				}
+				return s.Info(), nil
+			}
+		}
+		m.mu.Unlock()
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = titleFrom(req.Prompt)
+	}
+	now := nowMS()
+	info := Info{ID: newID(), Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
+		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
+		Status: StatusStarting, Created: now, Updated: now}
+	s := newSession(m, info)
+	m.mu.Lock()
+	m.sessions[info.ID] = s
+	m.mu.Unlock()
+	if req.Resume != "" && p.Protocol == ProtoClaude {
+		importClaudeHistory(s, envValue(m.Launcher.environ(), "HOME"))
+	}
+	m.saveSoon(s)
+	go func() {
+		if err := m.ensureLive(s); err != nil {
+			return
+		}
+		if req.Prompt != "" {
+			_ = m.Prompt(info.ID, req.Prompt)
+		}
+	}()
+	return s.Info(), nil
+}
+
+func titleFrom(prompt string) string {
+	t := strings.TrimSpace(prompt)
+	if i := strings.IndexByte(t, '\n'); i >= 0 {
+		t = t[:i]
+	}
+	if r := []rune(t); len(r) > 64 {
+		t = string(r[:63]) + "…"
+	}
+	if t == "" {
+		t = "New chat"
+	}
+	return t
+}
+
+// ensureLive starts the chat's agent process when it has none.
+func (m *Manager) ensureLive(s *Session) error {
+	s.busy.Lock()
+	defer s.busy.Unlock()
+	s.mu.Lock()
+	if s.drv != nil {
+		select {
+		case <-s.drv.done():
+		default:
+			s.mu.Unlock()
+			return nil
+		}
+	}
+	info := s.info
+	s.mu.Unlock()
+	p, err := m.provider(info.Provider)
+	if err != nil {
+		s.fail(err)
+		return err
+	}
+	var d driver
+	switch p.Protocol {
+	case ProtoClaude:
+		d = newClaudeDriver(m, s, p)
+	case ProtoCodex:
+		d = newCodexDriver(m, s, p)
+	default:
+		d = newACPDriver(m, s, p)
+	}
+	s.setStatus(StatusStarting, "Starting "+p.Name)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err := d.start(ctx); err != nil {
+		d.stop()
+		s.fail(err)
+		return err
+	}
+	s.mu.Lock()
+	s.drv = d
+	s.mu.Unlock()
+	s.update(func(i *Info) {
+		i.Live = true
+		i.Terminal = terminalCommand(p, i.NativeID)
+		if i.Status == StatusStarting {
+			i.Status, i.Activity = StatusIdle, ""
+		}
+	})
+	go func() {
+		<-d.done()
+		s.mu.Lock()
+		current := s.drv == d
+		if current {
+			s.drv = nil
+		}
+		s.mu.Unlock()
+		if !current {
+			return
+		}
+		s.closeOpenRequests("cancelled")
+		s.finishStreaming()
+		s.update(func(i *Info) {
+			i.Live = false
+			if i.Status == StatusWorking || i.Status == StatusWaiting || i.Status == StatusStarting {
+				i.Status, i.Error = StatusError, "The agent stopped unexpectedly."
+			} else if i.Status != StatusError {
+				i.Status = StatusSleeping
+			}
+			i.Activity, i.TurnStarted = "", 0
+		})
+	}()
+	return nil
+}
+
+func (s *Session) fail(err error) {
+	s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: err.Error()})
+	s.update(func(i *Info) {
+		i.Status, i.Error, i.Activity, i.TurnStarted = StatusError, err.Error(), "", 0
+	})
+}
+
+// lastErrorIs reports whether the chat's last item is this error (agents often send it twice).
+func (s *Session) lastErrorIs(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.items)
+	return n > 0 && s.items[n-1].Kind == KindError && s.items[n-1].Text == text
+}
+
+func (s *Session) stopDriver() {
+	s.mu.Lock()
+	d := s.drv
+	s.drv = nil
+	s.mu.Unlock()
+	if d == nil {
+		return
+	}
+	d.stop()
+	s.closeOpenRequests("cancelled")
+	s.finishStreaming()
+	s.update(func(i *Info) {
+		i.Live = false
+		if i.Status != StatusError {
+			i.Status = StatusSleeping
+		}
+		i.Activity, i.TurnStarted = "", 0
+	})
+}
+
+func (s *Session) driver() driver {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.drv
+}
+
+// Prompt sends the owner's message; the agent starts (or resumes) first when needed.
+func (m *Manager) Prompt(id, text string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	text = strings.TrimRight(text, " \n\t")
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: empty message", ErrBadRequest)
+	}
+	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text})
+	s.update(func(i *Info) {
+		if i.Title == "" || i.Title == "New chat" {
+			i.Title = titleFrom(text)
+		}
+		i.Unread = false
+	})
+	go func() {
+		if err := m.ensureLive(s); err != nil {
+			return
+		}
+		d := s.driver()
+		if d == nil {
+			return
+		}
+		s.setStatus(StatusWorking, "Thinking")
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := d.prompt(ctx, text); err != nil {
+			s.fail(err)
+		}
+	}()
+	return nil
+}
+
+// Cancel stops the running turn.
+func (m *Manager) Cancel(id string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	d := s.driver()
+	if d == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return d.interrupt(ctx)
+}
+
+// Answer replies to an open permission or question.
+func (m *Manager) Answer(id string, a Answer) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	it, ok := s.item(a.Request)
+	if !ok || it.Request == nil {
+		return fmt.Errorf("%w: no such request", ErrBadRequest)
+	}
+	if it.Request.State != "open" {
+		return fmt.Errorf("%w: already answered", ErrBadRequest)
+	}
+	d := s.driver()
+	if d == nil {
+		return fmt.Errorf("%w: the agent is not running", ErrBadRequest)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := d.answer(ctx, a); err != nil {
+		return err
+	}
+	s.modify(a.Request, func(it *Item) {
+		it.Request.State = "answered"
+		it.Request.Answer = answerSummary(*it.Request, a)
+	})
+	if s.openRequests() == 0 {
+		s.mu.Lock()
+		waiting := s.info.Status == StatusWaiting
+		s.mu.Unlock()
+		if waiting {
+			s.setStatus(StatusWorking, "Working")
+		}
+	}
+	return nil
+}
+
+func answerSummary(r Request, a Answer) string {
+	if a.Choice != "" {
+		for _, c := range r.Choices {
+			if c.ID == a.Choice {
+				return c.Label
+			}
+		}
+		return a.Choice
+	}
+	var parts []string
+	for _, q := range r.Questions {
+		if v := a.Answers[q.ID]; len(v) > 0 {
+			parts = append(parts, strings.Join(v, ", "))
+		}
+	}
+	if len(parts) == 0 && a.Text != "" {
+		return a.Text
+	}
+	return strings.Join(parts, " · ")
+}
+
+// openRequest shows a request and, in Covey's YOLO mode, approves permissions at once.
+func (m *Manager) openRequest(s *Session, it Item) {
+	it.Kind = KindRequest
+	it.Request.State = "open"
+	s.upsert(it)
+	s.mu.Lock()
+	auto := s.info.Mode == CoveyYOLO && it.Request.Kind == "permission"
+	s.mu.Unlock()
+	if auto {
+		for _, c := range it.Request.Choices {
+			if c.Kind == "allow" || c.Kind == "allow_always" {
+				go func() { _ = m.Answer(s.info.ID, Answer{Request: it.ID, Choice: c.ID}) }()
+				return
+			}
+		}
+	}
+	s.setStatus(StatusWaiting, "Waiting for you")
+	if m.OnAttention != nil {
+		m.OnAttention(s.Info(), it.Request.Title, it.Request.Detail)
+	}
+}
+
+// turnDone marks the end of a turn.
+func (m *Manager) turnDone(s *Session, errText string) {
+	s.finishStreaming()
+	s.closeOpenRequests("cancelled")
+	if errText != "" && !s.lastErrorIs(errText) {
+		s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: errText})
+	}
+	s.setStatus(StatusIdle, "")
+	if m.OnAttention != nil {
+		info := s.Info()
+		body := "Finished"
+		if errText != "" {
+			body = errText
+		}
+		m.OnAttention(info, info.Title, body)
+	}
+}
+
+// Configure changes the model, mode or effort.
+func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return Info{}, err
+	}
+	apply := func(key string, v *string, set func(*Info, string)) error {
+		if v == nil {
+			return nil
+		}
+		if d := s.driver(); d != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			value := *v
+			if key == "mode" && value == CoveyYOLO {
+				value = ""
+			}
+			if value != "" {
+				if err := d.configure(ctx, key, value); err != nil {
+					return err
+				}
+			}
+		}
+		s.update(func(i *Info) { set(i, *v) })
+		return nil
+	}
+	if err := apply("model", req.Model, func(i *Info, v string) { i.Model = v }); err != nil {
+		return Info{}, err
+	}
+	if err := apply("effort", req.Effort, func(i *Info, v string) { i.Effort = v }); err != nil {
+		return Info{}, err
+	}
+	if err := apply("mode", req.Mode, func(i *Info, v string) { i.Mode = v }); err != nil {
+		return Info{}, err
+	}
+	// Turning YOLO on approves what is already waiting.
+	if req.Mode != nil && *req.Mode == CoveyYOLO {
+		s.mu.Lock()
+		var open []Item
+		for _, it := range s.items {
+			if it.Request != nil && it.Request.State == "open" && it.Request.Kind == "permission" {
+				open = append(open, *it)
+			}
+		}
+		s.mu.Unlock()
+		for _, it := range open {
+			for _, c := range it.Request.Choices {
+				if c.Kind == "allow" {
+					_ = m.Answer(id, Answer{Request: it.ID, Choice: c.ID})
+					break
+				}
+			}
+		}
+	}
+	return s.Info(), nil
+}
+
+// Stop ends the chat's agent process; the chat stays and resumes on the next message.
+func (m *Manager) Stop(id string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	s.stopDriver()
+	return nil
+}
+
+// Start starts the chat's agent without a prompt (to load models or answer later).
+func (m *Manager) Start(id string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	go func() { _ = m.ensureLive(s) }()
+	return nil
+}
+
+// MarkRead clears a chat's unread flag.
+func (m *Manager) MarkRead(id string) {
+	if s, err := m.Get(id); err == nil {
+		s.mu.Lock()
+		unread := s.info.Unread
+		s.mu.Unlock()
+		if unread {
+			s.update(func(i *Info) { i.Unread = false })
+		}
+	}
+}
+
+// Delete forgets a chat in Covey. The agent's own saved session is kept.
+func (m *Manager) Delete(id string) error {
+	s, err := m.Get(id)
+	if err != nil {
+		return err
+	}
+	s.stopDriver()
+	m.mu.Lock()
+	delete(m.sessions, id)
+	m.mu.Unlock()
+	m.saveMu.Lock()
+	delete(m.pending, s)
+	m.saveMu.Unlock()
+	return os.RemoveAll(s.dir)
+}

@@ -126,6 +126,8 @@ type Server struct {
 	Alerts func(context.Context, alerts.Alert) (bool, error)
 	// Agents serves paired devices' Agents tab (subscriptions, agent status, answers).
 	Agents *AgentWatch
+	// Chat serves agent chats (internal/agentchat) to paired devices with terminal access.
+	Chat http.Handler
 	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
 	Ring  func(context.Context, ring.Event) error
 	slots chan struct{}
@@ -170,6 +172,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
 	mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
 	mux.HandleFunc("POST "+devmode.Path, s.developer)
+	mux.HandleFunc(chatPrefix, s.chat)
+	mux.HandleFunc(chatPrefix+"/", s.chat)
 	registry := &features.Registry{}
 	_ = registry.Register(&remoteFiles{s: s})
 	_ = registry.Register(&shareText{s: s})
@@ -381,6 +385,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Ring != nil {
 		available = append(available, ring.Feature)
+	}
+	if s.Chat != nil {
+		available = append(available, ChatFeature)
 	}
 	if s.TermuxFiles {
 		available = append(available, protocol.TermuxFilesFeature)
