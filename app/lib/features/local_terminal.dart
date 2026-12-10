@@ -3452,6 +3452,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                                               palette.backgroundOpacity,
                                           textStyle: TerminalStyle(
                                             fontFamily: kTerminalFontFamily,
+                                            fontFamilyFallback:
+                                                kTerminalFontFallback,
                                             fontSize: _config.fontSize,
                                             height: 1.18,
                                           ),

@@ -248,7 +248,7 @@ first comment does not describe it yet; adding one improves this map.
 - `terminal_bell_scanner.dart` — Finds the bells in terminal output that is held instead of drawn, so they still alert. · TerminalBellScanner
 - `terminal_browser.dart` — The browser pane above the Android terminal's local tabs. · TerminalBrowserController, TerminalBrowserSplit
 - `terminal_copy_mode.dart` — Notices when tmux (local, or another tmux running over SSH inside it) is in copy mode and shows how to move, select, copy and paste; also keeps touch from starting the t… · TerminalCopyModeWatcher, TmuxCopyModeHint
-- `terminal_font.dart` — The terminal font: JetBrainsMono Nerd Font, matching the laptop's Alacritty, bundled in Regular, Bold, Italic and Bold Italic.
+- `terminal_font.dart` — The terminal font: JetBrainsMono Nerd Font, matching the laptop's Alacritty, bundled in Regular, Bold, Italic and Bold Italic, with a symbols fallback.
 - `terminal_traffic.dart` — Terminal traffic: programs in Covey's terminal using the network now, and the terminal's totals for 24 hours or 7 days. · TerminalProgram, TerminalRates, TerminalTrafficScreen
 - `terminal_voice.dart` — (no header) · VoiceTypingResult, VoiceTypingSheet, ParakeetModelTile, KeyboardVoiceSettings
 - `termux_backup_dialog.dart` — Selection specification returned by [showTermuxBackupDialog]. · TermuxBackupSelection
@@ -504,7 +504,7 @@ Package netstats counts Covey's own network bytes by service, transport and link
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
 - `platform_linux.go` — Linux and Android specifics: interface addresses without netlink (refused to Android apps) and the boot clock. · fallbackLinks, uptime
 - `platform_other.go` — Platforms other than Linux and Android: net.Interfaces only, and /proc/uptime for the boot time. · fallbackLinks, uptime
-- `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, Flush, Snapshot, Read, ReadUID
+- `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, MarkTerminalBusy, Flush, Snapshot, Read, ReadUID, CloseTerminalInterval
 - tests: `netstats_test.go`
 
 ### `internal/platform/`

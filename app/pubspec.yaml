@@ -80,6 +80,11 @@ flutter:
         - asset: assets/fonts/JetBrainsMonoNerdFont-BoldItalic.ttf
           weight: 700
           style: italic
+    # Symbols the terminal font lacks: a subset of Adwaita Mono 51.0 (SIL Open Font License;
+    # CoveyTerminalSymbols-OFL.txt).
+    - family: Covey Terminal Symbols
+      fonts:
+        - asset: assets/fonts/CoveyTerminalSymbols-Regular.ttf
     - family: UnexpectedKeyboard
       fonts:
         - asset: assets/fonts/special_font.ttf
