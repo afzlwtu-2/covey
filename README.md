@@ -87,6 +87,8 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 ## What's new in 0.1.11
 
 - tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the green check on the tab already says it finished.
+- Home's Terminal row on Android counts only what terminal programs use (no more traffic while the terminal is idle), and the totals line up.
+- Coding agents' symbols (`⏵⏵`, `✳`, `⎿`) show in the terminal instead of boxes.
 
 ## What's new in 0.1.10
 

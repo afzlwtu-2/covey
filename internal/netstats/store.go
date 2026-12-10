@@ -35,6 +35,41 @@ type totalsFile struct {
 	// UIDBase is the app's own bytes (UID total minus Covey's wire bytes) that came before
 	// counting started, when it started well after boot (an update or the first install).
 	UIDBase *[2]int64 `json:"uid_base,omitempty"`
+	// UIDLast is that difference at the last read (UIDRead, Unix milliseconds). What it grew by
+	// while no terminal program could use the network is protocol overhead and other app
+	// traffic, not the terminal's: it moves into UIDBase.
+	UIDLast *[2]int64 `json:"uid_last,omitempty"`
+	UIDRead int64     `json:"uid_read,omitempty"`
+}
+
+// TerminalBusy reports whether a program in Covey's terminal may be using the network now.
+// The Android agent sets it; elsewhere every UID byte Covey did not carry is the terminal's.
+var TerminalBusy = func() bool { return true }
+
+// busyFile records when the agent last saw a terminal program that may use the network, so
+// a download that ran between two reads still counts as the terminal's.
+const busyFile = "terminal-busy"
+
+// MarkTerminalBusy notes that a terminal program may be using the network now.
+func MarkTerminalBusy(state string) {
+	dir := Dir(state)
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dir, busyFile), []byte(strconv.FormatInt(time.Now().UnixMilli(), 10)), 0o600)
+}
+
+// terminalBusySince reports whether the terminal may have used the network since since.
+func terminalBusySince(dir string, since int64) bool {
+	if TerminalBusy() {
+		return true
+	}
+	b, err := os.ReadFile(filepath.Join(dir, busyFile))
+	if err != nil {
+		return false
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	return err == nil && at >= since
 }
 
 // countingLate is how long after boot counting may start and still count as from boot.
@@ -92,6 +127,17 @@ const TransportInternet = "internet"
 // a Terminal record: the UID's bytes that Covey did not carry itself. On Android the terminal
 // shares the app's UID, so that is what its programs sent and received.
 func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
+	return readUID(state, uid, terminalBusySince)
+}
+
+// CloseTerminalInterval settles the UID bytes since the last read as the terminal's (busy) or
+// not, at the moment the terminal turns busy or idle, so a quiet stretch's overhead and a
+// download's bytes land on the right side even when nothing read the counters in between.
+func CloseTerminalInterval(state string, uid [2]int64, busy bool) {
+	_, _ = readUID(state, &uid, func(string, int64) bool { return busy })
+}
+
+func readUID(state string, uid *[2]int64, busySince func(dir string, since int64) bool) (Snapshot, error) {
 	dir := Dir(state)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Snapshot{}, err
@@ -208,6 +254,15 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 				base = [2]int64{max(other[0], 0), max(other[1], 0)}
 			}
 			totals.UIDBase = &base
+			changed = true
+		} else if last := totals.UIDLast; last != nil && !busySince(dir, totals.UIDRead) {
+			// Nothing in the terminal could have used the network since the last read.
+			totals.UIDBase[0] += max(other[0]-last[0], 0)
+			totals.UIDBase[1] += max(other[1]-last[1], 0)
+		}
+		if totals.UIDLast == nil || *totals.UIDLast != other {
+			totals.UIDLast = &other
+			totals.UIDRead = time.Now().UnixMilli()
 			changed = true
 		}
 		rx, tx := max(other[0]-totals.UIDBase[0], 0), max(other[1]-totals.UIDBase[1], 0)

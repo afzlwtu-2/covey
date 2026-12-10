@@ -527,71 +527,80 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final open = row.id == 'terminal' && _view == TrafficView.service
         ? widget.onOpenTerminal
         : null;
+    // Every row in the Service view keeps room for the Terminal row's chevron, so the totals
+    // line up in one column.
+    final chevronRoom =
+        open == null &&
+        _view == TrafficView.service &&
+        widget.onOpenTerminal != null;
     final line = Padding(
       key: ValueKey('home-traffic-${_view.name}-${row.id}'),
       padding: const EdgeInsets.fromLTRB(0, 3, 8, 3),
-      child: Row(
-        children: [
-          Icon(row.icon, size: 16, color: idle ? theme.disabledColor : null),
-          const SizedBox(width: 8),
-          // The name takes the room it needs first; the rate shrinks to fit instead.
-          Flexible(
-            flex: 3,
-            child: Text(
-              row.label,
-              style: idle ? muted : theme.textTheme.bodyMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            Icon(row.icon, size: 16, color: idle ? theme.disabledColor : null),
+            const SizedBox(width: 8),
+            // The name takes the room it needs (up to half the row); the rate fills the rest and
+            // shrinks to fit, so the total always sits at the right edge with or without dots.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.5),
+              child: Text(
+                row.label,
+                style: idle ? muted : theme.textTheme.bodyMedium,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
-          ...dots,
-          const SizedBox(width: 8),
-          // Where the terminal's own programs are not counted (Linux without root), the row
-          // still totals its SSH bytes.
-          if (!row.measured && row.total == 0)
-            Expanded(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerRight,
+            ...dots,
+            const SizedBox(width: 8),
+            // Where the terminal's own programs are not counted (Linux without root), the row
+            // still totals its SSH bytes.
+            if (!row.measured && row.total == 0)
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Tooltip(
+                    message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
+                    child: Text('live only', style: muted),
+                  ),
+                ),
+              )
+            else ...[
+              Expanded(
+                child: rx > 1 || tx > 1
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '↓ ${formatRateCompact(rx)} ↑ ${formatRateCompact(tx)}',
+                          style: small,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              SizedBox(
+                width: 72,
                 child: Tooltip(
-                  message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
-                  child: Text('live only', style: muted),
+                  message: row.measured ? '' : 'SSH only: Linux keeps no per-program totals for the terminal without root. Tap to see the programs using the network now.',
+                  child: Text(
+                    '${formatBytesCompact(row.total)}${row.measured ? '' : '+'}',
+                    textAlign: TextAlign.end,
+                    style: small?.copyWith(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
-            )
-          else ...[
-            Expanded(
-              flex: 2,
-              child: rx > 1 || tx > 1
-                  ? FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '↓ ${formatRateCompact(rx)} ↑ ${formatRateCompact(tx)}',
-                        style: small,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            SizedBox(
-              width: 72,
-              child: Tooltip(
-                message: row.measured ? '' : 'SSH only: Linux keeps no per-program totals for the terminal without root. Tap to see the programs using the network now.',
-                child: Text(
-                  '${formatBytesCompact(row.total)}${row.measured ? '' : '+'}',
-                  textAlign: TextAlign.end,
-                  style: small?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
+            ],
+            if (open != null)
+              Icon(
+                Icons.chevron_right,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              )
+            else if (chevronRoom)
+              const SizedBox(width: 16),
           ],
-          if (open != null)
-            Icon(
-              Icons.chevron_right,
-              size: 16,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-        ],
+        ),
       ),
     );
     if (open == null) return line;

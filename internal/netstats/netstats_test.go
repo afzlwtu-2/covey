@@ -184,6 +184,56 @@ func TestTerminalIsUIDBytesCoveyDidNotCarry(t *testing.T) {
 	}
 }
 
+func TestIdleUIDBytesAreNotTheTerminals(t *testing.T) {
+	state := t.TempDir()
+	_ = os.MkdirAll(Dir(state), 0o700)
+	boot := bootTime().UnixMilli()
+	_ = writeJSON(filepath.Join(Dir(state), "totals.json"), totalsFile{Boot: bootID(), Since: boot, Created: boot + 60_000})
+	busy := false
+	TerminalBusy = func() bool { return busy }
+	t.Cleanup(func() { TerminalBusy = func() bool { return true } })
+	terminal := func(uid [2]int64) [2]int64 {
+		t.Helper()
+		snap, err := ReadUID(state, &uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range snap.Records {
+			if r.Service == ServiceTerminal {
+				return [2]int64{r.Rx, r.Tx}
+			}
+		}
+		return [2]int64{}
+	}
+	busy = true
+	if got := terminal([2]int64{1000, 500}); got != [2]int64{1000, 500} {
+		t.Fatalf("busy terminal = %v", got)
+	}
+	// Nothing in the terminal: protocol overhead and other app bytes stay out of it.
+	busy = false
+	if got := terminal([2]int64{1600, 900}); got != [2]int64{1000, 500} {
+		t.Fatalf("idle growth counted: %v", got)
+	}
+	// A download the agent saw between two reads still counts.
+	MarkTerminalBusy(state)
+	if got := terminal([2]int64{2600, 1000}); got != [2]int64{2000, 600} {
+		t.Fatalf("download between reads = %v", got)
+	}
+	_ = os.Remove(filepath.Join(Dir(state), busyFile))
+	if got := terminal([2]int64{2700, 1100}); got != [2]int64{2000, 600} {
+		t.Fatalf("idle after the download = %v", got)
+	}
+	// The agent settles the app's own download (idle) the moment a terminal program starts,
+	// then the program's bytes (busy) when it ends, without a read in between.
+	CloseTerminalInterval(state, [2]int64{7700, 1200}, false)
+	MarkTerminalBusy(state)
+	CloseTerminalInterval(state, [2]int64{8700, 1300}, true)
+	_ = os.Remove(filepath.Join(Dir(state), busyFile))
+	if got := terminal([2]int64{8700, 1300}); got != [2]int64{3000, 700} {
+		t.Fatalf("settled intervals = %v", got)
+	}
+}
+
 func TestFallbackLinksFindsLoopback(t *testing.T) {
 	links := fallbackLinks()
 	if links == nil {

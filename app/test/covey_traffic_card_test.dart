@@ -328,4 +328,43 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('totals line up at the right edge with or without a dot', (
+    tester,
+  ) async {
+    final snapshot = {
+      ..._snapshot,
+      'active': [
+        {'service': 'ssh', 'direction': 'out', 'peer': 'id-poco', 'count': 1},
+      ],
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(
+            snapshot: snapshot,
+            terminalMeasured: true,
+            onOpenTerminal: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Service'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home-activity-terminal-out')),
+      findsOneWidget,
+    );
+    final edges = <String, double>{};
+    for (final id in ['tsnet', 'covey', 'terminal', 'files']) {
+      final total = find.descendant(
+        of: find.byKey(ValueKey('home-traffic-service-$id')),
+        matching: find.byWidgetPredicate((w) => w is SizedBox && w.width == 72),
+      );
+      if (total.evaluate().isEmpty) continue;
+      edges[id] = tester.getTopRight(total).dx;
+    }
+    expect(edges.length, greaterThan(2));
+    expect(edges.values.toSet(), hasLength(1), reason: '$edges');
+  });
 }

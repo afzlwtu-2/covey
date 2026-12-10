@@ -1505,7 +1505,12 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Every Covey process (agent, commands, the app\'s Tailscale node) counts the bytes on its own '
                             'connections and leaves the totals in its state folder; the card adds them up since the '
                             'device started. A connection counts as File transfers or SSH while it serves that '
-                            'request and as Covey (pairing, status, discovery, relay keepalives, alerts) otherwise.',
+                            'request and as Covey (pairing, status, discovery, relay keepalives, alerts) otherwise. '
+                            'On Android (Standard, Shizuku and Root alike) the terminal shares the app\'s network '
+                            'counter, so its programs\' bytes are what that counter moved beyond Covey\'s own; '
+                            'Covey counts them only while a terminal program other than a shell, tmux, an editor '
+                            'or SSH through Covey runs (checked every 30 s). The rest is protocol overhead and the '
+                            'app\'s own downloads, and is left out instead of showing as Terminal.',
                       ),
                       (
                         'Service, Transport, Link',

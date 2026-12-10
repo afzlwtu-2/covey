@@ -6,6 +6,8 @@ these notes after an update and when a newer release is offered.
 ## 0.1.11
 
 - tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the tab's check icon already says it finished. Covey's Claude hook now records your prompt on the tab, and an update clears labels left by the old behaviour.
+- Home's Terminal row on Android no longer shows traffic while nothing in the terminal uses the network: protocol overhead and the app's own downloads (such as the Termux bootstrap) are left out. Totals line up at the right edge whether or not a row has a dot.
+- Claude's `⏵⏵ bypass permissions`, `✳`, `✻`, `⎿` and similar symbols no longer show as boxes in the terminal: Covey bundles a small symbols font for what JetBrainsMono lacks.
 
 ## 0.1.10
 

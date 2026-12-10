@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"sync"
 	"time"
 
 	"covey/internal/netstats"
@@ -118,7 +119,10 @@ func startTrafficHistory(ctx context.Context, state string) {
 				}
 			}
 		}()
+		var asking sync.Mutex // the history and the busy watch share one question channel
 		ask = func() *[2]int64 {
+			asking.Lock()
+			defer asking.Unlock()
 			select {
 			case <-replies: // a late answer to an earlier question
 			default:
@@ -133,6 +137,9 @@ func startTrafficHistory(ctx context.Context, state string) {
 				return nil
 			}
 		}
+	}
+	if ask != nil {
+		go markTerminalBusy(ctx, state, ask)
 	}
 	go func() {
 		tick := time.NewTicker(15 * time.Minute)
