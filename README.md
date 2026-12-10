@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.10
+
+- The built-in Termux's tmux bar shows a state icon on every tab: coding agents waiting, working, finished or failed, and ordinary commands (editors, pagers, ssh, top, package downloads, sudo) with their own icons. Updating Covey applies the new bar, even to a tmux that is already running.
+
 ## What's new in 0.1.9
 
 - Find a device: ring, notify or vibrate a paired phone or Linux desktop from its Devices page or Home. Ring plays at full volume even on silent; any hardware button stops it, and a dozing phone is woken through the relay push.
