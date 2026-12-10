@@ -1519,7 +1519,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Green while bytes flow, amber while a session is open but quiet. The arrow points into '
                             'the device when a paired device is using this one (agent SSH, Tailscale SSH, Termux\'s '
                             'OpenSSH, file requests, remote desktop) and out of it when this device uses a peer. '
-                            'The tooltip names the device. Home has no separate SSH card any more.',
+                            'The tooltip names the device. Terminal\'s dot means an SSH shell or command session is '
+                            'running with another device (a terminal tab, ssh, commands run over SSH); file copies '
+                            'over SSH (SFTP, scp, rsync) count as file transfers, and the terminal\'s own internet '
+                            'traffic shows no dot. Home has no separate SSH card any more.',
                       ),
                       (
                         '24 hours and 7 days',

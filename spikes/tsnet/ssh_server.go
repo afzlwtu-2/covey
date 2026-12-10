@@ -322,6 +322,20 @@ type tailscaleSSHConn struct {
 	ruleTimer   *time.Timer
 }
 
+// peerName is the connecting node's name, for Home's activity dots.
+func (c *tailscaleSSHConn) peerName() string {
+	if !c.node.Valid() {
+		return ""
+	}
+	if name := strings.TrimSpace(c.node.DisplayName(false)); name != "" {
+		return name
+	}
+	if c.node.Hostinfo().Valid() {
+		return strings.TrimSpace(c.node.Hostinfo().Hostname())
+	}
+	return ""
+}
+
 type countedSSHStream struct {
 	net.Conn
 	traffic *proxyBytes
@@ -576,7 +590,7 @@ func (s *tailscaleSSHServer) HandleSSHConn(nc net.Conn) error {
 		if err != nil {
 			continue
 		}
-		go sshserver.ServeSessionChannel(ctx, ch, requests, shellPath, homeDir, c.acceptEnv, false)
+		go sshserver.ServeSessionChannel(sshserver.WithPeer(ctx, c.peerName()), ch, requests, shellPath, homeDir, c.acceptEnv, false)
 	}
 	return nil
 }

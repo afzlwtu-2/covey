@@ -3,6 +3,7 @@ package sshserver
 
 import (
 	"context"
+	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/pty"
 	"crypto/ed25519"
@@ -232,6 +233,37 @@ func buildCommand(ctx context.Context, shellPath, origCmd string) *exec.Cmd {
 	return exec.CommandContext(ctx, shellPath, "-l")
 }
 
+type activityPeerKey struct{}
+
+// WithPeer names the device behind a session, for Home's activity dots.
+func WithPeer(ctx context.Context, peer string) context.Context {
+	return context.WithValue(ctx, activityPeerKey{}, peer)
+}
+
+func sessionPeer(ctx context.Context) string {
+	if p, _ := ctx.Value(activityPeerKey{}).(string); p != "" {
+		return p
+	}
+	p, _ := ctx.Value(workspacePeerKey{}).(string)
+	return p
+}
+
+// sessionService tells a terminal session or command apart from a file copy (SFTP, scp,
+// rsync), which counts as file transfers.
+func sessionService(cmd string) string {
+	if cmd == "internal-sftp" {
+		return netstats.ServiceFiles
+	}
+	fields := strings.Fields(cmd)
+	if len(fields) > 0 {
+		switch filepath.Base(fields[0]) {
+		case "scp", "rsync", "sftp-server":
+			return netstats.ServiceFiles
+		}
+	}
+	return netstats.ServiceTerminal
+}
+
 // ServeSessionChannel handles an accepted SSH "session" channel with PTY, resize, env, shell, exec, and SFTP.
 func ServeSessionChannel(
 	ctx context.Context,
@@ -248,6 +280,8 @@ func ServeSessionChannel(
 	termEnv := "xterm-256color"
 	extraEnv := []string{}
 	started := false
+	endActivity := func() {}
+	defer func() { endActivity() }()
 	var homeGuard *os.File
 	defer func() {
 		if homeGuard != nil {
@@ -264,6 +298,7 @@ func ServeSessionChannel(
 			_, _ = io.WriteString(ch.Stderr(), "On this device, open Networks → SSH and choose Set up Terminal.\r\n")
 			return false
 		}
+		endActivity = netstats.Begin(sessionService(origCmd), netstats.DirectionIn, sessionPeer(ctx))
 		if origCmd == WorkspaceExec {
 			peer, _ := ctx.Value(workspacePeerKey{}).(string)
 			if !validWorkspacePeer(peer) || !hasPTY {

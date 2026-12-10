@@ -32,6 +32,15 @@ func cliTrafficService(command string) string {
 	return netstats.ServiceCovey
 }
 
+// cliTerminalCommand is whether a command is a terminal session or runs commands on a peer.
+func cliTerminalCommand(command string) bool {
+	switch command {
+	case "agent-ssh-proxy", "agent-terminal", "agent-ssh-run", "ssh-tab", "ssh-run", "peer-ssh", "host-ssh", "guest-terminal", "peer-maintain":
+		return true
+	}
+	return false
+}
+
 // startTrafficFlush records this process's counters every 2 s while they change, so Home
 // shows a transfer's rate as it runs; the returned func flushes once more.
 func startTrafficFlush(state string) func() {

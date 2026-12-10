@@ -64,13 +64,6 @@ func (t *trafficSampler) sample(ctx context.Context, b *broker, lc *local.Client
 	}
 	sort.Slice(sshActive, func(i, j int) bool { return sshActive[i].Peer < sshActive[j].Peer })
 	netstats.SetActive("tailscale-ssh", sshActive)
-	var proxyActive []netstats.Activity
-	if proxy != nil {
-		if n := proxy.snapshot().Active; n > 0 {
-			proxyActive = []netstats.Activity{{Service: netstats.ServiceTerminal, Direction: netstats.DirectionOut, Count: n}}
-		}
-	}
-	netstats.SetActive("socks", proxyActive)
 	if proxy != nil {
 		rx, tx := proxy.total.rx.Load(), proxy.total.tx.Load()
 		if rx < t.proxyRx || tx < t.proxyTx { // a new proxy listener
@@ -92,7 +85,6 @@ func recordTraffic(ctx context.Context, b *broker, lc *local.Client, coveyState 
 		case <-ctx.Done():
 			t.sample(context.Background(), b, lc)
 			netstats.SetActive("tailscale-ssh", nil)
-			netstats.SetActive("socks", nil)
 			_ = netstats.Flush(coveyState)
 			return
 		case <-tick.C:

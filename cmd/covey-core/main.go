@@ -535,6 +535,7 @@ func run() error {
 		return netstatsCommand(*state, a[1:])
 	}
 	netstats.SetDefaultService(cliTrafficService(a[0]))
+	netstats.SetTerminalCommand(cliTerminalCommand(a[0]))
 	defer startTrafficFlush(*state)()
 	if relayAffectingCommands[a[0]] {
 		defer touchAgentWake(*state, agentWakeRelay)

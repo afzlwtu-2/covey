@@ -694,12 +694,14 @@ class _HomeDashboardState extends State<HomeDashboard>
               extraActive: [
                 // Connections to Termux's OpenSSH server (the laptop's system sshd is not Covey's).
                 if (Platform.isAndroid &&
-                    ((ssh['openssh_conns'] as num?)?.toInt() ?? 0) > 0)
-                  TrafficActivity(
-                    'ssh',
-                    incoming: true,
-                    count: (ssh['openssh_conns'] as num).toInt(),
-                  ),
+                    ((ssh['openssh_conns'] as num?)?.toInt() ?? 0) > 0) ...[
+                  for (final service in ['ssh', 'terminal'])
+                    TrafficActivity(
+                      service,
+                      incoming: true,
+                      count: (ssh['openssh_conns'] as num).toInt(),
+                    ),
+                ],
               ],
               peerNames: {
                 for (final p in widget.peers)

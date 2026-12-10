@@ -1,6 +1,7 @@
 // Tests the Home traffic card: Covey-only rows by service, transport and link, and the filter.
 import 'package:covey/features/covey_traffic_card.dart';
 import 'package:covey/features/terminal_traffic.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -178,7 +179,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Service')); // the card keeps the last grouping chosen
+    await tester.tap(
+      find.text('Service'),
+    ); // the card keeps the last grouping chosen
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-activity-ssh-in')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-activity-ssh-out')), findsNothing);
@@ -245,4 +248,74 @@ void main() {
     expect(later.single.rxRate, 10000);
     expect(later.single.txRate, 0);
   });
+
+  testWidgets(
+    'Terminal has a dot only for an SSH session, and its name stays whole',
+    (tester) async {
+      // A 360 dp phone: the test font draws every glyph as a full square, about 1.6x real width.
+    tester.view.physicalSize = const Size(560, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Map snap(int terminalBytes, List active) => {
+        'since': 0,
+        'records': [
+          {
+            'service': 'terminal',
+            'transport': 'internet',
+            'link': 'wlan0',
+            'rx': terminalBytes,
+            'tx': terminalBytes,
+          },
+        ],
+        'active': active,
+      };
+      Widget card(Map s) => MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(
+            snapshot: s,
+            terminalMeasured: true,
+            onOpenTerminal: () {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(card(snap(1000, [])));
+      await tester.tap(find.text('Service'));
+      await tester.pumpAndSettle();
+      // Traffic alone (the app's own bytes on Android) is no terminal session.
+      await tester.pumpWidget(card(snap(9000000, [])));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('home-activity-terminal-out')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('home-activity-terminal-in')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text('Terminal'))
+            .didExceedMaxLines,
+        isFalse,
+      );
+      await tester.pumpWidget(
+        card(
+          snap(9000000, [
+            {
+              'service': 'terminal',
+              'direction': 'in',
+              'peer': 'laptop',
+              'count': 1,
+            },
+          ]),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('home-activity-terminal-in')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

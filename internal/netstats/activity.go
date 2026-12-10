@@ -4,6 +4,7 @@ package netstats
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -147,3 +148,12 @@ func changed() {
 		}
 	}
 }
+
+var terminalCommand atomic.Bool
+
+// SetTerminalCommand marks this process as a terminal session or remote command (a terminal
+// tab, `ssh PEER`, commands run over SSH): its SSH streams also count as Terminal activity.
+func SetTerminalCommand(on bool) { terminalCommand.Store(on) }
+
+// TerminalCommand reports whether SetTerminalCommand marked this process.
+func TerminalCommand() bool { return terminalCommand.Load() }

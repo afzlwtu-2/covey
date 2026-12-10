@@ -294,7 +294,7 @@ first comment does not describe it yet; adding one improves this map.
 - `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
-- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, startTrafficFlush, netstatsCommand, startTrafficHistory
+- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
 - `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, recordWorking, tmuxContext, notifyHookCommand, wrapperRunsState, installNotifyHook
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
@@ -497,7 +497,7 @@ Package migrate carries a device's Covey state forward across releases.
 
 Package netstats counts Covey's own network bytes by service, transport and link (never the whole device's), and keeps per-process totals in the state folder so the app…
 
-- `activity.go` — Tracks who is using SSH, remote desktop, files or the terminal right now, and in which direction. · Activity, Begin, SetActive, Activities, AutoFlush
+- `activity.go` — Tracks who is using SSH, remote desktop, files or the terminal right now, and in which direction. · Activity, Begin, SetActive, Activities, AutoFlush, SetTerminalCommand, TerminalCommand
 - `history.go` — Keeps hourly samples of the counts so Home can show the last 24 hours or 7 days instead of everything since boot. · Window
 - `link.go` — Finds the network link (interface name) a connection uses, from its local address. · LinkOf, DefaultLink
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
@@ -614,9 +614,9 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
-- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, ServeSessionChannel, HandleMTLSConn
+- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, WithPeer, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
-- tests: `sshserver_test.go`, `workspace_test.go`
+- tests: `activity_test.go`, `sshserver_test.go`, `workspace_test.go`
 
 ### `internal/storage/`
 
@@ -817,4 +817,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_592 files indexed, 99 without a descriptive header._
+_593 files indexed, 99 without a descriptive header._

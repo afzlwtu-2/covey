@@ -125,5 +125,10 @@ func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p tra
 	}
 	svc := netstats.ServiceForPath(path)
 	netstats.MeterOf(raw).SetService(svc)
-	return &bufferedConn{Conn: tlsConn, r: br, end: netstats.Begin(svc, netstats.DirectionOut, c.DeviceID)}, nil
+	end := netstats.Begin(svc, netstats.DirectionOut, c.DeviceID)
+	if svc == netstats.ServiceSSH && netstats.TerminalCommand() {
+		endSSH, endTerminal := end, netstats.Begin(netstats.ServiceTerminal, netstats.DirectionOut, c.DeviceID)
+		end = func() { endSSH(); endTerminal() }
+	}
+	return &bufferedConn{Conn: tlsConn, r: br, end: end}, nil
 }

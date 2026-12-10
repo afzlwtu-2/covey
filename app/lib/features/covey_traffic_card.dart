@@ -408,7 +408,9 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
               ),
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 8),
-              child: Row(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 2,
                 children: [
                   Text('Totals:', style: muted),
                   for (final (id, label) in const [
@@ -435,15 +437,11 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                       ),
                     ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      partial.isNotEmpty
-                          ? 'Counting for $partial so far.'
-                          : 'Only Covey\'s own connections${widget.terminalMeasured ? ' and its terminal' : ''}.',
-                      style: muted,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  Text(
+                    partial.isNotEmpty
+                        ? 'Counting for $partial so far.'
+                        : 'Only Covey\'s own connections${widget.terminalMeasured ? ' and its terminal' : ''}.',
+                    style: muted,
                   ),
                 ],
               ),
@@ -466,19 +464,14 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final dots = <Widget>[];
     for (final incoming in [true, false]) {
       final sessions = active.where((a) => a.incoming == incoming).toList();
-      // The terminal has no sessions here: its bytes flowing are the activity.
-      final terminalBusy = service == 'terminal' && !incoming && flowing;
-      if (sessions.isEmpty && !terminalBusy) continue;
+      if (sessions.isEmpty) continue;
       String name(String peer) =>
           widget.peerNames[peer] ?? (peer.isEmpty ? 'a device' : peer);
       final lines = <String>[
         for (final a in sessions)
           incoming
               ? '${a.peer.isEmpty ? 'A device' : name(a.peer)} → this device${a.count > 1 ? ' (${a.count})' : ''}'
-              : service == 'terminal'
-              ? 'This device\'s terminal → ${a.peer.isEmpty ? 'the network' : name(a.peer)}${a.count > 1 ? ' (${a.count})' : ''}'
               : 'This device → ${name(a.peer)}${a.count > 1 ? ' (${a.count})' : ''}',
-        if (sessions.isEmpty) 'This device\'s terminal is using the network',
       ];
       dots.add(
         Padding(
@@ -501,7 +494,11 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final (rx, tx) = _rate('${_view.name}:${row.id}');
     final idle = row.measured && row.total == 0 && active.isEmpty;
-    final dots = _dots(row.id, active, rx > 1 || tx > 1);
+    // A terminal session's bytes travel as SSH, so its dot is green while SSH moves bytes.
+    final (frx, ftx) = row.id == 'terminal'
+        ? _rate('${_view.name}:ssh')
+        : (rx, tx);
+    final dots = _dots(row.id, active, frx > 1 || ftx > 1);
     final open = row.id == 'terminal' && _view == TrafficView.service
         ? widget.onOpenTerminal
         : null;
@@ -512,7 +509,9 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
         children: [
           Icon(row.icon, size: 16, color: idle ? theme.disabledColor : null),
           const SizedBox(width: 8),
+          // The name takes the room it needs first; the rate shrinks to fit instead.
           Flexible(
+            flex: 3,
             child: Text(
               row.label,
               style: idle ? muted : theme.textTheme.bodyMedium,
@@ -521,18 +520,32 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
             ),
           ),
           ...dots,
-          const Spacer(),
+          const SizedBox(width: 8),
           if (!row.measured)
-            Tooltip(
-              message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
-              child: Text('live only', style: muted),
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Tooltip(
+                  message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
+                  child: Text('live only', style: muted),
+                ),
+              ),
             )
           else ...[
-            if (rx > 1 || tx > 1)
-              Text(
-                '↓ ${formatRateCompact(rx)} ↑ ${formatRateCompact(tx)}  ',
-                style: small,
-              ),
+            Expanded(
+              flex: 2,
+              child: rx > 1 || tx > 1
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '↓ ${formatRateCompact(rx)} ↑ ${formatRateCompact(tx)}',
+                        style: small,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             SizedBox(
               width: 72,
               child: Text(
