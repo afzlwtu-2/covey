@@ -405,7 +405,7 @@ func isExecutableFile(path string) bool {
 
 // SetupTermuxEnvironment extracts a staged Termux bootstrap archive if needed, keeps the
 // fastest few package mirrors, upgrades a fresh bootstrap's packages, installs missing default
-// terminal tools (fish, tmux, openssh, starship, fastfetch, zoxide),
+// terminal tools (fish, tmux, openssh, starship, fastfetch, zoxide, ncdu),
 // adapts paths to the app package, and writes fish/starship/fastfetch/bash configs.
 func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archivePath, archiveDigest string, progress func(string)) error {
 	if runtime.GOOS != "android" {
@@ -462,6 +462,9 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 		{filepath.Join(prefix, "bin", "starship"), "starship"},
 		{filepath.Join(prefix, "bin", "fastfetch"), "fastfetch"},
 		{filepath.Join(prefix, "bin", "zoxide"), "zoxide"},
+		// Installed with the other tools on a fresh Terminal; existing installs are not
+		// re-set-up for it (TermuxBootstrap.hasTools does not list it).
+		{filepath.Join(prefix, "bin", "ncdu"), "ncdu"},
 	}
 	if mode == "base" {
 		requiredBins = nil

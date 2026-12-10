@@ -594,7 +594,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Termux by privilege tier',
-                        'Standard, Shizuku and Root run ordinary Termux commands directly at the same speed and power cost. Packages run unmodified from Termux’s own folders, with Termux’s termux-exec preloaded as in the Termux app. APT keeps packages in the app-private prefix. Termux installs Fish, tmux, OpenSSH, Starship, Fastfetch and zoxide when it opens. All three modes can leave tmux running without a wake lock.',
+                        'Standard, Shizuku and Root run ordinary Termux commands directly at the same speed and power cost. Packages run unmodified from Termux’s own folders, with Termux’s termux-exec preloaded as in the Termux app. APT keeps packages in the app-private prefix. Termux installs Fish, tmux, OpenSSH, Starship, Fastfetch, zoxide and ncdu when it opens. All three modes can leave tmux running without a wake lock.',
                       ),
                       (
                         'SOCKS5 usage',
