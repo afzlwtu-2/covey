@@ -4,6 +4,7 @@ package netstats
 import (
 	"encoding/json"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -176,5 +177,16 @@ func TestTerminalIsUIDBytesCoveyDidNotCarry(t *testing.T) {
 	var tf totalsFile
 	if json.Unmarshal(b, &tf) != nil || tf.UIDBase == nil || tf.UIDBase[0] != 9000 {
 		t.Fatalf("base not kept: %s", b)
+	}
+}
+
+func TestFallbackLinksFindsLoopback(t *testing.T) {
+	links := fallbackLinks()
+	if links == nil {
+		t.Skip("no fallback on this platform")
+	}
+	t.Log(links)
+	if name := links[netip.MustParseAddr("127.0.0.1")]; name != "lo" {
+		t.Fatalf("127.0.0.1 = %q in %v", name, links)
 	}
 }

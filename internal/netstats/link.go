@@ -56,7 +56,14 @@ func linkOfIP(ip netip.Addr) string {
 	if time.Since(links.at) > 2*time.Second {
 		links.byIP = map[netip.Addr]string{}
 		links.at = time.Now()
-		if ifaces, err := net.Interfaces(); err == nil {
+		ifaces, err := net.Interfaces()
+		if err != nil {
+			// Android refuses netlink to apps.
+			for ip, name := range fallbackLinks() {
+				links.byIP[ip] = name
+			}
+		}
+		if err == nil {
 			for _, ifc := range ifaces {
 				addrs, err := ifc.Addrs()
 				if err != nil {

@@ -496,6 +496,8 @@ Package migrate carries a device's Covey state forward across releases.
 Package netstats counts Covey's own network bytes by service, transport and link (never the whole device's), and keeps per-process totals in the state folder so the app…
 
 - `link.go` — Finds the network link (interface name) a connection uses, from its local address. · LinkOf, DefaultLink
+- `link_linux.go` — Lists interface addresses without netlink, which Android refuses to apps (SIOCGIFCONF, /proc/net/if_inet6). · fallbackLinks
+- `link_other.go` — Platforms other than Linux and Android list interfaces with net.Interfaces only. · fallbackLinks
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
 - `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, Flush, Snapshot, Read, ReadUID
 - tests: `netstats_test.go`
@@ -602,7 +604,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `terminal_files.go` — (no header)
 - `termux_files.go` — (no header) · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
@@ -811,4 +813,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_584 files indexed, 99 without a descriptive header._
+_587 files indexed, 99 without a descriptive header._

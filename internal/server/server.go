@@ -196,13 +196,9 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if m, _ := r.Context().Value(meterKey{}).(*netstats.Meter); m != nil {
-			// The connection's bytes count as this request's service until the next request.
-			// SSH and remote desktop take the connection over, so they keep theirs.
-			svc := netstats.ServiceForPath(r.URL.Path)
-			m.SetService(svc)
-			if svc != netstats.ServiceSSH && svc != netstats.ServiceDesktop {
-				defer m.SetService(netstats.ServiceCovey)
-			}
+			// The connection's bytes count as this request's service until the next request
+			// arrives: the response is flushed after the handler returns.
+			m.SetService(netstats.ServiceForPath(r.URL.Path))
 		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/ssh" || r.URL.Path == desktopEndpoint) {
 			w.Header().Set("Cache-Control", "no-store")
