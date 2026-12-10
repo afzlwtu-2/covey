@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-10T10:18Z — Release 0.1.11 (`ca9412a`, tag `v0.1.11`): tmux prompt labels, Terminal traffic without overhead, agent symbols in the terminal (Waydroid, laptop, POCO).**
+
+- **Terminal traffic (Waydroid `claude-traffic`, x86_64 debug, Standard).** A 5 MB download as the app UID by a non-terminal program (`su -G 3003 10126 curl`) went to `uid_base` and Terminal stayed 0 B with no rate. With the terminal open, the agent's 30 s watch saw Termux's `curl` (8 MB) and Terminal grew 68.70 → 77.42 MiB, while another 5 MB non-terminal download just before it stayed out (`CloseTerminalInterval` at the busy edge). Before the second fix, the Termux bootstrap download (31.5 MB, by the app) had counted as Terminal because no read separated it.
+- **Card layout.** On Waydroid every row's total sits at the right edge, with the Terminal chevron's room reserved on the other rows; widget test `totals line up…` fails on the old layout.
+- **Symbols.** On Waydroid, `⏵⏵ ✳ ✻ ⎿ ⏺ ⧉ ⟳ ☐ ⏸` draw correctly; with the fallback removed (hot reload) `⏵⏵` drew as boxes and others as wrong/emoji glyphs, reproducing the phone. Font: `CoveyTerminalSymbols-Regular.ttf`, 443 KB OFL subset of Adwaita Mono 51.0.
+- **Checks.** `scripts/check.sh` passed; `flutter analyze` clean; 196 Flutter tests passed; Go tests for `netstats` and `terminal_busy`.
+- **Build.** APK `artifacts/android-arm64/covey-0.1.11-arm64-v8a.apk`, versionCode 2001011, signer `RELEASE_SIGNER`, XXH64 `a6b935a66a9f9ed9`. Linux core `da57e474e5d714ac`. Laptop installed (rollback `.release-0.1.11.rollback.bml0`), agent active, hook silent on `UserPromptSubmit`. POCO: see the next entry. Physical-phone evidence for the traffic change and fonts is pending.
+
 **2026-12-10T09:39Z — tmux tabs keep the real prompt, not `<task-notification>` (loopback/unit evidence; ships with the next update).**
 
 - **Cause.** Claude delivers background-task results (and reminders, slash-command output) as tag-wrapped prompts, which fire `UserPromptSubmit`; the laptop's `tmux-agent-hook` stored that text as `@agent_prompt`, so tabs read `<task-notification>…`.
