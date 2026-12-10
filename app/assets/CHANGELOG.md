@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.9
 
 - Find a device: ring, notify or vibrate a paired device from its Devices page (Find) or from Home → Find a device. Ring plays the alarm at full volume even on silent, and any hardware button on the phone stops it. A dozing phone is woken through the relay's push first.
 - Android: Covey now installs as com.termux, and its built-in Termux uses Termux's own folders, so packages from the Termux repositories run unmodified. It replaces the official Termux app (both cannot be installed together). Move from the old app with Back up Covey data and Back up Termux Home, then restore both in the new one. Why: docs/WHY_COM_TERMUX.md.

@@ -84,10 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
-## What's new in the next release
+## What's new in 0.1.9
 
-- The Android app installs as `com.termux`, and its built-in Termux uses Termux's own folders (`files/usr`, `files/home`), so Termux packages run unmodified. Move from `com.afzaltahir.covey` with Covey data and Termux Home backups ([why and how](docs/WHY_COM_TERMUX.md)).
+- Find a device: ring, notify or vibrate a paired phone or Linux desktop from its Devices page or Home. Ring plays at full volume even on silent; any hardware button stops it, and a dozing phone is woken through the relay push.
+- Home has a compact Covey traffic card that counts only Covey's own traffic (tsnet, Covey, Terminal, File transfers, SSH), switchable to Transport or Link, with 24 hour and 7 day totals. Green or amber dots with an arrow show who is using SSH, Remote desktop, File transfers or an SSH terminal session right now; tap Terminal for the programs using the network.
+- The Android app installs as `com.termux`, and its built-in Termux uses Termux's own folders (`files/usr`, `files/home`) and termux-exec, so Termux packages run unmodified. Move from `com.afzaltahir.covey` with Covey data and Termux Home backups ([why and how](docs/WHY_COM_TERMUX.md)).
 - `shudo` runs a command as Android's shell user (ADB rights) through Shizuku or Root, and Android programs started from Termux no longer receive Termux's libraries.
+- Developer mode (`covey dev`) inspects and drives any Covey build, release included; Protect from uninstall keeps Android from removing Covey.
 - Covey is licensed under GPL-3.0-or-later.
 
 ## What's new in 0.1.8
