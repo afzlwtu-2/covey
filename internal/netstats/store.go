@@ -112,6 +112,11 @@ func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
 		totals = totalsFile{Boot: boot, Since: bootTime().UnixMilli(), Created: time.Now().UnixMilli()}
 		changed = true
 	}
+	// Older totals took the start time from /proc/uptime, which Android apps cannot read.
+	if boot := bootTime().UnixMilli(); totals.Since-boot > 60_000 || boot-totals.Since > 60_000 {
+		totals.Since = boot
+		changed = true
+	}
 	if totals.Created == 0 {
 		totals.Created = time.Now().UnixMilli()
 		changed = true
@@ -254,8 +259,12 @@ func bootID() string {
 	return strings.TrimSpace(string(b))
 }
 
-// bootTime is when the device started (from /proc/uptime), or now where unknown.
+// bootTime is when the device started: CLOCK_BOOTTIME (apps on Android cannot read
+// /proc/uptime), then /proc/uptime, else now.
 func bootTime() time.Time {
+	if up, ok := uptime(); ok {
+		return time.Now().Add(-up)
+	}
 	b, err := os.ReadFile("/proc/uptime")
 	if err == nil {
 		if f := strings.Fields(string(b)); len(f) > 0 {

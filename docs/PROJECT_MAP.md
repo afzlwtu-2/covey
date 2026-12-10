@@ -496,9 +496,9 @@ Package migrate carries a device's Covey state forward across releases.
 Package netstats counts Covey's own network bytes by service, transport and link (never the whole device's), and keeps per-process totals in the state folder so the app…
 
 - `link.go` — Finds the network link (interface name) a connection uses, from its local address. · LinkOf, DefaultLink
-- `link_linux.go` — Lists interface addresses without netlink, which Android refuses to apps (SIOCGIFCONF, /proc/net/if_inet6). · fallbackLinks
-- `link_other.go` — Platforms other than Linux and Android list interfaces with net.Interfaces only. · fallbackLinks
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
+- `platform_linux.go` — Linux and Android specifics: interface addresses without netlink (refused to Android apps) and the boot clock. · fallbackLinks, uptime
+- `platform_other.go` — Platforms other than Linux and Android: net.Interfaces only, and /proc/uptime for the boot time. · fallbackLinks, uptime
 - `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, Flush, Snapshot, Read, ReadUID
 - tests: `netstats_test.go`
 

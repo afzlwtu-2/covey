@@ -1,4 +1,4 @@
-// Lists interface addresses without netlink, which Android refuses to apps (SIOCGIFCONF, /proc/net/if_inet6).
+// Linux and Android specifics: interface addresses without netlink (refused to Android apps) and the boot clock.
 package netstats
 
 import (
@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -58,4 +59,13 @@ func fallbackLinks() map[netip.Addr]string {
 		f.Close()
 	}
 	return out
+}
+
+// uptime is CLOCK_BOOTTIME, which Android apps can read where /proc/uptime is refused.
+func uptime() (time.Duration, bool) {
+	var ts unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts) != nil || ts.Sec <= 0 {
+		return 0, false
+	}
+	return time.Duration(ts.Nano()), true
 }
