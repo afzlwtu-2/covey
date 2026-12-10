@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-10T09:24Z — Release 0.1.10 (`c6cfd0f`, tag `v0.1.10`): tmux bar with state icons applied on upgrade; SSH folded into the Terminal traffic row (POCO, laptop).**
+
+- **Changes.** `a4b33ea`: the Termux tmux bar (`COVEY_TMUX_V11`) shows per-tab state icons for agents and ordinary commands; upgrades rewrite `~/.tmux.conf` and a running tmux sources it (`reloadRunningTmux`, covered by `internal/bootstrap/tmux_reload_test.go`, whose cleanup now only touches its private server). `c6cfd0f`: Home's traffic card folds SSH into the Terminal row (bytes, rates, dot; one session listed once).
+- **Checks.** `scripts/check.sh` passed (the owner's tmux servers survived the run); `flutter analyze` clean and 194 Flutter tests passed before the commit.
+- **Build.** Signed arm64 APK `artifacts/android-arm64/covey-0.1.10-arm64-v8a.apk`, versionName 0.1.10 (versionCode 2001010), signer `RELEASE_SIGNER`, XXH64 `743de66049fb9ef2`. Linux core XXH64 `bba20ed9d99ef9d7`.
+- **POCO (Wi-Fi ADB 10.100.102.16:5555).** `install -r` succeeded; the new agent (from the new APK's lib dir) restarted on `wlan0`; `~/.tmux.conf` starts with `COVEY_TMUX_V11`; `ssh termux` answered. Keep-awake restored to the recorded 600000 ms / stay-on 3, deep Doze on. The Terminal row on the phone screen was not looked at (the owner was using another app). Vivo not updated (not reachable).
+- **Laptop.** Bundle and core installed (rollback `.release-0.1.10.rollback.CrWK`), `covey-agent.service` active, `covey-core version` 0.1.10 `c6cfd0ff15c5`.
+
 **2026-12-10T08:20Z — Release 0.1.9 (`133bee1`, tag `v0.1.9`): Terminal dot only for SSH shell and command sessions, whole row names (laptop).**
 
 - **Change (`bfff4b9`).** Terminal's dot no longer comes from traffic (app UID minus Covey on Android, SOCKS clients in the sidecar). The SSH server marks shell/exec sessions as terminal activity (SFTP, scp, rsync count as file transfers) for agent SSH and Tailscale SSH, with the peer; outgoing SSH streams from terminal tabs and commands (`agent-ssh-proxy`, `ssh-tab`, `ssh-run`, …) add an outgoing terminal activity; Termux OpenSSH connections count on Android. Row names are never ellipsised; the rate scales down and the period footer wraps.
