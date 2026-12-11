@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.17
+
+- Sign in to Claude Code, Codex and Antigravity from Covey, several accounts each, without aisw: only credentials are kept apart, so instructions, MCP servers, skills and memories stay shared. Lend a sign-in to another of your devices, and see a live working line in running chats.
+
 ## What's new in 0.1.16
 
 - Claude Code updates on Android phones complete instead of staying on the old version.
