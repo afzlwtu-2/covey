@@ -217,6 +217,10 @@ func fakeRegistry(latest map[string]string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.EscapedPath()
 		switch {
+		case strings.HasSuffix(p, "claude-code-releases/stable"):
+			_, _ = w.Write([]byte(latest["claude-stable"] + "\n"))
+		case strings.HasSuffix(p, "claude-code-releases/latest"):
+			_, _ = w.Write([]byte(firstNonEmpty(latest["claude-native"], latest["claude"]) + "\n"))
 		case strings.Contains(p, "claude-code"):
 			_ = json.NewEncoder(w).Encode(map[string]string{"version": latest["claude"]})
 		case strings.Contains(p, "antigravity-cli"):
@@ -486,5 +490,58 @@ func TestCommandUsesOnlyTheAgentsPath(t *testing.T) {
 	script(t, filepath.Join(d.home, ".local/bin/claude"), "1.2.3")
 	if out, err := d.m.output(context.Background(), d.m.environ(), "claude", "--version"); err != nil || !strings.Contains(out, "1.2.3") {
 		t.Fatalf("agents' program: %q %v", out, err)
+	}
+}
+
+// On Android, Claude's glibc build runs from a wrapper script; its updater leaves the new
+// version beside the old one, and Covey points the wrapper at it.
+func TestClaudeWrapperFollowsItsUpdate(t *testing.T) {
+	reg := fakeRegistry(map[string]string{"claude": "2.1.341", "claude-native": "2.1.345", "claude-stable": "2.1.332"})
+	defer reg.Close()
+	d := newDevice(t, reg, true)
+	versions := filepath.Join(d.home, ".local/share/claude/versions")
+	_ = os.MkdirAll(versions, 0o755)
+	// Each version prints itself; `update` leaves the next version (2.1.345) in the folder.
+	next := "#!/bin/sh\necho \"2.1.345 (Claude Code)\"\n"
+	ver := "#!/bin/sh\nif [ \"$1\" = update ]; then printf '%s' '" + next + "' > \"$(dirname \"$0\")/2.1.345\"; chmod 755 \"$(dirname \"$0\")/2.1.345\"; exit 0; fi\necho \"2.1.340 (Claude Code)\"\n"
+	_ = os.WriteFile(filepath.Join(versions, "2.1.340"), []byte(ver), 0o755)
+	wrapper := filepath.Join(d.home, ".local/bin/claude")
+	_ = os.WriteFile(wrapper, []byte("#!/bin/sh\n# Upgrade by replacing ~/.local/share/claude/versions/<version>\nunset LD_PRELOAD\nexec \"$HOME/.local/share/claude/versions/2.1.340\" \"$@\"\n"), 0o755)
+	ctx := context.Background()
+
+	c := tool(d.m.Check(ctx), "claude")
+	if c.Kind != KindNative || c.Wrapper != wrapper || c.Installed != "2.1.340" || c.Latest != "2.1.345" || !c.Update {
+		t.Fatalf("check: %+v", c)
+	}
+	if err := d.m.Update(ctx, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	c = tool(d.m.Status(), "claude")
+	if c.Installed != "2.1.345" || c.State != "updated" || c.Update {
+		t.Fatalf("after: %+v", c)
+	}
+	if b, _ := os.ReadFile(wrapper); !strings.Contains(string(b), "versions/2.1.345\"") || !strings.Contains(string(b), "unset LD_PRELOAD") {
+		t.Fatalf("wrapper: %s", b)
+	}
+	// The files a paired device on the LAN gets: the version and the wrapper.
+	if fp := footprint(Tools[0], c.Kind, c.Path, d.home); len(fp) != 2 || fp[0] != filepath.Join(versions, "2.1.345") || fp[1] != wrapper {
+		t.Fatalf("footprint: %v", fp)
+	}
+
+	// A version that does not start: the wrapper keeps the one that works.
+	_ = os.WriteFile(filepath.Join(versions, "2.1.346"), []byte("#!/bin/sh\necho 'GLIBC_2.40 not found' >&2\nexit 1\n"), 0o755)
+	ts := tool(d.m.Status(), "claude")
+	if err := d.m.retargetWrapper(ctx, d.m.environ(), ts); err == nil || !strings.Contains(err.Error(), "did not start") {
+		t.Fatalf("broken version: %v", err)
+	}
+	if b, _ := os.ReadFile(wrapper); !strings.Contains(string(b), "versions/2.1.345\"") {
+		t.Fatalf("not rolled back: %s", b)
+	}
+
+	// The owner's channel decides what "newest" is.
+	_ = os.MkdirAll(filepath.Join(d.home, ".claude"), 0o755)
+	_ = os.WriteFile(filepath.Join(d.home, ".claude/settings.json"), []byte(`{"autoUpdatesChannel":"stable"}`), 0o600)
+	if c := tool(d.m.Check(ctx), "claude"); c.Latest != "2.1.332" || c.Update {
+		t.Fatalf("stable channel: %+v", c)
 	}
 }

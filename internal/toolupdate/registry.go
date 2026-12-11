@@ -2,6 +2,7 @@
 package toolupdate
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -26,6 +27,9 @@ type Tool struct {
 	NPM      string // npm package whose "latest" is the newest release
 	// Changelog is a URL whose first version heading is the newest release (agy).
 	Changelog string
+	// Native is the release channel base of a native install (Claude Code's own updater reads
+	// <Native>/latest, or /stable when the owner chose that channel); npm can lag behind it.
+	Native string
 	// Env stops the tool updating itself (exported in shells and given to chats).
 	Env map[string]string
 	// Settings stop it through its own configuration files.
@@ -50,6 +54,7 @@ const RegistryVersion = 1
 var Tools = []Tool{
 	{
 		ID: "claude", Name: "Claude Code", Bin: "claude", NPM: "@anthropic-ai/claude-code",
+		Native:   "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases",
 		Env:      map[string]string{"DISABLE_AUTOUPDATER": "1"},
 		Settings: []Setting{{File: ".claude/settings.json", Key: []string{"env", "DISABLE_AUTOUPDATER"}, Value: "1"}},
 	},
@@ -209,4 +214,25 @@ func newer(a, b string) bool {
 		return false
 	}
 	return ap > bp
+}
+
+// claudeVersionRef finds the version file a wrapper script runs (on Android, Claude's glibc
+// build runs through Termux's glibc loader from a small script in ~/.local/bin).
+var claudeVersionRef = regexp.MustCompile(`/\.local/share/claude/versions/(\d+\.\d+\.\d+[0-9A-Za-z.\-]*)`)
+
+// claudeWrapper returns the version file a small wrapper script at path runs, or "".
+func claudeWrapper(path, home string) string {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 16<<10 {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(b), "#!") {
+		return ""
+	}
+	m := claudeVersionRef.FindStringSubmatch(string(b))
+	if m == nil {
+		return ""
+	}
+	return filepath.Join(home, ".local/share/claude/versions", m[1])
 }

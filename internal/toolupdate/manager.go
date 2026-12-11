@@ -42,6 +42,9 @@ type ToolStatus struct {
 	Latest    string `json:"latest,omitempty"`
 	Kind      string `json:"kind,omitempty"`
 	Path      string `json:"path,omitempty"`
+	// Wrapper is the script in front of a native install (Android's glibc loader for Claude);
+	// an update points it at the new version.
+	Wrapper string `json:"wrapper,omitempty"`
 	// Update is true when Latest is newer than Installed (or, for Termux, packages wait).
 	Update bool `json:"update"`
 	// Packages counts Termux's upgradable packages.
@@ -387,6 +390,11 @@ func (m *Manager) checkTool(ctx context.Context, t Tool, env []string, home, pre
 	if err != nil {
 		resolved = path
 	}
+	if t.ID == "claude" {
+		if target := claudeWrapper(resolved, home); target != "" {
+			ts.Wrapper, resolved = resolved, target
+		}
+	}
 	ts.Path = resolved
 	termuxOwned := false
 	if m.Android && t.Termux != "" && prefix != "" && strings.HasPrefix(resolved, prefix+"/") {
@@ -404,6 +412,9 @@ func (m *Manager) checkTool(ctx context.Context, t Tool, env []string, home, pre
 	switch {
 	case ts.Kind == KindTermux:
 		ts.Latest, err = m.aptCandidate(ctx, env, firstNonEmpty(t.Termux, t.Bin))
+	case ts.Kind == KindNative && t.Native != "":
+		// What its own updater installs, on the channel the owner chose.
+		ts.Latest, err = m.nativeLatest(ctx, t.Native+"/"+claudeChannel(home))
 	case t.NPM != "":
 		ts.Latest, err = m.npmLatest(ctx, t.NPM)
 	case t.Changelog != "":
@@ -414,6 +425,42 @@ func (m *Manager) checkTool(ctx context.Context, t Tool, env []string, home, pre
 	}
 	ts.Update = ts.Installed != "?" && newer(ts.Latest, ts.Installed)
 	return ts
+}
+
+// nativeLatest reads a release channel's version (a few bytes of text).
+func (m *Manager) nativeLatest(ctx context.Context, url string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := m.HTTP.Do(req)
+	if err != nil {
+		return "", errors.New("could not reach the release channel")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("release channel: %s", res.Status)
+	}
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 256))
+	v := strings.TrimSpace(string(b))
+	if versionRE.FindString(v) != v || v == "" {
+		return "", errors.New("release channel: no version")
+	}
+	return v, nil
+}
+
+// claudeChannel is Claude Code's update channel from its settings: "stable" or "latest".
+func claudeChannel(home string) string {
+	var s struct {
+		Channel string `json:"autoUpdatesChannel"`
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".claude/settings.json")); err == nil {
+		_ = json.Unmarshal(b, &s)
+	}
+	if s.Channel == "stable" {
+		return "stable"
+	}
+	return "latest"
 }
 
 // npmLatest reads a package's "latest" version from the npm registry (a few kilobytes).
@@ -624,7 +671,54 @@ func (m *Manager) install(ctx context.Context, t Tool, ts ToolStatus) error {
 			return fmt.Errorf("%s: %s", strings.Join(c, " "), tail.last())
 		}
 	}
+	if ts.Wrapper != "" {
+		return m.retargetWrapper(ctx, env, ts)
+	}
 	return nil
+}
+
+// retargetWrapper points a wrapper script at the newest version its tool's updater left next
+// to the old one, and puts the old path back if the new version does not start.
+func (m *Manager) retargetWrapper(ctx context.Context, env []string, ts ToolStatus) error {
+	dir := filepath.Dir(ts.Path)
+	cur := filepath.Base(ts.Path)
+	best := cur
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		v := e.Name()
+		if fi, err := e.Info(); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o100 == 0 {
+			continue
+		}
+		if parseVersion(v) == v && newer(v, best) {
+			best = v
+		}
+	}
+	if best == cur {
+		return fmt.Errorf("the update left no newer version in %s", dir)
+	}
+	old, err := os.ReadFile(ts.Wrapper)
+	if err != nil {
+		return err
+	}
+	from, to := "/.local/share/claude/versions/"+cur, "/.local/share/claude/versions/"+best
+	if err := editFile(ts.Wrapper, func(b []byte) ([]byte, error) {
+		return []byte(strings.ReplaceAll(string(b), from, to)), nil
+	}); err != nil {
+		return err
+	}
+	out, _ := m.output(ctx, env, ts.Wrapper, "--version")
+	if parseVersion(out) != best {
+		_ = editFile(ts.Wrapper, func([]byte) ([]byte, error) { return old, nil })
+		return fmt.Errorf("%s did not start (%s); kept %s", best, strings.TrimSpace(tailOf(out, 200)), cur)
+	}
+	return nil
+}
+
+func tailOf(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
 }
 
 // termuxUpgrade refreshes the lists and upgrades every package, keeping the downloaded
