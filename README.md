@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.24
+
+- The app opens instantly with what it showed last (devices, status, agent chats, limits). Home is compact on a phone with its actions in the top bar and Quick agent chats; replies read as one with a single copy button; effort levels follow the model; New chat is shorter; terminal agent alerts are gone; Files opens the folder of the remote tmux tab.
+
 ## What's new in 0.1.23
 
 - Agent chats are compact on phones: one row of small buttons in the message box, limits as a ring in the header, separate Loop and On errors settings, steps that open in full without moving the chat, and a message box and Send button that light with Covey's keyboard decoration. On a laptop, the agents to start with show at once, panes resize, and chats use the width.

@@ -3,6 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.24
+
+- Opens instantly: the Covey agent keeps what the app last showed (this device, paired devices and their routes, status, agent chats, usage limits and tool updates), so the app shows it the moment it opens and refreshes it behind, however often it is reopened.
+- Home is compact on a phone: Workspace, Find a device, Vaults and Stay reachable offline are icons in the top bar instead of a row of buttons and a card. New Quick agent chats shows your three newest chats (on this and followed devices); a tap opens one.
+- Agent replies read as one: pieces of one answer join into a single reply, each turn ends with one Copy reply button, and on a phone a long press copies your message instead of a button under every message.
+- Effort levels follow the model: an agent that lists efforts per model (Antigravity, Qwen and other ACP agents) no longer shows one model's levels for all of them, and a Claude model that takes no effort shows none.
+- New chat only asks for the agent, model, folder and first message. YOLO, loop, failover and questions are set in the chat; parallel agents are gone from New chat.
+- Terminal agent alerts are removed: coding agents run as chats, which alert you themselves. The agent removes the Claude Code and Codex hooks Covey added (keeping a backup and your own hooks). Agents → the bell now only chooses which devices send this one their alerts.
+- Workspace → Files on a paired device's tab opens the folder of the tmux pane you see there, not its home, and long folder paths drop their leading folders so the last one stays visible.
+
 ## 0.1.23
 
 - Chat screen, compact: the message box holds a single row of small buttons (model, permissions, questions, loop, errors), icons with tooltips on a phone and named on a wide window, instead of three rows of pills. The Send button is darker, and with Keyboard decoration on, the message box and Send button light with Covey's keyboard (new "Agent chat box" switch), like the terminal window.
