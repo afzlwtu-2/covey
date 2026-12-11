@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.16
+
+- Claude Code updates on Android finish: Covey points Termux's wrapper at the version Claude's updater downloaded (and keeps the old one if the new one does not start), and compares against Claude's own release channel instead of npm, which lags behind it.
+
 ## 0.1.15
 
 - Agents tab: usage bars name their model group ("wk Gem" is Antigravity's weekly Gemini limit, "5h other" its 5-hour limit for other models); tap a line for its details, what the green dot means (the active sign-in) and the bar colours. A device chip with a warning icon says why that device cannot be reached.

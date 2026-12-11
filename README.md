@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.16
+
+- Claude Code updates on Android phones complete instead of staying on the old version.
+
 ## What's new in 0.1.15
 
 - Clearer usage bars ("wk Gem", "5h other") with tap-for-details, and the notify offer under the right device.
