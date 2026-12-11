@@ -17,6 +17,7 @@ import (
 	"covey/internal/toolupdate"
 	"covey/internal/transfer"
 	"covey/internal/transport/direct"
+	"covey/internal/transport/relay"
 	"covey/protocol"
 	"encoding/json"
 	"errors"
@@ -556,7 +557,17 @@ func runAgent() error {
 			return ""
 		}
 		go runChatSocket(ctx, *state, chatHandler, s, chatDial)
-		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
+		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", ""), learn: func(peerID string) {
+			rp, ok := relayProvider(s, id)
+			if !ok {
+				return
+			}
+			if policy, err := s.NetworkPolicy(ctx, nil); err != nil || !networkAllowsTransport(policy, relay.ID) {
+				return
+			}
+			iface, cidr := agentRoute()
+			learnLANViaRelay(s, id, rp, peerID, iface, cidr)
+		}}
 		go tools.Run(ctx)
 	}
 	refreshRoutes()

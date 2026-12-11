@@ -311,7 +311,8 @@ func (m *Manager) peerGet(ctx context.Context, peerID, path string) (*http.Respo
 }
 
 func (m *Manager) peerOffer(ctx context.Context, peerID string) (Offer, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	// Room to learn the device's current LAN address when the known one is stale.
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	var o Offer
 	res, err := m.peerGet(ctx, peerID, "/offer")

@@ -34,6 +34,10 @@ func newToolUpdater(state string, chats *agentchat.Manager) *toolupdate.Manager 
 type lanPeers struct {
 	store *storage.Store
 	dial  alertPeerDialer
+	// learn finds a peer's current LAN address another way (its device record over the relay,
+	// a few hundred bytes) when its known ones fail: an agent listens on a new port after a
+	// restart, and a phone that is the hotspot does not hear the others' LAN announcements.
+	learn func(peerID string)
 }
 
 func (p lanPeers) Peers() []toolupdate.Peer {
@@ -52,7 +56,14 @@ func (p lanPeers) Peers() []toolupdate.Peer {
 
 func (p lanPeers) Client(peerID string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
-		DialTLSContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, peerID) },
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			conn, err := p.dial(ctx, peerID)
+			if err == nil || p.learn == nil || ctx.Err() != nil {
+				return conn, err
+			}
+			p.learn(peerID)
+			return p.dial(ctx, peerID)
+		},
 		ResponseHeaderTimeout: 10 * time.Minute, // a large bundle is built before it is sent
 		DisableKeepAlives:     true,
 	}}
