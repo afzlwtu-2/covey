@@ -1719,6 +1719,49 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Browser in agent chats',
+                    badges: const [
+                      ('Android', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'Chat menu → Browser opens the Workspace browser above the chat, to watch a web app '
+                        'the agent is building and tell it what you see. Links in replies open there too. It is '
+                        'the same page as the terminal\'s browser pane: one page per phone, shown wherever you '
+                        'opened it last.',
+                    rows: const [
+                      (
+                        'Point at',
+                        'The target button in the browser bar: the next tap on the page picks that element '
+                            'instead of pressing it, and its selector, text and HTML go into the message box.',
+                      ),
+                      (
+                        'Send to chat',
+                        'The note button: puts the page\'s title and address, console errors and warnings since '
+                            'the last send, and a screenshot path into the message box for your note. Screenshots '
+                            'are saved in Covey\'s cache (`browser-shots`, the newest 20), where the agent can '
+                            'open them. A chat that runs on another device gets no screenshot, since the file is '
+                            'on this phone.',
+                      ),
+                      (
+                        'Local addresses',
+                        'A localhost link from a chat on another device points at that device, so Covey copies it '
+                            'and says so instead of opening this phone\'s localhost.',
+                      ),
+                      (
+                        'Agent control',
+                        'With Agent control (CDP) on in the browser menu, agents in this phone\'s Termux can '
+                            'drive the same page through 127.0.0.1:9222 while you watch it in the chat.',
+                      ),
+                      (
+                        'Keyboard',
+                        'Covey keys type into the page\'s fields; the device keyboard does when you chose it. '
+                            'Root and Shizuku add nothing: the page is an ordinary WebView in Covey.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Prompt box and alerts from devices',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

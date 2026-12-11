@@ -16,11 +16,13 @@ import android.os.Process
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -66,8 +68,14 @@ object TerminalBrowser {
     /** The page, in the pane or running without it. */
     @Volatile private var view: BrowserPlatformView? = null
 
-    /** The page while the pane shows it. */
+    /** The page while a pane shows it. */
     private var attached: BrowserPlatformView? = null
+
+    /**
+     * The panes showing the page, newest last: the terminal's and an agent chat's can both be
+     * built at once. The newest one holds the page; when it goes, the one before takes it back.
+     */
+    private val panes = ArrayList<BrowserPane>()
     @Volatile private var cdpWanted = false
     private var bridge: CdpBridge? = null
 
@@ -83,8 +91,11 @@ object TerminalBrowser {
                 val page = view?.also { it.attach(context, params) }
                     ?: BrowserPlatformView(MutableContextWrapper(context), params).also { view = it }
                 attached = page
+                val pane = BrowserPane(page)
+                panes.add(pane)
+                pane.adopt()
                 emit(page.state())
-                return BrowserPane(page)
+                return pane
             }
         })
         methods.setMethodCallHandler { call, result ->
@@ -108,6 +119,17 @@ object TerminalBrowser {
                     result.success(null)
                 }
                 "state" -> result.success(view?.state() ?: emptyMap<String, Any?>())
+                "console" -> result.success(view?.console(call.argument<Boolean>("clear") == true) ?: emptyList<Any?>())
+                "screenshot" -> {
+                    val page = view
+                    if (page == null) result.error("browser", "No page is open", null)
+                    else result.success(page.screenshot(appContext ?: page.context))
+                }
+                "pick" -> {
+                    val page = view
+                    if (page == null) result.error("browser", "No page is open", null)
+                    else { page.pick(call.argument<Boolean>("cancel") == true); result.success(null) }
+                }
                 "desktop" -> {
                     view?.setDesktop(call.argument<Boolean>("enabled") != false)
                     result.success(view?.state())
@@ -169,6 +191,25 @@ object TerminalBrowser {
 
     internal fun isAttached(page: BrowserPlatformView) = attached === page
 
+    /** [pane] went away: the pane before it takes the page back, if one is still built. */
+    internal fun released(pane: BrowserPane, page: BrowserPlatformView) {
+        val wasTop = panes.lastOrNull() === pane
+        panes.remove(pane)
+        if (!wasTop) return
+        val previous = panes.lastOrNull()
+        if (previous != null && view === page) {
+            previous.adopt()
+            emit(page.state())
+            return
+        }
+        detached(page)
+    }
+
+    /** Events from the page (an element the user picked) for the Flutter side. */
+    internal fun event(name: String, value: Any?) {
+        Handler(Looper.getMainLooper()).post { channel?.invokeMethod(name, value) }
+    }
+
     /** The pane let go of [page]: it keeps running for agents, or ends without agent control. */
     internal fun detached(page: BrowserPlatformView) {
         if (attached === page) attached = null
@@ -184,6 +225,7 @@ object TerminalBrowser {
     private fun destroyPage() {
         val page = view ?: return
         view = null
+        panes.clear()
         if (attached === page) attached = null
         page.destroy()
         emit(mapOf("closed" to true))
@@ -245,17 +287,25 @@ object TerminalBrowser {
     internal fun log(message: String) = Log.i(TAG, message)
 }
 
-/** The pane's hold on the page: disposing the pane hands the page back to [TerminalBrowser]. */
-private class BrowserPane(private val page: BrowserPlatformView) : PlatformView {
-    init {
+/**
+ * A pane's hold on the page: its own frame, which the page moves into when this pane is the
+ * newest; disposing the pane hands the page to the pane before it, or back to [TerminalBrowser].
+ */
+internal class BrowserPane(private val page: BrowserPlatformView) : PlatformView {
+    private val frame = FrameLayout(page.context)
+
+    /** Moves the page into this pane's frame. */
+    fun adopt() {
+        if (page.web.parent === frame) return
         (page.web.parent as? ViewGroup)?.removeView(page.web)
+        frame.addView(page.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    override fun getView(): View = page.web
+    override fun getView(): View = frame
 
     override fun dispose() {
-        (page.web.parent as? ViewGroup)?.removeView(page.web)
-        TerminalBrowser.detached(page)
+        if (page.web.parent === frame) frame.removeView(page.web)
+        TerminalBrowser.released(this, page)
     }
 }
 
@@ -403,6 +453,13 @@ class BrowserPlatformView(context: MutableContextWrapper, params: Map<String, An
                 }
             }
         }, "CoveyKeyboard")
+        // Point at an element (agent chat feedback): the picker script reports the user's tap.
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun picked(json: String) {
+                if (json.length <= 16_384) TerminalBrowser.event("picked", json)
+            }
+        }, "CoveyPick")
         val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (documentStart) WebViewCompat.addDocumentStartJavaScript(web, IME_HINT_SCRIPT, setOf("*"))
         web.webViewClient = object : WebViewClient() {
@@ -447,6 +504,27 @@ class BrowserPlatformView(context: MutableContextWrapper, params: Map<String, An
                 TerminalBrowser.emit(state())
             }
 
+            /** Keeps the page's recent console lines for feedback to an agent chat. */
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                val level = when (message.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> "error"
+                    ConsoleMessage.MessageLevel.WARNING -> "warning"
+                    ConsoleMessage.MessageLevel.DEBUG -> "debug"
+                    else -> "log"
+                }
+                synchronized(consoleLines) {
+                    consoleLines.add(mapOf(
+                        "level" to level,
+                        "text" to message.message().take(2000),
+                        "source" to (message.sourceId() ?: ""),
+                        "line" to message.lineNumber(),
+                        "at" to System.currentTimeMillis(),
+                    ))
+                    while (consoleLines.size > CONSOLE_LINES) consoleLines.removeAt(0)
+                }
+                return false
+            }
+
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
                 // Some pages still ask for a window: catch its first URL and open it here.
                 val catcher = WebView(view.context)
@@ -467,6 +545,91 @@ class BrowserPlatformView(context: MutableContextWrapper, params: Map<String, An
     }
 
     private companion object {
+        const val CONSOLE_LINES = 200
+        const val SHOTS_KEPT = 20
+        const val SHOT_MAX_SIDE = 1600
+
+        /**
+         * Outlines the element under the finger or pointer and reports the next tap on the page
+         * (which the page itself never sees) to [CoveyPick], then removes itself.
+         */
+        const val PICK_SCRIPT = """
+(() => {
+  if (window.__coveyPick) window.__coveyPick.stop();
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #2dd4bf;' +
+    'background:rgba(45,212,191,.15);border-radius:3px;transition:all .06s;display:none';
+  document.documentElement.appendChild(box);
+  const show = (el) => {
+    if (!el || !el.getBoundingClientRect) return;
+    const r = el.getBoundingClientRect();
+    Object.assign(box.style, {display:'block', left:r.left+'px', top:r.top+'px', width:r.width+'px', height:r.height+'px'});
+  };
+  const css = (s) => (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  const selector = (el) => {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1 && parts.length < 5; n = n.parentElement) {
+      if (n.id) { parts.unshift('#' + css(n.id)); break; }
+      let part = n.localName;
+      const cls = [...n.classList].filter((c) => !/^(hover|active|focus)/.test(c)).slice(0, 2);
+      if (cls.length) part += '.' + cls.map(css).join('.');
+      const p = n.parentElement;
+      if (p) {
+        const same = [...p.children].filter((c) => c.localName === n.localName);
+        if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(n) + 1) + ')';
+      }
+      parts.unshift(part);
+      if (n.localName === 'body') break;
+    }
+    return parts.join(' > ');
+  };
+  const target = (e) => {
+    const t = e.composedPath ? e.composedPath()[0] : e.target;
+    return t && t.nodeType === 1 ? t : t && t.parentElement;
+  };
+  const move = (e) => show(target(e));
+  const block = (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
+  const press = (e) => { block(e); show(target(e)); };
+  const blocked = ['click', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu'];
+  const pick = (e) => {
+    block(e);
+    const el = target(e);
+    if (!el) return;
+    show(el);
+    const r = el.getBoundingClientRect();
+    const html = el.outerHTML || '';
+    const report = {
+      selector: selector(el),
+      tag: el.localName,
+      text: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('alt') || '').trim().replace(/\s+/g, ' ').slice(0, 300),
+      html: html.length > 800 ? html.slice(0, 800) + '…' : html,
+      rect: {x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height)},
+      url: location.href,
+    };
+    removeEventListener('pointermove', move, true);
+    removeEventListener('pointerdown', press, true);
+    removeEventListener('pointerup', pick, true);
+    // The tap's own click follows; keep blocking it a moment longer. The outline stays for the
+    // screenshot that goes with the pick (Covey removes it), or a few seconds at most.
+    setTimeout(stop, 400);
+    setTimeout(() => box.remove(), 8000);
+    try { CoveyPick.picked(JSON.stringify(report)); } catch (_) {}
+  };
+  const stop = () => {
+    removeEventListener('pointermove', move, true);
+    removeEventListener('pointerdown', press, true);
+    removeEventListener('pointerup', pick, true);
+    for (const t of blocked) removeEventListener(t, block, true);
+  };
+  addEventListener('pointermove', move, true);
+  addEventListener('pointerdown', press, {capture: true, passive: false});
+  addEventListener('pointerup', pick, {capture: true, passive: false});
+  for (const t of blocked) addEventListener(t, block, {capture: true, passive: false});
+  window.__coveyPick = { stop: () => { stop(); box.remove(); window.__coveyPick = null; } };
+})();
+"""
+        const val PICK_CANCEL_SCRIPT = "window.__coveyPick && window.__coveyPick.stop()"
+
         /** Milliseconds after a tap at which the page's focused editor is checked again. */
         val EDITOR_CHECK_DELAYS = longArrayOf(150, 600, 1500)
 
@@ -584,6 +747,52 @@ class BrowserPlatformView(context: MutableContextWrapper, params: Map<String, An
             View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, exactly),
         )
         web.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    /**
+     * The page's newest [CONSOLE_LINES] console lines since the last send. Not cleared when a
+     * page starts: onPageStarted can arrive after a fast page's first scripts have logged.
+     */
+    private val consoleLines = ArrayList<Map<String, Any?>>()
+
+    fun console(clear: Boolean): List<Map<String, Any?>> = synchronized(consoleLines) {
+        val out = ArrayList(consoleLines)
+        if (clear) consoleLines.clear()
+        out
+    }
+
+    /**
+     * Saves what the page shows as a PNG under the app's cache (Termux's `cache`, which agents in
+     * Covey's Termux can read), keeping the newest few, and returns its path.
+     */
+    fun screenshot(app: Context): String {
+        val width = web.width.takeIf { it > 0 } ?: app.resources.displayMetrics.widthPixels
+        val height = web.height.takeIf { it > 0 } ?: app.resources.displayMetrics.heightPixels
+        if (web.width <= 0 || web.height <= 0) {
+            val exactly = View.MeasureSpec.EXACTLY
+            web.measure(View.MeasureSpec.makeMeasureSpec(width, exactly), View.MeasureSpec.makeMeasureSpec(height, exactly))
+            web.layout(0, 0, width, height)
+        }
+        val scale = minOf(1f, SHOT_MAX_SIDE.toFloat() / maxOf(width, height))
+        val bitmap = Bitmap.createBitmap(maxOf(1, (width * scale).toInt()), maxOf(1, (height * scale).toInt()), Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.scale(scale, scale)
+        web.draw(canvas)
+        val dir = File(app.cacheDir, "browser-shots").apply { mkdirs() }
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(SHOTS_KEPT - 1)?.forEach { it.delete() }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date())
+        val file = File(dir, "page-${stamp}Z.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        // Termux tools see the app's files under /data/data, not /data/user/0.
+        return file.absolutePath.replaceFirst(Regex("^/data/user/0/"), "/data/data/")
+    }
+
+    /** Starts (or with [cancel] stops) "point at an element": the next tap on the page picks it. */
+    fun pick(cancel: Boolean) {
+        web.evaluateJavascript(if (cancel) PICK_CANCEL_SCRIPT else PICK_SCRIPT, null)
     }
 
     fun destroy() {

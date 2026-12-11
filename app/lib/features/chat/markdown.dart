@@ -495,7 +495,10 @@ class MarkdownView extends StatefulWidget {
 }
 
 class _MarkdownViewState extends State<MarkdownView> {
+  /// One recognizer per link, reused in order across builds: a new one each build would drop
+  /// a tap that is under way when the chat rebuilds (it does while a chat loads or streams).
   final _recognizers = <TapGestureRecognizer>[];
+  int _usedRecognizers = 0;
   String? _parsedFor;
   List<MdBlock> _blocks = const [];
 
@@ -552,8 +555,11 @@ class _MarkdownViewState extends State<MarkdownView> {
         decorationColor: p.primary.withValues(alpha: 0.4),
       );
       final url = run.link!;
-      recognizer = TapGestureRecognizer()..onTap = () => _openLink(url);
-      _recognizers.add(recognizer);
+      if (_usedRecognizers == _recognizers.length) {
+        _recognizers.add(TapGestureRecognizer());
+      }
+      recognizer = _recognizers[_usedRecognizers++]
+        ..onTap = () => _openLink(url);
     }
     return TextSpan(text: run.text, style: style, recognizer: recognizer);
   }
@@ -567,12 +573,15 @@ class _MarkdownViewState extends State<MarkdownView> {
       _blocks = parseMarkdown(widget.data);
       _parsedFor = widget.data;
     }
-    _disposeRecognizers();
+    _usedRecognizers = 0;
     final base = _base(p);
     final children = <Widget>[];
     for (var i = 0; i < _blocks.length; i++) {
       if (i > 0) children.add(const SizedBox(height: 10));
       children.add(_block(_blocks[i], i, base, p));
+    }
+    while (_recognizers.length > _usedRecognizers) {
+      _recognizers.removeLast().dispose();
     }
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

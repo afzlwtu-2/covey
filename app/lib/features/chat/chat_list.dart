@@ -629,6 +629,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           .push(
             MaterialPageRoute<void>(
               builder: (c) => ChatThreadView(
+                core: widget.core,
                 thread: thread,
                 hostName: _hostName,
                 deviceMode: _deviceMode,
@@ -907,6 +908,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (t != null) {
       return ChatThreadView(
         key: ValueKey('${t.host}|${t.id}'),
+        core: widget.core,
         thread: t,
         hostName: _hostName,
         deviceMode: _deviceMode,

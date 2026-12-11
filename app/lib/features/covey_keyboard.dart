@@ -18,6 +18,17 @@ import 'terminal_voice.dart';
 /// the system keyboard never opens, focusing a text box calls [show], and edits go back to the
 /// box with [TextInput.updateEditingValue]. It is installed on Android unless the user turned on
 /// "Use device keyboard" in Settings.
+/// Somewhere other than a Flutter text box that Covey keys type into (a web page field in an
+/// agent chat's browser). Keys arrive as text or as named keys (`backspace`, `enter`, `left`,
+/// `ctrl-c`…).
+abstract class CoveyKeySink {
+  void text(String text);
+  void key(String key);
+
+  /// The keyboard was closed: the field should let go.
+  void dismissed();
+}
+
 class CoveyKeyboardService with TextInputControl {
   CoveyKeyboardService._();
   static final instance = CoveyKeyboardService._();
@@ -75,8 +86,34 @@ class CoveyKeyboardService with TextInputControl {
 
   void _touch() => changes.value++;
 
+  CoveyKeySink? _sink;
+
+  /// Where keys go instead of a text box, if anywhere.
+  CoveyKeySink? get sink => _sink;
+
+  /// Types into [sink] instead of a text box and shows the keyboard (null lets go).
+  void useSink(CoveyKeySink? sink) {
+    if (_sink == sink) return;
+    _sink = sink;
+    if (sink != null) {
+      if (_installed) visible.value = true;
+    } else if (_client == null) {
+      visible.value = false;
+    }
+    _touch();
+  }
+
+  /// A text box of the app took the keyboard back from a sink.
+  void _dropSink() {
+    final sink = _sink;
+    if (sink == null) return;
+    _sink = null;
+    sink.dismissed();
+  }
+
   @override
   void attach(TextInputClient client, TextInputConfiguration configuration) {
+    _dropSink();
     _client = client;
     config = configuration;
     _touch();
@@ -86,14 +123,17 @@ class CoveyKeyboardService with TextInputControl {
   void detach(TextInputClient client) {
     if (_client != client) return;
     _client = null;
-    visible.value = false;
+    if (_sink == null) visible.value = false;
   }
 
   @override
-  void show() => visible.value = _client != null;
+  void show() => visible.value = _client != null || _sink != null;
 
   @override
-  void hide() => visible.value = false;
+  void hide() {
+    _dropSink();
+    visible.value = false;
+  }
 
   @override
   void updateConfig(TextInputConfiguration configuration) {
@@ -121,6 +161,10 @@ class CoveyKeyboardService with TextInputControl {
 
   /// Types [text] at the caret, replacing any selection.
   void insert(String text) {
+    if (_sink case final sink?) {
+      sink.text(text);
+      return;
+    }
     final s = _selection;
     final next = editing.text.replaceRange(s.start, s.end, text);
     _apply(
@@ -133,6 +177,10 @@ class CoveyKeyboardService with TextInputControl {
 
   /// Deletes the selection, or one character on the requested side of the caret.
   void erase({bool forward = false}) {
+    if (_sink case final sink?) {
+      sink.key(forward ? 'delete' : 'backspace');
+      return;
+    }
     final s = _selection;
     if (!s.isCollapsed) {
       insert('');
@@ -150,17 +198,23 @@ class CoveyKeyboardService with TextInputControl {
     );
   }
 
-  void selectAll() => _apply(
-    editing.copyWith(
-      selection: TextSelection(
-        baseOffset: 0,
-        extentOffset: editing.text.length,
-      ),
-      composing: TextRange.empty,
-    ),
-  );
+  void selectAll() => _sink != null
+      ? _sink!.key('ctrl-a')
+      : _apply(
+          editing.copyWith(
+            selection: TextSelection(
+              baseOffset: 0,
+              extentOffset: editing.text.length,
+            ),
+            composing: TextRange.empty,
+          ),
+        );
 
   void copy({bool cut = false}) {
+    if (_sink case final sink?) {
+      sink.key(cut ? 'ctrl-x' : 'ctrl-c');
+      return;
+    }
     final selection = _selection;
     if (selection.isCollapsed || obscured) return;
     unawaited(
@@ -172,6 +226,10 @@ class CoveyKeyboardService with TextInputControl {
   }
 
   void moveLine(String token) {
+    if (_sink case final sink?) {
+      if (token == 'up' || token == 'down') sink.key(token);
+      return;
+    }
     final text = editing.text;
     final at = _selection.extentOffset;
     final start = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
@@ -223,6 +281,10 @@ class CoveyKeyboardService with TextInputControl {
   }
 
   void moveCaret(int direction) {
+    if (_sink case final sink?) {
+      sink.key(direction < 0 ? 'left' : 'right');
+      return;
+    }
     final s = _selection;
     final end = direction < 0 ? s.start : s.end;
     final to = direction < 0
@@ -240,8 +302,13 @@ class CoveyKeyboardService with TextInputControl {
 
   Future<void> paste() async {
     final client = _client;
+    final sink = _sink;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
+    if (sink != null) {
+      if (_sink == sink && text != null && text.isNotEmpty) sink.text(text);
+      return;
+    }
     if (_client == client && text != null && text.isNotEmpty) insert(text);
   }
 
@@ -250,6 +317,10 @@ class CoveyKeyboardService with TextInputControl {
   /// The Enter key: a new line in a multiline box, otherwise the box's own action (done, search,
   /// next…), which also moves focus on or closes the keyboard like the system keyboard does.
   void enter() {
+    if (_sink case final sink?) {
+      sink.key('enter');
+      return;
+    }
     final client = _client;
     final action = config?.inputAction ?? TextInputAction.done;
     if (client == null) return;
@@ -619,7 +690,9 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
       case 'space':
         service.insert(' ');
       case 'tab':
-        if (service.multiline) {
+        if (service._sink case final sink?) {
+          sink.key('tab');
+        } else if (service.multiline) {
           service.insert('\t');
         } else {
           FocusManager.instance.primaryFocus?.nextFocus();

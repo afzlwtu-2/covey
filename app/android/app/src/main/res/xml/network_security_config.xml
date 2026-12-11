@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext stays disabled except for the app's own token-protected
-     loopback media stream used by the built-in viewers. -->
+<!-- The in-app browser (terminal and agent chat panes) must open plain-HTTP pages like any
+     browser: dev servers on localhost, the LAN or a tailnet rarely have TLS. Covey's own
+     connections are made by the Go core (TLS 1.3 mTLS), which this file does not govern, and
+     the app's Kotlin code requests only https or its token-protected 127.0.0.1 stream. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

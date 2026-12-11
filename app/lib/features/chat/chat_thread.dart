@@ -1,13 +1,18 @@
-/// One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent's permissions and questions, the header with status, usage and menu, and the composer with its compact settings row.
+/// One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent's permissions and questions, the header with status, usage and menu, the composer with its compact settings row, and (Android) the browser pane above the timeline with feedback to the chat.
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/bridge.dart';
+import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
+import '../terminal_browser.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart';
@@ -23,6 +28,7 @@ typedef HostName = String Function(String? host);
 class ChatThreadView extends StatefulWidget {
   const ChatThreadView({
     super.key,
+    this.core,
     required this.thread,
     required this.hostName,
     this.onClose,
@@ -34,6 +40,9 @@ class ChatThreadView extends StatefulWidget {
 
   final ChatThread thread;
   final HostName hostName;
+
+  /// This device's Covey (the browser pane keeps its address and choices in its settings).
+  final CoreBridge? core;
 
   /// The answer mode a device's chats follow by default (attended or unattended), when known.
   final String? Function(String? host)? deviceMode;
@@ -120,8 +129,139 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (mounted) setState(() {});
   }
 
+  // ---- Browser pane (Android): the Workspace's page, shown above this chat ----
+
+  /// The device's in-app browser exists on Android only.
+  static bool get browserSupported => !kIsWeb && Platform.isAndroid;
+
+  TerminalBrowserController? _browser;
+  late final _browserKeys = _BrowserKeys(this);
+
+  bool get _browserShown =>
+      _browser != null && _browser!.open && !_browser!.hidden;
+
+  TerminalBrowserController _browserController() {
+    final existing = _browser;
+    if (existing != null) return existing;
+    final browser = TerminalBrowserController()..addListener(_browserChanged);
+    return _browser = browser;
+  }
+
+  /// Opens the pane (or hides a shown one). With [url] it opens that address.
+  Future<void> _toggleBrowser({String? url}) async {
+    final core = widget.core;
+    if (!browserSupported || core == null) return;
+    final browser = _browserController();
+    final keys = CoveyKeyboardService.instance;
+    browser.useCoveyKeyboard(!keys.useSystemKeyboard);
+    if (url == null && _browserShown) {
+      browser.hide();
+      return;
+    }
+    final running = browser.open || browser.backgroundPage;
+    await browser.show(core);
+    if (url == null) return;
+    if (!running) {
+      // A new page starts at the address.
+      browser.startUrl = url;
+      return;
+    }
+    try {
+      await browser.load(url);
+    } on PlatformException catch (e) {
+      _snack(e.message ?? '$e');
+    }
+  }
+
+  void _browserChanged() {
+    final browser = _browser;
+    if (browser == null || !mounted) return;
+    // Covey keys type into the page's field while it has one.
+    final keys = CoveyKeyboardService.instance;
+    if (browser.editing && browser.open && !browser.hidden) {
+      if (!keys.useSystemKeyboard && !keys.hardwareKeyboard) {
+        _focus.unfocus();
+        keys.useSink(_browserKeys);
+      }
+    } else if (keys.sink == _browserKeys) {
+      keys.useSink(null);
+    }
+    setState(() {});
+  }
+
+  void _snack(String text) =>
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+
+  /// A link in the chat: web addresses open in the browser pane on Android.
+  void _openLink(String url) {
+    final uri = Uri.tryParse(url);
+    final web = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    if (!web || !browserSupported || widget.core == null) {
+      unawaited(Clipboard.setData(ClipboardData(text: url)));
+      _snack('Link copied: $url');
+      return;
+    }
+    final loopback =
+        uri.host == 'localhost' ||
+        uri.host.startsWith('127.') ||
+        uri.host == '0.0.0.0' ||
+        uri.host == '[::1]' ||
+        uri.host == '::1';
+    if (loopback && t.host != null) {
+      // The address is on the device the agent runs on, not on this phone.
+      unawaited(Clipboard.setData(ClipboardData(text: url)));
+      _snack(
+        '$url is on ${widget.hostName(t.host)}; link copied. '
+        'Open it there, or use that device\'s network address.',
+      );
+      return;
+    }
+    unawaited(_toggleBrowser(url: url));
+  }
+
+  /// "Point at an element": the next tap on the page is sent to the composer.
+  Future<void> _pointAt() async {
+    final browser = _browser;
+    if (browser == null) return;
+    final picked = await browser.pick();
+    if (picked != null && mounted) {
+      await _sendPage(element: picked);
+      browser.clearPickMark();
+    }
+  }
+
+  /// Puts what the page shows into the composer for the user's note: its address, the
+  /// element pointed at, console errors and warnings since the last send and (for a chat on
+  /// this device) a screenshot the agent can open.
+  Future<void> _sendPage({Map<String, dynamic>? element}) async {
+    final browser = _browser;
+    if (browser == null) return;
+    final block = await browserFeedback(
+      browser,
+      element: element,
+      screenshot: t.host == null,
+    );
+    if (!mounted) return;
+    final before = _input.text.trimRight();
+    final text = before.isEmpty ? '$block\n\n' : '$before\n\n$block\n\n';
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focus.requestFocus();
+  }
+
   @override
   void dispose() {
+    final browser = _browser;
+    if (browser != null) {
+      browser.removeListener(_browserChanged);
+      if (CoveyKeyboardService.instance.sink == _browserKeys) {
+        CoveyKeyboardService.instance.useSink(null);
+      }
+      browser.dispose();
+    }
     _focus.removeListener(_focusChanged);
     t.removeListener(_changed);
     _tick?.cancel();
@@ -201,7 +341,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (t.error != null)
           _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
         ..._stateBanners(p),
-        Expanded(child: _timeline(p)),
+        Expanded(
+          child: _browser == null
+              ? _timeline(p)
+              : TerminalBrowserSplit(
+                  controller: _browser!,
+                  onPointAt: () => unawaited(_pointAt()),
+                  onSendPage: () => unawaited(_sendPage()),
+                  child: _timeline(p),
+                ),
+        ),
         if (_notice != null)
           _banner(p, _notice!, p.danger, p.dangerBg, Icons.error_outline),
         if (t.working && req == null) WorkingLine(info: t.info),
@@ -470,6 +619,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
             onSelected: (v) => unawaited(_menu(v)),
             itemBuilder: (_) => [
+              if (browserSupported && widget.core != null) ...[
+                _menuItem(
+                  p,
+                  'browser',
+                  Icons.public,
+                  _browserShown ? 'Hide browser' : 'Browser',
+                ),
+                const PopupMenuDivider(),
+              ],
               _menuItem(
                 p,
                 'instructions',
@@ -690,6 +848,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Future<void> _menu(String v) async {
     switch (v) {
+      case 'browser':
+        await _toggleBrowser();
       case 'copy':
         final name = '${t.info['provider_name'] ?? 'Agent'}';
         final parts = <String>[];
@@ -898,10 +1058,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   Widget _reply(AgentsPalette p, List<Map<String, dynamic>> texts) =>
       MarkdownView(
         key: ValueKey('reply-${texts.first['id']}'),
-        data: [
-          for (final it in texts) '${it['text'] ?? ''}'.trim(),
-        ].where((s) => s.isNotEmpty).join('\n\n'),
+        data: [for (final it in texts) '${it['text'] ?? ''}'.trim()]
+            .where((s) => s.isNotEmpty)
+            .join('\n\n'),
         selectable: false,
+        onLinkTap: _openLink,
       );
 
   /// Groups consecutive tool steps into one card and consecutive reply texts into one reply.
@@ -3024,4 +3185,82 @@ class _CopyButtonState extends State<CopyButton> {
       ),
     );
   }
+}
+
+/// Covey keys typing into a field of the chat's browser page.
+class _BrowserKeys implements CoveyKeySink {
+  _BrowserKeys(this._chat);
+  final _ChatThreadViewState _chat;
+
+  @override
+  void text(String text) =>
+      unawaited(_chat._browser?.input('text', text: text));
+
+  @override
+  void key(String key) => unawaited(_chat._browser?.input(key));
+
+  @override
+  void dismissed() => _chat._browser?.dismissKeyboard();
+}
+
+/// Where a console line came from, short: ` (app.js:12)`, or ` (localhost:5173:3)` for a
+/// script in the page itself.
+String _consoleSource(Map<String, dynamic> line) {
+  final raw = '${line['source'] ?? ''}';
+  if (raw.isEmpty) return '';
+  final uri = Uri.tryParse(raw);
+  final file = uri?.pathSegments.where((s) => s.isNotEmpty).lastOrNull;
+  final name =
+      file ??
+      (uri == null || uri.host.isEmpty
+          ? raw
+          : uri.hasPort
+          ? '${uri.host}:${uri.port}'
+          : uri.host);
+  return ' ($name:${line['line'] ?? 0})';
+}
+
+/// The text an agent chat gets about the browser page: title and address, the element the
+/// user pointed at, console errors and warnings since the last send (which it clears) and,
+/// with [screenshot], the path of a picture of the page.
+Future<String> browserFeedback(
+  TerminalBrowserController browser, {
+  Map<String, dynamic>? element,
+  bool screenshot = true,
+}) async {
+  final title = browser.title.trim();
+  final url = browser.url;
+  final lines = <String>[
+    'Browser page: ${title.isEmpty || title == url ? url : '$title · $url'}',
+  ];
+  if (element != null) {
+    final text = '${element['text'] ?? ''}'.trim();
+    lines.add(
+      'Element: `${element['selector'] ?? element['tag'] ?? ''}`'
+      '${text.isEmpty ? '' : ' ("${text.length > 120 ? '${text.substring(0, 120)}…' : text}")'}',
+    );
+    final html = '${element['html'] ?? ''}'.trim();
+    if (html.isNotEmpty) lines.add('```html\n$html\n```');
+  }
+  final console = await browser.console(clear: true);
+  final problems = [
+    for (final l in console)
+      if (l['level'] == 'error' || l['level'] == 'warning') l,
+  ];
+  if (problems.isNotEmpty) {
+    lines.add('Console (${problems.length} since the last send):');
+    for (final l in problems.skip(
+      problems.length > 8 ? problems.length - 8 : 0,
+    )) {
+      var text = '${l['text'] ?? ''}'.replaceAll('\n', ' ').trim();
+      if (text.length > 300) text = '${text.substring(0, 300)}…';
+      final at = _consoleSource(l);
+      lines.add('- ${l['level']}: $text$at');
+    }
+  }
+  if (screenshot) {
+    final shot = await browser.screenshot();
+    if (shot != null) lines.add('Screenshot: $shot');
+  }
+  return lines.join('\n');
 }

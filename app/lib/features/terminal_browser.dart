@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -13,18 +14,119 @@ import '../core/bridge.dart';
 /// start the page with no pane at all, and opening the pane shows it.
 class TerminalBrowserController extends ChangeNotifier {
   TerminalBrowserController() {
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'state' && call.arguments is Map) {
-        final state = Map<String, dynamic>.from(call.arguments as Map);
-        if (state['closed'] == true) {
-          backgroundPage = false;
-          notifyListeners();
-        } else {
-          _apply(state);
-        }
+    _live.add(this);
+    _channel.setMethodCallHandler(_dispatch);
+  }
+
+  /// Every controller (the terminal's and an agent chat's) hears the one page's events.
+  static final _live = <TerminalBrowserController>{};
+
+  static Future<Object?> _dispatch(MethodCall call) async {
+    for (final c in _live.toList()) {
+      c._handle(call);
+    }
+    return null;
+  }
+
+  void _handle(MethodCall call) {
+    if (call.method == 'state' && call.arguments is Map) {
+      final state = Map<String, dynamic>.from(call.arguments as Map);
+      if (state['closed'] == true) {
+        // The one page ended (closed from the terminal or a chat): every pane closes.
+        backgroundPage = false;
+        open = false;
+        hidden = false;
+        editing = false;
+        notifyListeners();
+      } else {
+        _apply(state);
       }
+    } else if (call.method == 'picked' && call.arguments is String) {
+      final waiting = _pick;
+      if (waiting == null || waiting.isCompleted) return;
+      try {
+        final value = jsonDecode(call.arguments as String);
+        waiting.complete(
+          value is Map ? Map<String, dynamic>.from(value) : null,
+        );
+      } catch (_) {
+        waiting.complete(null);
+      }
+      _pick = null;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _live.remove(this);
+    if (_pick case final waiting? when !waiting.isCompleted) {
+      waiting.complete(null);
+    }
+    super.dispose();
+  }
+
+  Completer<Map<String, dynamic>?>? _pick;
+
+  /// Waiting for the user to tap an element on the page.
+  bool get picking => _pick != null;
+
+  /// "Point at an element": the next tap on the page is reported instead of reaching it.
+  /// Null when cancelled.
+  Future<Map<String, dynamic>?> pick() async {
+    cancelPick();
+    final waiting = _pick = Completer<Map<String, dynamic>?>();
+    notifyListeners();
+    try {
+      await _channel.invokeMethod<void>('pick');
+    } on PlatformException {
+      _pick = null;
+      notifyListeners();
       return null;
-    });
+    }
+    return waiting.future;
+  }
+
+  void cancelPick() {
+    final waiting = _pick;
+    if (waiting == null) return;
+    _pick = null;
+    if (!waiting.isCompleted) waiting.complete(null);
+    clearPickMark();
+    notifyListeners();
+  }
+
+  /// Removes the outline a pick leaves on the page (kept for the screenshot that follows).
+  void clearPickMark() => unawaited(
+    _channel
+        .invokeMethod<void>('pick', {'cancel': true})
+        .catchError((Object _) {}),
+  );
+
+  /// The page's console lines since it loaded (level, text, source, line, at).
+  Future<List<Map<String, dynamic>>> console({bool clear = false}) async {
+    try {
+      final lines =
+          await _channel.invokeListMethod<Object?>('console', {
+            'clear': clear,
+          }) ??
+          const [];
+      return [
+        for (final l in lines)
+          if (l is Map) Map<String, dynamic>.from(l),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Saves what the page shows as a PNG and returns its path (readable from Covey's Termux).
+  Future<String?> screenshot() async {
+    try {
+      return await _channel.invokeMethod<String>('screenshot');
+    } catch (_) {
+      return null;
+    }
   }
 
   static const _channel = MethodChannel('dev.covey/terminal_browser');
@@ -77,7 +179,7 @@ class TerminalBrowserController extends ChangeNotifier {
     canGoBack = state['can_go_back'] == true;
     progress = (state['progress'] as num?)?.toInt() ?? progress;
     desktop = state['desktop'] != false;
-    editing = state['editing'] == true && !hidden && localSession;
+    editing = state['editing'] == true && open && !hidden && localSession;
     backgroundPage = state['attached'] == false;
     if (url.isNotEmpty &&
         url != 'about:blank' &&
@@ -298,10 +400,17 @@ class TerminalBrowserSplit extends StatelessWidget {
     super.key,
     required this.controller,
     required this.child,
+    this.onPointAt,
+    this.onSendPage,
   });
 
   final TerminalBrowserController controller;
   final Widget child;
+
+  /// An agent chat's feedback actions: point at an element, and send the page to the chat.
+  /// With them the bar keeps sizes and auto-hide in its menu, so it fits a phone.
+  final VoidCallback? onPointAt;
+  final VoidCallback? onSendPage;
 
   static const barHeight = 28.0;
 
@@ -366,7 +475,12 @@ class TerminalBrowserSplit extends StatelessWidget {
                     // Touching an auto-hiding bar keeps it up a little longer.
                     child: Listener(
                       onPointerDown: (_) => controller.revealBar(),
-                      child: _BrowserBar(controller: controller, paneHeight: h),
+                      child: _BrowserBar(
+                        controller: controller,
+                        paneHeight: h,
+                        onPointAt: onPointAt,
+                        onSendPage: onSendPage,
+                      ),
                     ),
                   ),
                 if (controller.barCollapsed && !parked)
@@ -506,9 +620,18 @@ class _BrowserViewState extends State<_BrowserView> {
 }
 
 class _BrowserBar extends StatelessWidget {
-  const _BrowserBar({required this.controller, required this.paneHeight});
+  const _BrowserBar({
+    required this.controller,
+    required this.paneHeight,
+    this.onPointAt,
+    this.onSendPage,
+  });
   final TerminalBrowserController controller;
   final double paneHeight;
+  final VoidCallback? onPointAt;
+  final VoidCallback? onSendPage;
+
+  bool get _chat => onPointAt != null || onSendPage != null;
 
   Future<void> _go(BuildContext context) async {
     var draft = controller.url == 'about:blank' ? '' : controller.url;
@@ -608,7 +731,9 @@ class _BrowserBar extends StatelessWidget {
       color: active ? scheme.primary : iconColor,
       icon: Icon(glyph),
     );
-    final label = controller.title.isNotEmpty
+    final label = controller.picking
+        ? 'Tap the part of the page you mean'
+        : controller.title.isNotEmpty
         ? controller.title
         : controller.url.isEmpty || controller.url == 'about:blank'
         ? 'Tap to enter an address'
@@ -643,32 +768,34 @@ class _BrowserBar extends StatelessWidget {
                 controller.hidden ? null : controller.hide,
                 key: const ValueKey('terminal-browser-hide'),
               ),
-              icon(
-                Icons.horizontal_split_outlined,
-                'Split',
-                () => controller.setFraction(
-                  TerminalBrowserController.splitFraction,
+              if (!_chat)
+                icon(
+                  Icons.horizontal_split_outlined,
+                  'Split',
+                  () => controller.setFraction(
+                    TerminalBrowserController.splitFraction,
+                  ),
+                  key: const ValueKey('terminal-browser-split'),
+                  active:
+                      !controller.hidden &&
+                      (controller.fraction -
+                                  TerminalBrowserController.splitFraction)
+                              .abs() <
+                          0.02,
                 ),
-                key: const ValueKey('terminal-browser-split'),
-                active:
-                    !controller.hidden &&
-                    (controller.fraction -
-                                TerminalBrowserController.splitFraction)
-                            .abs() <
-                        0.02,
-              ),
-              icon(
-                Icons.vertical_align_bottom,
-                'Large',
-                () => controller.setFraction(
-                  TerminalBrowserController.largeFraction,
+              if (!_chat)
+                icon(
+                  Icons.vertical_align_bottom,
+                  'Large',
+                  () => controller.setFraction(
+                    TerminalBrowserController.largeFraction,
+                  ),
+                  key: const ValueKey('terminal-browser-large'),
+                  active:
+                      !controller.hidden &&
+                      controller.fraction >
+                          TerminalBrowserController.largeFraction - 0.02,
                 ),
-                key: const ValueKey('terminal-browser-large'),
-                active:
-                    !controller.hidden &&
-                    controller.fraction >
-                        TerminalBrowserController.largeFraction - 0.02,
-              ),
               Expanded(
                 child: InkWell(
                   key: const ValueKey('terminal-browser-title'),
@@ -679,7 +806,9 @@ class _BrowserBar extends StatelessWidget {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: controller.picking ? scheme.primary : null,
+                      ),
                     ),
                   ),
                 ),
@@ -697,23 +826,43 @@ class _BrowserBar extends StatelessWidget {
                         : scheme.error,
                   ),
                 ),
-              icon(
-                Icons.arrow_back,
-                'Back',
-                controller.canGoBack ? () => controller.back() : null,
-              ),
+              // Back shows only when there is somewhere to go: the bar is narrow on a phone.
+              if (controller.canGoBack)
+                icon(
+                  Icons.arrow_back,
+                  'Back',
+                  controller.canGoBack ? () => controller.back() : null,
+                ),
               icon(Icons.refresh, 'Reload', () => controller.reload()),
-              icon(
-                controller.barAutoHide
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                controller.barAutoHide
-                    ? 'Keep the bar visible'
-                    : 'Auto-hide the bar',
-                () => controller.setBarAutoHide(!controller.barAutoHide),
-                key: const ValueKey('terminal-browser-autohide'),
-                active: controller.barAutoHide,
-              ),
+              if (onPointAt case final point?)
+                icon(
+                  Icons.ads_click,
+                  controller.picking
+                      ? 'Stop pointing'
+                      : 'Point at an element to send it to the chat',
+                  controller.picking ? controller.cancelPick : point,
+                  key: const ValueKey('browser-point-at'),
+                  active: controller.picking,
+                ),
+              if (onSendPage case final send?)
+                icon(
+                  Icons.rate_review_outlined,
+                  'Send this page to the chat',
+                  send,
+                  key: const ValueKey('browser-send-page'),
+                ),
+              if (!_chat)
+                icon(
+                  controller.barAutoHide
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  controller.barAutoHide
+                      ? 'Keep the bar visible'
+                      : 'Auto-hide the bar',
+                  () => controller.setBarAutoHide(!controller.barAutoHide),
+                  key: const ValueKey('terminal-browser-autohide'),
+                  active: controller.barAutoHide,
+                ),
               PopupMenuButton<String>(
                 key: const ValueKey('terminal-browser-menu'),
                 tooltip: 'Browser',
@@ -783,6 +932,16 @@ class _BrowserBar extends StatelessWidget {
                         DeviceOrientation.landscapeLeft,
                         DeviceOrientation.landscapeRight,
                       ]);
+                    case 'split':
+                      controller.setFraction(
+                        TerminalBrowserController.splitFraction,
+                      );
+                    case 'large':
+                      controller.setFraction(
+                        TerminalBrowserController.largeFraction,
+                      );
+                    case 'autohide':
+                      await controller.setBarAutoHide(!controller.barAutoHide);
                     case 'cdp':
                       if (context.mounted) await _toggleCdp(context);
                     case 'close':
@@ -791,6 +950,18 @@ class _BrowserBar extends StatelessWidget {
                 },
                 itemBuilder: (context) => [
                   const PopupMenuItem(value: 'go', child: Text('Go to…')),
+                  if (_chat) ...[
+                    const PopupMenuItem(
+                      value: 'split',
+                      child: Text('Half height'),
+                    ),
+                    const PopupMenuItem(value: 'large', child: Text('Large')),
+                    CheckedPopupMenuItem(
+                      value: 'autohide',
+                      checked: controller.barAutoHide,
+                      child: const Text('Auto-hide this bar'),
+                    ),
+                  ],
                   const PopupMenuItem(
                     value: 'copy',
                     child: Text('Copy address'),

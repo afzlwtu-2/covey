@@ -38,7 +38,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Networks and transports | `connections_hub.dart`, `network_card.dart`, `network_rules.dart`, `tailnet_panel.dart` | `internal/transport/{direct,relay,tailnet,tailscaled,wireguard}`, `internal/discovery`, `internal/linkctl` | `LanCoordinator.kt`, `TailnetCoordinator.kt`, `WireguardCoordinator.kt`, `DirectLinkController.kt` |
 | Relay | `relay_screen.dart` | `cmd/covey-core/relay_cmd.go`, `agent_relay.go`, `internal/transport/relay`, `relay/src` | — |
 | Terminal (Termux, tmux, SSH) | `local_terminal.dart`, `ssh_hosts.dart`, `ssh_names.dart`, `ssh_bootstrap.dart` | `internal/bootstrap` (terminal, SSH, Termux install), `internal/sshserver`, `internal/pty`, `cmd/covey-core/agent_ssh.go` | `LocalTerminal.kt`, `TermuxBootstrap.kt`, `TerminalService.kt`, `DetachedTerminal.kt` |
-| Terminal browser pane (local tabs only) | `terminal_browser.dart` | — | `TerminalBrowser.kt` (WebView page that outlives the pane, Covey-keyboard input, CDP bridge that starts the page headless) |
+| Browser pane (terminal local tabs and agent chats) | `terminal_browser.dart`, `chat/chat_thread.dart` (feedback, `browserFeedback`) | — | `TerminalBrowser.kt` (one WebView page moved between panes, console lines, screenshots, element picker, Covey-keyboard input, CDP bridge that starts the page headless) |
 | Covey keyboard | `covey_keyboard.dart`, `local_terminal.dart` (UnexpectedKeyboardLayer), `keyboard_decoration.dart` (also the terminal window border), `terminal_font.dart` (JetBrainsMono Nerd Font), `terminal_voice.dart` | — | `SpeechTyping.kt`, `ParakeetSpeech.kt`, `RomanUrdu.kt` |
 | Remote desktop | `remote_desktop.dart` | `internal/remotedesk`, `cmd/covey-core/desktop*.go` | `Desktop*.kt`, `InputServer.kt`, `OpusPlayer.kt` |
 | Sync and project handoff | `sync_screen.dart`, `folder_pair_sync.dart` | `internal/synccontrol`, `internal/syncproviders`, `internal/projectsync` | — |
@@ -205,7 +205,7 @@ first comment does not describe it yet; adding one improves this map.
 - `changelog.dart` — (no header) · ChangelogRelease, Changelog, ChangelogView, ChangelogScreen, WhatsNew
 - `circuit_theme.dart` — Circuit: a dark, precise console look for Covey (docs/THEME_CIRCUIT.md). · CircuitPalette, CircuitConfig, CircuitBackdrop, CircuitBackdropState, CoveyHaptics, CircuitHapticsOptOut, CircuitTapHaptics
 - `connections_hub.dart` — (no header) · ConnectionsHub
-- `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
+- `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeySink, CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
 - `covey_mark.dart` — The launcher's covey of machines, drawn at app-bar size. · CoveyMark, LauncherIcon
 - `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link. · TrafficView, TrafficRow, TrafficActivity, CoveyTrafficCard, ActivityDot
 - `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
@@ -285,7 +285,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -903,4 +903,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_681 files indexed, 100 without a descriptive header._
+_682 files indexed, 100 without a descriptive header._

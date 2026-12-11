@@ -498,8 +498,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           };
         }
         _unreachableDevices = {
-          for (final id in (devices['unreachable'] as List?) ?? const [])
-            '$id',
+          for (final id in (devices['unreachable'] as List?) ?? const []) '$id',
         };
         if (devices['usage'] is Map) _terminalUsage = devices['usage'] as Map;
         // Shown only while this device is on the network they were read on.
@@ -1297,6 +1296,9 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   AppBar _terminalToolbar({List<Widget>? fileActions}) {
     final width = MediaQuery.sizeOf(context).width;
+    // A phone in portrait (360 dp) cannot fit back, both tabs, browser, prompt box, font size
+    // and a usage badge at full size: the buttons go compact there.
+    final density = width < 400 ? VisualDensity.compact : null;
     final colors = Theme.of(context).colorScheme;
     final stats = [
       if (_terminalConfig.showCpuUsage && _terminalStats.cpuAvailable)
@@ -1320,7 +1322,9 @@ class _BridgeHomeState extends State<BridgeHome> {
     ];
     final peer = _terminalPeerName;
     return AppBar(
+      leadingWidth: density == null ? null : 48,
       leading: IconButton(
+        visualDensity: density,
         tooltip: 'Back',
         icon: const Icon(Icons.arrow_back),
         onPressed: _terminalBack,
@@ -1332,6 +1336,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               children: [
                 IconButton(
                   key: const ValueKey('terminal-shell-tab'),
+                  visualDensity: density,
                   tooltip: peer == null ? 'Termux' : 'Termux · $peer',
                   isSelected: !_terminalFilesVisible,
                   icon: const Icon(Icons.terminal_outlined),
@@ -1346,6 +1351,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ),
                 IconButton(
                   key: const ValueKey('terminal-files-tab'),
+                  visualDensity: density,
                   tooltip: 'Files',
                   isSelected: _terminalFilesVisible,
                   icon: const Icon(Icons.folder_outlined),
@@ -1393,6 +1399,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                 _terminalBrowserAvailable)
               IconButton(
                 key: const ValueKey('terminal-browser-toggle'),
+                visualDensity: density,
                 tooltip: _terminalBrowserInBackground
                     ? 'Browser pane (an agent is using the page)'
                     : 'Browser pane',
@@ -1408,6 +1415,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               ),
             IconButton(
               key: const ValueKey('terminal-prompt-box'),
+              visualDensity: density,
               tooltip: 'Prompt box: type or dictate, then send to this pane',
               icon: const Icon(Icons.edit_note),
               onPressed: () =>
@@ -1495,7 +1503,10 @@ class _BridgeHomeState extends State<BridgeHome> {
                     const SizedBox(width: 12),
                     Flexible(
                       child: Text(
-                        ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
+                        ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(
+                          0,
+                          3,
+                        )],
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
