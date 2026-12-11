@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-11T15:46Z — Release 0.1.33 (`f5b6e71`): a hardware keyboard's Enter sends an agent chat message, Shift+Enter starts a new line.**
+
+- **What.** `chat_thread.dart` `_composerKey` (composer `FocusNode.onKeyEvent`): Enter/numpad Enter sends, Shift+Enter inserts a new line at the cursor, Ctrl/Alt/Meta+Enter and an input method still composing keep their default. Covey's own keyboard types Enter as text, so it still makes a new line.
+- **Checks.** Widget test in `app/test/agent_chats_test.dart` (Shift+Enter → `one\n`, Enter → `POST prompt {"text":"one"}`); flutter analyze clean. Not yet driven with a real keyboard on the desktop app.
+- **Installs.** Laptop (rollback `.release-0.1.33.rollback.Qv1X`), POCO and Vivo (power settings unchanged). APK XXH64 `c6c71afad31e0a5e`, signer `RELEASE_SIGNER`, 11 libs. The laptop agent restart cut one running Claude chat; it was resumed with "continue".
+
 **2026-12-11T15:18Z — Release 0.1.32 (`ff21809`): What's new lists every release since the owner last closed it.**
 
 - **Why.** After 0.1.29–0.1.31 the owner saw only one release's notes. The seen marker was written when the dialog opened, and the app had been started by a script after each install, so the unseen dialogs counted as read.
