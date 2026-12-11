@@ -128,6 +128,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     t.addListener(_changed);
     t.start();
     _focus.addListener(_focusChanged);
+    _focus.onKeyEvent = _composerKey;
     unawaited(_loadSigninLimits());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && t.working) setState(() {});
@@ -322,6 +323,39 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     } catch (e) {
       if (mounted) setState(() => _notice = agentsErrorText(e));
     }
+  }
+
+  /// A hardware keyboard's Enter sends the message and Shift+Enter starts a new line, as in
+  /// the agents' terminals. Covey's own keyboard types its Enter as text (a new line), and
+  /// an input method still composing a word keeps its Enter.
+  KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (event is KeyUpEvent ||
+        (key != LogicalKeyboardKey.enter &&
+            key != LogicalKeyboardKey.numpadEnter)) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isShiftPressed) {
+      final v = _input.value;
+      final sel = v.selection.isValid
+          ? v.selection
+          : TextSelection.collapsed(offset: v.text.length);
+      _input.value = v.replaced(
+        TextRange(start: sel.start, end: sel.end),
+        '\n',
+      );
+      return KeyEventResult.handled;
+    }
+    if (keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final composing = _input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) unawaited(_send());
+    return KeyEventResult.handled;
   }
 
   Future<void> _send() async {

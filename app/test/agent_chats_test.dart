@@ -1201,7 +1201,10 @@ void main() {
     expect(find.textContaining('Thinking ·'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     // The agent's own retries show, with Stop.
-    expect(find.textContaining('No connection · retry 2 of 10'), findsOneWidget);
+    expect(
+      find.textContaining('No connection · retry 2 of 10'),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('chat-agent-retry-stop')), findsOneWidget);
     await tester.tap(find.text('Agent: dig'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -1227,6 +1230,22 @@ void main() {
     expect(client.bodies['POST /sessions/c1/prompt'], {
       'text': 'also add tests',
     });
+
+    // A hardware keyboard: Shift+Enter starts a new line, Enter sends.
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), 'one');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final input = tester.widget<TextField>(
+      find.byKey(const ValueKey('chat-input')),
+    );
+    expect(input.controller!.text, 'one\n');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.bodies['POST /sessions/c1/prompt'], {'text': 'one'});
+    expect(input.controller!.text, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
