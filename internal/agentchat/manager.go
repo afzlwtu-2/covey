@@ -114,6 +114,9 @@ func (m *Manager) sessionsDir() string { return filepath.Join(m.State, "agentcha
 func (m *Manager) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
+	if !m.NoKeeper {
+		go m.recoverAgy()
+	}
 	go m.runKeeper(ctx)
 	for {
 		select {
@@ -249,6 +252,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
+	req.Mode = m.yoloFor(p, req.Mode)
 	cwd := strings.TrimSpace(req.Cwd)
 	if cwd == "" {
 		cwd = envValue(m.Launcher.environ(), "HOME")
@@ -491,6 +495,9 @@ func (m *Manager) Prompt(id, text string) error {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
 	}
 	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text})
+	s.mu.Lock()
+	s.promptGen++
+	s.mu.Unlock()
 	s.update(func(i *Info) {
 		if i.Title == "" || i.Title == "New chat" {
 			i.Title = titleFrom(text)
@@ -620,7 +627,8 @@ func (m *Manager) turnDone(s *Session, errText string) {
 	queued := len(s.queue) > 0
 	s.mu.Unlock()
 	// A loop that goes on, a queued message or a failover is not the end of the work.
-	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText))
+	// A service error that Covey retries alerts only once the retries run out.
+	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText)) || s.willRetry(errText)
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

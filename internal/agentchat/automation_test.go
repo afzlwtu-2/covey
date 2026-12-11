@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,4 +277,112 @@ func TestPlanFallbackAndReturn(t *testing.T) {
 	stop := false
 	_, _ = m.Configure(next.ID, ConfigRequest{Loop: &stop})
 	_ = m.Stop(next.ID)
+}
+
+func TestPlanReturnOnOwnerMessage(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.quotaMu.Lock()
+	m.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: time.Now().Unix(), Limits: []Limit{{Window: "week", UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour).Unix()}}}
+	m.quotaMu.Unlock()
+	plan := &Plan{Targets: []Target{{Provider: "codex"}}, Fallback: &Target{Provider: "claude"}}
+	info, err := m.Create(CreateRequest{Cwd: t.TempDir(), Prompt: "hello", Plan: plan, Interaction: ModeUnattended, Mode: CoveyYOLO})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Provider != "claude" {
+		t.Fatalf("every metered agent is full, so the chat starts on the fallback, got %s", info.Provider)
+	}
+	fb, _ := waitFor(t, m, info.ID, "first turn", func(i Info, items []Item) bool { return i.Status == StatusIdle })
+	// Without loop mode the work stays put until the owner's next message, which then goes to
+	// the metered agent that has quota again.
+	m.quotaMu.Lock()
+	m.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: time.Now().Unix(), Limits: []Limit{{Window: "week", UsedPercent: 20}}}
+	m.quotaMu.Unlock()
+	if err := m.Prompt(fb.ID, "next step please"); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := waitFor(t, m, fb.ID, "return", func(i Info, _ []Item) bool { return i.Next != "" })
+	next, _ := waitFor(t, m, back.Next, "codex chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "next step please") && findText(items, KindUser, "has quota again")
+	})
+	if next.Provider != "codex" || next.Plan == nil {
+		t.Fatalf("moved to %s", next.Provider)
+	}
+	_ = m.Stop(next.ID)
+}
+
+func TestLimitFullAfterReset(t *testing.T) {
+	past, future := time.Now().Add(-time.Minute).Unix(), time.Now().Add(time.Hour).Unix()
+	if _, full := limitFull([]Limit{{Window: "5h", UsedPercent: 100, ResetsAt: past}}); full {
+		t.Fatal("a window whose reset passed is not full")
+	}
+	if _, full := limitFull([]Limit{{Window: "5h", UsedPercent: 100, ResetsAt: future}}); !full {
+		t.Fatal("a full window before its reset is full")
+	}
+	if _, full := limitFull([]Limit{{Window: "week", UsedPercent: 99.5}}); !full {
+		t.Fatal("a full window without a reset time is full")
+	}
+}
+
+func TestPlanRejectsDuplicates(t *testing.T) {
+	m, _ := newTestManager(t)
+	_, err := m.Create(CreateRequest{Cwd: t.TempDir(), Plan: &Plan{Targets: []Target{{Provider: "codex"}}, Fallback: &Target{Provider: "codex"}}})
+	if !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("a fallback that is also metered: %v", err)
+	}
+}
+
+func TestRetryAfterServiceError(t *testing.T) {
+	old := retryDelays
+	retryDelays = []time.Duration{100 * time.Millisecond}
+	t.Cleanup(func() { retryDelays = old })
+	for _, e := range []string{"API Error: Repeated 529 Overloaded errors. The API is at capacity",
+		"API Error: 424 The model connection was interrupted. Retry the turn to continue.",
+		"stream disconnected before completion: error sending request"} {
+		if !isTransientError(e) {
+			t.Fatalf("not retried: %s", e)
+		}
+	}
+	if isTransientError("You've hit your usage limit") || isTransientError("[Request interrupted by user]") || isTransientError("API Error: 400 invalid_request_error") {
+		t.Fatal("transient error classification")
+	}
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The retry sends "continue", which the fake answers normally.
+	_, items := waitFor(t, m, info.ID, "retry", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "continue") && findText(items, KindText, "Hello world") && i.Status == StatusIdle
+	})
+	if !findText(items, KindNotice, "try 1 of 1") {
+		t.Fatalf("no retry notice: %v", items)
+	}
+	// With the retries used up the owner is told instead of a silent stop.
+	retryDelays = nil
+	if err := m.Prompt(info.ID, "overload again"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "given up", func(i Info, items []Item) bool {
+		return findText(items, KindNotice, "Send a message to try again") && i.Status == StatusIdle
+	})
+}
+
+func TestYOLOForOtherAgent(t *testing.T) {
+	m, _ := newTestManager(t)
+	codex, _ := m.provider("codex")
+	claude, _ := m.provider("claude")
+	acp, _ := m.provider("fake-acp")
+	if got := m.yoloFor(codex, "bypassPermissions"); got != "yolo" {
+		t.Fatalf("Claude's YOLO on Codex: %q", got)
+	}
+	if got := m.yoloFor(claude, "yolo"); got != "bypassPermissions" {
+		t.Fatalf("Codex's YOLO on Claude: %q", got)
+	}
+	if got := m.yoloFor(acp, "bypassPermissions"); got != firstNonEmpty(acp.YOLO, CoveyYOLO) {
+		t.Fatalf("on an agent without its own YOLO: %q", got)
+	}
+	if got := m.yoloFor(codex, "plan"); got != "plan" {
+		t.Fatalf("other modes stay: %q", got)
+	}
 }

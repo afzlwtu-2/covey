@@ -459,10 +459,41 @@ func (m *Manager) restoreAgy(orig string) {
 	}
 	for range 3 {
 		if m.switchAgy(ctx, orig) == nil {
+			_ = os.Remove(m.agyRestoreFile())
 			return
 		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+func (m *Manager) agyRestoreFile() string {
+	return filepath.Join(m.State, "agentchat", "aisw-restore.json")
+}
+
+// markAgyRestore writes down the profile to return to before a temporary switch, so a Covey
+// agent killed in between (a restart, a crash) restores it when it starts again.
+func (m *Manager) markAgyRestore(orig string) {
+	writeJSON(m.agyRestoreFile(), map[string]string{"antigravity": orig})
+}
+
+// recoverAgy finishes a temporary aisw switch that an earlier run did not undo.
+func (m *Manager) recoverAgy() {
+	var r map[string]string
+	readJSON(m.agyRestoreFile(), &r)
+	orig := r["antigravity"]
+	if orig == "" {
+		_ = os.Remove(m.agyRestoreFile())
+		return
+	}
+	m.agyMu.Lock()
+	defer m.agyMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if m.agyActive(ctx) == orig {
+		_ = os.Remove(m.agyRestoreFile())
+		return
+	}
+	m.restoreAgy(orig)
 }
 
 // agyBusy says why the Antigravity account cannot change now: an agy process is running.
@@ -557,7 +588,9 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	if orig == "" {
 		return nil, "", errors.New("aisw did not report the active Antigravity profile, so Covey will not switch it")
 	}
+	m.markAgyRestore(orig)
 	if err := m.useAgy(ctx, account); err != nil {
+		_ = os.Remove(m.agyRestoreFile())
 		return nil, "", err
 	}
 	defer m.restoreAgy(orig)

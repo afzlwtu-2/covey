@@ -1535,9 +1535,20 @@ class _WikiScreenState extends State<WikiScreen> {
                         'New chat → Work plan lists any number of metered agents (5-hour or weekly limits) in '
                             'order and an optional unmetered fallback. The chat starts on the first one with quota; '
                             'at a limit the work moves down the list, and to the fallback only when all are out. '
-                            'Between turns on the fallback, Covey re-reads the plan\'s limits and moves the work back '
-                            'to the first agent with quota again. An agent that stopped at a limit and reports no '
-                            'limits is skipped for 30 minutes.',
+                            'When the next message is sent on the fallback (yours, or loop mode\'s "continue"), Covey '
+                            're-reads the plan\'s limits side by side and moves the work back to the first agent with '
+                            'quota again. A full window counts as free once its reset time passes. An agent that '
+                            'stopped at a limit and reports no limits is skipped for 30 minutes. YOLO carries across '
+                            'agents as each one\'s own approve-everything mode.',
+                      ),
+                      (
+                        'Automatic retry',
+                        'A turn that ends on a temporary service error (overloaded or 529, other 5xx, 424 "model '
+                            'connection was interrupted", a dropped stream or connection) is retried with "continue" '
+                            'after 20 s, 1, 2, 5, 10 and 15 minutes, without an alert. A message from you or stopping '
+                            'the chat cancels the pending retry, and a turn that goes through resets the count. When '
+                            'the tries run out, a chat with failover or a plan moves to the next agent; otherwise you '
+                            'are notified. Usage limits are not retried: they go to failover.',
                       ),
                       (
                         'Protocol checks',

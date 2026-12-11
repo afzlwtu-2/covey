@@ -396,6 +396,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
 - `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
+- `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
@@ -874,4 +875,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_644 files indexed, 100 without a descriptive header._
+_645 files indexed, 100 without a descriptive header._

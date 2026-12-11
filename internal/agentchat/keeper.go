@@ -295,7 +295,11 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 		if orig == "" {
 			return errors.New("aisw did not report the active Antigravity profile, so Covey will not switch it")
 		}
+		if orig != account {
+			m.markAgyRestore(orig)
+		}
 		if err := m.useAgy(ctx, account); err != nil {
+			_ = os.Remove(m.agyRestoreFile())
 			return err
 		}
 		if orig != account {

@@ -199,6 +199,25 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	for _, a := range m.accountList(ctx) {
 		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active})
 	}
+	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
+	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
+	for _, ps := range m.Providers() {
+		fam := loginFamily(ps.ID)
+		if !ps.Available || fam == ps.ID {
+			continue
+		}
+		first := true
+		for _, l := range m.logins(m.Settings()) {
+			if l.Provider != fam {
+				continue
+			}
+			if first {
+				accts = append(accts, acct{ps.ID, "", ps.Name, false})
+				first = false
+			}
+			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false})
+		}
+	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "sessions": m.List(), "recent": m.recentDirs(home),
 		"mode": mode, "accounts": accts})
 }

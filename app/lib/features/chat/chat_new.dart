@@ -289,7 +289,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                       ),
                   ],
                 ),
-              if (_accounts.isNotEmpty) ...[
+              if (_accounts.isNotEmpty && !planOn) ...[
                 const SizedBox(height: 14),
                 _label(p, 'Account'),
                 Wrap(
@@ -573,9 +573,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
         ],
       ),
       Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: 4, bottom: 12),
         child: Text(
-          'The chat starts on the first agent with quota. With loop mode on, the work goes on by itself across agents.',
+          'The chat starts on the first agent with quota and moves on at each limit. From the fallback it moves back with your next message, or by itself in loop mode.',
           style: TextStyle(fontSize: 12, color: p.muted),
         ),
       ),

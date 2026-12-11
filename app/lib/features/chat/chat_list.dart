@@ -792,7 +792,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
-              value: used / 100,
+              value: ((100 - used) / 100).clamp(0.0, 1.0),
               minHeight: 6,
               color: color,
               backgroundColor: p.subtle,

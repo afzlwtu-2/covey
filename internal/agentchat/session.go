@@ -74,6 +74,9 @@ type Session struct {
 	loopTimes   []time.Time
 	loopPending bool
 	loopSent    int
+	moving      bool // a plan move back from the fallback is under way
+	retries     int  // automatic retries since the last turn that went through (retry.go)
+	promptGen   int  // counts messages sent, so a pending retry sees a newer one
 }
 
 func newSession(m *Manager, info Info) *Session {

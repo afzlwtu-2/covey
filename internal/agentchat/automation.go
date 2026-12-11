@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -211,6 +212,9 @@ func (m *Manager) sendQueued(s *Session) bool {
 
 // deliver starts a turn with text (the user item is already shown).
 func (m *Manager) deliver(s *Session, text string) {
+	if _, _, slash := slashCommand(text); !slash && m.planReturn(s, text) {
+		return
+	}
 	if err := m.ensureLive(s); err != nil {
 		return
 	}
@@ -262,9 +266,14 @@ func isLimitError(text string) bool { return text != "" && limitRE.MatchString(t
 
 var doneRE = regexp.MustCompile(`(?i)(nothing (left|more|else|further) to (do|continue|work on)|no (remaining|further|more|pending) (work|tasks?|steps?)|all (tasks|work|items) (are )?(done|complete|completed|finished)|there is nothing to continue|task is (fully )?complete)`)
 
-// limitFull reports a 5-hour or weekly window at its limit.
+// limitFull reports a 5-hour or weekly window at its limit. A window whose reset time has
+// passed is not full any more, even when a failed re-read left the old figures in place.
 func limitFull(limits []Limit) (Limit, bool) {
+	now := time.Now().Unix()
 	for _, l := range limits {
+		if l.ResetsAt > 0 && l.ResetsAt <= now {
+			continue
+		}
 		if (strings.HasPrefix(l.Window, "5h") || strings.HasPrefix(l.Window, "week")) && l.UsedPercent >= 99 {
 			return l, true
 		}
@@ -294,21 +303,31 @@ func (s *Session) turnStats() (tools int, last string) {
 // afterTurn runs loop mode and failover once a turn ends. It returns true when it started
 // something (a queued message, a continue or a failover).
 func (m *Manager) afterTurn(s *Session, errText string) {
+	s.mu.Lock()
+	cancelled := s.cancelled
+	s.cancelled = false
+	s.mu.Unlock()
 	if m.sendQueued(s) {
 		return
 	}
 	info := s.Info()
+	if errText == "" {
+		s.retriesDone()
+	}
 	if isLimitError(errText) {
 		m.limitReached(s, errText)
+		return
+	}
+	if isTransientError(errText) && !cancelled {
+		if m.retryTurn(s, errText) {
+			return
+		}
+		m.serviceFailed(s, errText)
 		return
 	}
 	if !info.Loop {
 		return
 	}
-	s.mu.Lock()
-	cancelled := s.cancelled
-	s.cancelled = false
-	s.mu.Unlock()
 	switch {
 	case cancelled:
 		m.pauseLoop(s, "You stopped the turn.", false)
@@ -321,12 +340,9 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 		m.pauseLoop(s, reason, true)
 		return
 	}
-	go func() {
-		if m.planReturn(s) {
-			return
-		}
-		m.loopContinue(s)
-	}()
+	// A chat on its plan's fallback moves back when its next message (this "continue" or
+	// the owner's) is delivered; see deliver.
+	go m.loopContinue(s)
 }
 
 // loopDone checks whether the agent said there is nothing left: the marker file, a "nothing
@@ -463,7 +479,7 @@ func (m *Manager) limitReached(s *Session, why string) {
 		}
 		return
 	}
-	next, err := m.failover(s, why)
+	next, err := m.failover(s, why, true)
 	if err != nil {
 		m.pauseLoop(s, "Usage limit reached and no other account or agent is free: "+err.Error(), true)
 		return
@@ -531,9 +547,9 @@ func isFallback(plan *Plan, t Target) bool {
 }
 
 // targetFree reports whether a target can take work now: installed, and (unless it is the
-// plan's unmetered fallback) no 5-hour or weekly window full. fresh re-reads limits older than
-// five minutes.
-func (m *Manager) targetFree(plan *Plan, t Target, fresh bool) (Provider, string) {
+// plan's unmetered fallback) no 5-hour or weekly window full in the last limits read (callers
+// refresh them first with refreshQuotas).
+func (m *Manager) targetFree(plan *Plan, t Target) (Provider, string) {
 	p, err := m.provider(t.Provider)
 	if err != nil || len(p.Command) == 0 || m.Launcher.lookPath(p.Command[0]) == "" {
 		return p, t.Provider + " is not installed"
@@ -545,11 +561,6 @@ func (m *Manager) targetFree(plan *Plan, t Target, fresh bool) (Provider, string
 			q, ok = m.quotas[t.Provider]
 		}
 		m.quotaMu.Unlock()
-		if fresh && (!ok || time.Since(time.Unix(q.Updated, 0)) > 5*time.Minute) {
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			q, ok = m.accountQuota(ctx, t.Provider, t.Account, true), true
-			cancel()
-		}
 		if ok {
 			if l, full := limitFull(q.Limits); full {
 				return p, p.Name + accountSuffix(t.Account) + " " + l.Window + " full"
@@ -575,27 +586,36 @@ func (m *Manager) targetFree(plan *Plan, t Target, fresh bool) (Provider, string
 	return p, ""
 }
 
-// failover stops this chat and continues its work in a new chat on the next free target.
-func (m *Manager) failover(s *Session, why string) (Info, error) {
+// failover stops this chat and continues its work in a new chat on the next free target. limit
+// tells a usage limit from a service that kept failing.
+func (m *Manager) failover(s *Session, why string, limit bool) (Info, error) {
 	cur := s.Info()
 	here := Target{Provider: cur.Provider, Account: cur.Account}
 	var reasons []string
-	for _, t := range m.failoverOrder(cur) {
+	order := m.failoverOrder(cur)
+	if cur.Plan != nil {
+		m.refreshQuotas(cur.Plan.Targets)
+	}
+	for _, t := range order {
 		if sameTarget(t, here) {
 			continue
 		}
-		p, busy := m.targetFree(cur.Plan, t, cur.Plan != nil)
+		p, busy := m.targetFree(cur.Plan, t)
 		if busy != "" {
 			reasons = append(reasons, busy)
 			continue
 		}
-		note := "Usage limit reached. The work continues with " + p.Name + accountSuffix(t.Account) + " in a new chat."
+		cause, stopped := "Usage limit reached", "stopped at its usage limit"
+		if !limit {
+			cause, stopped = "The agent's service kept failing", "stopped after repeated service errors"
+		}
+		note := cause + ". The work continues with " + p.Name + accountSuffix(t.Account) + " in a new chat."
 		if isFallback(cur.Plan, t) {
-			note = "Every agent in the plan is at its limit. The work continues on the unmetered fallback, " +
+			note = cause + " and no other agent in the plan is free. The work continues on the unmetered fallback, " +
 				p.Name + accountSuffix(t.Account) + ", until one of them has quota again."
 		}
 		prompt := "continue\n\n(Covey failover: the previous agent, " + cur.ProviderName + accountSuffix(cur.Account) +
-			", stopped at its usage limit (" + clipN(why, 160) + "). Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+			", " + stopped + " (" + clipN(why, 160) + "). Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
 		next, err := m.moveTo(s, p, t, prompt, note)
 		if err != nil {
 			reasons = append(reasons, p.Name+": "+err.Error())
@@ -630,18 +650,33 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 }
 
 // planReturn moves a chat that runs on its plan's fallback back to the first metered agent
-// with quota again. It runs between turns and reports whether it moved the work.
-func (m *Manager) planReturn(s *Session) bool {
+// with quota again, carrying text (the message about to be sent: the owner's or loop mode's
+// "continue") to the new chat. It runs as a message is delivered, between turns, and reports
+// whether it moved the work.
+func (m *Manager) planReturn(s *Session, text string) bool {
 	cur := s.Info()
-	if cur.Plan == nil || !isFallback(cur.Plan, Target{Provider: cur.Provider, Account: cur.Account}) {
+	if cur.Plan == nil || cur.Next != "" || !isFallback(cur.Plan, Target{Provider: cur.Provider, Account: cur.Account}) {
 		return false
 	}
+	s.mu.Lock()
+	if s.moving {
+		s.mu.Unlock()
+		return false
+	}
+	s.moving = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.moving = false
+		s.mu.Unlock()
+	}()
+	m.refreshQuotas(cur.Plan.Targets)
 	for _, t := range cur.Plan.Targets {
-		p, busy := m.targetFree(cur.Plan, t, true)
+		p, busy := m.targetFree(cur.Plan, t)
 		if busy != "" {
 			continue
 		}
-		prompt := "continue\n\n(Covey plan: " + p.Name + accountSuffix(t.Account) + " has quota again, so the work moves back to it from the fallback, " +
+		prompt := text + "\n\n(Covey plan: " + p.Name + accountSuffix(t.Account) + " has quota again, so the work moves back to it from the fallback, " +
 			cur.ProviderName + accountSuffix(cur.Account) + ". The work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
 		next, err := m.moveTo(s, p, t, prompt, p.Name+accountSuffix(t.Account)+" has quota again. The work moves back to it in a new chat.")
 		if err != nil {
@@ -652,6 +687,42 @@ func (m *Manager) planReturn(s *Session) bool {
 		return true
 	}
 	return false
+}
+
+// refreshQuotas re-reads, side by side, the limits of targets last read over five minutes ago,
+// so a check across a long plan takes one read's time.
+func (m *Manager) refreshQuotas(targets []Target) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, t := range targets {
+		m.quotaMu.Lock()
+		q, ok := m.quotas[accountKey(t.Provider, t.Account)]
+		m.quotaMu.Unlock()
+		if ok && time.Since(time.Unix(q.Updated, 0)) <= 5*time.Minute {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m.accountQuota(ctx, t.Provider, t.Account, true)
+		}()
+	}
+	wg.Wait()
+}
+
+// yoloFor turns another agent's "approve everything" mode into p's own (or Covey's YOLO for an
+// agent without one), so YOLO survives a plan or failover that starts a different agent.
+func (m *Manager) yoloFor(p Provider, mode string) string {
+	if mode == "" || mode == CoveyYOLO || mode == p.YOLO {
+		return mode
+	}
+	for _, o := range m.Providers() {
+		if o.YOLO == mode {
+			return firstNonEmpty(p.YOLO, CoveyYOLO)
+		}
+	}
+	return mode
 }
 
 func providerYOLO(id string, m *Manager) string {
@@ -805,17 +876,24 @@ func (m *Manager) checkPlan(req *CreateRequest) error {
 	if pl.Fallback != nil {
 		all = append(all, *pl.Fallback)
 	}
-	for _, t := range all {
+	for i, t := range all {
 		if _, err := m.provider(t.Provider); err != nil {
 			return fmt.Errorf("%w: unknown agent %q in the plan", ErrBadRequest, t.Provider)
+		}
+		for _, u := range all[:i] {
+			if sameTarget(t, u) {
+				// The fallback's limits are never checked, so it cannot also be a metered agent.
+				return fmt.Errorf("%w: %s%s is in the plan twice", ErrBadRequest, t.Provider, accountSuffix(t.Account))
+			}
 		}
 	}
 	if req.Provider != "" {
 		return nil
 	}
 	pick := all[0]
+	m.refreshQuotas(pl.Targets)
 	for _, t := range all {
-		if _, busy := m.targetFree(pl, t, true); busy == "" {
+		if _, busy := m.targetFree(pl, t); busy == "" {
 			pick = t
 			break
 		}
