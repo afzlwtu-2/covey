@@ -84,7 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
-## What's new in 0.1.27
+## What's new in 0.1.28
+
+- Reopening Covey after Android or a swipe from recents stopped it shows Quick agent chats, the Agents tab, usage limits and Covey traffic at once from what the agent saved, and refreshes them quietly behind.
+
 
 - The Agents tab takes tmux's keys on a hardware keyboard: Ctrl+B n/p/l/0–9 to switch chats, c for a new one, w to find one, d or Ctrl+D (empty box) to close it. Unsent messages stay with their chat.
 

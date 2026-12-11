@@ -3,7 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 0.1.27
+## 0.1.28
+
+- Quick agent chats show on Home right after Android (or a swipe from recents) stopped Covey: while the Covey agent starts again, the app reads the copy it saved on disk instead of waiting for it, and it looks again every 2 seconds until the agent answers. Before, chats from your other devices stayed missing until you left the app and came back.
+- The Agents tab opens with the saved chats and limits too, without a "not running" error while the agent starts.
+- Usage limits keep showing while they are checked again behind them; the spinner is only for a check you ask for, or when there is nothing to show yet.
+- Covey traffic shows its last totals at once instead of popping in after Home opens.
+
 
 - tmux keys in Agents on a hardware keyboard (laptop, or a phone with a keyboard): Ctrl+B then n or p for the next or previous chat, l for the last one, 0–9 by number, c for a new chat, w to find a chat, d to close it, ? for the list. A strip shows the choices after Ctrl+B, and the key never lands in the message box.
 - Ctrl+D in an empty message box closes the chat, as it ends a shell.
