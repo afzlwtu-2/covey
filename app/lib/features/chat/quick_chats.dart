@@ -43,15 +43,29 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   @override
   void initState() {
     super.initState();
-    _client =
-        widget.client ??
-        (widget.core is LocalCore &&
-                (widget.core as LocalCore).stateDir.isNotEmpty
-            ? ChatClient('${(widget.core as LocalCore).stateDir}/chat.sock')
-            : null);
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_load(snapshot: true));
+    unawaited(_connect());
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  /// Home is built before the app has asked where the agent keeps its state; wait for that
+  /// instead of giving up, or the card would only appear after Home is rebuilt.
+  Future<void> _connect() async {
+    var client = widget.client;
+    final core = widget.core;
+    if (client == null && core is LocalCore) {
+      final local = core;
+      try {
+        await local.prepare();
+      } catch (_) {
+        return;
+      }
+      if (!mounted || local.stateDir.isEmpty) return;
+      client = ChatClient('${local.stateDir}/chat.sock');
+    }
+    if (client == null || !mounted) return;
+    setState(() => _client = client);
+    await _load(snapshot: true);
   }
 
   @override

@@ -534,7 +534,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Battery and quick terminals',
-                        'Home’s top bar holds the Workspace (terminal), Find a device, Vaults and Stay reachable offline as icons; the page below keeps to status and shortcuts. Quick agent chats lists your three newest agent chats (a tap opens one). Quick terminals show the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
+                        'Home’s top bar keeps to Networks, Settings and a More menu (⋮) with Find a device, Vaults and Stay reachable offline (its switch and what it is doing now); the page below keeps to status and shortcuts. Quick agent chats lists your three newest agent chats (a tap opens one). Quick terminals start with this device’s Workspace (terminal tabs, Files and browser), then the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
                       ),
                       (
                         'Bluetooth',
@@ -1252,7 +1252,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Stay reachable offline',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
-                        'The moon button in Home\'s top bar (Stay reachable offline; a crossed moon when off) keeps the phone awake for the local network when no network '
+                        'Stay reachable offline in Home\'s More menu (⋮; a switch with what it is doing now) keeps the phone awake for the local network when no network '
                         'has working internet, for example on a hotspot or Wi-Fi without internet. Without '
                         'internet no push can wake the phone, so this is the only way to stay reachable there.',
                     rows: const [
@@ -1778,7 +1778,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     ],
                     summary:
                         'Rings, notifies or vibrates a paired device: Find on its Devices page, or the bell in '
-                        'Home\'s top bar (Find a device) for all of them. Any hardware button on the rung phone stops it.',
+                        'Home\'s More menu (⋮ → Find a device) for all of them. Any hardware button on the rung phone stops it.',
                     rows: const [
                       (
                         'Modes',

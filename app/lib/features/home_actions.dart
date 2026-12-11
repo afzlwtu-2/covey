@@ -1,4 +1,4 @@
-// Home's app-bar actions: compact icon buttons for the Workspace (terminal), Files, Find a device, Vaults and the "Stay reachable offline" switch, so Home's body keeps to status and shortcuts.
+// Home's one app-bar action: a "More" menu with Files (Linux), Find a device, Vaults and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and this menu on a phone.
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -6,85 +6,44 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'device_ring.dart';
-import 'home_dashboard.dart' show localTerminalName;
 import 'vaults.dart';
 
-/// The icon buttons Home adds to the app bar.
-List<Widget> homeBarActions(
-  BuildContext context, {
-  required CoreBridge core,
-  required List peers,
-  required VoidCallback onOpenTerminal,
-  VoidCallback? onOpenFiles,
-}) => [
-  IconButton(
-    key: const ValueKey('home-open-terminal'),
-    tooltip: localTerminalName,
-    visualDensity: VisualDensity.compact,
-    icon: const Icon(Icons.terminal_outlined),
-    onPressed: onOpenTerminal,
-  ),
-  if (onOpenFiles != null)
-    IconButton(
-      key: const ValueKey('home-open-file-manager'),
-      tooltip: 'Files',
-      visualDensity: VisualDensity.compact,
-      icon: const Icon(Icons.folder_outlined),
-      onPressed: onOpenFiles,
-    ),
-  IconButton(
-    key: const ValueKey('home-find-device'),
-    tooltip: 'Find a device',
-    visualDensity: VisualDensity.compact,
-    icon: const Icon(Icons.notifications_active_outlined),
-    onPressed: () => unawaited(showRingDevicesSheet(context, core, peers)),
-  ),
-  IconButton(
-    key: const ValueKey('home-open-vaults'),
-    tooltip: 'Vaults',
-    visualDensity: VisualDensity.compact,
-    icon: const Icon(Icons.shield_outlined),
-    onPressed: () => Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => VaultsScreen(core: core)),
-    ),
-  ),
-  if (Platform.isAndroid) KeepAwakeButton(core: core),
-];
-
-/// "Stay reachable offline" (Android): keeps the phone awake for the local network while it
-/// has no internet; with internet it sleeps and wakes for a connection. A tap turns it on or
-/// off; the icon shows the state.
-class KeepAwakeButton extends StatefulWidget {
-  const KeepAwakeButton({super.key, required this.core});
+/// Home's "More" menu. The Workspace (terminal) is the first row of Quick terminals, so the
+/// bar carries only what is used now and then.
+class HomeMoreMenu extends StatefulWidget {
+  const HomeMoreMenu({
+    super.key,
+    required this.core,
+    required this.peers,
+    this.onOpenFiles,
+  });
 
   final CoreBridge core;
+  final List peers;
+  final VoidCallback? onOpenFiles;
 
   @override
-  State<KeepAwakeButton> createState() => _KeepAwakeButtonState();
+  State<HomeMoreMenu> createState() => _HomeMoreMenuState();
 }
 
-class _KeepAwakeButtonState extends State<KeepAwakeButton>
+enum _HomeAction { files, find, vaults, keepAwake }
+
+class _HomeMoreMenuState extends State<HomeMoreMenu>
     with WidgetsBindingObserver {
-  /// keep_awake_offline and keep_awake_reason; null until read.
+  /// keep_awake_offline and keep_awake_reason (Android); null until read.
   static Map<String, dynamic>? _last;
   Map<String, dynamic>? _settings = _last;
-  bool _saving = false;
-  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_read());
-    // The reason changes with the network; a cheap settings read keeps the icon true.
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _read());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _poll?.cancel();
     super.dispose();
   }
 
@@ -94,17 +53,31 @@ class _KeepAwakeButtonState extends State<KeepAwakeButton>
   }
 
   Future<void> _read() async {
-    final life = WidgetsBinding.instance.lifecycleState;
-    if (life != null && life != AppLifecycleState.resumed) return;
+    if (!Platform.isAndroid) return;
     try {
       final s = await widget.core.appSettings();
       if (mounted) setState(() => _settings = _last = s);
     } catch (_) {}
   }
 
-  Future<void> _toggle() async {
+  bool get _keepAwakeKnown =>
+      Platform.isAndroid &&
+      (_settings?.containsKey('keep_awake_offline') ?? false);
+
+  /// What "Stay reachable offline" is doing now, for the menu row.
+  String get _keepAwakeState {
+    final s = _settings ?? const {};
+    final on = s['keep_awake_offline'] == true;
+    return switch ('${s['keep_awake_reason'] ?? ''}') {
+      'offline' => 'On · awake, no internet',
+      'wake' => 'On · awake for a connection',
+      _ when on => 'On · sleeps until a connection wakes it',
+      _ => 'Off',
+    };
+  }
+
+  Future<void> _toggleKeepAwake() async {
     final on = _settings?['keep_awake_offline'] == true;
-    setState(() => _saving = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final s = await widget.core.appSettings(
@@ -125,40 +98,84 @@ class _KeepAwakeButtonState extends State<KeepAwakeButton>
       );
     } catch (e) {
       messenger?.showSnackBar(SnackBar(content: Text('Could not save: $e')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _choose(_HomeAction action) {
+    switch (action) {
+      case _HomeAction.files:
+        widget.onOpenFiles?.call();
+      case _HomeAction.find:
+        unawaited(showRingDevicesSheet(context, widget.core, widget.peers));
+      case _HomeAction.vaults:
+        unawaited(
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => VaultsScreen(core: widget.core),
+            ),
+          ),
+        );
+      case _HomeAction.keepAwake:
+        unawaited(_toggleKeepAwake());
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = _settings;
-    if (s == null || !s.containsKey('keep_awake_offline')) {
-      return const SizedBox.shrink();
-    }
-    final on = s['keep_awake_offline'] == true;
-    final reason = '${s['keep_awake_reason'] ?? ''}';
-    final state = switch (reason) {
-      'offline' => 'awake, no internet',
-      'wake' => 'awake for a connection',
-      _ when on => 'sleeps until a connection wakes it',
-      _ => 'off',
-    };
+    final on = _settings?['keep_awake_offline'] == true;
     final colors = Theme.of(context).colorScheme;
-    return IconButton(
-      key: const ValueKey('keep-awake-offline'),
-      tooltip: 'Stay reachable offline: $state',
-      visualDensity: VisualDensity.compact,
-      isSelected: on,
-      color: on ? colors.primary : null,
-      icon: Icon(
-        !on
-            ? Icons.bedtime_off_outlined
-            : reason == 'offline' || reason == 'wake'
-            ? Icons.wifi_tethering
-            : Icons.bedtime_outlined,
-      ),
-      onPressed: _saving ? null : () => unawaited(_toggle()),
+    return PopupMenuButton<_HomeAction>(
+      key: const ValueKey('home-more'),
+      tooltip: 'More',
+      icon: const Icon(Icons.more_vert),
+      onOpened: () => unawaited(_read()),
+      onSelected: _choose,
+      itemBuilder: (_) => [
+        if (widget.onOpenFiles != null)
+          const PopupMenuItem(
+            key: ValueKey('home-open-file-manager'),
+            value: _HomeAction.files,
+            child: ListTile(
+              leading: Icon(Icons.folder_outlined),
+              title: Text('Files'),
+            ),
+          ),
+        const PopupMenuItem(
+          key: ValueKey('home-find-device'),
+          value: _HomeAction.find,
+          child: ListTile(
+            leading: Icon(Icons.notifications_active_outlined),
+            title: Text('Find a device'),
+          ),
+        ),
+        const PopupMenuItem(
+          key: ValueKey('home-open-vaults'),
+          value: _HomeAction.vaults,
+          child: ListTile(
+            leading: Icon(Icons.shield_outlined),
+            title: Text('Vaults'),
+          ),
+        ),
+        if (_keepAwakeKnown) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            key: const ValueKey('keep-awake-offline'),
+            value: _HomeAction.keepAwake,
+            child: ListTile(
+              leading: Icon(
+                on ? Icons.wifi_tethering : Icons.bedtime_off_outlined,
+                color: on ? colors.primary : null,
+              ),
+              title: const Text('Stay reachable offline'),
+              subtitle: Text(_keepAwakeState),
+              trailing: IgnorePointer(
+                child: Switch(value: on, onChanged: (_) {}),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

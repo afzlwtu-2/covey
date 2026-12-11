@@ -1503,7 +1503,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ],
               ),
               actions: [
-                if (tab == 0) ..._homeActions(),
                 IconButton(
                   key: const ValueKey('top-settings-button'),
                   tooltip: 'Settings',
@@ -1532,6 +1531,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                   icon: const Icon(Icons.wifi),
                   tooltip: 'Networks',
                 ),
+                if (tab == 0) _homeMenu(),
               ],
             ),
       body: Row(
@@ -2104,20 +2104,16 @@ class _BridgeHomeState extends State<BridgeHome> {
     onOpenNetworks: _openConnections,
     onGoToTab: _selectTab,
     quickTerminals: _quickTerminals(),
+    onOpenWorkspace: _openWorkspace,
     refreshDevices: _refreshDeviceReadings,
     permissionsStatus: _permissionsStatus,
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
 
-  /// Home's actions in the app bar (Workspace, Files on Linux, Find a device, Vaults, Stay
-  /// reachable offline), so Home itself keeps to status and shortcuts.
-  List<Widget> _homeActions() => homeBarActions(
-    context,
+  /// Home's "More" menu (Files on Linux, Find a device, Vaults, Stay reachable offline).
+  Widget _homeMenu() => HomeMoreMenu(
     core: widget.core,
     peers: peers,
-    onOpenTerminal: () => unawaited(() async {
-      if (!await _openInTmux(null)) _openLocalTerminalHere();
-    }()),
     onOpenFiles: _hasTerminalFiles
         ? null
         : () => Navigator.of(context).push<void>(
@@ -2127,6 +2123,11 @@ class _BridgeHomeState extends State<BridgeHome> {
             ),
           ),
   );
+
+  /// This device's terminal (the Workspace on Android), first in Quick terminals.
+  void _openWorkspace() => unawaited(() async {
+    if (!await _openInTmux(null)) _openLocalTerminalHere();
+  }());
 
   List<QuickTerminal> _quickTerminals() {
     final paired = <String, Map<String, dynamic>>{

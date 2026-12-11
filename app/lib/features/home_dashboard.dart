@@ -62,6 +62,7 @@ class HomeDashboard extends StatefulWidget {
     this.permissionsStatus,
     this.onOpenPermissions,
     this.quickTerminals = const [],
+    this.onOpenWorkspace,
     this.refreshDevices,
   });
 
@@ -74,6 +75,9 @@ class HomeDashboard extends StatefulWidget {
   final Map<String, dynamic>? permissionsStatus;
   final VoidCallback? onOpenPermissions;
   final List<QuickTerminal> quickTerminals;
+
+  /// Opens this device's terminal (the Workspace on Android), the first quick terminal.
+  final VoidCallback? onOpenWorkspace;
   final Future<void> Function({bool force})? refreshDevices;
 
   @override
@@ -557,7 +561,8 @@ class _HomeDashboardState extends State<HomeDashboard>
             selfId: widget.identity?['id'] as String?,
             onOpenAgents: () => widget.onGoToTab(3),
           ),
-          if (widget.quickTerminals.isNotEmpty)
+          if (widget.quickTerminals.isNotEmpty ||
+              widget.onOpenWorkspace != null)
             Card(
               child: Column(
                 children: [
@@ -578,6 +583,15 @@ class _HomeDashboardState extends State<HomeDashboard>
                       ],
                     ),
                   ),
+                  if (widget.onOpenWorkspace case final open?)
+                    ListTile(
+                      key: const ValueKey('home-open-terminal'),
+                      leading: const Icon(Icons.terminal),
+                      title: Text(localTerminalName),
+                      subtitle: const Text('This device'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: open,
+                    ),
                   for (final terminal in widget.quickTerminals)
                     ListTile(
                       key: ValueKey('home-quick-terminal-${terminal.id}'),

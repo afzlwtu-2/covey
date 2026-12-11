@@ -221,7 +221,7 @@ first comment does not describe it yet; adding one improves this map.
 - `folder_name_dialog.dart` — (no header) · FolderNameDialog, TextPromptDialog
 - `folder_pair_sync.dart` — (no header) · SyncLocation, FolderPairSync
 - `guest_files.dart` — (no header) · GuestFilesScreen
-- `home_actions.dart` — Home's app-bar actions: compact icon buttons for the Workspace (terminal), Files, Find a device, Vaults and the "Stay reachable offline" switch, so Home's body keeps to… · KeepAwakeButton
+- `home_actions.dart` — Home's one app-bar action: a "More" menu with Files (Linux), Find a device, Vaults and the "Stay reachable offline" switch, so the bar keeps to Networks, Settings and th… · HomeMoreMenu
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
