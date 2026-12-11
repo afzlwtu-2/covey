@@ -387,7 +387,10 @@ func (m *Manager) pull(ctx context.Context, t Tool, ts ToolStatus) error {
 	if err := m.download(ctx, ts.PeerID, "/bundle/"+t.ID, tarPath); err != nil {
 		return err
 	}
-	stage := filepath.Join(m.dir(), "stage", t.ID)
+	// Staging and backup live under HOME: a rename into HOME fails across mount points, and
+	// Android mounts Covey's state (/data/user/0/…) apart from HOME (/data/data/…).
+	work := filepath.Join(home, ".cache", "covey-toolupdate")
+	stage := filepath.Join(work, "stage", t.ID)
 	_ = os.RemoveAll(stage)
 	defer os.RemoveAll(stage)
 	man, err := extractBundle(tarPath, stage, home)
@@ -397,7 +400,7 @@ func (m *Manager) pull(ctx context.Context, t Tool, ts ToolStatus) error {
 	if man.Tool != t.ID {
 		return errors.New("the bundle is for another tool")
 	}
-	return swapIn(man, stage, home, filepath.Join(m.dir(), "backup", t.ID), func() error {
+	return swapIn(man, stage, home, filepath.Join(work, "backup", t.ID), func() error {
 		path := lookPath(env, t.Bin)
 		if path == "" {
 			return errors.New("the program is missing after the copy")

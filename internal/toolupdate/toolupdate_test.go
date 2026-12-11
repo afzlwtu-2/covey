@@ -381,8 +381,12 @@ func TestCopyFromPeerOnTheLAN(t *testing.T) {
 	if v.Installed != "2.0.0" || v.State != "updated" {
 		t.Fatalf("after copy: %+v", v)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(b.m.dir(), "backup", "agy")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(b.home, ".cache", "covey-toolupdate", "backup", "agy")); len(entries) != 0 {
 		t.Fatal("backup left behind")
+	}
+	// Staged under HOME (a rename into HOME fails across mount points on Android).
+	if entries, _ := os.ReadDir(filepath.Join(b.home, ".cache", "covey-toolupdate", "stage")); len(entries) != 0 {
+		t.Fatal("stage left behind")
 	}
 }
 
