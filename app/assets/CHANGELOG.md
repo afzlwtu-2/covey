@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.13
+
+- Tool updates read Antigravity's version correctly on Android (it printed a log line first).
+
 ## 0.1.12
 
 - Agents tab: chat with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI or OpenCode on this device or a paired one, without a terminal. Replies are formatted and show thoughts, tool steps with diffs and plans. Allow or deny permissions and answer questions (pick options or type your own). Switch the model, effort and permission mode up to YOLO from the message box. Usage limits show each agent's 5-hour and weekly windows with reset times. History resumes any session an agent saved, including ones started in a terminal. On a wide Linux window the chat list and the chat sit side by side. A chat that needs you notifies you when no Covey window shows it. Terminal agent alerts moved to the bell at the top of the tab.

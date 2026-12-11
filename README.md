@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.13
+
+- Tool updates read Antigravity's version correctly on Android.
+
 ## What's new in 0.1.12
 
 - **Agents tab: chat with coding agents without a terminal.** Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI and OpenCode on this device or a paired one, with permissions and questions, slash commands, MCP servers, history and resume.
