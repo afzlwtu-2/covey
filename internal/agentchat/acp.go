@@ -327,9 +327,27 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 	go func() {
 		var res struct {
 			StopReason string `json:"stopReason"`
+			// The turn's tokens, from agents that report them (ACP's unstable usage).
+			Usage *struct {
+				In         int64 `json:"inputTokens"`
+				Out        int64 `json:"outputTokens"`
+				CacheRead  int64 `json:"cachedReadTokens"`
+				CacheWrite int64 `json:"cachedWriteTokens"`
+			} `json:"usage"`
 		}
 		err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
 			"prompt": d.content(text)}, &res)
+		if u := res.Usage; err == nil && u != nil {
+			d.s.update(func(i *Info) {
+				if i.Usage == nil {
+					i.Usage = &Usage{}
+				}
+				i.Usage.InputTokens += u.In
+				i.Usage.OutputTokens += u.Out
+				i.Usage.CacheReadTokens += u.CacheRead
+				i.Usage.CacheWriteTokens += u.CacheWrite
+			})
+		}
 		d.mu.Lock()
 		last, lastKind := d.curText, d.curKind
 		d.curText = ""

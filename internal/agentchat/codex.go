@@ -477,9 +477,11 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 		} `json:"turn"`
 		TokenUsage struct {
 			Total struct {
-				Input  int64 `json:"inputTokens"`
-				Output int64 `json:"outputTokens"`
-				Total  int64 `json:"totalTokens"`
+				Input      int64 `json:"inputTokens"` // cached included
+				Cached     int64 `json:"cachedInputTokens"`
+				CacheWrite int64 `json:"cacheWriteInputTokens"`
+				Output     int64 `json:"outputTokens"`
+				Total      int64 `json:"totalTokens"`
 			} `json:"total"`
 			Last struct {
 				Total int64 `json:"totalTokens"`
@@ -534,7 +536,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			if i.Usage == nil {
 				i.Usage = &Usage{}
 			}
-			i.Usage.InputTokens, i.Usage.OutputTokens = p.TokenUsage.Total.Input, p.TokenUsage.Total.Output
+			t := p.TokenUsage.Total
+			i.Usage.InputTokens, i.Usage.OutputTokens = t.Input, t.Output
+			i.Usage.CacheReadTokens, i.Usage.CacheWriteTokens = t.Cached, t.CacheWrite
 			i.Usage.ContextUsed, i.Usage.ContextSize = p.TokenUsage.Last.Total, p.TokenUsage.Window
 		})
 	case "account/rateLimits/updated":

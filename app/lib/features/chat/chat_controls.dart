@@ -533,8 +533,78 @@ class UsageSheet extends StatelessWidget {
           used * 100 / size,
           '${_tokens(used)} of ${_tokens(size)} tokens used',
         ),
+      ..._tokenRows(p),
       const SizedBox(height: 16),
     ]);
+  }
+
+  /// The chat's tokens so far: input split into new, read from the cache and written to it,
+  /// output, and the cost the agent reports.
+  List<Widget> _tokenRows(AgentsPalette p) {
+    double n(String key) => (usage?[key] as num?)?.toDouble() ?? 0;
+    final input = n('input_tokens');
+    final output = n('output_tokens');
+    final read = n('cache_read_tokens');
+    final write = n('cache_write_tokens');
+    final cost = n('cost_usd');
+    if (input <= 0 && output <= 0 && cost <= 0) return const [];
+    final fresh = (input - read - write).clamp(0, double.infinity).toDouble();
+    Widget row(String key, String label, String value, {String? note}) =>
+        Padding(
+          key: ValueKey(key),
+          padding: const EdgeInsets.fromLTRB(20, 3, 20, 3),
+          child: Row(
+            children: [
+              Expanded(child: Text(label)),
+              if (note != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: Text(
+                    note,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        );
+    final dollars = cost < 1
+        ? cost.toStringAsFixed(3)
+        : cost.toStringAsFixed(2);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+        child: Text(
+          'Tokens in this chat',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.muted,
+          ),
+        ),
+      ),
+      row('usage-input', 'Input', _tokens(input)),
+      if (read > 0 || write > 0) ...[
+        row(
+          'usage-cache-read',
+          '    Read from cache',
+          _tokens(read),
+          note: input > 0 ? '${(read * 100 / input).round()}%' : null,
+        ),
+        if (write > 0)
+          row('usage-cache-write', '    Written to cache', _tokens(write)),
+        row('usage-input-new', '    New', _tokens(fresh)),
+      ],
+      row('usage-output', 'Output', _tokens(output)),
+      if (cost > 0)
+        row('usage-cost', 'Cost', 'US\$$dollars', note: 'at API prices'),
+    ];
   }
 }
 

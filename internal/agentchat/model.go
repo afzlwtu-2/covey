@@ -148,11 +148,15 @@ type Limit struct {
 
 // Usage is what a session has used so far.
 type Usage struct {
-	InputTokens  int64   `json:"input_tokens,omitempty"`
-	OutputTokens int64   `json:"output_tokens,omitempty"`
-	ContextUsed  int64   `json:"context_used,omitempty"`
-	ContextSize  int64   `json:"context_size,omitempty"`
-	CostUSD      float64 `json:"cost_usd,omitempty"`
+	// InputTokens counts every input token the agent sent, cached or not.
+	InputTokens  int64 `json:"input_tokens,omitempty"`
+	OutputTokens int64 `json:"output_tokens,omitempty"`
+	// Of InputTokens, those read from the prompt cache and those written to it.
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ContextUsed      int64   `json:"context_used,omitempty"`
+	ContextSize      int64   `json:"context_size,omitempty"`
+	CostUSD          float64 `json:"cost_usd,omitempty"`
 }
 
 // Info describes a chat without its items.

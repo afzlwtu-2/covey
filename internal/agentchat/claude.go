@@ -40,6 +40,8 @@ type claudeDriver struct {
 	turnEst  map[string]int   // characters streamed per message, until its usage arrives
 	netFail  string           // why Covey ended the turn: Claude's API could not be reached
 	shownOut int64            // the turn's tokens last shown
+	costBase float64          // the chat's cost before this process (Claude's total starts at 0)
+	model    string           // the main conversation's model, from its last reply
 }
 
 type claudeRequest struct {
@@ -72,6 +74,9 @@ var claudeModes = []Option{
 
 func (d *claudeDriver) start(ctx context.Context) error {
 	info := d.s.Info()
+	if info.Usage != nil {
+		d.costBase = info.Usage.CostUSD
+	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--allow-dangerously-skip-permissions"}
 	if info.Model != "" {
@@ -348,8 +353,12 @@ type claudeLine struct {
 	Mode      string          `json:"permissionMode"`
 	Result    string          `json:"result"`
 	IsError   bool            `json:"is_error"`
-	Cost      float64         `json:"total_cost_usd"`
-	Usage     json.RawMessage `json:"usage"`
+	Cost      float64         `json:"total_cost_usd"` // this process's total
+	Usage     json.RawMessage `json:"usage"`          // this turn's
+	// ModelUsage is this process's use per model, with each model's context window.
+	ModelUsage map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
 	RateLimit json.RawMessage `json:"rate_limit_info"`
 	Errors    []string        `json:"errors"`
 	// api_retry: Claude retries a failed API request.
@@ -491,13 +500,31 @@ func (d *claudeDriver) handle(l claudeLine) {
 			New   int64 `json:"cache_creation_input_tokens"`
 		}
 		_ = json.Unmarshal(l.Usage, &u)
+		d.mu.Lock()
+		cost, model := d.costBase+l.Cost, d.model
+		d.mu.Unlock()
+		window := int64(0)
+		if m, ok := l.ModelUsage[model]; ok {
+			window = m.ContextWindow
+		} else {
+			for _, m := range l.ModelUsage {
+				window = max(window, m.ContextWindow)
+			}
+		}
 		d.s.update(func(i *Info) {
 			if i.Usage == nil {
 				i.Usage = &Usage{}
 			}
-			i.Usage.CostUSD = l.Cost
+			if l.Cost > 0 {
+				i.Usage.CostUSD = cost
+			}
 			i.Usage.InputTokens += u.In + u.Cache + u.New
+			i.Usage.CacheReadTokens += u.Cache
+			i.Usage.CacheWriteTokens += u.New
 			i.Usage.OutputTokens += u.Out
+			if window > 0 {
+				i.Usage.ContextSize = window
+			}
 		})
 		errText := ""
 		if l.IsError || (l.Subtype != "" && l.Subtype != "success") {
@@ -728,14 +755,32 @@ func (d *claudeDriver) assistant(l claudeLine) {
 	var msg struct {
 		ID      string          `json:"id"`
 		Content []claudeContent `json:"content"`
+		Model   string          `json:"model"`
 		Usage   struct {
-			Out int64 `json:"output_tokens"`
+			In    int64 `json:"input_tokens"`
+			Cache int64 `json:"cache_read_input_tokens"`
+			New   int64 `json:"cache_creation_input_tokens"`
+			Out   int64 `json:"output_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(l.Message, &msg) != nil {
 		return
 	}
 	sub := l.Parent != nil && *l.Parent != ""
+	if u := msg.Usage; !sub && u.In+u.Cache+u.New > 0 {
+		// The context is what the latest request sent plus what it wrote.
+		d.mu.Lock()
+		if msg.Model != "" {
+			d.model = msg.Model
+		}
+		d.mu.Unlock()
+		d.s.update(func(i *Info) {
+			if i.Usage == nil {
+				i.Usage = &Usage{}
+			}
+			i.Usage.ContextUsed = u.In + u.Cache + u.New + u.Out
+		})
+	}
 	if msg.ID != "" && msg.Usage.Out > 0 && !sub {
 		// The turn's output so far (the totals come with the result).
 		d.mu.Lock()
