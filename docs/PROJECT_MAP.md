@@ -49,7 +49,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agent chats (Agents tab: chats with Claude Code, Codex and ACP agents, limits, history/resume, peers) | `chat/chat_list.dart` (tab, split view, quota strip), `chat/chat_thread.dart` (timeline, answer dock, composer pills), `chat/chat_new.dart` (new chat, folder picker, history), `chat/chat_client.dart` (socket client, long-poll sync), `chat/accounts_screen.dart` (accounts, sign-in, lend/borrow, warm-up, failover order, device mode), `chat/working_line.dart` (live working line) | `internal/agentchat` (manager, sessions + journal, drivers `claude.go`/`codex.go`/`acp.go`, `providers.go` + `STATE/agentchat/providers.json`, `quota.go`, `history.go`, `api.go` `/v1/chat`, `mcp.go`, `automation.go` (attended/unattended, loop, failover, steering, slash commands, notification answers), `accounts.go` (sign-ins, settings), `signins.go` (credential-only sign-in folders sharing the device config, aisw import, terminal sign-in), `lend.go` (lending a sign-in to a paired device), `keeper.go` (5-hour warm-up, refill alerts)), `internal/server/chat.go` (peer route, Terminal and commands grant), `cmd/covey-core/agentchat.go` (agent env, `STATE/chat.sock` + `/peer/<id>/` proxy, alerts, `covey chat`) | `AgentAlerts.kt` + `AgentAnswerReceiver.kt` (chat answer buttons via `covey chat post /v1/chat/alert-answer`) |
 | Agent CLI updates (holds, "N updates" line, unmetered-only installs, LAN copies between paired devices) | `chat/tool_updates.dart` (line + sheet), `chat/chat_list.dart` (header button), `chat/chat_client.dart` (`/updates` calls) | `internal/toolupdate` (`registry.go` tools and kinds, `hold.go` self-update holds, `network*.go` metered decision, `manager.go` check/update/auto, `share.go` LAN bundles + debs with XXH64, `api.go` `/v1/chat/updates`), `cmd/covey-core/toolupdate.go` (wiring, busy chats, LAN peer dialer) | `NetworkState.kt` (`STATE/metered.json`) |
-| Terminal agent alerts and answers (Agents → bell) | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
+| Alerts from devices (Agents → bell) and instant start | `device_alerts.dart` (follow/pause/stop), `core/app_cache.dart` (last Home and devices), `chat/quick_chats.dart`, `home_actions.dart` | `internal/agentwatch` (subscriptions, removal of old hooks), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to followers), `chat_snapshot.go` (chat socket snapshot), `app_cache.go` | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
 | Find a device (ring, notify, vibrate) | `device_ring.dart` (Find button, Home sheet), `remote_files.dart`, `home_dashboard.dart` | `internal/ring`, `internal/server/ring.go` (`POST /v1/ring`), `cmd/covey-core/ring_cmd.go` (`covey ring`), `ring_desktop_linux.go` | `DeviceRing.kt` (inbox watcher, alarm at full volume, hardware-button stop, `RingActivity`) |
 | Covey traffic card (Covey-only bytes by service, transport, link; 24 h / 7 d; activity dots) | `covey_traffic_card.dart`, `terminal_traffic.dart` (terminal programs now), `home_dashboard.dart` (reads `covey netstats`) | `internal/netstats` (meters, per-process files, boot totals, terminal share, `activity.go`, hourly `history.go`), `cmd/covey-core/netstats_cmd.go` (+ agent hourly sampler), `netstats_procs.go` (Linux terminal programs via ss), `internal/server/server.go` (service per request), transport providers (dial meters), `spikes/tsnet/traffic.go` (tsnet node, SOCKS, Tailscale SSH) | `LanCoordinator.kt` (answers the agent's UID traffic request), `ResourceUsage.kt` (terminal connections with Root) |
 | Wake on demand (push wakes) | `relay_screen.dart` (switch), `wiki_screen.dart` (device behavior) | `cmd/covey-core/relay_doze.go`, `agent_relay.go`, `push_gateway.go`, `internal/push` (FCM sender), `relay/src/push.rs` (tokens, rate limits) | `PushWake.kt` (Firebase service and partial wake lock), `LanCoordinator.kt` (agent relay connection event) |
@@ -186,6 +186,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/lib/core/`
 
+- `app_cache.dart` — What the app last showed, kept by the Covey agent (`covey-core app-cache`) so a freshly started app shows its devices, routes and status at once and refreshes them behin… · AppCache
 - `bridge.dart` — (no header) · TerminalDirectories, CoreBridge, LocalTerminalLink, LocalCore
 - `debug_trace.dart` — (no header) · DebugTraceEntry, DebugTrace, DebugNavigatorObserver
 - `dev_server.dart` — Developer Mode's in-app server: on a private Unix socket in Covey's state folder it reports errors and console output and inspects and drives the screens through the sem… · DevServer
@@ -197,7 +198,6 @@ first comment does not describe it yet; adding one improves this map.
 - `access_screen.dart` — One place for what paired devices may do here: groups (where a device is placed when it pairs) and tags with ACL rules (for many devices at once). · AccessScreen
 - `acl_screen.dart` — (no header) · AclScreen
 - `agent_actions.dart` — (no header) · AgentActionsScreen
-- `agents_tab.dart` — Agents tab: subscribe to a paired device's agent alerts (pause, resume, stop), see each coding agent's status there and answer it. · AgentsTab
 - `amoled_editor.dart` — (no header) · AmoledThemeEditor
 - `app_backup.dart` — Backs up Covey's own data (identity, pairings, access rules, SSH logins, settings, vault list and password vaults, shares, sync and private network state) to one encrypt… · _BackupDialog, _BackupDialogState, _RestoreDialog, _RestoreDialogState
 - `app_updates.dart` — (no header) · AppUpdates
@@ -211,6 +211,7 @@ first comment does not describe it yet; adding one improves this map.
 - `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
 - `device_access.dart` — What a paired device may use on this device, in plain words. · DeviceAccessCard
 - `device_addresses.dart` — Advertisements never authenticate a device. · DeviceAddresses
+- `device_alerts.dart` — Alerts from devices: which paired devices send this one their agent chats' alerts and `covey notify` messages (get, pause, stop), and the core error text helper. · DeviceAlertsScreen
 - `device_groups.dart` — Plain-words names for the access scopes a group (or a device) can hold. · DeviceGroup, DeviceGroups, DeviceGroupsScreen
 - `device_introduce.dart` — On a paired device's page: pair that device with another of my devices through this one, so the two need no invitation. · DeviceIntroduceCard
 - `device_ring.dart` — Ring, notify or vibrate a paired device (to find it or get attention), from its details page or from Home. · RingMode, DeviceRingButton
@@ -220,6 +221,7 @@ first comment does not describe it yet; adding one improves this map.
 - `folder_name_dialog.dart` — (no header) · FolderNameDialog, TextPromptDialog
 - `folder_pair_sync.dart` — (no header) · SyncLocation, FolderPairSync
 - `guest_files.dart` — (no header) · GuestFilesScreen
+- `home_actions.dart` — Home's app-bar actions: compact icon buttons for the Workspace (terminal), Files, Find a device, Vaults and the "Stay reachable offline" switch, so Home's body keeps to… · KeepAwakeButton
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
@@ -231,6 +233,7 @@ first comment does not describe it yet; adding one improves this map.
 - `network_rules.dart` — Availability is policy; it never means that a service or route is ready. · NetworkRules
 - `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
 - `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
+- `path_text.dart` — PathText: a folder path on one line that drops leading folders ("…/mine/covey") rather than its end, so the folder you are in always shows. · PathText
 - `permission_wizard.dart` — Launches the interactive Android permission setup wizard and returns the updated status. · PermissionWizardDialog
 - `phone_files.dart` — (no header) · FileManager
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
@@ -268,20 +271,21 @@ first comment does not describe it yet; adding one improves this map.
 - `accounts_screen.dart` — Accounts & limits: each agent sign-in (Covey's own, borrowed from another device, or an advanced command/folder login such as `ch run`) with its 5-hour and weekly window… · AccountsScreen
 - `agent_tiles.dart` — New chat's agent picker: a compact tile per sign-in with its 5-hour and weekly limits; tap picks agents in order (the first is first in line), long press, right click or… · AgentTarget, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle
-- `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost
+- `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost, ChatSnapshot
 - `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
-- `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage
+- `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
+- `quick_chats.dart` — Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the cha… · QuickAgentChats
 - `tool_updates.dart` — Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on… · ToolUpdates, ToolUpdatesStrip, ToolUpdatesSheet
 - `working_line.dart` — The live line under a working chat, like a terminal agent's status: the agent's own animated glyph, what it is doing (or a verb), the turn's elapsed time and the output… · WorkingLine
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -293,13 +297,15 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatResolved, showChatAlert, chatNotice, chatLauncher, termuxShell, loginEnvironment, withUserBins +5
-- `agents_cmd.go` — `covey agents`: subscribes this device to a paired device's agent alerts (on, paused, off), reads that device's agent status and sends answers into its agent panes. · peerAPIError, peerJSON, agentsCommand, ensureSubscribedHooks, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
+- `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
 - `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopAlert, desktopAttentionSound
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
 - `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertPeerDialer, newAlertDialer, newPeerDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, agentWatch, receiveAlert +3
 - `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
+- `app_cache.go` — `covey-core app-cache`: what the app last showed (identity, devices and their routes, status), kept by the agent in STATE/cache/app-cache.json so a freshly started app s… · appCachePath, appCacheEntry, readAppCache, appCacheCommand
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
+- `chat_snapshot.go` — The chat socket's snapshot: the last overview, usage limits and tool updates each device answered, kept in memory and in STATE/cache/chat-snapshot.json, so the app shows… · snapshotEntry, chatSnapshot, newChatSnapshot, snapshotKey, teeWriter
 - `desktop.go` — desktopDialArgs carries the global connection flags. · desktopDialArgs, desktopCommand, atoiOr, desktopView, splitArgs
 - `desktop_attach.go` — frameRenderer decodes video in this process (Linux desktop viewer), so only small frame notifications reach the app. · frameRenderer, attachLine, attachStatus, desktopAttach
 - `desktop_render_linux.go` — (no header) · newFrameRenderer
@@ -318,12 +324,9 @@ first comment does not describe it yet; adding one improves this map.
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
-- `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, recordWorking, tmuxContext, notifyHookCommand, wrapperRunsState, installNotifyHook
+- `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
-- `permit_hook.go` — Claude Code's PermissionRequest hook: approves the safety-check prompts bypassPermissions still raises when the owner is unattended, and otherwise rings the tmux pane an… · claudePermission, claudePermissionHook, permissionSummary, logPermit, ringPane, queuePermissionAlert
-- `permit_tty_other.go` — Where there is no O_NOCTTY, the PermissionRequest hook's bell opens the terminal plainly.
-- `permit_tty_unix.go` — O_NOCTTY for the PermissionRequest hook's bell: writing to a pane's terminal must not make it the hook's controlling terminal.
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
 - `pull.go` — (no header) · pullRoutes
@@ -354,7 +357,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `alerts_agent_test.go`, `app_update_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `media_serve_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -412,16 +415,14 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
-- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `quota_share_test.go`, `signins_test.go`, `smoke_live_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `quota_share_test.go`, `signins_test.go`, `smoke_live_test.go`
 
 ### `internal/agentwatch/`
 
-Package agentwatch keeps which paired devices subscribe to this device's agent alerts, the status of each coding-agent pane, and sends answers from those devices into th…
+Package agentwatch keeps which paired devices subscribe to this device's chat alerts (and which this device follows or started chats on), and the answers those devices s…
 
-- `hooks.go` — Installs the Claude Code hooks and the Codex notify program that report agent status and alerts to Covey, keeping every other setting. · HookResult, ShellJoin, EnsureHooks, AddClaudeHooks, AddCodexNotify
-- `status.go` — Records each coding-agent pane's status (working, waiting, done) from its hooks, lists the live ones and applies answers to them. · Agent, Answer, AgentsDir, Key, Record, List, WithChoices, Apply
-- `subscriptions.go` — Subscription is one device's interest in another's agent alerts. · Subscription, Subscribers, SetSubscriber, ActiveSubscribers, Following, SetFollowing, FollowState, NoteStarted, Started
-- `tmux.go` — Reads agent panes through tmux (live panes, the visible screen, numbered choices) and types answers into them. · SocketFromEnv, Capture, ParseOptions
+- `hooks.go` — Removes the agent-alert hooks Covey once installed in Claude Code and Codex (status, alerts, permission answers), keeping Claude's prompt hook that names tmux tabs and e… · RemoveAlertHooks, RemoveClaudeAlertHooks, RemoveCodexNotify
+- `subscriptions.go` — Answer is what a subscribed device sends from a chat alert's notification: the chat ("chat:<id>"), a choice or a line of text. · Answer, Subscription, Subscribers, SetSubscriber, ActiveSubscribers, Following, SetFollowing, FollowState, NoteStarted, Started
 - tests: `agentwatch_test.go`, `hooks_test.go`
 
 ### `internal/alerts/`
@@ -429,7 +430,7 @@ Package agentwatch keeps which paired devices subscribe to this device's agent a
 Package alerts carries "an agent needs you" alerts between paired devices: the alert format, the private outbox and inbox, the received-alert history and hook parsers.
 
 - `alerts.go` — Alert is one "needs you" or "finished" message from a program on a paired device. · Alert, Option, Clip, NewID, Dir, OutboxDir, InboxDir, SentPath, WritePrivate, Queue +6
-- `hooks.go` — Turns Claude Code hook events and Codex notify events into alerts. · ClaudeWorkEvent, ClaudePrompt, ParseClaudeHook, ParseCodexEvent
+- `hooks.go` — Reads the prompt from a Claude Code UserPromptSubmit hook event, which names the tmux tab. · ClaudePrompt
 - tests: `alerts_test.go`
 
 ### `internal/appbackup/`
@@ -651,7 +652,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 ### `internal/server/`
 
 - `actions.go` — (no header) · agentActions
-- `agents.go` — Serves a paired device's Agents tab: its alert subscription (on, paused, off), the status of each coding agent here and answers typed into their panes. · AgentWatch
+- `agents.go` — Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification. · AgentWatch
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
 - `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and…
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
@@ -902,4 +903,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_676 files indexed, 100 without a descriptive header._
+_681 files indexed, 100 without a descriptive header._

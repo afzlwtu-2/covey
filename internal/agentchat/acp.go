@@ -209,6 +209,22 @@ func (d *acpDriver) start(ctx context.Context) error {
 // applyOptions fills models, modes and effort from a session result or config update.
 func (d *acpDriver) applyOptions(i *Info, res acpSessionResult) {
 	var efforts []string
+	sawEffort := false
+	// ACP lists the efforts of the current model only; the others keep what they offered
+	// when they were current.
+	known := map[string][]string{}
+	if d.m != nil {
+		for _, m := range d.m.Known()[knownKey(i.Provider, i.Account)].Models {
+			if len(m.Efforts) > 0 {
+				known[m.ID] = m.Efforts
+			}
+		}
+	}
+	for _, m := range i.Models {
+		if len(m.Efforts) > 0 {
+			known[m.ID] = m.Efforts
+		}
+	}
 	for _, c := range res.ConfigOptions {
 		switch c.Category {
 		case "model":
@@ -226,6 +242,7 @@ func (d *acpDriver) applyOptions(i *Info, res acpSessionResult) {
 				i.Mode = c.CurrentValue
 			}
 		case "thought_level":
+			sawEffort = true
 			for _, o := range c.Options {
 				efforts = append(efforts, o.Value)
 			}
@@ -244,9 +261,15 @@ func (d *acpDriver) applyOptions(i *Info, res acpSessionResult) {
 			i.Mode = res.Modes.Current
 		}
 	}
-	if len(efforts) > 0 {
-		for k := range i.Models {
-			i.Models[k].Efforts = efforts
+	for k := range i.Models {
+		m := &i.Models[k]
+		switch {
+		case m.ID == i.Model && sawEffort:
+			m.Efforts = efforts
+		case m.ID == i.Model && len(res.ConfigOptions) > 0:
+			m.Efforts = nil // the current model offers no effort
+		default:
+			m.Efforts = known[m.ID]
 		}
 	}
 	addCoveyYOLO(i, d.p)

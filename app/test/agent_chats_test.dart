@@ -642,7 +642,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
     expect(find.text('/home/u/proj'), findsOneWidget);
-    await tester.tap(find.text('YOLO'));
+    // YOLO, loop, failover, answers and parallel agents are set in the chat itself.
+    for (final gone in ['YOLO', 'Loop mode', 'Questions', 'Agents in parallel']) {
+      expect(find.text(gone), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('new-chat-more')), findsNothing);
     await tester.enterText(
       find.byKey(const ValueKey('new-chat-prompt')),
       'Fix the tests',
@@ -652,7 +656,6 @@ void main() {
     expect(client.bodies['POST /sessions'], {
       'provider': 'codex',
       'cwd': '/home/u/proj',
-      'mode': 'yolo',
       'prompt': 'Fix the tests',
     });
     // The new chat opens.
@@ -1068,7 +1071,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('new chat: three agents in parallel with loop and an account', (
+  testWidgets('new chat: two sign-ins make a work plan with an account', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(420, 1400);
@@ -1079,31 +1082,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    // Each sign-in is its own tile.
-    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
-    await tester.pump();
+    // Each sign-in is its own tile; Claude starts picked and Codex's gem joins the line.
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
-    await tester.tap(find.byKey(const ValueKey('new-chat-more')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3'));
-    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-loop')));
-    await tester.tap(find.byKey(const ValueKey('new-chat-loop')));
     await tester.enterText(
       find.byKey(const ValueKey('new-chat-prompt')),
       'Split the work',
     );
     await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
-    expect(find.text('Start 3 agents'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
-    expect(client.creates, hasLength(3));
+    expect(client.creates, hasLength(1));
     final first = client.creates.first as Map;
-    expect(first['account'], 'gem');
-    expect(first['loop'], true);
-    expect(first['worktree'], true);
-    expect(first['title'], 'Split the work · 1/3');
-    expect((client.creates.last as Map)['group'], first['group']);
+    expect(first.containsKey('loop'), isFalse);
+    expect(first.containsKey('group'), isFalse);
+    final targets = (first['plan'] as Map)['targets'] as List;
+    expect(targets.map((t) => (t as Map)['account'] ?? ''), contains('gem'));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1597,27 +1592,25 @@ void main() {
       },
     );
     final client = _FakeClient();
+    // The agent answered in two pieces: they read as one reply.
+    client.items.insert(1, {'id': 'text-0', 'kind': 'text', 'text': 'First,'});
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
     await tester.pumpAndSettle();
-    // Touch screen (no mouse): a small button under each message.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('copy-u1')),
-        matching: find.byKey(const ValueKey('copy-button')),
-      ),
-    );
+    expect(find.byKey(const ValueKey('reply-text-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reply-text-1')), findsNothing);
+    // Touch screen (no mouse): no buttons under messages; a long press copies a prompt.
+    expect(find.byKey(const ValueKey('copy-button')), findsNothing);
+    await tester.longPress(find.byKey(const ValueKey('user-u1')));
     await tester.pump();
     expect(copied, 'Pick a fruit');
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('copy-text-1')),
-        matching: find.byKey(const ValueKey('copy-button')),
-      ),
-    );
+    await tester.pump(const Duration(seconds: 2));
+    // One copy button ends the agent's turn and copies the whole reply.
+    expect(find.byTooltip('Copy reply'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('turn-copy-t-1')));
     await tester.pump();
-    expect(copied, 'Here is **my** plan.');
+    expect(copied, 'First,\n\nHere is **my** plan.');
     await tester.pump(const Duration(seconds: 2));
 
     await tester.tap(find.byTooltip('More'));
@@ -1626,7 +1619,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       copied,
-      '**You:** Pick a fruit\n\n**Claude Code:** Here is **my** plan.',
+      '**You:** Pick a fruit\n\n**Claude Code:** First,\n\nHere is **my** plan.',
     );
     await tester.pumpWidget(const SizedBox());
   });

@@ -3,11 +3,12 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_cache.dart';
 import '../core/bridge.dart';
 import '../core/dev_server.dart';
 import 'connections_hub.dart';
 import 'covey_traffic_card.dart';
-import 'device_ring.dart';
+import 'chat/quick_chats.dart';
 import 'device_software.dart';
 import 'device_status.dart';
 import 'public_shares.dart';
@@ -15,7 +16,6 @@ import 'tailnet_panel.dart';
 import 'terminal_traffic.dart';
 import 'traffic_details.dart';
 import 'traffic_light.dart';
-import 'vaults.dart';
 
 class _HomeAlert {
   const _HomeAlert({
@@ -57,32 +57,24 @@ class HomeDashboard extends StatefulWidget {
     required this.identity,
     required this.peers,
     required this.listenerState,
-    required this.onOpenTerminal,
-    this.onOpenFiles,
     required this.onOpenNetworks,
     required this.onGoToTab,
     this.permissionsStatus,
     this.onOpenPermissions,
     this.quickTerminals = const [],
     this.refreshDevices,
-    this.onOpenAgentAlert,
   });
 
   final CoreBridge core;
   final Map<String, dynamic>? identity;
   final List<dynamic> peers;
   final String? listenerState;
-  final VoidCallback onOpenTerminal;
-  final VoidCallback? onOpenFiles;
   final Future<void> Function() onOpenNetworks;
   final ValueChanged<int> onGoToTab;
   final Map<String, dynamic>? permissionsStatus;
   final VoidCallback? onOpenPermissions;
   final List<QuickTerminal> quickTerminals;
   final Future<void> Function({bool force})? refreshDevices;
-
-  /// Opens a terminal to the device that sent an agent alert.
-  final ValueChanged<Map<String, dynamic>>? onOpenAgentAlert;
 
   @override
   State<HomeDashboard> createState() => _HomeDashboardState();
@@ -91,14 +83,10 @@ class HomeDashboard extends StatefulWidget {
 class _HomeDashboardState extends State<HomeDashboard>
     with WidgetsBindingObserver {
   Map<String, dynamic> _runtime = {};
+  static DateTime? _runtimeSavedAt;
   bool _refreshing = false;
   int _shareInboxCount = 0;
-  List<Map<String, dynamic>> _agentAlerts = const [];
   List<Map> _updateOffers = const [];
-
-  /// Android settings for "Stay reachable offline" (keep_awake_offline and keep_awake_reason).
-  Map<String, dynamic>? _awakeSettings;
-  bool _savingAwake = false;
 
   Map<String, dynamic>? _activeTransfer;
 
@@ -117,6 +105,16 @@ class _HomeDashboardState extends State<HomeDashboard>
     super.initState();
     if (ConnectionsHub.lastRuntime(widget.core) case final known?) {
       _runtime = known;
+    } else {
+      // A freshly started app: the agent's copy shows until the first read.
+      unawaited(
+        AppCache.of(widget.core).read().then((cache) {
+          final saved = cache['runtime'];
+          if (mounted && _runtime.isEmpty && saved is Map) {
+            setState(() => _runtime = Map<String, dynamic>.from(saved));
+          }
+        }),
+      );
     }
     _lifecycleState = WidgetsBinding.instance.lifecycleState;
     WidgetsBinding.instance.addObserver(this);
@@ -232,93 +230,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (mounted) setState(() {});
   }
 
-  /// Alerts paired devices sent when a program needed input or finished (`covey notify`).
-  Future<void> _readAwakeSettings() async {
-    if (!Platform.isAndroid) return;
-    try {
-      final settings = await widget.core.appSettings();
-      if (mounted) setState(() => _awakeSettings = settings);
-    } catch (_) {}
-  }
-
-  Future<void> _setKeepAwakeOffline(bool value) async {
-    setState(() => _savingAwake = true);
-    try {
-      final settings = await widget.core.appSettings(
-        update: {'keep_awake_offline': value},
-      );
-      if (mounted) setState(() => _awakeSettings = settings);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not save: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _savingAwake = false);
-    }
-  }
-
-  /// One compact row: the switch plus a short state. The long explanation
-  /// is the switch's tooltip and lives in the wiki.
-  Widget _keepAwakeCard() {
-    final settings = _awakeSettings!;
-    final on = settings['keep_awake_offline'] == true;
-    final reason = '${settings['keep_awake_reason'] ?? ''}';
-    final state = switch (reason) {
-      'offline' => 'Awake · no internet',
-      'wake' => 'Awake for a connection',
-      _ when on => 'Sleeps until a connection wakes it',
-      _ => 'Off',
-    };
-    final theme = Theme.of(context);
-    return Card(
-      key: const ValueKey('home-keep-awake'),
-      child: Tooltip(
-        message:
-            'Keeps this phone awake for the local network when there is no internet. '
-            'With internet it sleeps and wakes for a connection.',
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
-          child: Row(
-            children: [
-              Icon(
-                reason == 'offline'
-                    ? Icons.wifi_tethering
-                    : Icons.bedtime_outlined,
-                size: 20,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: 'Stay reachable offline',
-                    style: theme.textTheme.titleSmall,
-                    children: [
-                      TextSpan(
-                        text: '  $state',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Switch.adaptive(
-                key: const ValueKey('keep-awake-offline'),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                value: on,
-                onChanged: _savingAwake ? null : _setKeepAwakeOffline,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _activeTransferCard(ThemeData theme, double transferMiB) {
     final t = _activeTransfer!;
     final total = (t['total_bytes'] as num?) ?? 0;
@@ -366,90 +277,6 @@ class _HomeDashboardState extends State<HomeDashboard>
     );
   }
 
-  Future<void> _readAgentAlerts() async {
-    try {
-      final r = await widget.core.run(['notify', 'inbox']);
-      final list = r is Map && r['alerts'] is List
-          ? (r['alerts'] as List)
-                .whereType<Map>()
-                .map((a) => Map<String, dynamic>.from(a))
-                .toList()
-          : <Map<String, dynamic>>[];
-      if (mounted) setState(() => _agentAlerts = list);
-    } catch (_) {}
-  }
-
-  Future<void> _dismissAgentAlerts([String? id]) async {
-    setState(
-      () => _agentAlerts = id == null
-          ? const []
-          : _agentAlerts.where((a) => a['id'] != id).toList(),
-    );
-    try {
-      await widget.core.run(['notify', 'dismiss', id ?? '--all']);
-    } catch (_) {}
-  }
-
-  Widget _agentAlertsCard(ThemeData theme) {
-    final shown = _agentAlerts.take(4).toList();
-    return Card(
-      key: const ValueKey('home-agent-alerts'),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Agent alerts',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                TextButton(
-                  key: const ValueKey('home-agent-alerts-clear'),
-                  onPressed: () => unawaited(_dismissAgentAlerts()),
-                  child: const Text('Clear'),
-                ),
-              ],
-            ),
-          ),
-          for (final alert in shown)
-            ListTile(
-              key: ValueKey('home-agent-alert-${alert['id']}'),
-              leading: Icon(switch ('${alert['kind']}') {
-                'approval' => Icons.front_hand_outlined,
-                'question' => Icons.help_outline,
-                'done' => Icons.check_circle_outline,
-                'failed' => Icons.error_outline,
-                'attention' => Icons.notifications_active_outlined,
-                _ => Icons.notifications_none,
-              }),
-              title: Text('${alert['title'] ?? 'Agent alert'}'),
-              subtitle: Text(
-                [
-                  if ('${alert['body'] ?? ''}'.isNotEmpty) '${alert['body']}',
-                  [
-                    if ('${alert['from'] ?? ''}'.isNotEmpty) '${alert['from']}',
-                    agentAlertAge(alert['at']),
-                  ].join(' · '),
-                ].join('\n'),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-              isThreeLine: '${alert['body'] ?? ''}'.isNotEmpty,
-              onTap: widget.onOpenAgentAlert == null
-                  ? null
-                  : () {
-                      unawaited(_dismissAgentAlerts('${alert['id']}'));
-                      widget.onOpenAgentAlert!(alert);
-                    },
-            ),
-        ],
-      ),
-    );
-  }
-
   /// Newer app versions that paired phones offered, still newer than ours.
   Future<void> _readUpdateOffers() async {
     try {
@@ -480,8 +307,6 @@ class _HomeDashboardState extends State<HomeDashboard>
         _inboxCheckedAt = now;
         unawaited(PublicShareState.refresh(widget.core));
         unawaited(_readUpdateOffers());
-        unawaited(_readAgentAlerts());
-        unawaited(_readAwakeSettings());
       }
       final results = await Future.wait([
         widget.core.runtimeStatus().catchError((_) => <String, dynamic>{}),
@@ -496,6 +321,13 @@ class _HomeDashboardState extends State<HomeDashboard>
       if (!mounted || !_monitoring) return;
       final snap = results[0] as Map<String, dynamic>;
       ConnectionsHub.rememberRuntime(widget.core, snap);
+      final saved = _runtimeSavedAt;
+      if (snap.isNotEmpty &&
+          (saved == null ||
+              DateTime.now().difference(saved) > const Duration(minutes: 1))) {
+        _runtimeSavedAt = DateTime.now();
+        AppCache.of(widget.core).put('runtime', snap);
+      }
       final inboxCount = results[1] as int;
       final traffic = await _readCoveyTraffic(snap);
       if (!mounted || !_monitoring) return;
@@ -678,10 +510,6 @@ class _HomeDashboardState extends State<HomeDashboard>
             _activeTransferCard(theme, transferMiB),
             const SizedBox(height: 8),
           ],
-          if (_awakeSettings != null) ...[
-            _keepAwakeCard(),
-            const SizedBox(height: 8),
-          ],
           if (_netstats case final traffic?) ...[
             CoveyTrafficCard(
               snapshot: traffic,
@@ -723,51 +551,12 @@ class _HomeDashboardState extends State<HomeDashboard>
             const SizedBox(height: 8),
             _PublicSharesCard(core: widget.core),
           ],
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: widget.onOpenTerminal,
-                  icon: const Icon(Icons.terminal_outlined, size: 18),
-                  label: Text(localTerminalName),
-                ),
-                if (widget.onOpenFiles != null)
-                  OutlinedButton.icon(
-                    key: const ValueKey('home-open-file-manager'),
-                    onPressed: widget.onOpenFiles,
-                    icon: const Icon(Icons.folder_outlined, size: 18),
-                    label: const Text('Files'),
-                  ),
-                OutlinedButton.icon(
-                  key: const ValueKey('home-find-device'),
-                  onPressed: () => unawaited(
-                    showRingDevicesSheet(context, widget.core, widget.peers),
-                  ),
-                  icon: const Icon(
-                    Icons.notifications_active_outlined,
-                    size: 18,
-                  ),
-                  label: const Text('Find a device'),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('home-open-vaults'),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => VaultsScreen(core: widget.core),
-                    ),
-                  ),
-                  icon: const Icon(Icons.shield_outlined, size: 18),
-                  label: const Text('Vaults'),
-                ),
-              ],
-            ),
+          QuickAgentChats(
+            core: widget.core,
+            peers: widget.peers,
+            selfId: widget.identity?['id'] as String?,
+            onOpenAgents: () => widget.onGoToTab(3),
           ),
-          if (_agentAlerts.isNotEmpty) _agentAlertsCard(theme),
           if (widget.quickTerminals.isNotEmpty)
             Card(
               child: Column(
@@ -1028,17 +817,4 @@ class _ProxyUsageCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// "now", "5 min ago", "3 h ago" or "2 d ago" for an alert's Unix-millisecond time.
-String agentAlertAge(Object? at, {DateTime? now}) {
-  final ms = at is num ? at.toInt() : 0;
-  if (ms <= 0) return '';
-  final age = (now ?? DateTime.now()).difference(
-    DateTime.fromMillisecondsSinceEpoch(ms),
-  );
-  if (age.inMinutes < 1) return 'now';
-  if (age.inHours < 1) return '${age.inMinutes} min ago';
-  if (age.inDays < 1) return '${age.inHours} h ago';
-  return '${age.inDays} d ago';
 }

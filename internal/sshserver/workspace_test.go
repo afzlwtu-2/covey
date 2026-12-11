@@ -45,12 +45,13 @@ func TestWorkspaceAttachJoinsRunningTmuxOrStartsSessionZero(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 
-	cmd, err := workspaceAttachCommand(ctx, "/bin/sh", home)
+	peer := strings.Repeat("ab", 32)
+	cmd, err := workspaceAttachCommand(ctx, "/bin/sh", home, peer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, _ := exec.Command("tmux", "list-sessions", "-F", "#{session_id} #{session_name}").Output()
-	if !strings.Contains(string(out), " 0\n") || cmd != "exec tmux attach-session -t '"+strings.Fields(string(out))[0]+"'" {
+	if !strings.Contains(string(out), " 0\n") || cmd != "exec env COVEY_WORKSPACE_PEER='"+peer+"' tmux attach-session -t '"+strings.Fields(string(out))[0]+"'" {
 		t.Fatalf("first attach %q, sessions:\n%s", cmd, out)
 	}
 
@@ -68,12 +69,43 @@ func TestWorkspaceAttachJoinsRunningTmuxOrStartsSessionZero(t *testing.T) {
 		t.Fatal(started)
 	}
 	id, _ := exec.Command("tmux", "list-sessions", "-F", "#{session_id}").Output()
-	cmd, err = workspaceAttachCommand(ctx, "/bin/sh", home)
-	if err != nil || cmd != "exec tmux attach-session -t '"+strings.TrimSpace(string(id))+"'" {
+	cmd, err = workspaceAttachCommand(ctx, "/bin/sh", home, peer)
+	if err != nil || cmd != "exec env COVEY_WORKSPACE_PEER='"+peer+"' tmux attach-session -t '"+strings.TrimSpace(string(id))+"'" {
 		t.Fatalf("attach %q %v", cmd, err)
 	}
 	out, _ = exec.Command("tmux", "list-sessions", "-F", "#{session_name}").Output()
 	if strings.TrimSpace(string(out)) != "mine" {
 		t.Fatalf("sessions:\n%s", out)
+	}
+}
+
+func TestWorkspaceDirectoriesFollowThePeersOwnClient(t *testing.T) {
+	old := clientPeer
+	clientPeer = func(pid int) string {
+		switch pid {
+		case 10, 12:
+			return "phone"
+		case 11:
+			return "tablet"
+		}
+		return ""
+	}
+	t.Cleanup(func() { clientPeer = old })
+	out := strings.Join([]string{
+		"P%1\t/home/u",
+		"P%2\t/home/u/projects/covey",
+		"P%3\t/tmp",
+		"L10\t%2\t100", // the phone's older client
+		"L11\t%3\t300", // another device
+		"L12\t%1\t200", // the phone's newest client
+		"L13\t%3\t900", // the owner's own terminal
+		"D%3",
+		"",
+	}, "\n")
+	if got := workspaceDirectories(out, "phone"); got.Current != "/home/u" || len(got.Paths) != 3 {
+		t.Fatalf("phone: %+v", got)
+	}
+	if got := workspaceDirectories(out, "laptop"); got.Current != "/tmp" {
+		t.Fatalf("without a client of its own tmux's current pane counts: %+v", got)
 	}
 }

@@ -301,15 +301,26 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 	}
 	_ = os.Chmod(path, 0o600)
 	proxies := &peerProxies{state: state, dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	snap := newChatSnapshot(state)
+	paired := func(id string) bool {
+		p, err := s.Peer(id)
+		return err == nil && p.Status == "paired"
+	}
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if rest, ok := strings.CutPrefix(r.URL.Path, "/peer/"); ok {
 				peer, sub, _ := strings.Cut(rest, "/")
-				proxies.serve(w, r, peer, "/"+sub)
+				r2 := r.Clone(r.Context())
+				r2.URL.Path, r2.URL.RawPath = "/"+sub, ""
+				snap.wrap(peer, func(w http.ResponseWriter, _ *http.Request) { proxies.serve(w, r, peer, "/"+sub) })(w, r2)
 				return
 			}
 			r.Header.Del(agentchat.PeerHeader) // only the mTLS server says a request came from a peer
-			local.ServeHTTP(w, r)
+			if r.Method == http.MethodGet && r.URL.Path == snapshotPath {
+				snap.serve(w, paired)
+				return
+			}
+			snap.wrap("", local.ServeHTTP)(w, r)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -318,6 +329,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sctx)
+		snap.save()
 		_ = os.Remove(path)
 	}()
 	_ = srv.Serve(ln)

@@ -504,6 +504,9 @@ func run() error {
 	if a[0] == "linux-integrate" {
 		return linuxIntegrateCommand(*state, a[1:])
 	}
+	if a[0] == "app-cache" {
+		return appCacheCommand(*state, a[1:], os.Stdin)
+	}
 	if a[0] == "terminal-open" {
 		// terminal-open - : {"remote": {...}, "emulator": "alacritty -e"} on stdin.
 		var request bootstrap.ExternalTerminalRequest

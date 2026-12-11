@@ -124,7 +124,7 @@ func validSessionID(id string) bool {
 
 // workspaceAttachCommand is the shell command for a paired device's terminal: attach to the
 // session the user last used here, starting the default one when no tmux is running.
-func workspaceAttachCommand(ctx context.Context, shell, home string) (string, error) {
+func workspaceAttachCommand(ctx context.Context, shell, home, peer string) (string, error) {
 	list := func() string {
 		out, _ := runTmux(ctx, shell, home, "list-sessions", "-F",
 			"#{session_id}\t#{session_last_attached}\t#{session_activity}\t#{session_name}")
@@ -140,19 +140,70 @@ func workspaceAttachCommand(ctx context.Context, shell, home string) (string, er
 			return "", fmt.Errorf("start the terminal workspace: %w", err)
 		}
 	}
-	// A session id ($N) needs no quoting beyond single quotes in sh or fish.
-	return "exec tmux attach-session -t '" + id + "'", nil
+	// A session id ($N) and a peer ID (hex) need no quoting beyond single quotes in sh or fish.
+	// The client carries its device, so Files opens the folder of the pane that device shows.
+	return "exec env " + workspacePeerEnv + "='" + peer + "' tmux attach-session -t '" + id + "'", nil
 }
 
+// WorkspaceDirectories lists the folders of the workspace's panes. The current one is the pane
+// that peer's own terminal shows (its tmux client carries COVEY_WORKSPACE_PEER), else the
+// pane tmux itself calls current.
 func WorkspaceDirectories(ctx context.Context, state, peer string) WorkspacePaths {
 	out, err := runWorkspace(ctx, state, peer,
-		"display-message", "-p", "C#{pane_id}\t", ";",
-		"list-panes", "-a", "-F", "P#{pane_id}\t#{q:pane_current_path}",
+		"list-panes", "-a", "-F", "P#{pane_id}\t#{q:pane_current_path}", ";",
+		"list-clients", "-F", "L#{client_pid}\t#{pane_id}\t#{client_activity}", ";",
+		"display-message", "-p", "D#{pane_id}",
 	)
-	if err != nil {
+	if err != nil && len(out) == 0 {
 		return WorkspacePaths{}
 	}
-	return ParseWorkspacePaths(string(out), "")
+	return workspaceDirectories(string(out), peer)
+}
+
+// workspaceDirectories reads the output of WorkspaceDirectories' tmux commands.
+func workspaceDirectories(out, peer string) WorkspacePaths {
+	var panes strings.Builder
+	current, fallback := "", ""
+	var newest int64 = -1
+	for _, line := range strings.SplitAfter(out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "P"):
+			panes.WriteString(line)
+		case strings.HasPrefix(line, "D%"):
+			fallback = strings.TrimSpace(line[1:])
+		case strings.HasPrefix(line, "L"):
+			f := strings.Split(strings.TrimSpace(line[1:]), "\t")
+			if len(f) != 3 {
+				continue
+			}
+			pid, _ := strconv.Atoi(f[0])
+			activity, _ := strconv.ParseInt(f[2], 10, 64)
+			if pid > 0 && activity > newest && clientPeer(pid) == peer {
+				current, newest = f[1], activity
+			}
+		}
+	}
+	if current == "" {
+		current = fallback
+	}
+	return ParseWorkspacePaths("C"+current+"\tshown\n"+panes.String(), "shown")
+}
+
+// workspacePeerEnv names the paired device a workspace tmux client belongs to.
+const workspacePeerEnv = "COVEY_WORKSPACE_PEER"
+
+// clientPeer reads which paired device started a tmux client (empty for any other client).
+var clientPeer = func(pid int) string {
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+	if err != nil {
+		return ""
+	}
+	for _, kv := range strings.Split(string(raw), "\x00") {
+		if v, ok := strings.CutPrefix(kv, workspacePeerEnv+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func WorkspaceOpenDirectory(ctx context.Context, state, peer string, directory *os.File) error {

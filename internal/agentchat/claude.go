@@ -113,6 +113,8 @@ func (d *claudeDriver) start(ctx context.Context) error {
 			DisplayName  string   `json:"displayName"`
 			Description  string   `json:"description"`
 			EffortLevels []string `json:"supportedEffortLevels"`
+			// SupportsEffort false: the model takes no effort, whatever the levels say.
+			SupportsEffort *bool `json:"supportsEffort"`
 		} `json:"models"`
 		Mode     string `json:"current_permission_mode"`
 		Commands []struct {
@@ -126,7 +128,11 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	}
 	models := make([]Option, 0, len(init.Models))
 	for _, m := range init.Models {
-		models = append(models, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: m.EffortLevels})
+		efforts := m.EffortLevels
+		if m.SupportsEffort != nil && !*m.SupportsEffort {
+			efforts = nil
+		}
+		models = append(models, Option{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: efforts})
 	}
 	cmds := make([]Command, 0, len(init.Commands))
 	for _, c := range init.Commands {

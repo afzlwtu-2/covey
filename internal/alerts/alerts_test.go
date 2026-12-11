@@ -21,39 +21,6 @@ func TestSanitizeBoundsFields(t *testing.T) {
 	}
 }
 
-func TestParseClaudeHook(t *testing.T) {
-	a, err := ParseClaudeHook([]byte(`{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash","cwd":"/home/u/covey"}`))
-	if err != nil || a.Kind != KindApproval || a.Title != "Claude needs your approval · covey" {
-		t.Fatalf("%+v %v", a, err)
-	}
-	a, err = ParseClaudeHook([]byte(`{"hook_event_name":"Stop","cwd":"/x/app"}`))
-	if err != nil || a.Kind != KindDone {
-		t.Fatalf("%+v %v", a, err)
-	}
-	for _, raw := range []string{
-		`{"hook_event_name":"Stop","stop_hook_active":true}`,
-		`{"hook_event_name":"SubagentStop"}`,
-		`{"hook_event_name":"Notification","message":"Claude is waiting for your input","notification_type":"idle_prompt"}`,
-	} {
-		if _, err := ParseClaudeHook([]byte(raw)); !errors.Is(err, ErrSilent) {
-			t.Fatalf("%s: %v", raw, err)
-		}
-	}
-	if _, err := ParseClaudeHook([]byte("nope")); err == nil {
-		t.Fatal("invalid JSON accepted")
-	}
-}
-
-func TestParseCodexEvent(t *testing.T) {
-	a, err := ParseCodexEvent(`{"type":"agent-turn-complete","last-assistant-message":"All tests pass","cwd":"/w/repo"}`)
-	if err != nil || a.Kind != KindDone || a.Title != "Codex finished · repo" || a.Body != "All tests pass" {
-		t.Fatalf("%+v %v", a, err)
-	}
-	if _, err := ParseCodexEvent(`{"type":"agent-turn-complete","last-assistant-message":"{\"title\":\"x\"}"}`); !errors.Is(err, ErrSilent) {
-		t.Fatal(err)
-	}
-}
-
 func TestReceiveHistoryDedupeAndOff(t *testing.T) {
 	state := t.TempDir()
 	a := Alert{ID: NewID(), Title: "Claude finished", FromID: "peer", At: 1}.Sanitize()

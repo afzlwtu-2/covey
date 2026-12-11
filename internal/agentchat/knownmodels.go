@@ -56,6 +56,20 @@ func (m *Manager) rememberModels(info Info) {
 	all := m.readKnown()
 	key := knownKey(info.Provider, info.Account)
 	old := all[key]
+	// Agents that report efforts for the current model only (ACP) keep the others' from
+	// earlier chats.
+	before := map[string][]string{}
+	for _, o := range old.Models {
+		before[o.ID] = o.Efforts
+	}
+	models := make([]Option, len(info.Models))
+	copy(models, info.Models)
+	for k := range models {
+		if len(models[k].Efforts) == 0 && models[k].ID != info.Model {
+			models[k].Efforts = before[models[k].ID]
+		}
+	}
+	info.Models = models
 	if reflect.DeepEqual(old.Models, info.Models) && old.Model == info.Model && old.Effort == info.Effort {
 		return
 	}

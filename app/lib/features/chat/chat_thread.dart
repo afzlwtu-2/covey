@@ -693,11 +693,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       case 'copy':
         final name = '${t.info['provider_name'] ?? 'Agent'}';
         final parts = <String>[];
+        var agentTurn = false; // the agent is named once per turn
         for (final it in t.items) {
           final text = '${it['text'] ?? ''}'.trim();
+          if (it['kind'] == 'user') agentTurn = false;
           if (text.isEmpty) continue;
           if (it['kind'] == 'user') parts.add('**You:** $text');
-          if (it['kind'] == 'text') parts.add('**$name:** $text');
+          if (it['kind'] == 'text') {
+            parts.add(agentTurn ? text : '**$name:** $text');
+            agentTurn = true;
+          }
         }
         await Clipboard.setData(ClipboardData(text: parts.join('\n\n')));
         if (mounted) {
@@ -789,14 +794,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       );
     }
+    final turns = _turns(blocks);
     return SelectionArea(
       child: ListView.builder(
         controller: _scroll,
         reverse: true,
         padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
-        itemCount: blocks.length + extra,
+        itemCount: turns.length + extra,
         itemBuilder: (context, i) {
-          if (i == blocks.length) {
+          if (i == turns.length) {
             return Center(
               child: TextButton(
                 onPressed: () => unawaited(_run(t.loadOlder)),
@@ -804,19 +810,101 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ),
             );
           }
-          final b = blocks[blocks.length - 1 - i];
+          final turn = turns[turns.length - 1 - i];
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            child: b.length > 1 || b.first['kind'] == 'tool'
-                ? _toolGroup(p, b)
-                : _item(p, b.first),
+            child: turn.first.first['kind'] == 'user'
+                ? _item(p, turn.first.first)
+                : _turn(p, turn, last: i == 0),
           );
         },
       ),
     );
   }
 
-  /// Groups consecutive tool steps into one card.
+  /// Splits the blocks into your prompts and the agent's turns between them: one turn is
+  /// everything the agent did for one prompt.
+  List<List<List<Map<String, dynamic>>>> _turns(
+    List<List<Map<String, dynamic>>> blocks,
+  ) {
+    final out = <List<List<Map<String, dynamic>>>>[];
+    for (final b in blocks) {
+      final user = b.first['kind'] == 'user';
+      if (user || out.isEmpty || out.last.first.first['kind'] == 'user') {
+        out.add([b]);
+      } else {
+        out.last.add(b);
+      }
+    }
+    return out;
+  }
+
+  /// One agent turn as one piece: its replies, thoughts and steps together, with a single
+  /// copy button for the whole reply once the turn has ended.
+  Widget _turn(
+    AgentsPalette p,
+    List<List<Map<String, dynamic>>> blocks, {
+    required bool last,
+  }) {
+    final reply = [
+      for (final b in blocks)
+        for (final it in b)
+          if (it['kind'] == 'text') '${it['text'] ?? ''}'.trim(),
+    ].where((s) => s.isNotEmpty).join('\n\n');
+    final running = last && (t.status == 'working' || t.status == 'starting');
+    final children = <Widget>[
+      for (var i = 0; i < blocks.length; i++)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+          child: switch (blocks[i].first['kind']) {
+            'tool' => _toolGroup(p, blocks[i]),
+            'text' => _reply(p, blocks[i]),
+            _ => _item(p, blocks[i].first),
+          },
+        ),
+      if (reply.isNotEmpty && !running)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: CopyButton(
+              key: ValueKey('turn-copy-${blocks.last.last['id']}'),
+              text: reply,
+              tooltip: 'Copy reply',
+            ),
+          ),
+        ),
+    ];
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    // On a theme with its own backdrop (Circuit) the turn sits on one card, so it never runs
+    // into the backdrop's lines or your messages.
+    if (!p.backdrop) return body;
+    return Container(
+      key: ValueKey('reply-card-${blocks.first.first['id']}'),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+      decoration: BoxDecoration(
+        color: p.card.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.border),
+      ),
+      child: body,
+    );
+  }
+
+  /// Consecutive reply texts read as one reply.
+  Widget _reply(AgentsPalette p, List<Map<String, dynamic>> texts) =>
+      MarkdownView(
+        key: ValueKey('reply-${texts.first['id']}'),
+        data: [
+          for (final it in texts) '${it['text'] ?? ''}'.trim(),
+        ].where((s) => s.isNotEmpty).join('\n\n'),
+        selectable: false,
+      );
+
+  /// Groups consecutive tool steps into one card and consecutive reply texts into one reply.
   List<List<Map<String, dynamic>>> _blocks() {
     final out = <List<Map<String, dynamic>>>[];
     for (final it in t.items) {
@@ -828,9 +916,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           t.byId('${it['parent']}') != null) {
         continue; // shown inside its subagent's card
       }
-      if (kind == 'tool' &&
+      if ((kind == 'tool' || kind == 'text') &&
           out.isNotEmpty &&
-          out.last.first['kind'] == 'tool') {
+          out.last.first['kind'] == kind) {
         out.last.add(it);
       } else {
         out.add([it]);
@@ -872,22 +960,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
         );
       case 'text':
-        final reply = MarkdownView(data: text, selectable: false);
-        // On a theme with its own backdrop (Circuit) the reply sits on a card, so it never
-        // runs into the backdrop's lines or your messages.
-        return (p.backdrop
-                ? Container(
-                    key: ValueKey('reply-card-${it['id']}'),
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                    decoration: BoxDecoration(
-                      color: p.card.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: reply,
-                  )
-                : reply)
-            .copyable(text, key: ValueKey('copy-${it['id']}'));
+        return _reply(p, [it]);
       case 'thought':
         return _thought(p, it);
       case 'plan':
@@ -2838,8 +2911,9 @@ class _McpSheetState extends State<McpSheet> {
   }
 }
 
-/// A copy button for a prompt or an agent's reply: shown on hover with a mouse (over the
-/// message, so nothing moves), and as a small button under it on touch screens.
+/// A prompt you can copy: with a mouse a copy button shows beside it on hover (so nothing
+/// moves); on a touch screen a long press copies it. Agent replies have one copy button at the
+/// end of their turn instead.
 extension CopyableMessage on Widget {
   Widget copyable(String text, {bool end = false, Key? key}) =>
       _Copyable(key: key, text: text, end: end, child: this);
@@ -2863,6 +2937,65 @@ class _Copyable extends StatefulWidget {
 
 class _CopyableState extends State<_Copyable> {
   bool hover = false;
+
+  Future<void> _longPress() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    unawaited(HapticFeedback.selectionClick());
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Copied'),
+          duration: Duration(milliseconds: 1200),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.text.trim().isEmpty) return widget.child;
+    final mouse = RendererBinding.instance.mouseTracker.mouseIsConnected;
+    if (!mouse) {
+      // A long press copies the whole prompt rather than selecting a word of it.
+      return SelectionContainer.disabled(
+        child: GestureDetector(
+          key: const ValueKey('copy-press'),
+          onLongPress: () => unawaited(_longPress()),
+          child: widget.child,
+        ),
+      );
+    }
+    final button = Visibility.maintain(
+      visible: hover,
+      child: CopyButton(text: widget.text, key: const ValueKey('copy-button')),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => hover = true),
+      onExit: (_) => setState(() => hover = false),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: widget.end
+            ? [button, Flexible(child: widget.child)]
+            : [Flexible(child: widget.child), button],
+      ),
+    );
+  }
+}
+
+/// A small copy icon that turns into a check for a moment once copied.
+class CopyButton extends StatefulWidget {
+  const CopyButton({super.key, required this.text, this.tooltip = 'Copy'});
+
+  final String text;
+  final String tooltip;
+
+  @override
+  State<CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<CopyButton> {
   bool copied = false;
 
   Future<void> _copy() async {
@@ -2873,68 +3006,21 @@ class _CopyableState extends State<_Copyable> {
     if (mounted) setState(() => copied = false);
   }
 
-  Widget _button(AgentsPalette p) => SizedBox(
-    height: 26,
-    width: 30,
-    child: IconButton(
-      key: const ValueKey('copy-button'),
-      padding: EdgeInsets.zero,
-      iconSize: 15,
-      tooltip: copied ? 'Copied' : 'Copy',
-      icon: Icon(
-        copied ? Icons.check : Icons.copy_rounded,
-        color: copied ? p.success : p.muted,
-      ),
-      onPressed: () => unawaited(_copy()),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
-    if (widget.text.trim().isEmpty) return widget.child;
-    final mouse = RendererBinding.instance.mouseTracker.mouseIsConnected;
-    if (!mouse) {
-      return Column(
-        crossAxisAlignment: widget.end
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [widget.child, _button(p)],
-      );
-    }
-    if (widget.end) {
-      // A prompt: the button sits left of the bubble while the pointer is over it.
-      return MouseRegion(
-        onEnter: (_) => setState(() => hover = true),
-        onExit: (_) => setState(() => hover = false),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Visibility.maintain(visible: hover || copied, child: _button(p)),
-            Flexible(child: widget.child),
-          ],
+    return SizedBox(
+      height: 28,
+      width: 32,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        iconSize: 15,
+        tooltip: copied ? 'Copied' : widget.tooltip,
+        icon: Icon(
+          copied ? Icons.check : Icons.copy_rounded,
+          color: copied ? p.success : p.muted,
         ),
-      );
-    }
-    return MouseRegion(
-      onEnter: (_) => setState(() => hover = true),
-      onExit: (_) => setState(() => hover = false),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          widget.child,
-          if (hover || copied)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: Material(
-                color: p.screen.withValues(alpha: 0.9),
-                shape: const CircleBorder(),
-                child: _button(p),
-              ),
-            ),
-        ],
+        onPressed: () => unawaited(_copy()),
       ),
     );
   }

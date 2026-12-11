@@ -1,4 +1,4 @@
-// Package agentwatch keeps which paired devices subscribe to this device's agent alerts, the status of each coding-agent pane, and sends answers from those devices into the panes.
+// Package agentwatch keeps which paired devices subscribe to this device's chat alerts (and which this device follows or started chats on), and the answers those devices send from an alert.
 package agentwatch
 
 import (
@@ -29,6 +29,16 @@ const (
 	Paused = "paused"
 	Off    = "off"
 )
+
+// Answer is what a subscribed device sends from a chat alert's notification: the chat
+// ("chat:<id>"), a choice or a line of text.
+type Answer struct {
+	Agent   string `json:"agent"`
+	AlertID string `json:"alert_id,omitempty"`
+	Option  string `json:"option,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Key     string `json:"key,omitempty"`
+}
 
 // ErrState is a subscription state other than on, paused or off.
 var ErrState = errors.New("subscription state must be on, paused or off")

@@ -7,6 +7,7 @@ import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'core/app_cache.dart';
 import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
@@ -24,6 +25,7 @@ import 'features/device_status.dart';
 import 'features/incoming_pair.dart';
 import 'features/pair_dialog.dart';
 import 'features/connections_hub.dart';
+import 'features/home_actions.dart';
 import 'features/home_dashboard.dart';
 import 'features/appearance.dart';
 import 'features/circuit_theme.dart';
@@ -358,6 +360,8 @@ class _BridgeHomeState extends State<BridgeHome> {
       peers = cached.peers;
       candidates = cached.candidates;
       _pruneIncomingPairingRequests();
+    } else {
+      unawaited(_restoreFromAgent());
     }
     unawaited(initialize());
     if (widget.core case final LocalCore local) {
@@ -444,6 +448,64 @@ class _BridgeHomeState extends State<BridgeHome> {
     snap.capabilities = capabilities;
     snap.peers = peers;
     snap.candidates = candidates;
+    final saved = {
+      'identity': identity,
+      'capabilities': capabilities,
+      'peers': peers,
+      'ssh_hosts': sshHosts,
+    };
+    final text = jsonEncode(saved);
+    if (text != _homeSaved) {
+      _homeSaved = text;
+      AppCache.of(widget.core).put('home', saved);
+    }
+  }
+
+  /// The last copy of Home given to the agent, so an unchanged one is not sent again.
+  static String? _homeSaved;
+
+  /// A freshly started app shows what it showed last (kept by the agent) until the live reads
+  /// arrive: this device, the paired devices, their routes and terminal use.
+  Future<void> _restoreFromAgent() async {
+    final cache = await AppCache.of(widget.core).read();
+    if (!mounted) return;
+    final home = cache['home'];
+    final devices = cache['devices'];
+    setState(() {
+      if (home is Map) {
+        if (identity == null && home['identity'] is Map) {
+          identity = Map<String, dynamic>.from(home['identity'] as Map);
+        }
+        if (capabilities == null && home['capabilities'] is Map) {
+          capabilities = Map<String, dynamic>.from(home['capabilities'] as Map);
+        }
+        if (peers.isEmpty && home['peers'] is List) {
+          peers = List<dynamic>.from(home['peers'] as List);
+        }
+        if (sshHosts.isEmpty && home['ssh_hosts'] is List) {
+          sshHosts = [
+            for (final h in (home['ssh_hosts'] as List).whereType<Map>())
+              Map<String, dynamic>.from(h),
+          ];
+        }
+      }
+      if (devices is Map && _lastDeviceNetwork == null) {
+        final readings = devices['readings'];
+        if (readings is Map) {
+          _deviceReadings = {
+            for (final e in readings.entries)
+              if (e.value is Map) '${e.key}': e.value as Map,
+          };
+        }
+        _unreachableDevices = {
+          for (final id in (devices['unreachable'] as List?) ?? const [])
+            '$id',
+        };
+        if (devices['usage'] is Map) _terminalUsage = devices['usage'] as Map;
+        // Shown only while this device is on the network they were read on.
+        _lastDeviceNetwork = devices['network'] as String?;
+      }
+    });
   }
 
   Future<void> initialize() async {
@@ -643,6 +705,12 @@ class _BridgeHomeState extends State<BridgeHome> {
         _unreachableDevices = unreachable;
         if (history != null) _terminalUsage = history;
       });
+      AppCache.of(core).put('devices', {
+        'network': network,
+        'readings': readings,
+        'unreachable': unreachable.toList(),
+        'usage': _terminalUsage,
+      });
     } finally {
       _probingDevices = false;
     }
@@ -727,6 +795,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       /* Older cores keep existing paired devices usable. */
     }
     peers = await widget.core.run(['peers']) as List;
+    if (identity != null) _saveHomeCache();
     try {
       groups = await DeviceGroups.load(widget.core);
     } catch (_) {
@@ -1419,16 +1488,22 @@ class _BridgeHomeState extends State<BridgeHome> {
               title: Row(
                 children: [
                   CoveyMark(appearance: widget.appearance),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
-                      overflow: TextOverflow.ellipsis,
+                  // On a phone, Home (the device name) and Agents carry their own heading
+                  // below; Home's bar holds its actions instead.
+                  if ((tab != 0 && tab != 3) ||
+                      MediaQuery.sizeOf(context).width >= 480) ...[
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(0, 3)],
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               actions: [
+                if (tab == 0) ..._homeActions(),
                 IconButton(
                   key: const ValueKey('top-settings-button'),
                   tooltip: 'Settings',
@@ -2026,6 +2101,20 @@ class _BridgeHomeState extends State<BridgeHome> {
     identity: identity,
     peers: peers,
     listenerState: listenerState,
+    onOpenNetworks: _openConnections,
+    onGoToTab: _selectTab,
+    quickTerminals: _quickTerminals(),
+    refreshDevices: _refreshDeviceReadings,
+    permissionsStatus: _permissionsStatus,
+    onOpenPermissions: () => unawaited(_openPermissionWizard()),
+  );
+
+  /// Home's actions in the app bar (Workspace, Files on Linux, Find a device, Vaults, Stay
+  /// reachable offline), so Home itself keeps to status and shortcuts.
+  List<Widget> _homeActions() => homeBarActions(
+    context,
+    core: widget.core,
+    peers: peers,
     onOpenTerminal: () => unawaited(() async {
       if (!await _openInTmux(null)) _openLocalTerminalHere();
     }()),
@@ -2037,13 +2126,6 @@ class _BridgeHomeState extends State<BridgeHome> {
                   FileManager(core: widget.core, candidates: candidates),
             ),
           ),
-    onOpenNetworks: _openConnections,
-    onGoToTab: _selectTab,
-    quickTerminals: _quickTerminals(),
-    refreshDevices: _refreshDeviceReadings,
-    onOpenAgentAlert: (alert) => unawaited(_openAgentAlert(alert)),
-    permissionsStatus: _permissionsStatus,
-    onOpenPermissions: () => unawaited(_openPermissionWizard()),
   );
 
   List<QuickTerminal> _quickTerminals() {

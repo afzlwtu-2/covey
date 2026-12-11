@@ -1394,6 +1394,8 @@ class LocalCore implements CoreBridge {
           'tray',
           // The Agents tab polls; it must never queue behind a transfer.
           'agents',
+          // The app's remembered screens must show before anything else finishes.
+          'app-cache',
           // Finding a device must not wait for anything else either.
           'ring',
           // Home's traffic card reads counter files only.

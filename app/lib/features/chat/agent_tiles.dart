@@ -170,14 +170,16 @@ class AgentTiles extends StatelessWidget {
                   style: TextStyle(fontSize: 11, color: p.tertiary),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                _summary(),
-                key: const ValueKey('agent-order'),
-                style: TextStyle(fontSize: 12, color: p.muted),
+            // With nothing installed there is nothing to tap yet.
+            if (targets.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  _summary(),
+                  key: const ValueKey('agent-order'),
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
               ),
-            ),
           ],
         );
       },

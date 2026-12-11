@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'path_text.dart';
 import 'folder_exclusions.dart';
 import 'folder_name_dialog.dart';
 import 'local_terminal.dart';
@@ -2128,6 +2129,11 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                     : Text(hint, overflow: TextOverflow.ellipsis),
                 iconSize: 18,
                 borderRadius: BorderRadius.circular(12),
+                // Two panes on a phone make each picker half the screen; its menu may use
+                // nearly all of it, so folder paths stay readable.
+                menuWidth: MediaQuery.sizeOf(context).width < 600
+                    ? MediaQuery.sizeOf(context).width - 24
+                    : null,
                 style: Theme.of(context).textTheme.bodyMedium,
                 selectedItemBuilder: selectedItemBuilder,
                 items: items,
@@ -2211,10 +2217,12 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       hint: 'Select storage',
       // The closed button shows plain names; the group styling is for the menu.
       selectedItemBuilder: (context) => [
-        for (final label in labels)
+        for (final (i, label) in labels.indexed)
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Text(label, overflow: TextOverflow.ellipsis),
+            child: i > pane.roots.length
+                ? PathText(label)
+                : Text(label, overflow: TextOverflow.ellipsis),
           ),
       ],
       items: [
@@ -2269,12 +2277,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       color: colors.onSurfaceVariant,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        entry.value.label,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    // The last folder matters most: drop leading ones instead.
+                    Expanded(child: PathText(entry.value.label)),
                   ],
                 ),
               ),
@@ -2307,173 +2311,198 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       minimumSize: const Size(36, 36),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
-    return Row(
-      children: [
-        if (!inTrash && path != '/')
-          IconButton(
-            tooltip: 'Parent folder',
-            style: buttonStyle,
-            onPressed: transferring
-                ? null
-                : () {
-                    final separator = pane.path.lastIndexOf('/');
-                    pane.path = separator < 0
-                        ? ''
-                        : pane.path.substring(0, separator);
-                    load(pane);
-                  },
-            icon: const Icon(Icons.arrow_upward, size: 18),
-          ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Tooltip(
-              message: path,
-              child: Text(
-                path,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+    final pathText = Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Tooltip(
+        message: path,
+        child: PathText(path, style: Theme.of(context).textTheme.bodySmall),
+      ),
+    );
+    // A narrow pane (two panes on a phone) gives the path its own line, so the folder you
+    // are in stays readable next to the buttons.
+    return LayoutBuilder(
+      builder: (context, c) {
+        final narrow = c.maxWidth < 320;
+        final row = Row(
+          children: [
+            if (!inTrash && path != '/')
+              IconButton(
+                tooltip: 'Parent folder',
+                style: buttonStyle,
+                onPressed: transferring
+                    ? null
+                    : () {
+                        final separator = pane.path.lastIndexOf('/');
+                        pane.path = separator < 0
+                            ? ''
+                            : pane.path.substring(0, separator);
+                        load(pane);
+                      },
+                icon: const Icon(Icons.arrow_upward, size: 18),
+              ),
+            if (narrow) const Spacer() else Expanded(child: pathText),
+            if (!inTrash)
+              IconButton(
+                key: ValueKey('file-pane-$index-select'),
+                tooltip: pane.selecting ? 'Done selecting' : 'Select',
+                style: buttonStyle,
+                onPressed: transferring
+                    ? null
+                    : () => setState(() {
+                        pane.selecting = !pane.selecting;
+                        pane.selected.clear();
+                      }),
+                icon: Icon(
+                  pane.selecting
+                      ? Icons.check_box
+                      : Icons.check_box_outline_blank,
+                  size: 18,
+                ),
+              ),
+            IconButton(
+              key: ValueKey('file-pane-$index-view'),
+              tooltip: pane.grid ? 'List view' : 'Grid view',
+              style: buttonStyle,
+              onPressed: () => setState(() => pane.grid = !pane.grid),
+              icon: Icon(
+                pane.grid ? Icons.view_list : Icons.grid_view,
+                size: 18,
               ),
             ),
-          ),
-        ),
-        if (!inTrash)
-          IconButton(
-            key: ValueKey('file-pane-$index-select'),
-            tooltip: pane.selecting ? 'Done selecting' : 'Select',
-            style: buttonStyle,
-            onPressed: transferring
-                ? null
-                : () => setState(() {
-                    pane.selecting = !pane.selecting;
-                    pane.selected.clear();
-                  }),
-            icon: Icon(
-              pane.selecting ? Icons.check_box : Icons.check_box_outline_blank,
-              size: 18,
+            IconButton(
+              tooltip: 'Refresh pane',
+              style: buttonStyle,
+              onPressed: transferring ? null : () => load(pane, roots: true),
+              icon: const Icon(Icons.refresh, size: 18),
             ),
-          ),
-        IconButton(
-          key: ValueKey('file-pane-$index-view'),
-          tooltip: pane.grid ? 'List view' : 'Grid view',
-          style: buttonStyle,
-          onPressed: () => setState(() => pane.grid = !pane.grid),
-          icon: Icon(pane.grid ? Icons.view_list : Icons.grid_view, size: 18),
-        ),
-        IconButton(
-          tooltip: 'Refresh pane',
-          style: buttonStyle,
-          onPressed: transferring ? null : () => load(pane, roots: true),
-          icon: const Icon(Icons.refresh, size: 18),
-        ),
-        if (pane.device != 'local')
-          IconButton(
-            key: ValueKey('file-pane-$index-connection'),
-            tooltip: 'Connection method',
-            style: buttonStyle,
-            onPressed: transferring ? null : () => _openPaneConnections(pane),
-            icon: const Icon(Icons.settings_ethernet, size: 18),
-          ),
-        if (pane.device == 'local' || canSync)
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: PopupMenuButton<String>(
-              key: ValueKey('file-pane-$index-actions'),
-              tooltip: 'Folder actions',
-              enabled: !transferring && (!inTrash || pane.entries.isNotEmpty),
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.more_vert, size: 18),
-              itemBuilder: (_) => [
-                if (inTrash)
-                  const PopupMenuItem(
-                    value: 'empty',
-                    child: Text('Empty Recycle Bin'),
-                  )
-                else ...[
-                  if (pane.device == 'local')
-                    const PopupMenuItem(
-                      value: 'new',
-                      child: Text('New folder'),
-                    ),
-                  if (_canOpenInTermux(pane))
-                    const PopupMenuItem(
-                      value: 'terminal',
-                      child: Text('Open in Termux'),
-                    ),
-                  if (canSync)
-                    const PopupMenuItem(
-                      value: 'sync',
-                      child: Text('Sync this folder'),
-                    ),
-                  if (PublicShareState.forPath(nativePathOf(pane, pane.path)) !=
-                      null)
-                    const PopupMenuItem(
-                      value: 'public-manage',
-                      child: Text('This folder is shared: link or stop…'),
-                    )
-                  else if (pane.device == 'local' &&
-                      nativePathOf(pane, pane.path) != null)
-                    const PopupMenuItem(
-                      value: 'public',
-                      child: Text('Share this folder via HTTP / FTP…'),
-                    ),
-                  if (pane.device == 'local')
-                    const PopupMenuItem(
-                      value: 'public-list',
-                      child: Text('HTTP & FTP shares'),
-                    ),
-                  if (pane.device == 'local')
-                    const PopupMenuItem(value: 'vaults', child: Text('Vaults')),
-                ],
-              ],
-              onSelected: (action) {
-                switch (action) {
-                  case 'terminal':
-                    _openInTermux(pane, pane.path);
-                  case 'new':
-                    newFolder(pane);
-                  case 'empty':
-                    emptyRecycleBin(pane);
-                  case 'public':
-                    shareViaServer(pane, pane.path, isDirectory: true);
-                  case 'public-manage':
-                    final share = PublicShareState.forPath(
-                      nativePathOf(pane, pane.path),
-                    );
-                    if (share != null) {
-                      manageSharedItem(context, widget.core, share);
+            if (pane.device != 'local')
+              IconButton(
+                key: ValueKey('file-pane-$index-connection'),
+                tooltip: 'Connection method',
+                style: buttonStyle,
+                onPressed: transferring
+                    ? null
+                    : () => _openPaneConnections(pane),
+                icon: const Icon(Icons.settings_ethernet, size: 18),
+              ),
+            if (pane.device == 'local' || canSync)
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: PopupMenuButton<String>(
+                  key: ValueKey('file-pane-$index-actions'),
+                  tooltip: 'Folder actions',
+                  enabled:
+                      !transferring && (!inTrash || pane.entries.isNotEmpty),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.more_vert, size: 18),
+                  itemBuilder: (_) => [
+                    if (inTrash)
+                      const PopupMenuItem(
+                        value: 'empty',
+                        child: Text('Empty Recycle Bin'),
+                      )
+                    else ...[
+                      if (pane.device == 'local')
+                        const PopupMenuItem(
+                          value: 'new',
+                          child: Text('New folder'),
+                        ),
+                      if (_canOpenInTermux(pane))
+                        const PopupMenuItem(
+                          value: 'terminal',
+                          child: Text('Open in Termux'),
+                        ),
+                      if (canSync)
+                        const PopupMenuItem(
+                          value: 'sync',
+                          child: Text('Sync this folder'),
+                        ),
+                      if (PublicShareState.forPath(
+                            nativePathOf(pane, pane.path),
+                          ) !=
+                          null)
+                        const PopupMenuItem(
+                          value: 'public-manage',
+                          child: Text('This folder is shared: link or stop…'),
+                        )
+                      else if (pane.device == 'local' &&
+                          nativePathOf(pane, pane.path) != null)
+                        const PopupMenuItem(
+                          value: 'public',
+                          child: Text('Share this folder via HTTP / FTP…'),
+                        ),
+                      if (pane.device == 'local')
+                        const PopupMenuItem(
+                          value: 'public-list',
+                          child: Text('HTTP & FTP shares'),
+                        ),
+                      if (pane.device == 'local')
+                        const PopupMenuItem(
+                          value: 'vaults',
+                          child: Text('Vaults'),
+                        ),
+                    ],
+                  ],
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'terminal':
+                        _openInTermux(pane, pane.path);
+                      case 'new':
+                        newFolder(pane);
+                      case 'empty':
+                        emptyRecycleBin(pane);
+                      case 'public':
+                        shareViaServer(pane, pane.path, isDirectory: true);
+                      case 'public-manage':
+                        final share = PublicShareState.forPath(
+                          nativePathOf(pane, pane.path),
+                        );
+                        if (share != null) {
+                          manageSharedItem(context, widget.core, share);
+                        }
+                      case 'vaults':
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => VaultsScreen(core: widget.core),
+                          ),
+                        );
+                      case 'public-list':
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PublicSharesScreen(core: widget.core),
+                          ),
+                        );
+                      case 'sync':
+                        syncFolder(
+                          pane,
+                          pane.path,
+                          pane.path
+                                  .split('/')
+                                  .where(
+                                    (part) => part.isNotEmpty && part != '.',
+                                  )
+                                  .lastOrNull ??
+                              pane.root,
+                        );
                     }
-                  case 'vaults':
-                    Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => VaultsScreen(core: widget.core),
-                      ),
-                    );
-                  case 'public-list':
-                    Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PublicSharesScreen(core: widget.core),
-                      ),
-                    );
-                  case 'sync':
-                    syncFolder(
-                      pane,
-                      pane.path,
-                      pane.path
-                              .split('/')
-                              .where((part) => part.isNotEmpty && part != '.')
-                              .lastOrNull ??
-                          pane.root,
-                    );
-                }
-              },
-            ),
-          ),
-      ],
+                  },
+                ),
+              ),
+          ],
+        );
+        if (!narrow) return row;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row,
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: pathText),
+          ],
+        );
+      },
     );
   }
 

@@ -1115,7 +1115,7 @@ void main() {
       expect(find.text(label), findsWidgets);
     }
     expect(
-      find.widgetWithText(FilledButton, localTerminalName),
+      find.byKey(const ValueKey('home-open-terminal')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('home-open-file-manager')), findsNothing);
@@ -1147,7 +1147,7 @@ void main() {
     expect(find.textContaining('10.0.0.5:8731'), findsNothing);
     expect(core.calls.any((c) => c.first == 'list'), isFalse);
 
-    await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
+    await tester.tap(find.byKey(const ValueKey('home-open-terminal')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
     await tester.pumpAndSettle();
@@ -2071,49 +2071,6 @@ void main() {
     );
   });
 
-  testWidgets('An agent alert on Home opens a terminal to its device', (
-    tester,
-  ) async {
-    final core = _AgentAlertCore();
-    await tester.pumpWidget(CoveyApp(core: core));
-    await tester.pumpAndSettle();
-    final tile = find.byKey(const ValueKey('home-agent-alert-a1'));
-    await tester.scrollUntilVisible(
-      tile,
-      140,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const ValueKey('home-dashboard')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(find.text('Claude needs your approval · covey'), findsOneWidget);
-    tester.widget<ListTile>(tile).onTap!();
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byType(LocalTerminalScreen), findsOneWidget);
-    expect(
-      core.calls.where(
-        (args) => args.contains('dismiss') && args.contains('a1'),
-      ),
-      isNotEmpty,
-    );
-  });
-
-  test('agent alert ages read naturally', () {
-    final now = DateTime(2026, 12, 8, 12);
-    int ago(Duration d) => now.subtract(d).millisecondsSinceEpoch;
-    expect(agentAlertAge(ago(const Duration(seconds: 20)), now: now), 'now');
-    expect(
-      agentAlertAge(ago(const Duration(minutes: 5)), now: now),
-      '5 min ago',
-    );
-    expect(agentAlertAge(ago(const Duration(hours: 3)), now: now), '3 h ago');
-    expect(agentAlertAge(null, now: now), '');
-  });
-
   testWidgets('Home ranks two SSH shortcuts and shows their device status', (
     tester,
   ) async {
@@ -2713,32 +2670,6 @@ class _QuickTerminalCore extends FakeCore {
             },
         },
       };
-    }
-    return super.run(arguments, input: input);
-  }
-}
-
-class _AgentAlertCore extends _QuickTerminalCore {
-  @override
-  Future<dynamic> run(List<String> arguments, {String? input}) async {
-    if (arguments.contains('notify')) {
-      calls.add(arguments);
-      if (arguments.contains('inbox')) {
-        return {
-          'alerts': [
-            {
-              'id': 'a1',
-              'title': 'Claude needs your approval · covey',
-              'body': 'Bash: go test ./...',
-              'kind': 'approval',
-              'from': 'Phone',
-              'from_id': 'phone',
-              'at': DateTime.now().millisecondsSinceEpoch,
-            },
-          ],
-        };
-      }
-      return {'status': 'dismissed'};
     }
     return super.run(arguments, input: input);
   }
@@ -5542,11 +5473,11 @@ void _syncModeTests() {
 
       expect(find.byType(NavigationDestination), findsNWidgets(4));
       expect(
-        find.widgetWithText(FilledButton, localTerminalName),
+        find.byKey(const ValueKey('home-open-terminal')),
         findsOneWidget,
       );
 
-      await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
+      await tester.tap(find.byKey(const ValueKey('home-open-terminal')));
       await tester.pumpAndSettle();
 
       // Full-screen Termux window hides bottom NavigationBar and hides theme/wifi/app-settings icons
@@ -5628,7 +5559,7 @@ void _syncModeTests() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, localTerminalName));
+      await tester.tap(find.byKey(const ValueKey('home-open-terminal')));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
       expect(shell, findsOneWidget);

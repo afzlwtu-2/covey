@@ -141,30 +141,6 @@ func TestNotifyBellIsAcceptedAndIgnored(t *testing.T) {
 	}
 }
 
-func TestHookCommandUsesOnlyThisStatesWrapper(t *testing.T) {
-	home, state, other := t.TempDir(), t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", filepath.Join(home, ".local", "bin"))
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(st string) {
-		script := "#!/bin/sh\n# covey-cli-wrapper (managed by Covey)\nexec '/x/covey-core' --state '" + st + "' \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(bin, "covey"), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(other)
-	if got := notifyHookCommand(state); got[0] == filepath.Join(bin, "covey") || got[2] != state {
-		t.Fatalf("used another state's wrapper: %v", got)
-	}
-	write(state)
-	if got := notifyHookCommand(state); len(got) != 2 || got[0] != filepath.Join(bin, "covey") {
-		t.Fatalf("%v", got)
-	}
-}
-
 func TestAgentsCommandUsesTheRunningAgentsLink(t *testing.T) {
 	state := t.TempDir()
 	if iface, _ := agentLANContext(state); iface != "" {

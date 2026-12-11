@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
-import 'agents_tab.dart' show agentErrorText;
+import 'device_alerts.dart' show agentErrorText;
 
 /// The ways a paired device can be rung, as `covey ring PEER MODE` takes them.
 enum RingMode {

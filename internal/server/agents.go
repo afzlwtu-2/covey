@@ -1,4 +1,4 @@
-// Serves a paired device's Agents tab: its alert subscription (on, paused, off), the status of each coding agent here and answers typed into their panes.
+// Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification.
 package server
 
 import (
@@ -16,21 +16,9 @@ import (
 	"covey/internal/agentwatch"
 )
 
-// AgentWatch is this device's side of the Agents tab of paired devices.
+// AgentWatch is this device's side of the chat alerts of paired devices.
 type AgentWatch struct {
 	State string
-	// Home is where Claude Code and Codex keep their settings; empty means hooks are not
-	// installed automatically on this platform.
-	Home string
-	// HookCommand is the `covey notify` command line the installed hooks run.
-	HookCommand []string
-}
-
-func (a *AgentWatch) hooks() map[string]agentwatch.HookResult {
-	if a.Home == "" || len(a.HookCommand) == 0 {
-		return map[string]agentwatch.HookResult{}
-	}
-	return agentwatch.EnsureHooks(a.Home, a.HookCommand)
 }
 
 // agentsCaller admits a paired device that may open a terminal here: watching and answering
@@ -87,13 +75,10 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	if sub, found := agentwatch.Subscribers(s.Agents.State)[peer]; found {
 		state = sub.State
 	}
-	out := map[string]any{"subscription": state, "agents": agentwatch.List(s.Agents.State)}
+	// Terminal agents are no longer watched; "agents" stays empty for older apps.
+	out := map[string]any{"subscription": state, "agents": []any{}}
 	if host, err := os.Hostname(); err == nil {
 		out["host"] = host
-	}
-	if state != agentwatch.Off {
-		// Agents installed after subscribing get their hooks too.
-		out["hooks"] = s.Agents.hooks()
 	}
 	send(w, http.StatusOK, out)
 }
@@ -137,11 +122,7 @@ func (s *Server) setAgentSubscription(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "subscription_write_failed")
 		return
 	}
-	out := map[string]any{"subscription": sub.State}
-	if sub.State == agentwatch.On {
-		out["hooks"] = s.Agents.hooks()
-	}
-	send(w, http.StatusOK, out)
+	send(w, http.StatusOK, map[string]any{"subscription": sub.State})
 }
 
 func (s *Server) answerAgent(w http.ResponseWriter, r *http.Request) {
@@ -154,25 +135,12 @@ func (s *Server) answerAgent(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_answer")
 		return
 	}
-	if strings.HasPrefix(ans.Agent, "chat:") {
-		s.answerChatAlert(w, r, peer, ans)
-		return
-	}
-	agent, err := agentwatch.Apply(s.Agents.State, ans)
-	switch {
-	case errors.Is(err, agentwatch.ErrUnknownAgent):
+	if !strings.HasPrefix(ans.Agent, "chat:") {
+		// Answers into terminal agents' tmux panes were retired with their alerts.
 		fail(w, http.StatusNotFound, "agent_gone")
 		return
-	case errors.Is(err, agentwatch.ErrAnswer):
-		failMessage(w, http.StatusBadRequest, "invalid_answer", err.Error())
-		return
-	case err != nil:
-		failMessage(w, http.StatusBadGateway, "answer_failed", err.Error())
-		return
 	}
-	msg, _ := json.Marshal(map[string]string{"agent_answer": peer[:min(12, len(peer))], "agent": agent.Key})
-	fmt.Fprintln(os.Stderr, string(msg))
-	send(w, http.StatusOK, map[string]any{"status": "sent", "agent": agent})
+	s.answerChatAlert(w, r, peer, ans)
 }
 
 // answerChatAlert hands an answer from a chat alert's notification to the chat API (same

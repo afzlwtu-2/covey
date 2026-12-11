@@ -304,7 +304,7 @@ func ServeSessionChannel(
 			if !validWorkspacePeer(peer) || !hasPTY {
 				return false
 			}
-			attach, err := workspaceAttachCommand(ctx, shellPath, homeDir)
+			attach, err := workspaceAttachCommand(ctx, shellPath, homeDir, peer)
 			if err != nil {
 				_, _ = io.WriteString(ch.Stderr(), err.Error()+"\r\n")
 				return false

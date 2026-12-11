@@ -1,15 +1,13 @@
-// `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts.
+// `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts.
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,12 +18,10 @@ import (
 )
 
 const notifyUsage = `notify [--title T] [--body B] [--kind approval|question|done|failed|info] [--source S] [--always]
-notify --hook claude            read a Claude Code hook event from stdin (PermissionRequest:
-                                approve in unattended YOLO, else ring and alert)
-notify --codex EVENT_JSON       a Codex notify event (Codex passes it as the last argument)
+notify --hook claude            Claude Code's prompt hook: names the tmux tab after the prompt
+                                (other events are accepted and ignored)
+notify --codex EVENT_JSON       accepted and ignored (terminal agent alerts were retired)
 notify --bell                   accepted and ignored (terminal bells are not forwarded)
-notify install claude|codex     add the hooks by hand (subscribing from a paired device's
-                                Agents tab installs them automatically)
 notify receive on|off           show alerts from paired devices on this device (default on)
 notify status | inbox | dismiss ID|--all
 Alerts go only to devices subscribed from their Agents tab (and not paused). Alerts from inside
@@ -80,15 +76,10 @@ func notifyCommand(state string, a []string) error {
 				return err
 			}
 			return output(map[string]string{"status": "dismissed"})
-		case "install":
-			if len(a) != 3 {
-				return errors.New("notify install claude|codex")
-			}
-			return installNotifyHook(state, a[2])
 		}
 	}
 	var al alerts.Alert
-	always, hook := false, false
+	always := false
 	for i := 1; i < len(a); i++ {
 		val := func() string {
 			if i+1 >= len(a) {
@@ -116,41 +107,18 @@ func notifyCommand(state string, a []string) error {
 			if val() != "claude" {
 				return errors.New(notifyUsage)
 			}
-			hook = true
+			// Terminal agent alerts were retired; the prompt still names the tmux tab. A hook
+			// prints nothing (Claude adds a UserPromptSubmit hook's output to the conversation).
 			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 			if err != nil {
-				return err
+				return nil
 			}
-			if handled, err := claudePermissionHook(state, raw); handled {
-				return err
-			}
-			prompt, submitted := alerts.ClaudePrompt(raw)
-			if submitted && os.Getenv("TMUX") != "" {
-				// The tab shows the real prompt; injected ones (<task-notification>) are skipped.
+			if prompt, submitted := alerts.ClaudePrompt(raw); submitted && os.Getenv("TMUX") != "" {
 				tmuxtabs.SetPanePrompt(os.Getenv("TMUX_PANE"), prompt)
 			}
-			if working, cwd := alerts.ClaudeWorkEvent(raw); working {
-				recordWorking(state, "claude", cwd)
-				if submitted {
-					// Claude adds a UserPromptSubmit hook's output to the conversation: print nothing.
-					return nil
-				}
-				return output(map[string]string{"status": "working"})
-			}
-			var perr error
-			if al, perr = alerts.ParseClaudeHook(raw); errors.Is(perr, alerts.ErrSilent) {
-				return output(map[string]string{"status": "ignored"})
-			} else if perr != nil {
-				return perr
-			}
+			return nil
 		case "--codex":
-			hook = true
-			var perr error
-			if al, perr = alerts.ParseCodexEvent(val()); errors.Is(perr, alerts.ErrSilent) {
-				return output(map[string]string{"status": "ignored"})
-			} else if perr != nil {
-				return perr
-			}
+			return output(map[string]string{"status": "ignored"})
 		default:
 			return errors.New(notifyUsage)
 		}
@@ -167,13 +135,9 @@ func notifyCommand(state string, a []string) error {
 	if al.Cwd == "" {
 		al.Cwd, _ = os.Getwd()
 	}
-	present, socket := false, ""
+	present := false
 	if pane := os.Getenv("TMUX_PANE"); pane != "" && os.Getenv("TMUX") != "" {
 		al.Session, al.Window, al.Pane, present = tmuxContext(pane)
-		socket = agentwatch.SocketFromEnv(os.Getenv("TMUX"))
-	}
-	if hook {
-		al.Agent = agentwatch.Key(socket, al.Pane, al.Source, al.Cwd)
 	}
 	result := map[string]string{}
 	switch {
@@ -184,45 +148,11 @@ func notifyCommand(state string, a []string) error {
 	default:
 		queued, err := alerts.Queue(state, al)
 		if err != nil {
-			if !hook {
-				return err
-			}
-			// A hook must not get in the agent's way; report and succeed.
-			result["status"], result["error"] = "failed", err.Error()
-		} else {
-			result["status"], result["id"] = "queued", queued.ID
-			al.ID = queued.ID
+			return err
 		}
-	}
-	if hook {
-		status := map[string]string{alerts.KindApproval: agentwatch.Waiting, alerts.KindQuestion: agentwatch.Waiting,
-			alerts.KindDone: agentwatch.Done, alerts.KindFailed: agentwatch.Failed}[al.Kind]
-		if status != "" {
-			_, _ = agentwatch.Record(state, agentwatch.Agent{
-				Key: al.Agent, Source: al.Source, Status: status, Title: al.Title, Body: alerts.Clip(al.Body, 600, true),
-				Host: al.Host, Cwd: al.Cwd, Session: al.Session, Window: al.Window, Pane: al.Pane, Socket: socket,
-				AlertID: result["id"],
-			})
-		}
+		result["status"], result["id"] = "queued", queued.ID
 	}
 	return output(result)
-}
-
-// recordWorking marks the agent in this pane (or directory) as working. It runs on every tool
-// call, so it reads only the environment: no tmux call and no alert.
-func recordWorking(state, source, cwd string) {
-	if cwd == "" {
-		cwd, _ = os.Getwd()
-	}
-	pane, socket := "", ""
-	if os.Getenv("TMUX") != "" {
-		pane, socket = os.Getenv("TMUX_PANE"), agentwatch.SocketFromEnv(os.Getenv("TMUX"))
-	}
-	host, _ := os.Hostname()
-	_, _ = agentwatch.Record(state, agentwatch.Agent{
-		Key: agentwatch.Key(socket, pane, source, cwd), Source: source, Status: agentwatch.Working,
-		Host: host, Cwd: cwd, Pane: pane, Socket: socket,
-	})
 }
 
 // tmuxContext names the pane's session and window, and reports whether an attached client was
@@ -250,64 +180,4 @@ func tmuxContext(pane string) (session, window, paneID string, present bool) {
 		}
 	}
 	return session, window, paneID, false
-}
-
-// notifyHookCommand is the command line a hook runs: the covey wrapper (~/.local/bin/covey, or
-// the one on PATH in Covey's Android terminal) when it runs this state directory, otherwise this
-// binary with its state directory.
-func notifyHookCommand(state string) []string {
-	var candidates []string
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, ".local", "bin", "covey"))
-	}
-	if p, err := exec.LookPath("covey"); err == nil {
-		candidates = append(candidates, p)
-	}
-	for _, wrapper := range candidates {
-		if wrapperRunsState(wrapper, state) {
-			return []string{wrapper, "notify"}
-		}
-	}
-	self, _ := os.Executable()
-	return []string{self, "--state", state, "notify"}
-}
-
-// wrapperRunsState reports whether path is Covey's executable wrapper for this state directory.
-func wrapperRunsState(path, state string) bool {
-	st, err := os.Stat(path)
-	if err != nil || st.Mode()&0o111 == 0 || st.Size() > 64<<10 {
-		return false
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	abs, err := filepath.Abs(state)
-	if err != nil {
-		return false
-	}
-	text := string(raw)
-	// Covey's wrappers (Linux and the Android terminal) quote the state path they run.
-	return strings.Contains(text, "# covey-cli-wrapper (managed by Covey)") &&
-		(strings.Contains(text, "'"+abs+"'") || strings.Contains(text, `"`+abs+`"`))
-}
-
-// installNotifyHook adds the hooks by hand; subscribing from a paired device's Agents tab
-// installs them without this.
-func installNotifyHook(state, agent string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	if agent != "claude" && agent != "codex" {
-		return errors.New("notify install claude|codex")
-	}
-	res := agentwatch.EnsureHooks(home, notifyHookCommand(state))[agent]
-	if res.Missing {
-		return fmt.Errorf("%s is not installed here", agent)
-	}
-	if res.Error != "" {
-		return errors.New(res.Error)
-	}
-	return output(map[string]any{"installed": agent, "file": res.File, "changed": res.Changed})
 }

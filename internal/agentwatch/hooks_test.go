@@ -1,4 +1,4 @@
-// Tests the Claude Code and Codex hook installers.
+// Tests removing the retired agent-alert hooks from Claude Code and Codex settings.
 package agentwatch
 
 import (
@@ -9,75 +9,66 @@ import (
 	"testing"
 )
 
-func TestAddClaudeHooksKeepsSettingsAndIsIdempotent(t *testing.T) {
+func TestRemoveClaudeAlertHooksKeepsPromptHookAndOtherSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	orig := `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-tool"}]}]}}`
-	if err := os.WriteFile(path, []byte(orig), 0o600); err != nil {
+	covey := "'/home/u/.local/bin/covey' notify --hook claude"
+	orig := `{"model":"opus","hooks":{
+	  "Stop":[{"hooks":[{"type":"command","command":"other-tool"}]},{"hooks":[{"type":"command","command":"` + strings.ReplaceAll(covey, `'`, `'`) + `"}]}],
+	  "Notification":[{"hooks":[{"type":"command","command":"` + covey + `"}]}],
+	  "PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"` + covey + `"},{"type":"command","command":"mine"}]}],
+	  "UserPromptSubmit":[{"hooks":[{"type":"command","command":"` + covey + `"}]}]}}`
+	if err := os.WriteFile(path, []byte(orig), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := AddClaudeHooks(path, "'/home/u/.local/bin/covey' notify --hook claude")
+	changed, err := RemoveClaudeAlertHooks(path)
 	if err != nil || !changed {
 		t.Fatal(changed, err)
 	}
-	var got map[string]any
 	raw, _ := os.ReadFile(path)
+	var got map[string]any
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
 	hooks := got["hooks"].(map[string]any)
-	if got["model"] != "opus" || len(hooks["Stop"].([]any)) != 2 || len(hooks["Notification"].([]any)) != 1 ||
-		len(hooks["UserPromptSubmit"].([]any)) != 1 || hooks["PostToolUse"].([]any)[0].(map[string]any)["matcher"] != "*" {
+	if got["model"] != "opus" || len(hooks["Stop"].([]any)) != 1 || hooks["Notification"] != nil ||
+		len(hooks["UserPromptSubmit"].([]any)) != 1 || !strings.Contains(string(raw), `"mine"`) ||
+		strings.Count(string(raw), "notify --hook claude") != 1 {
 		t.Fatalf("%s", raw)
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o640 {
+		t.Fatalf("mode %v", st.Mode())
 	}
 	if backup, _ := os.ReadFile(path + ".covey-backup"); string(backup) != orig {
 		t.Fatal("no backup")
 	}
-	if changed, err := AddClaudeHooks(path, "covey notify --hook claude"); err != nil || changed {
-		t.Fatal("second install changed the file", err)
+	if changed, err := RemoveClaudeAlertHooks(path); err != nil || changed {
+		t.Fatal("second removal changed the file", err)
+	}
+	if changed, err := RemoveClaudeAlertHooks(filepath.Join(t.TempDir(), "none.json")); err != nil || changed {
+		t.Fatal("missing file", changed, err)
 	}
 }
 
-func TestAddCodexNotify(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("model = \"gpt\"\n\n[profiles.x]\nnotify = \"ignored\"\n"), 0o600); err != nil {
+func TestRemoveCodexNotifyOnlyCoveys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte("model = \"gpt\"\nnotify = [\"/home/u/.local/bin/covey\", \"notify\", \"--codex\"]\n[mcp]\nx = 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := AddCodexNotify(path, []string{"/bin/covey", "notify", "--codex"})
-	if err != nil || !changed {
+	if changed, err := RemoveCodexNotify(path); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
-	raw, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(raw), `notify = ["/bin/covey", "notify", "--codex"]`+"\nmodel") {
-		t.Fatalf("%s", raw)
+	if raw, _ := os.ReadFile(path); string(raw) != "model = \"gpt\"\n[mcp]\nx = 1\n" {
+		t.Fatalf("%q", raw)
 	}
-	if changed, err := AddCodexNotify(path, []string{"/bin/covey", "notify", "--codex"}); err != nil || changed {
-		t.Fatal("repeat", changed, err)
-	}
-	other := filepath.Join(t.TempDir(), "config.toml")
-	_ = os.WriteFile(other, []byte("notify = [\"mine\"]\n"), 0o600)
-	if _, err := AddCodexNotify(other, []string{"covey", "notify", "--codex"}); err == nil {
-		t.Fatal("replaced someone else's notify")
-	}
-}
-
-func TestEnsureHooksSkipsAgentsThatAreNotInstalled(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("PATH", t.TempDir())
-	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
+	own := "notify = [\"/home/u/.local/bin/agent-task-done\", \"--codex\"]\n"
+	if err := os.WriteFile(path, []byte(own), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := EnsureHooks(home, []string{"/state dir/bin/covey-core", "--state", "/s", "notify"})
-	if !got["claude"].Ready || !got["claude"].Changed || !got["codex"].Missing {
-		t.Fatalf("%+v", got)
+	if changed, err := RemoveCodexNotify(path); err != nil || changed {
+		t.Fatal("removed the owner's notify", err)
 	}
-	raw, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
-	if !strings.Contains(string(raw), `"'/state dir/bin/covey-core' --state /s notify --hook claude"`) {
-		t.Fatalf("%s", raw)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".codex")); !os.IsNotExist(err) {
-		t.Fatal("created ~/.codex for an agent that is not installed")
-	}
-	if again := EnsureHooks(home, []string{"covey", "notify"}); again["claude"].Changed {
-		t.Fatalf("%+v", again)
+	if raw, _ := os.ReadFile(path); string(raw) != own {
+		t.Fatalf("%q", raw)
 	}
 }

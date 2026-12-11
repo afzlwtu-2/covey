@@ -65,7 +65,7 @@ func TestAgentsTabSubscription(t *testing.T) {
 		go func() { _ = srv.Serve(ctx, listener) }()
 		return listener.Addr().String()
 	}
-	laptopAddr := serve(laptop, laptopID, &AgentWatch{State: laptopState, Home: home, HookCommand: []string{"/opt/covey-core", "--state", laptopState, "notify"}}, laptopState)
+	laptopAddr := serve(laptop, laptopID, &AgentWatch{State: laptopState}, laptopState)
 	phoneAddr := serve(phone, phoneID, &AgentWatch{State: phoneState}, phoneState)
 	provider, err := direct.NewCIDR("lo", "127.0.0.1/8")
 	if err != nil {
@@ -101,18 +101,18 @@ func TestAgentsTabSubscription(t *testing.T) {
 	}
 	expect(toLaptop.PostJSON(ctx, agentwatch.SubscriptionPath, map[string]string{"state": "always"}, &res), "invalid_subscription")
 	expect(toLaptop.PostJSON(ctx, agentwatch.SubscriptionPath, map[string]string{"state": "on"}, &res), "")
-	hooks, _ := res["hooks"].(map[string]any)
-	if res["subscription"] != "on" || hooks["claude"].(map[string]any)["ready"] != true {
+	if res["subscription"] != "on" || res["hooks"] != nil {
 		t.Fatalf("%v", res)
 	}
-	if raw, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); !strings.Contains(string(raw), "/opt/covey-core --state") {
-		t.Fatalf("hooks not installed: %s", raw)
+	// Terminal agent hooks are no longer installed.
+	if _, err := os.Stat(filepath.Join(home, ".claude", "settings.json")); !os.IsNotExist(err) {
+		t.Fatalf("hooks installed: %v", err)
 	}
 	if got := agentwatch.ActiveSubscribers(laptopState); len(got) != 1 || got[0] != phoneID.ID {
 		t.Fatalf("%v", got)
 	}
 	expect(toLaptop.JSON(ctx, agentwatch.ListPath, nil, &res), "")
-	if res["subscription"] != "on" {
+	if res["subscription"] != "on" || len(res["agents"].([]any)) != 0 {
 		t.Fatalf("%v", res)
 	}
 	expect(toLaptop.PostJSON(ctx, agentwatch.AnswerPath, agentwatch.Answer{Agent: "t0000000000-3", Option: "1"}, &res), "agent_gone")

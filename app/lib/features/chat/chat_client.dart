@@ -192,6 +192,23 @@ class ChatClient {
     _ => message.isEmpty ? code : message,
   };
 
+  /// What the agent last read from each device (overviews, limits, updates) and which
+  /// devices' chats this one lists, answered at once from the agent's memory so the app
+  /// shows them the moment it opens. Null from an older Covey.
+  Future<ChatSnapshot?> snapshot() async {
+    try {
+      final r = await request(
+        'GET',
+        null,
+        '/snapshot',
+        timeout: const Duration(seconds: 5),
+      );
+      return r is Map ? ChatSnapshot(Map<String, dynamic>.from(r)) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> overview(String? host) async =>
       Map<String, dynamic>.from(
         await request('GET', host, '', query: _active) as Map,
@@ -636,4 +653,53 @@ class ChatHost {
 
   @override
   int get hashCode => id.hashCode;
+}
+
+/// The agent's remembered replies, by device (null: this one).
+class ChatSnapshot {
+  ChatSnapshot(this.raw);
+
+  final Map<String, dynamic> raw;
+
+  Map get _entries => raw['entries'] is Map ? raw['entries'] as Map : const {};
+
+  Map<String, dynamic>? _body(String? host, String path) {
+    final e = _entries['${host ?? ''}|$path'];
+    final b = e is Map ? e['body'] : null;
+    return b is Map ? Map<String, dynamic>.from(b) : null;
+  }
+
+  /// When [host]'s overview was read, if it was.
+  DateTime? overviewAt(String? host) {
+    final e = _entries['${host ?? ''}|'];
+    final at = e is Map ? (e['at'] as num?)?.toInt() : null;
+    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+  }
+
+  /// Every device with a remembered overview, with it.
+  Map<String?, Map<String, dynamic>> get overviews {
+    final out = <String?, Map<String, dynamic>>{};
+    for (final k in _entries.keys.map((k) => '$k')) {
+      if (!k.endsWith('|')) continue;
+      final id = k.substring(0, k.length - 1);
+      final host = id.isEmpty ? null : id;
+      if (_body(host, '') case final b?) out[host] = b;
+    }
+    return out;
+  }
+
+  Map<String, dynamic>? quota(String? host) =>
+      _body(host, '/quota?accounts=1');
+
+  Map<String, dynamic>? updates(String? host) => _body(host, '/updates');
+
+  Map<String, String> get following => {
+    for (final f in (raw['following'] as List? ?? const []).whereType<Map>())
+      '${f['peer']}': '${f['state']}',
+  };
+
+  Set<String> get started => {
+    for (final f in (raw['started'] as List? ?? const []).whereType<Map>())
+      '${f['peer']}',
+  };
 }

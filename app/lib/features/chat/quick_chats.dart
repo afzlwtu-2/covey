@@ -1,0 +1,237 @@
+// Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the chat on the Agents tab.
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/bridge.dart';
+import 'agents_style.dart';
+import 'chat_client.dart';
+import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
+import 'provider_mark.dart';
+
+class QuickAgentChats extends StatefulWidget {
+  const QuickAgentChats({
+    super.key,
+    required this.core,
+    required this.peers,
+    required this.onOpenAgents,
+    this.selfId,
+    this.client,
+    this.count = 3,
+  });
+
+  final CoreBridge core;
+  final List peers;
+  final String? selfId;
+
+  /// Shows the Agents tab (a chat opens there through [chatOpenRequests]).
+  final VoidCallback onOpenAgents;
+  final ChatClient? client;
+  final int count;
+
+  @override
+  State<QuickAgentChats> createState() => _QuickAgentChatsState();
+}
+
+class _QuickAgentChatsState extends State<QuickAgentChats>
+    with WidgetsBindingObserver {
+  ChatClient? _client;
+  ChatSnapshot? _snap;
+  Map<String, dynamic>? _local;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _client =
+        widget.client ??
+        (widget.core is LocalCore &&
+                (widget.core as LocalCore).stateDir.isNotEmpty
+            ? ChatClient('${(widget.core as LocalCore).stateDir}/chat.sock')
+            : null);
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load(snapshot: true));
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    if (widget.client == null) _client?.close();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_load(snapshot: true));
+  }
+
+  Future<void> _load({bool snapshot = false}) async {
+    final client = _client;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (client == null ||
+        !mounted ||
+        (life != null && life != AppLifecycleState.resumed)) {
+      return;
+    }
+    if (snapshot) {
+      final snap = await client.snapshot();
+      if (snap != null && mounted) setState(() => _snap = snap);
+    }
+    try {
+      final o = await client.overview(null);
+      if (mounted) setState(() => _local = o);
+    } catch (_) {}
+  }
+
+  String _hostName(String? id) {
+    if (id == null) return 'This device';
+    for (final p in widget.peers.whereType<Map>()) {
+      if (p['id'] == id) return '${p['name'] ?? id}';
+    }
+    return id;
+  }
+
+  /// The newest chats this device lists: all of its own and of followed devices, and the
+  /// ones it started on other devices.
+  List<(String?, Map<String, dynamic>)> get _chats {
+    final paired = {
+      for (final p in widget.peers.whereType<Map>())
+        if (p['status'] == 'paired' && p['id'] != widget.selfId) '${p['id']}',
+    };
+    final snap = _snap;
+    final overviews = <String?, Map<String, dynamic>>{
+      ...?snap?.overviews,
+      null: ?_local,
+    };
+    final following = snap?.following ?? const {};
+    final started = snap?.started ?? const {};
+    final out = <(String?, Map<String, dynamic>)>[];
+    for (final e in overviews.entries) {
+      final host = e.key;
+      if (host != null && !paired.contains(host)) continue;
+      final all =
+          host == null ||
+          following[host] == 'on' ||
+          following[host] == 'paused';
+      if (!all && !started.contains(host)) continue;
+      for (final s in (e.value['sessions'] as List?) ?? const []) {
+        if (s is Map && (all || s['mine'] == true)) {
+          out.add((host, Map<String, dynamic>.from(s)));
+        }
+      }
+    }
+    int updated(Map m) => (m['updated'] as num?)?.toInt() ?? 0;
+    out.sort((a, b) => updated(b.$2).compareTo(updated(a.$2)));
+    return out.take(widget.count).toList();
+  }
+
+  void _open(String? host, String id) {
+    chatOpenRequests.value = ChatOpenRequest(host, id);
+    widget.onOpenAgents();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_client == null) return const SizedBox.shrink();
+    final chats = _chats;
+    if (chats.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final p = AgentsPalette.of(context);
+    final now = DateTime.now();
+    final manyHosts = chats.any((c) => c.$1 != null);
+    return Card(
+      key: const ValueKey('home-quick-chats'),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Quick agent chats',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('home-all-chats'),
+                  onPressed: widget.onOpenAgents,
+                  child: const Text('All chats'),
+                ),
+              ],
+            ),
+          ),
+          for (final (host, info) in chats)
+            _row(p, theme, host, info, now, manyHosts),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(
+    AgentsPalette p,
+    ThemeData theme,
+    String? host,
+    Map<String, dynamic> info,
+    DateTime now,
+    bool manyHosts,
+  ) {
+    final status = '${info['status'] ?? ''}';
+    final running = status == 'working' || status == 'starting';
+    final title = '${info['title'] ?? ''}'.isEmpty
+        ? 'New chat'
+        : '${info['title']}';
+    final activity = '${info['activity'] ?? ''}';
+    final updated = (info['updated'] as num?)?.toInt() ?? 0;
+    final detail = [
+      switch (status) {
+        'waiting' => 'Needs you',
+        'error' => 'Stopped with an error',
+        _ when running && activity.isNotEmpty => activity,
+        _ when running => 'Working',
+        _ => '${info['provider_name'] ?? info['provider'] ?? ''}',
+      },
+      if (manyHosts) _hostName(host),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return ListTile(
+      key: ValueKey('home-quick-chat-${info['id']}'),
+      leading: ProviderMark(
+        providerId: '${info['provider']}',
+        size: 24,
+        running: running,
+      ),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: info['unread'] == true
+            ? const TextStyle(fontWeight: FontWeight.w700)
+            : null,
+      ),
+      subtitle: Text(
+        detail,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: status == 'error'
+              ? p.danger
+              : status == 'waiting'
+              ? p.warning
+              : (running ? p.working : null),
+        ),
+      ),
+      trailing: Text(
+        updated > 0
+            ? agentsRelativeTime(
+                DateTime.fromMillisecondsSinceEpoch(updated),
+                now,
+              )
+            : '',
+        style: theme.textTheme.bodySmall,
+      ),
+      onTap: () => _open(host, '${info['id']}'),
+    );
+  }
+}

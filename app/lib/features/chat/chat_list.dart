@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
-import '../agents_tab.dart';
+import '../device_alerts.dart';
 import 'accounts_screen.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
@@ -168,9 +168,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     } else {
       _clientError = 'Agent chats need the Covey agent on this device.';
     }
-    unawaited(_refresh());
-    unawaited(_loadQuota());
-    unawaited(_readFollowing());
+    unawaited(_start());
     unawaited(_loadLayout());
     chatOpenRequests.addListener(_takeOpenRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
@@ -186,6 +184,49 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           at != null &&
           DateTime.now().difference(at) > const Duration(minutes: 2)) {
         unawaited(_loadQuota());
+      }
+    });
+  }
+
+  /// Shows what the agent remembers at once, then reads every device again behind it.
+  Future<void> _start() async {
+    final snap = await _client?.snapshot();
+    if (snap != null && mounted) _showSnapshot(snap);
+    unawaited(_refresh());
+    unawaited(_loadQuota());
+    unawaited(_readFollowing());
+  }
+
+  void _showSnapshot(ChatSnapshot snap) {
+    setState(() {
+      final peers = {for (final h in _hosts) h.id};
+      for (final e in snap.overviews.entries) {
+        if (peers.contains(e.key)) _overviews.putIfAbsent(e.key, () => e.value);
+      }
+      _following ??= snap.following;
+      if (_started.isEmpty) _started = snap.started;
+      for (final h in peers) {
+        if (snap.updates(h) case final u?) {
+          _updates.putIfAbsent(h, () => ToolUpdates(u));
+        }
+      }
+      final q = snap.quota(_quotaTarget);
+      // Only while no live readout is shown: a live one is always newer.
+      if (q != null && _quotas.isEmpty) {
+        final quotas = [
+          for (final x in (q['quotas'] as List?) ?? const [])
+            if (x is Map) Map<String, dynamic>.from(x),
+        ];
+        var read = 0;
+        for (final x in quotas) {
+          final u = (x['updated'] as num?)?.toInt() ?? 0;
+          if (u > read) read = u;
+        }
+        _quotas = quotas;
+        _quotaHost = _quotaTarget;
+        if (read > 0) {
+          _quotaAt = DateTime.fromMillisecondsSinceEpoch(read * 1000);
+        }
       }
     });
   }
@@ -485,7 +526,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
           content: Text(
-            'This device now gets ${_hostName(peer)}\'s chat and agent alerts.',
+            'This device now gets ${_hostName(peer)}\'s chat alerts.',
           ),
         ),
       );
@@ -767,21 +808,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     unawaited(_refresh(force: true));
   }
 
-  void _terminalAlerts() {
+  void _deviceAlerts() {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (c) => Scaffold(
-            appBar: AppBar(title: const Text('Terminal agent alerts')),
-            body: AgentsTab(
-              core: widget.core,
-              peers: widget.peers,
-              selfId: widget.selfId,
-              onOpenTerminal: widget.onOpenTerminal,
+      Navigator.of(context)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (c) => Scaffold(
+                appBar: AppBar(title: const Text('Alerts from devices')),
+                body: DeviceAlertsScreen(
+                  core: widget.core,
+                  peers: widget.peers,
+                  selfId: widget.selfId,
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
+          )
+          .then((_) => _readFollowing()),
     );
   }
 
@@ -1108,12 +1150,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
                 _updatesButton(),
                 IconButton(
-                  tooltip: 'Terminal agent alerts',
+                  tooltip: 'Alerts from devices',
                   icon: const Icon(
                     Icons.notifications_active_outlined,
                     size: 20,
                   ),
-                  onPressed: _terminalAlerts,
+                  onPressed: _deviceAlerts,
                 ),
                 const Spacer(),
                 _modeChip(p),
@@ -1255,9 +1297,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                       _updatesButton(),
                       IconButton(
-                        tooltip: 'Terminal agent alerts',
+                        tooltip: 'Alerts from devices',
                         icon: const Icon(Icons.notifications_active_outlined),
-                        onPressed: _terminalAlerts,
+                        onPressed: _deviceAlerts,
                       ),
                     ],
                   ),
@@ -1415,6 +1457,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               _quotaLoading = true;
             }
           });
+          // That device's last limits show while they are read again.
+          unawaited(
+            _client?.snapshot().then((snap) {
+              if (snap != null && mounted && _filter == id) {
+                _showSnapshot(snap);
+              }
+            }),
+          );
           unawaited(_refresh(force: true));
           unawaited(_loadQuota());
         },

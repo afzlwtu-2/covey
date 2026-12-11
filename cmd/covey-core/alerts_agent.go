@@ -170,8 +170,7 @@ func (o *alertOutbox) scan() {
 			_ = os.Remove(path)
 			continue
 		}
-		// The hook ran as the agent drew its question; read the choices off the pane now.
-		a = agentwatch.WithChoices(o.state, a.Sanitize()).Sanitize()
+		a = a.Sanitize()
 		to := o.subscribers()
 		if a.Also != "" && !slices.Contains(to, a.Also) && o.allowed(a.Also) {
 			// The device that started the chat hears about it without subscribing.
@@ -307,7 +306,7 @@ func runAlertOutbox(ctx context.Context, state string, s *storage.Store, id *aut
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	ensureSubscribedHooks(state)
+	removeAlertHooks()
 	wake := watchDir(ctx, dir)
 	dial := newAlertDialer(s, id, state, route)
 	o := &alertOutbox{state: state, store: s, items: map[string]*outboxItem{}, now: time.Now,
@@ -317,17 +316,8 @@ func runAlertOutbox(ctx context.Context, state string, s *storage.Store, id *aut
 	o.run(ctx, wake)
 }
 
-// agentWatch serves the Agents tab of paired devices. Hooks are installed automatically on
-// desktops; on Android, agents run in the Covey terminal and its own `covey notify` hooks apply.
-func agentWatch(state string) *server.AgentWatch {
-	w := &server.AgentWatch{State: state}
-	if runtime.GOOS != "android" {
-		if home, err := os.UserHomeDir(); err == nil {
-			w.Home, w.HookCommand = home, notifyHookCommand(state)
-		}
-	}
-	return w
-}
+// agentWatch serves the chat alerts of paired devices.
+func agentWatch(state string) *server.AgentWatch { return &server.AgentWatch{State: state} }
 
 // receiveAlert stores an alert from a paired device and, on Linux desktops, shows it.
 func receiveAlert(state string) func(context.Context, alerts.Alert) (bool, error) {

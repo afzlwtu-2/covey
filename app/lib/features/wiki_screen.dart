@@ -534,7 +534,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Battery and quick terminals',
-                        'Home shows this device’s battery and the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
+                        'Home’s top bar holds the Workspace (terminal), Find a device, Vaults and Stay reachable offline as icons; the page below keeps to status and shortcuts. Quick agent chats lists your three newest agent chats (a tap opens one). Quick terminals show the two devices you connect to most often from Covey’s terminal. The shortcuts use the device’s existing SSH settings. Battery readings appear for reachable paired devices that report a battery. Quick terminals show running Covey agents and sessions waiting for approval when the remote device shares Agents with you. Android reads battery status the same way in Standard, Shizuku and Root, with no extra permissions, speed or battery advantage from elevated access.',
                       ),
                       (
                         'Bluetooth',
@@ -1252,7 +1252,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     title: 'Stay reachable offline',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary:
-                        'Home → Stay reachable offline keeps the phone awake for the local network when no network '
+                        'The moon button in Home\'s top bar (Stay reachable offline; a crossed moon when off) keeps the phone awake for the local network when no network '
                         'has working internet, for example on a hotspot or Wi-Fi without internet. Without '
                         'internet no push can wake the phone, so this is the only way to stay reachable there.',
                     rows: const [
@@ -1325,7 +1325,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Switch between Termux and Files',
-                        'Files opens the current tmux pane’s folder on the left. The storage pickers list each distinct pane folder. '
+                        'Files opens the current tmux pane’s folder on the left; on a paired device’s tab, the folder of the pane this phone shows there (its tmux client is marked with COVEY_WORKSPACE_PEER). The storage pickers list each distinct pane folder, shortened from the start so the last folder always shows. '
                             'Open in Termux in a local folder’s menu creates a tmux window there. '
                             'Standard, Shizuku and Root use the same app-owned tmux and file APIs, with identical I/O and battery use. '
                             'Internal storage uses the existing storage grant. Paths outside Files storage appear as unavailable shortcuts. '
@@ -1475,7 +1475,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Other devices',
                         'The chat list shows this device\'s chats and those of every paired device this one follows '
-                            '(its agent alerts on or paused), each row naming its device; Covey reaches them through '
+                            '(its alerts on or paused), each row naming its device; Covey reaches them through '
                             'that device\'s agent over mTLS (direct first, then covey-relay), and that device must give '
                             'this one Terminal and commands, because its agents run commands there. The device chips '
                             'pick whose usage limits show (This device first) and where New chat starts; a device you '
@@ -1485,15 +1485,19 @@ class _WikiScreenState extends State<WikiScreen> {
                             'shows New chat with every agent and its sign-ins, ready to start (Ctrl+N opens it too), '
                             'and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
                             'sidebar\'s footer. Drag the line between the sidebar and the chat to resize it; Covey '
-                            'keeps the width.',
+                            'keeps the width. The agent keeps the last list, usage limits and updates it read from '
+                            'each device (STATE/cache/chat-snapshot.json), so the tab shows them the moment the app '
+                            'opens and refreshes them behind; Home\'s Quick agent chats shows the newest three the same '
+                            'way.',
                       ),
                       (
                         'Alerts',
                         'When a chat needs you or finishes and nobody is looking at it, the device running it '
                             'notifies (Android\'s Agent alerts channel, a Linux desktop notification). While you use '
                             'Covey on that device (window in front and touched in the last two minutes) only it is '
-                            'told; otherwise every device subscribed to its agent alerts gets the alert too: the Agents '
-                            'tab offers "Notify this device" for each paired device you do not follow yet. The device '
+                            'told; otherwise every device that follows it gets the alert too (Agents → the bell, '
+                            'Alerts from devices), and the Agents tab offers "Notify this device" for each paired '
+                            'device you do not follow yet. The device '
                             'that started a chat (or sent it a message in the last 30 days) gets that chat\'s alerts '
                             'without following, while it still has Terminal and commands there; pausing that device\'s '
                             'alerts stops them. The output always stays on the device that runs the chat; others read '
@@ -1539,9 +1543,9 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Permissions wait for you unless YOLO is on. YOLO still lets some safety checks ask (Claude '
                             'Code: removals of top-level paths and similar); Covey approves those at once when '
                             'unattended and after the same wait when attended, but refuses removing /, the home folder '
-                            'or a top-level folder other than /tmp. Terminal Claude gets the same answer through '
-                            'Covey\'s PermissionRequest hook, which otherwise rings the tmux pane and alerts you at '
-                            'once. Notifications for permissions and single questions carry answer buttons and a reply.',
+                            'or a top-level folder other than /tmp. Notifications for permissions and single '
+                            'questions carry answer buttons and a reply. New chat only picks the agent, model, folder '
+                            'and first message; YOLO, loop, failover and the answer mode are set in the chat.',
                       ),
                       (
                         'Loop mode',
@@ -1560,11 +1564,6 @@ class _WikiScreenState extends State<WikiScreen> {
                             'the loop yourself calls no one. "Use for new chats too" keeps them for the next chats on '
                             'that device. The same in Root, Shizuku and Standard: an ordinary '
                             'notification channel, no privileged sound control.',
-                      ),
-                      (
-                        'Parallel agents',
-                        'New chat → Agents in parallel starts up to five chats with the same message, each in its '
-                            'own git worktree and branch covey/<id> next to the repository when you choose.',
                       ),
                       (
                         'Accounts, warm-up and failover',
@@ -1600,9 +1599,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'New chat shows a tile for every sign-in (each Codex profile, Antigravity account and '
                             'login) with its 5-hour and weekly bars. Tap tiles to pick agents in order; the numbers '
                             'show the line. Long press, right click or ⋮ makes one first in line or the unmetered '
-                            'fallback. One tile is a plain chat; more, or a fallback, is a work plan. Every prompt and '
-                            'reply has a copy button (on hover with a mouse), and the chat menu copies the whole '
-                            'conversation. The chat starts on the first one with quota; '
+                            'fallback. One tile is a plain chat; more, or a fallback, is a work plan. The chat starts '
+                            'on the first one with quota; '
                             'at a limit the work moves down the list, and to the fallback only when all are out. '
                             'When the next message is sent on the fallback (yours, or loop mode\'s "continue"), Covey '
                             're-reads the plan\'s limits side by side and moves the work back to the first agent with '
@@ -1721,7 +1719,7 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
-                    title: 'Prompt box and agent alerts',
+                    title: 'Prompt box and alerts from devices',
                     badges: const [
                       ('Standard · Shizuku · Root', false),
                       ('No polling', true),
@@ -1729,8 +1727,9 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'For Claude Code, Codex or any program in a terminal pane. The prompt box (the note icon '
                         'in the terminal bar) is a multi-line box to type or dictate into; Send pastes it into the '
-                        'pane as one paste and presses Enter, Insert only pastes. Agent alerts tell the devices '
-                        'that subscribed when a program needs input or finished, and they can answer it.',
+                        'pane as one paste and presses Enter, Insert only pastes. Coding agents run as Agents '
+                        'chats, which alert you themselves; the terminal agent alerts and their Claude and Codex '
+                        'hooks were removed in 0.1.24.',
                     rows: const [
                       (
                         'Prompt box',
@@ -1740,47 +1739,33 @@ class _WikiScreenState extends State<WikiScreen> {
                             'tab. It works on local and remote tabs, and can be put on a keyboard gesture as Prompt Box.',
                       ),
                       (
-                        'Subscribing',
-                        'Open Agents → Terminal agent alerts (the bell) and tap Get alerts on a paired device. That device must have given '
-                            'this one Terminal and commands (Devices → device → access), because answering an agent '
-                            'types into its terminal. It then adds Covey\'s hooks to Claude Code '
-                            '(~/.claude/settings.json: prompt, tool, Notification and Stop) and Codex '
-                            '(~/.codex/config.toml notify) by itself, keeping a .covey-backup copy, and again for an '
-                            'agent installed later. No command to run. Pause keeps the subscription but stops the '
-                            'alerts; Stop removes it. Devices that did not subscribe get nothing.',
+                        'Following a device',
+                        'Agents → the bell (Alerts from devices) → Follow on a paired device. That device must have '
+                            'given this one Terminal and commands. It then sends this one its agent chats\' alerts and '
+                            'the messages its programs send with covey notify --title … --body …; Pause keeps the '
+                            'subscription but stops them, Stop removes it. Chats you start on a device alert you '
+                            'without following it.',
+                      ),
+                      (
+                        'Old hooks',
+                        'When the agent starts it removes the hooks earlier versions added: Claude Code\'s '
+                            'PostToolUse, Notification, Stop and PermissionRequest entries and Codex\'s notify line '
+                            'that run covey notify, keeping a .covey-backup copy. Your own hooks and notify commands '
+                            'stay. The prompt hook that names tmux tabs after your prompt stays too.',
                       ),
                       (
                         'Delivery',
-                        'Alerts go only to subscribed devices that still have Terminal and commands, over mTLS: '
+                        'Alerts go only to following devices that still have Terminal and commands, over mTLS: '
                             'direct routes first, then covey-relay. A relay dial to a dozing phone makes the relay '
-                            'send a push that wakes it (Wake on demand), so an alert reaches a phone in Doze. An '
-                            'unreachable device is retried after 20 s, doubling up to 5 minutes, for an hour. Inside '
-                            'tmux an alert is sent only while you are away from that session (nobody attached, or '
-                            'nobody typed for 90 s). The agent waits on a file watch and wakes only when an alert is '
-                            'queued.',
-                      ),
-                      (
-                        'Status and answers',
-                        'Terminal agent alerts lists each agent on a subscribed device as waiting, working, done or '
-                            'failed, with its tmux session. A waiting agent shows the question and its numbered '
-                            'choices read off the pane; tap one, type an answer, or press Esc. The Android alert has '
-                            'the same choices as buttons and an inline Reply. The answer is typed into that agent\'s '
-                            'tmux pane on the other device, which checks the Terminal and commands grant first. '
-                            'Tapping a working or done agent opens a box for the next prompt.',
-                      ),
-                      (
-                        'Receiving',
-                        'Android posts alerts to the Agent alerts notification channel. Linux shows a desktop '
-                            'notification. Home lists recent alerts. A device accepts alerts only from devices it '
-                            'subscribed to (not while paused); covey notify receive off turns them all off. '
-                            'covey notify --title … --body … still sends your own alert to subscribers.',
+                            'send a push that wakes it (Wake on demand). An unreachable device is retried after 20 s, '
+                            'doubling up to 5 minutes, for an hour. Inside tmux, covey notify sends only while you are '
+                            'away from that session (nobody attached, or nobody typed for 90 s).',
                       ),
                       (
                         'Tiers',
-                        'Identical in Standard, Shizuku and Root: app-private files, a FileObserver, ordinary '
-                            'notifications with action buttons and a private process for answers. Root and Shizuku '
-                            'add no speed or battery advantage here; a dozing phone is woken by the relay push in '
-                            'every tier.',
+                        'Identical in Standard, Shizuku and Root: app-private files, a FileObserver and ordinary '
+                            'notifications. Root and Shizuku add no speed or battery advantage here; a dozing phone is '
+                            'woken by the relay push in every tier.',
                       ),
                     ],
                   ),
@@ -1792,8 +1777,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('No polling', true),
                     ],
                     summary:
-                        'Rings, notifies or vibrates a paired device: Find on its Devices page, or Home → Find a '
-                        'device for all of them. Any hardware button on the rung phone stops it.',
+                        'Rings, notifies or vibrates a paired device: Find on its Devices page, or the bell in '
+                        'Home\'s top bar (Find a device) for all of them. Any hardware button on the rung phone stops it.',
                     rows: const [
                       (
                         'Modes',
@@ -2208,7 +2193,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ('Standard · Shizuku · Root', false),
                     ],
                     summary:
-                        'Create as many encrypted vaults as you like. Files → Vaults, or Home → Vaults. '
+                        'Create as many encrypted vaults as you like. Files → Vaults, or the shield in Home\'s top bar. '
                         'Put a vault in a cloud-synced folder to keep an encrypted copy off the device.',
                     rows: const [
                       (

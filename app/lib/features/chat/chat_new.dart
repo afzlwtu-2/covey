@@ -56,10 +56,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Map<String, dynamic>? overview;
   String? provider;
   String? cwd;
-  bool yolo = false;
   String account = '';
-  bool loop = false;
-  bool failover = false;
   // The picked sign-ins in order (the first is first in line) and an optional fallback; more
   // than one, or a fallback, makes a work plan (Target maps).
   final plan = <Map<String, dynamic>>[];
@@ -69,10 +66,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// Model and effort per picked sign-in (key provider/account); missing is the agent's default.
   final choices = <String, Map<String, String>>{};
   late List<Map<String, dynamic>> quotas = widget.quotas;
-  String interaction = '';
-  int count = 1;
-  bool worktree = true;
-  bool more = false;
   bool busy = false;
   String? error;
   final prompt = TextEditingController();
@@ -293,48 +286,31 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Future<void> _start() async {
     if (plan.isEmpty && fallback == null) return;
     if (provider == null || (cwd ?? '').isEmpty || busy) return;
-    final p = _providers(overview!).firstWhere((p) => p['id'] == provider);
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final group = count > 1
-          ? DateTime.now().microsecondsSinceEpoch.toRadixString(36)
-          : null;
       final text = prompt.text.trim();
-      Map<String, dynamic>? first;
-      for (var i = 0; i < count; i++) {
-        final info = await widget.client.create(host.id, {
-          if (!planOn) 'provider': provider,
-          if (planOn)
-            'plan': {
-              'targets': [for (final t in plan) _target(t)],
-              'fallback': ?(fallback == null ? null : _target(fallback!)),
-            },
-          'cwd': cwd,
-          if (yolo)
-            'mode': '${p['yolo'] ?? ''}'.isNotEmpty ? p['yolo'] : 'covey-yolo',
-          if (text.isNotEmpty) 'prompt': text,
-          if (count > 1 && text.isNotEmpty)
-            'title': '${text.split('\n').first} · ${i + 1}/$count',
-          if (account.isNotEmpty && !planOn) 'account': account,
-          if (!planOn) ...{
-            for (final e in _target(
-              plan.isNotEmpty ? plan.first : fallback!,
-            ).entries)
-              if (e.key == 'model' || e.key == 'effort') e.key: e.value,
+      final first = await widget.client.create(host.id, {
+        if (!planOn) 'provider': provider,
+        if (planOn)
+          'plan': {
+            'targets': [for (final t in plan) _target(t)],
+            'fallback': ?(fallback == null ? null : _target(fallback!)),
           },
-          if (loop) 'loop': true,
-          if (failover) 'failover': true,
-          if (interaction.isNotEmpty) 'interaction': interaction,
-          'group': ?group,
-          if (count > 1 && worktree) 'worktree': true,
-        });
-        first ??= info;
-      }
+        'cwd': cwd,
+        if (text.isNotEmpty) 'prompt': text,
+        if (account.isNotEmpty && !planOn) 'account': account,
+        if (!planOn) ...{
+          for (final e in _target(
+            plan.isNotEmpty ? plan.first : fallback!,
+          ).entries)
+            if (e.key == 'model' || e.key == 'effort') e.key: e.value,
+        },
+      });
       if (!mounted) return;
-      final open = OpenChat(host.id, first!);
+      final open = OpenChat(host.id, first);
       if (widget.onOpen != null) {
         widget.onOpen!(open);
       } else {
@@ -481,109 +457,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   onTap: o == null ? null : _pickFolder,
                 ),
               ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: yolo,
-                onChanged: (v) => setState(() => yolo = v),
-                secondary: Icon(Icons.bolt, color: yolo ? p.danger : p.muted),
-                title: const Text('YOLO'),
-                subtitle: const Text(
-                  'Approve every command and edit without asking. You can change it later in the chat.',
-                ),
-              ),
-              ListTile(
-                key: const ValueKey('new-chat-more'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                leading: Icon(
-                  more ? Icons.expand_less : Icons.tune,
-                  color: p.muted,
-                ),
-                title: Text(
-                  [
-                        if (count > 1) '$count agents in parallel',
-                        if (loop) 'Loop',
-                        if (!planOn && failover) 'Failover',
-                        if (interaction.isNotEmpty) interaction,
-                      ]
-                      .join(' · ')
-                      .ifEmpty('Parallel agents, loop, failover, answers'),
-                ),
-                onTap: () => setState(() => more = !more),
-              ),
-              if (more) ...[
-                _label(p, 'Agents in parallel'),
-                SegmentedButton<int>(
-                  key: const ValueKey('new-chat-count'),
-                  segments: [
-                    for (final n in const [1, 2, 3, 4, 5])
-                      ButtonSegment(value: n, label: Text('$n')),
-                  ],
-                  selected: {count},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (v) => setState(() => count = v.first),
-                ),
-                if (count > 1)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: worktree,
-                    onChanged: (v) => setState(() => worktree = v),
-                    secondary: const Icon(Icons.account_tree_outlined),
-                    title: const Text('Separate git worktrees'),
-                    subtitle: const Text(
-                      'Each agent gets its own branch covey/<id> next to the repository, so they do not edit the same files.',
-                    ),
-                  ),
-                SwitchListTile(
-                  key: const ValueKey('new-chat-loop'),
-                  contentPadding: EdgeInsets.zero,
-                  value: loop,
-                  onChanged: (v) => setState(() => loop = v),
-                  secondary: const Icon(Icons.all_inclusive),
-                  title: const Text('Loop mode'),
-                  subtitle: const Text(
-                    'Send "continue" whenever a turn and its background work end. Stops and notifies you when the agent has nothing left to do.',
-                  ),
-                ),
-                if (!planOn)
-                  SwitchListTile(
-                    key: const ValueKey('new-chat-failover'),
-                    contentPadding: EdgeInsets.zero,
-                    value: failover,
-                    onChanged: (v) => setState(() => failover = v),
-                    secondary: const Icon(Icons.swap_horiz),
-                    title: const Text('Fail over at usage limits'),
-                    subtitle: const Text(
-                      'When the 5-hour or weekly limit is reached, continue in the same folder with the next account or agent.',
-                    ),
-                  ),
-                _label(p, 'Questions'),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: '', label: Text('Device mode')),
-                    ButtonSegment(value: 'attended', label: Text('Attended')),
-                    ButtonSegment(
-                      value: 'unattended',
-                      label: Text('Unattended'),
-                    ),
-                  ],
-                  selected: {interaction},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (v) =>
-                      setState(() => interaction = v.first),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'Unattended answers questions at once with the recommended option; attended waits two minutes for you first. '
-                    'Permissions wait for you unless YOLO is on; the safety prompts YOLO still raises are approved for you the same way, '
-                    'except removing /, the home folder or a top-level folder.',
-                    style: TextStyle(fontSize: 12, color: p.muted),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               TextField(
                 key: const ValueKey('new-chat-prompt'),
                 controller: prompt,
@@ -616,7 +490,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.arrow_upward),
-                label: Text(count > 1 ? 'Start $count agents' : 'Start'),
+                label: const Text('Start'),
               ),
             ],
           ),
@@ -1084,6 +958,3 @@ class _HistorySheetState extends State<HistorySheet> {
   }
 }
 
-extension on String {
-  String ifEmpty(String other) => isEmpty ? other : this;
-}

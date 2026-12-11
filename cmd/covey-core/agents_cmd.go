@@ -1,4 +1,4 @@
-// `covey agents`: subscribes this device to a paired device's agent alerts (on, paused, off), reads that device's agent status and sends answers into its agent panes.
+// `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through the agents answer API.
 package main
 
 import (
@@ -195,15 +195,24 @@ func agentsCommand(s *storage.Store, state string, a []string, stdin io.Reader, 
 	return errors.New(agentsUsage)
 }
 
-// ensureSubscribedHooks installs agent hooks at agent start when a device is subscribed, so an
-// agent installed since then reports too.
-func ensureSubscribedHooks(state string) {
-	if len(agentwatch.ActiveSubscribers(state)) == 0 {
+// removeAlertHooks takes the retired terminal agent-alert hooks out of Claude Code's and
+// Codex's settings at agent start (Claude's prompt hook that names tmux tabs stays).
+func removeAlertHooks() {
+	home, err := os.UserHomeDir()
+	if err != nil {
 		return
 	}
-	if w := agentWatch(state); w.Home != "" {
-		agentwatch.EnsureHooks(w.Home, w.HookCommand)
+	if changed, err := agentwatch.RemoveAlertHooks(home); len(changed) > 0 || err != nil {
+		msg, _ := json.Marshal(map[string]any{"alert_hooks_removed": changed, "error": errString(err)})
+		fmt.Fprintln(os.Stderr, string(msg))
 	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // explicitRouteFlag reports whether a route flag was given on the command line.
