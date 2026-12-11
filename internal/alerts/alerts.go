@@ -33,6 +33,9 @@ const (
 	KindDone     = "done"
 	KindFailed   = "failed"
 	KindInfo     = "info"
+	// KindClear takes an earlier alert about the same chat down (it was answered or moved on);
+	// it is not shown or kept in the history.
+	KindClear = "clear"
 )
 
 // Alert is one "needs you" or "finished" message from a program on a paired device.
@@ -50,6 +53,9 @@ type Alert struct {
 	Pane    string `json:"tmux_pane,omitempty"`
 	// Agent names the agent pane on the sender (agentwatch key), so an answer can reach it.
 	Agent string `json:"agent,omitempty"`
+	// Chat is the agent chat on the sender the alert is about: one notification per chat, and a
+	// tap opens it.
+	Chat string `json:"chat,omitempty"`
 	// Prompt and Options are what the agent shows when it asks to choose (read off the pane).
 	Prompt  string   `json:"prompt,omitempty"`
 	Options []Option `json:"options,omitempty"`
@@ -91,7 +97,7 @@ func clip(s string, n int, multiline bool) string {
 	return s[:n] + "…"
 }
 
-var kinds = []string{KindApproval, KindQuestion, KindDone, KindFailed, KindInfo}
+var kinds = []string{KindApproval, KindQuestion, KindDone, KindFailed, KindInfo, KindClear}
 
 // Sanitize bounds and cleans every field an alert carries over the network.
 func (a Alert) Sanitize() Alert {
@@ -112,6 +118,7 @@ func (a Alert) Sanitize() Alert {
 	a.Window = clip(a.Window, 64, false)
 	a.Pane = clip(a.Pane, 16, false)
 	a.Agent = clip(a.Agent, 48, false)
+	a.Chat = clip(a.Chat, 32, false)
 	a.Prompt = clip(a.Prompt, 200, false)
 	var opts []Option
 	for _, o := range a.Options {
@@ -225,6 +232,11 @@ var ErrOff = errors.New("alerts are off on this device")
 func Receive(state string, a Alert) (bool, error) {
 	if !LoadSettings(state).Receives() {
 		return false, ErrOff
+	}
+	if a.Kind == KindClear {
+		// Only for the app's notification; nothing to keep.
+		one, _ := json.Marshal(a)
+		return true, WritePrivate(filepath.Join(InboxDir(state), fileName(a)), one)
 	}
 	hist := History(state)
 	for _, h := range hist {

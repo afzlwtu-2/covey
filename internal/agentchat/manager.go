@@ -41,8 +41,11 @@ type Attention struct {
 	RequestID string
 	Choices   []Choice
 	Questions []Question
-	// Watched means a client is showing the chat right now, so a notification is noise.
+	// Watched means a client in front is showing the chat right now, so a notification is noise.
 	Watched bool
+	// Here means the owner is using Covey on this device (its window in front): the alert is
+	// shown here only, and the owner's other devices stay quiet.
+	Here bool
 }
 
 // Manager runs chats on this device.
@@ -53,6 +56,9 @@ type Manager struct {
 	OnAttention func(Attention)
 	// OnNotice is called for refilled limits, paused loops, failovers and warm-ups.
 	OnNotice func(Notice)
+	// OnResolved is called when a chat whose alert went to the owner's other devices is
+	// answered or moves on, so those devices can take the alert down.
+	OnResolved func(Info)
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
 
@@ -88,6 +94,8 @@ type Manager struct {
 	modeMu       sync.Mutex
 	modeAt       time.Time
 	modeVal      string
+	hereMu       sync.Mutex
+	hereAt       time.Time // the last request from a Covey window in front on this device
 }
 
 // NewManager loads saved chats; Run must be started for saving and idle stops.
@@ -497,6 +505,7 @@ func (m *Manager) Prompt(id, text string) error {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
 	}
 	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text})
+	m.resolved(s)
 	s.mu.Lock()
 	s.promptGen++
 	s.mu.Unlock()
@@ -559,6 +568,7 @@ func (m *Manager) Answer(id string, a Answer) error {
 		it.Request.State = "answered"
 		it.Request.Answer = answerSummary(*it.Request, a)
 	})
+	m.resolved(s)
 	if s.openRequests() == 0 {
 		s.mu.Lock()
 		waiting := s.info.Status == StatusWaiting
@@ -610,10 +620,54 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	s.setStatus(StatusWaiting, "Waiting for you")
 	unattended := (it.Request.Kind == RequestQuestion || yolo) && mode == ModeUnattended
 	if m.OnAttention != nil && !unattended && !s.quiet {
-		m.OnAttention(Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
-			Watched: s.watched(), RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions})
+		m.attention(s, Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
+			RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions})
 	}
 	m.autoAnswer(s, it)
+}
+
+// hereWindow is how long a request from a Covey window in front counts as the owner being here.
+const hereWindow = 20 * time.Second
+
+// NoteHere records that a Covey window in front on this device used the chat API.
+func (m *Manager) NoteHere() {
+	m.hereMu.Lock()
+	m.hereAt = time.Now()
+	m.hereMu.Unlock()
+}
+
+func (m *Manager) here() bool {
+	m.hereMu.Lock()
+	defer m.hereMu.Unlock()
+	return time.Since(m.hereAt) < hereWindow
+}
+
+// attention tells the owner about a chat: nowhere while a client in front shows it, on this
+// device only while the owner uses Covey here, and otherwise also on the owner's other devices.
+func (m *Manager) attention(s *Session, a Attention) {
+	a.Watched = s.watched()
+	a.Here = m.here()
+	away := !a.Watched && !a.Here
+	if !away {
+		// An older alert on the other devices no longer says what the chat is doing.
+		m.resolved(s)
+	}
+	s.mu.Lock()
+	s.alertedAway = away
+	s.mu.Unlock()
+	m.OnAttention(a)
+}
+
+// resolved takes an alert down on the owner's other devices once the chat was answered or
+// moved on (from any device, or by Covey).
+func (m *Manager) resolved(s *Session) {
+	s.mu.Lock()
+	was := s.alertedAway
+	s.alertedAway = false
+	s.mu.Unlock()
+	if was && m.OnResolved != nil && !s.quiet {
+		m.OnResolved(s.Info())
+	}
 }
 
 // turnDone marks the end of a turn.
@@ -636,7 +690,7 @@ func (m *Manager) turnDone(s *Session, errText string) {
 		if errText != "" {
 			body = errText
 		}
-		m.OnAttention(Attention{Info: info, Title: info.Title, Body: body, Failed: errText != "", Watched: s.watched()})
+		m.attention(s, Attention{Info: info, Title: info.Title, Body: body, Failed: errText != ""})
 	}
 	m.afterTurn(s, errText)
 }

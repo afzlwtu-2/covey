@@ -1102,6 +1102,33 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Vivo V2427 hardware.** With the screen off, USB ADB attached, battery power simulated and Android forced into deep Doze (`IDLE`), the laptop waited past Covey's two-minute relay idle window and requested peer capabilities over the relay at 03:35:55Z. The phone logged a high-priority Firebase push, answered in 7.43 seconds, and remained in Android `IDLE`. Android logged the partial wake lock's acquisition and release 6.28 seconds apart. The forced-idle and battery overrides were reset. Natural long standby and the accompanying LAN TCP failure still need separate evidence.
 - **Release deployment.** The locally built arm64 APK `covey-vivo-wake-arm64-v8a.apk` passed the release verifier. It was updated in place on the Vivo V2427 over USB and POCO 2311DRK48G over Wi-Fi ADB, with matching installed XXH64 `e0b38bf9c1b243a2`. The POCO started Covey and its foreground service. Its hotspot and the laptop's relay connectivity remained available. The Waydroid debug launch, MCP hot reload, and runtime error check passed. The physical push-wake test covered the Vivo.
 
+## 2026-12-11 agent chats: continue on another device; one entry per sign-in
+
+- **Why.** The owner asked whether a chat started on the laptop notifies the phone when it asks something or finishes, and whether it can go on from the phone. They also noted that New chat and Usage limits showed one Codex and one Antigravity although there are several profiles, and that the usage card filled the screen.
+- **Where alerts go** (`manager.go` `attention`/`resolved`/`NoteHere`, `session.go` `EventsFor`, `api.go`; `cmd/covey-core/agentchat.go`):
+  - nowhere while a client in front shows the chat;
+  - this device only while its owner uses Covey here;
+  - otherwise also the devices subscribed to its agent alerts.
+  - "In front" and "here" come from the app: requests carry `active=1/0` (window resumed and touched in the last two minutes, `ChatPresence`), and the app pings `POST /v1/chat/here` every 10 s while active. An open long poll restarts when presence changes. Requests from paired devices (`X-Covey-Peer`, set by the mTLS server and stripped on the local socket) never count as here.
+- **One notification per chat.**
+  - Alerts carry `chat`. Android keys its notification by `from_id|chat:<id>`, and Linux replaces its desktop notification per chat.
+  - Once a chat that alerted the other devices is answered, continued or comes back while you are here, a `clear` alert (`alerts.KindClear`, inbox only, no history) takes those notifications down everywhere.
+  - Finished and failed chats carry `agent=chat:<id>`. Their Android notification has a Continue reply ("Next message") that `AlertAnswer` sends as the next prompt; remotely it goes through `agents answer` → `/v1/chat/alert-answer`, which needs the Terminal and commands grant as before.
+  - Tapping opens that chat (`chatOpenRequests`). The Agents tab offers "Notify this device when chats on <device> need you or finish" (or Resume when paused) for reachable paired devices not followed, with a remembered dismiss.
+- **Sign-ins.**
+  - `GET /v1/chat/quota?accounts=1` (`AccountQuotas`) returns one entry per sign-in: aisw profiles, login wrappers and Covey-held agy accounts, with `active`.
+  - New chat shows one chip per sign-in with its lowest % left and the aisw-active dot. An agent whose sign-ins are all profiles starts on the active one.
+  - Usage limits is one line per sign-in with up to two (phone) or four (wide) of the tightest windows; the details are in a tooltip. Tapping the header folds it to "N sign-ins · lowest X% left".
+- **Tests.**
+  - Go: `TestAttentionFollowsTheOwner`, `TestHereOnlyFromThisDevicesApp`, `TestAlertReplyContinuesAFinishedChat`, `TestAccountQuotasListEachSignIn`, `alerts.TestClearReachesTheInboxOnly`; `go test -race ./internal/agentchat ./internal/alerts ./internal/server`; `go test ./cmd/covey-core -run 'Chat|Alert'`.
+  - Flutter: `agent_chats_test.dart` (13: open from a notification, active flag, notify offer, per-sign-in chips and usage lines) and `chat_presence_test.dart` (a real Unix-socket long poll restarted with `active=0`).
+  - Kotlin: `AgentAlertsTest` (Continue button).
+- **Laptop live.** The deployed agent (rollback `~/.local/share/covey/.core.rollback.chat7-20261211T0314Z`) answered `POST /here` and listed 7 sign-ins (Claude, ch, Codex afzlwtu/gem/osama, agy gemsharing/gymfi). The Linux debug app showed the compact card and the per-sign-in chips.
+- **Not exercised.**
+  - A real alert to a phone. Both phones are subscribers, and a test would ring the owner's phone, which needs their consent first.
+  - Android notification keying, clear and Continue on a device.
+  - The POCO's agent answers `/peer/<poco>/v1/chat` with 404: its Covey predates the chat API and needs a new build installed.
+
 ## 2026-12-11 agent chats: Antigravity sign-ins held by Covey (Android has no keyring)
 
 - **Why.** The owner asked for several agy accounts at once and noted Termux has no keyring. The private keyring (`agykeyring.go`) could only be seeded from an aisw profile, and aisw cannot capture agy logins without a keyring, so Android had no second account.

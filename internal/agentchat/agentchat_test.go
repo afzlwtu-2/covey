@@ -3,6 +3,7 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -563,5 +564,119 @@ func TestCodexConfiguredModelNotOffered(t *testing.T) {
 	got, items := waitFor(t, m, info.ID, "started", func(i Info, _ []Item) bool { return i.NativeID != "" })
 	if got.Model != "gpt-custom" || findText(items, KindNotice, "not offered") {
 		t.Fatalf("chosen model changed: %q %+v", got.Model, items)
+	}
+}
+
+func TestAttentionFollowsTheOwner(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	var got []Attention
+	var cleared []string
+	m.OnAttention = func(a Attention) { got = append(got, a) }
+	m.OnResolved = func(i Info) { cleared = append(cleared, i.ID) }
+	s := newSession(m, Info{ID: "x", Title: "T"})
+	s.mu.Lock()
+	s.lastPoll = time.Time{}
+	s.mu.Unlock()
+
+	// Nobody here: the other devices are told; answering takes their alert down once.
+	m.turnDone(s, "")
+	if len(got) != 1 || got[0].Watched || got[0].Here {
+		t.Fatalf("away: %+v", got)
+	}
+	m.resolved(s)
+	m.resolved(s)
+	if len(cleared) != 1 || cleared[0] != "x" {
+		t.Fatalf("cleared: %v", cleared)
+	}
+
+	// A background poll (active=0) is not someone looking.
+	_ = s.EventsFor(context.Background(), 0, 0, false)
+	m.turnDone(s, "")
+	if !(len(got) == 2 && !got[1].Watched && !got[1].Here) {
+		t.Fatalf("background poll: %+v", got[1])
+	}
+
+	// The owner is using Covey here: this device alone, and the earlier alert elsewhere clears.
+	m.NoteHere()
+	m.turnDone(s, "boom")
+	if !got[2].Here || got[2].Watched || len(cleared) != 2 {
+		t.Fatalf("here: %+v cleared %v", got[2], cleared)
+	}
+	m.resolved(s) // nothing went out to the other devices
+	if len(cleared) != 2 {
+		t.Fatalf("cleared again: %v", cleared)
+	}
+
+	// A quiet chat (warm-up, smoke check) never sends a clear.
+	m.hereAt = time.Time{}
+	q := newSession(m, Info{ID: "q"})
+	q.quiet = true
+	q.alertedAway = true
+	m.resolved(q)
+	if len(cleared) != 2 {
+		t.Fatalf("quiet: %v", cleared)
+	}
+}
+
+func TestHereOnlyFromThisDevicesApp(t *testing.T) {
+	m, _ := newTestManager(t)
+	h := m.Handler()
+	post := func(query string, peer bool) map[string]bool {
+		r := httptest.NewRequest(http.MethodPost, Prefix+"/here"+query, nil)
+		if peer {
+			r.Header.Set(PeerHeader, "phone")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]bool
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	if post("?active=1", true)["here"] || m.here() {
+		t.Fatal("a paired device's request counted as the owner being here")
+	}
+	if post("?active=0", false)["here"] || m.here() {
+		t.Fatal("a background request counted as here")
+	}
+	if !post("?active=1", false)["here"] || !m.here() {
+		t.Fatal("the app in front did not count as here")
+	}
+}
+
+func TestAlertReplyContinuesAFinishedChat(t *testing.T) {
+	m, _ := newTestManager(t)
+	if err := m.AlertAnswer(ChatAgent("nochat"), "", "  "); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("empty reply: %v", err)
+	}
+	if err := m.AlertAnswer(ChatAgent("nochat"), "", "go on"); err == nil {
+		t.Fatal("a reply to a missing chat succeeded")
+	}
+	if a := ChatAgent("c1"); a != "chat:c1" {
+		t.Fatal(a)
+	}
+}
+
+func TestAccountQuotasListEachSignIn(t *testing.T) {
+	m, _ := newTestManager(t)
+	set := m.Settings()
+	set.Logins = append(set.Logins, Login{Provider: "claude", Name: "work", ConfigDir: t.TempDir(),
+		Usage: []string{"sh", "-c", `echo '{"five_hour":{"used_percent":30},"seven_day":{"used_percent":80}}'`}})
+	if err := m.SaveSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	var work *Quota
+	for _, q := range m.AccountQuotas(false) {
+		if q.Provider == "claude" && q.Account == "work" {
+			work = &q
+		}
+	}
+	if work == nil || work.Name != "Claude Code · work" || len(work.Limits) != 2 || work.Limits[1].UsedPercent != 80 {
+		t.Fatalf("work: %+v", work)
+	}
+	r := httptest.NewRequest(http.MethodGet, Prefix+"/quota?accounts=1", nil)
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"account":"work"`) {
+		t.Fatalf("api: %s", w.Body.String())
 	}
 }

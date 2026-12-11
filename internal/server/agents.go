@@ -189,6 +189,7 @@ func (s *Server) answerChatAlert(w http.ResponseWriter, r *http.Request, peer st
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(chatPeerHeader, peer)
 	msg, _ := json.Marshal(map[string]string{"chat_answer": peer[:min(12, len(peer))]})
 	fmt.Fprintln(os.Stderr, string(msg))
 	s.Chat.ServeHTTP(w, req)

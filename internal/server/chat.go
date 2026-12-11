@@ -31,5 +31,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not_found")
 		return
 	}
+	// Tell the chat API the request is from a paired device (its window is not here).
+	r.Header.Set(chatPeerHeader, peerID(r))
 	s.Chat.ServeHTTP(w, r)
 }
+
+// chatPeerHeader is agentchat.PeerHeader.
+const chatPeerHeader = "X-Covey-Peer"

@@ -12,6 +12,7 @@ class _FakeClient extends ChatClient {
 
   final calls = <String>[];
   final bodies = <String, Object?>{};
+  final queries = <String, Map<String, String>?>{};
   late List<Map<String, dynamic>> items = [
     {'id': 'u1', 'kind': 'user', 'text': 'Pick a fruit'},
     {'id': 'text-1', 'kind': 'text', 'text': 'Here is **my** plan.'},
@@ -102,6 +103,7 @@ class _FakeClient extends ChatClient {
     final key = '$method ${host ?? ''}$path';
     calls.add(key);
     bodies[key] = body;
+    queries[key] = query;
     switch ((method, path)) {
       case ('GET', '/sessions/c1/mcp'):
         return {
@@ -228,6 +230,15 @@ class _FakeClient extends ChatClient {
                 {'window': 'week', 'used_percent': 75, 'resets_at': 1900400000},
               ],
             },
+            {
+              'provider': 'codex',
+              'account': 'gem',
+              'name': 'Codex · gem',
+              'active': true,
+              'limits': [
+                {'window': '5h', 'used_percent': 40},
+              ],
+            },
           ],
         };
       case ('GET', '/sessions/c1/events'):
@@ -250,10 +261,30 @@ class _FakeClient extends ChatClient {
   }
 }
 
-Widget _app(_FakeClient client) => MaterialApp(
+/// The app's own commands: which paired devices' alerts this device follows.
+class _FakeCore extends LocalCore {
+  _FakeCore([this.following = const {}]);
+  final Map<String, String> following;
+  final runs = <List<String>>[];
+
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    runs.add(arguments);
+    if (arguments.length == 1 && arguments.first == 'agents') {
+      return {
+        'following': [
+          for (final e in following.entries) {'peer': e.key, 'state': e.value},
+        ],
+      };
+    }
+    return {'subscription': 'on'};
+  }
+}
+
+Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
   home: Scaffold(
     body: AgentChatsTab(
-      core: LocalCore(),
+      core: core ?? LocalCore(),
       peers: const [
         {'id': 'phone', 'name': 'POCO', 'status': 'paired'},
       ],
@@ -277,7 +308,20 @@ void main() {
     expect(find.text('Fruit chat'), findsOneWidget);
     expect(find.text('Old chat'), findsOneWidget);
     expect(find.text('Usage limits'), findsOneWidget);
-    expect(find.textContaining('88% left'), findsOneWidget);
+    // One compact line per sign-in.
+    expect(find.text('88%'), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    await tester.tap(find.text('Usage limits'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Usage limits · 2 sign-ins · lowest 25% left'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
+    await tester.tap(find.textContaining('2 sign-ins'));
+    await tester.pumpAndSettle();
     expect(find.text('Pick a chat or start a new one'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
@@ -509,9 +553,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('new-chat-account-gem')));
+    // Each sign-in is its own agent chip.
+    expect(find.text('Codex · gem ● 60%'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.tap(find.byKey(const ValueKey('new-chat-more')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('3'));
@@ -691,6 +735,90 @@ void main() {
       ],
       'fallback': {'provider': 'claude'},
     });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a tapped chat notification opens that chat', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    // Tapped before the tab was built (the app was in the background).
+    chatOpenRequests.value = const ChatOpenRequest(null, 'c1');
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(chatOpenRequests.value, isNull);
+    expect(find.text('Pick a fruit'), findsOneWidget);
+
+    // Tapped while the tab shows: a chat on a device that is no longer paired.
+    chatOpenRequests.value = const ChatOpenRequest('gone', 'x9');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('That device is no longer paired with this one.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('requests say whether the owner is here', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() => ChatPresence.debugActive = null);
+    final client = _FakeClient();
+    ChatPresence.debugActive = true;
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(client.queries['GET '], {'active': '1'});
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.pumpAndSettle();
+    expect(client.queries['GET /sessions/c1/events']?['active'], '1');
+
+    ChatPresence.debugActive = false;
+    await tester.pump(const Duration(seconds: 5));
+    expect(client.queries['GET '], {'active': '0'});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('offer to notify this device about a paired device\'s chats', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(500, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    final core = _FakeCore();
+    await tester.pumpWidget(_app(client, core: core));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Notify this device when chats on POCO need you or finish'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
+    await tester.pumpAndSettle();
+    expect(
+      core.runs.map((r) => r.join(' ')),
+      contains('agents subscribe phone on'),
+    );
+    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    // Already following: no offer. Paused: offer to resume.
+    await tester.pumpWidget(
+      _app(_FakeClient(), core: _FakeCore({'phone': 'on'})),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      _app(_FakeClient(), core: _FakeCore({'phone': 'paused'})),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Alerts from POCO are paused here'), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat-notify-skip-phone')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

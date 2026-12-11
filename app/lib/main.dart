@@ -11,6 +11,7 @@ import 'core/bridge.dart';
 import 'core/debug_trace.dart';
 import 'core/dev_server.dart';
 import 'core/linux_shell.dart';
+import 'features/chat/chat_client.dart';
 import 'features/chat/chat_list.dart';
 import 'features/covey_keyboard.dart';
 import 'features/device_groups.dart';
@@ -361,6 +362,12 @@ class _BridgeHomeState extends State<BridgeHome> {
     unawaited(initialize());
     if (widget.core case final LocalCore local) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
+        unawaited(
+          local.prepare().then(
+            (_) => ChatPresence.install('${local.stateDir}/chat.sock'),
+            onError: (Object _) {},
+          ),
+        );
         String? installed;
         if (Platform.isAndroid) {
           try {
@@ -2117,7 +2124,16 @@ class _BridgeHomeState extends State<BridgeHome> {
   /// Opens a terminal to the paired device an agent alert came from.
   Future<void> _openAgentAlert(Map<String, dynamic> alert) async {
     if ('${alert['agent'] ?? ''}'.isNotEmpty || alert['source'] == 'chat') {
-      // An agent alert or an agent chat: both are answered on the Agents tab.
+      // An agent alert or an agent chat: both are answered on the Agents tab, which opens
+      // the chat itself when the alert names one.
+      final chat = '${alert['chat'] ?? ''}';
+      final from = '${alert['from_id'] ?? ''}';
+      if (chat.isNotEmpty) {
+        chatOpenRequests.value = ChatOpenRequest(
+          from.isEmpty ? null : from,
+          chat,
+        );
+      }
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _terminalOpen = false);
       _selectTab(3);

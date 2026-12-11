@@ -5,7 +5,95 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// Whether the owner is at this device's Covey: its window is in front and was touched or
+/// typed in within [idleAfter]. Chat requests carry it as active=1/0, so a chat open here only
+/// counts as watched while someone is looking, and the agent tells this device alone (not the
+/// owner's other devices) while they are using it. A short ping keeps "here" fresh while no
+/// chat is polled.
+class ChatPresence {
+  ChatPresence._();
+
+  static const idleAfter = Duration(minutes: 2);
+  static const _pingEvery = Duration(seconds: 10);
+
+  /// Bumped whenever [active] changes; open long polls restart with the new value.
+  static final changes = ValueNotifier<int>(0);
+  static DateTime _input = DateTime.now();
+  static bool? _last;
+  static bool _installed = false;
+  static Timer? _ping;
+  static ChatClient? _local;
+
+  /// Tests: overrides [active].
+  @visibleForTesting
+  static bool? debugActive;
+
+  static bool get active {
+    if (debugActive != null) return debugActive!;
+    AppLifecycleState? state;
+    try {
+      state = WidgetsBinding.instance.lifecycleState;
+    } catch (_) {}
+    if (state != null && state != AppLifecycleState.resumed) return false;
+    return DateTime.now().difference(_input) < idleAfter;
+  }
+
+  /// Starts watching input and the window, pinging the agent at [socketPath] while active.
+  static void install(String socketPath) {
+    if (_installed) return;
+    _installed = true;
+    _last = active;
+    _local = ChatClient(socketPath);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
+    HardwareKeyboard.instance.addHandler((_) {
+      _touched(null);
+      return false;
+    });
+    AppLifecycleListener(onStateChange: (_) => _check());
+    _ping = Timer.periodic(_pingEvery, (_) => _check(ping: true));
+  }
+
+  static void _touched(PointerEvent? _) {
+    _input = DateTime.now();
+    if (_last == false) _check();
+  }
+
+  static void _check({bool ping = false}) {
+    final now = active;
+    final changed = now != _last;
+    _last = now;
+    if (changed) changes.value++;
+    if (now && (ping || changed)) {
+      unawaited(
+        _local
+            ?.request(
+              'POST',
+              null,
+              '/here',
+              body: const {},
+              query: const {'active': '1'},
+            )
+            .catchError((Object _) => null),
+      );
+    }
+  }
+
+  @visibleForTesting
+  static void debugReset() {
+    _ping?.cancel();
+    _installed = false;
+    debugActive = null;
+  }
+}
+
+/// The poll was cut short because [ChatPresence.active] changed.
+class _Interrupted implements Exception {
+  const _Interrupted();
+}
 
 /// An error reply from the chat API.
 class ChatError implements Exception {
@@ -26,10 +114,23 @@ class ChatClient {
           0,
         );
     _http.idleTimeout = const Duration(seconds: 20);
+    ChatPresence.changes.addListener(_interrupt);
   }
 
   final String socketPath;
   final _http = HttpClient();
+  final _polls = <HttpClientRequest>{};
+
+  static Map<String, String> get _active => {
+    'active': ChatPresence.active ? '1' : '0',
+  };
+
+  /// Ends open long polls so they start again with the owner's new presence.
+  void _interrupt() {
+    for (final r in _polls.toList()) {
+      r.abort(const _Interrupted());
+    }
+  }
 
   static String _base(String? host) => host == null ? '' : '/peer/$host';
 
@@ -47,8 +148,10 @@ class ChatClient {
       path: '${_base(host)}/v1/chat$path',
       queryParameters: query == null || query.isEmpty ? null : query,
     );
+    HttpClientRequest? poll;
     try {
       final req = await _http.openUrl(method, uri).timeout(timeout);
+      if ((query?['wait'] ?? '0') != '0') _polls.add(poll = req);
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode(body));
@@ -64,6 +167,8 @@ class ChatClient {
         );
       }
       return decoded;
+    } on _Interrupted {
+      throw ChatError('interrupted', '');
     } on HttpException {
       throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
     } on SocketException {
@@ -73,6 +178,8 @@ class ChatClient {
       );
     } on TimeoutException {
       throw ChatError('timeout', 'The device did not answer in time.');
+    } finally {
+      if (poll != null) _polls.remove(poll);
     }
   }
 
@@ -86,7 +193,9 @@ class ChatClient {
   };
 
   Future<Map<String, dynamic>> overview(String? host) async =>
-      Map<String, dynamic>.from(await request('GET', host, '') as Map);
+      Map<String, dynamic>.from(
+        await request('GET', host, '', query: _active) as Map,
+      );
 
   Future<Map<String, dynamic>> create(
     String? host,
@@ -125,7 +234,7 @@ class ChatClient {
       'GET',
       host,
       '/sessions/$id/events',
-      query: {'after': '$after', 'wait': '$wait'},
+      query: {'after': '$after', 'wait': '$wait', ..._active},
       timeout: Duration(seconds: wait + 20),
     ) as Map,
   );
@@ -164,8 +273,9 @@ class ChatClient {
       'GET',
       host,
       '/quota',
-      query: refresh ? {'refresh': '1'} : null,
-      timeout: const Duration(seconds: 60),
+      // One entry per sign-in (each account); older agents answer per agent.
+      query: {'accounts': '1', if (refresh) 'refresh': '1'},
+      timeout: const Duration(seconds: 100),
     );
     return [
       for (final q in (r is Map ? r['quotas'] as List? : null) ?? const [])
@@ -272,7 +382,10 @@ class ChatClient {
   Future<void> smoke(String? host, String provider) =>
       request('POST', host, '/smoke', body: {'provider': provider});
 
-  void close() => _http.close(force: true);
+  void close() {
+    ChatPresence.changes.removeListener(_interrupt);
+    _http.close(force: true);
+  }
 }
 
 /// One chat kept in sync with its agent: description, timeline and connection state.
@@ -335,6 +448,8 @@ class ChatThread extends ChangeNotifier {
         }
       } catch (e) {
         if (_disposed) return;
+        // The owner came or went: poll again at once, saying so.
+        if (e is ChatError && e.code == 'interrupted') continue;
         error = e.toString();
         notifyListeners();
         if (e is ChatError && e.code == 'chat_gone') {

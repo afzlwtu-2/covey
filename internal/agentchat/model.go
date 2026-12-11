@@ -281,6 +281,8 @@ type Quota struct {
 	Updated  int64   `json:"updated"` // unix seconds
 	// Warmed is when Covey last started this account's 5-hour window (unix seconds).
 	Warmed int64 `json:"warmed,omitempty"`
+	// Active marks the account aisw has switched to (AccountQuotas only).
+	Active bool `json:"active,omitempty"`
 }
 
 // MCPServer is one MCP server an agent has configured.

@@ -265,8 +265,8 @@ first comment does not describe it yet; adding one improves this map.
 
 - `accounts_screen.dart` — Accounts & limits: each agent sign-in (aisw profiles and extra logins such as `ch run`) with its 5-hour and weekly windows, warm-up (global and per account) and refill-a… · AccountsScreen
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard
-- `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatError, ChatClient, ChatThread, ChatHost
-- `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; a split view on wide screens, a… · AgentChatsTab
+- `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost
+- `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; a split view on wide screens, a… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a dock for the agent's permissions and questions, and the composer with model, mode and… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
@@ -275,7 +275,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `agent_chats_test.dart`, `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -286,9 +286,9 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
-- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatNotice, chatLauncher, termuxShell, loginEnvironment, withUserBins, passwdShell, runChatSocket +3
+- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatResolved, showChatAlert, chatNotice, chatLauncher, termuxShell, loginEnvironment, withUserBins +5
 - `agents_cmd.go` — `covey agents`: subscribes this device to a paired device's agent alerts (on, paused, off), reads that device's agent status and sends answers into its agent panes. · peerAPIError, peerJSON, agentsCommand, ensureSubscribedHooks, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
-- `alert_desktop_linux.go` — Shows an alert from a paired device as a Linux desktop notification. · desktopAlert
+- `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopAlert
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
 - `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertPeerDialer, newAlertDialer, newPeerDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox, agentWatch, receiveAlert +3
 - `app_backup.go` — appBackupCommand backs up and restores the app's own data (identity, pairings, settings, vaults, shares, sync and network state). · appBackupCommand, backupError, appVersionForBackup, linuxMachineID, unitActive, stateInUse, openStateDB, snapshotDB, rewriteDBPaths, verifySaved +1
@@ -382,7 +382,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (seeded from its aisw profile), so agy chats on different acco… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
 - `agylogin.go` — Antigravity sign-ins held by Covey: `agy login --no-browser` runs against a new account's private keyring, Covey shows its Google URL and passes back the pasted code, so… · AgyLogin
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail
-- `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions
+- `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeContent, claudeTool, diffOf, toolResultText +8
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, firstOptionID, isClosed, codexAgentState, codexLimits, windowName
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
@@ -876,4 +876,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_648 files indexed, 100 without a descriptive header._
+_649 files indexed, 100 without a descriptive header._

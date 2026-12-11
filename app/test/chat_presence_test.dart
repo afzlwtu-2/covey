@@ -1,0 +1,52 @@
+// Tests that a chat's long poll restarts with the owner's new presence (active=1/0) over a real Unix socket.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:covey/features/chat/chat_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('a presence change restarts the open poll with active=0', () async {
+    final dir = await Directory.systemTemp.createTemp('covey-presence');
+    addTearDown(() => dir.delete(recursive: true));
+    addTearDown(() => ChatPresence.debugActive = null);
+    final path = '${dir.path}/chat.sock';
+    final server = await HttpServer.bind(
+      InternetAddress(path, type: InternetAddressType.unix),
+      0,
+    );
+    addTearDown(() => server.close(force: true));
+    final polls = StreamController<Map<String, String>>();
+    server.listen((req) async {
+      final q = req.uri.queryParameters;
+      if (q['after'] == '0') {
+        req.response.write(
+          jsonEncode({
+            'seq': 1,
+            'info': {'id': 'c1'},
+          }),
+        );
+        await req.response.close();
+        return;
+      }
+      polls.add(q);
+      // Long poll: answers only when the client gives up.
+    });
+
+    ChatPresence.debugActive = true;
+    final client = ChatClient(path);
+    addTearDown(client.close);
+    final thread = ChatThread(client, null, 'c1')..start();
+    addTearDown(thread.dispose);
+    final seen = StreamIterator(polls.stream);
+    expect(await seen.moveNext(), isTrue);
+    expect(seen.current['active'], '1');
+
+    ChatPresence.debugActive = false;
+    ChatPresence.changes.value++;
+    expect(await seen.moveNext().timeout(const Duration(seconds: 5)), isTrue);
+    expect(seen.current['active'], '0');
+    expect(thread.error, isNull);
+  });
+}

@@ -18,15 +18,31 @@ import (
 // Prefix is where the API lives.
 const Prefix = "/v1/chat"
 
+// PeerHeader carries the paired device a request came from (set by Covey's mTLS server, never
+// by a client); requests without it come from this device's app.
+const PeerHeader = "X-Covey-Peer"
+
 // Handler serves the API. Callers check who may use it before handing requests over.
+// Clients add active=1 while their window is in front and active=0 while it is not, so
+// notifications know where the owner is (Manager.attention).
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Prefix, m.apiOverview)
+	// The app pings while its owner uses it, so chats alert this device alone (NoteHere below).
+	mux.HandleFunc("POST "+Prefix+"/here", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]bool{"here": r.Header.Get(PeerHeader) == "" && r.URL.Query().Get("active") == "1"})
+	})
 	mux.HandleFunc("GET "+Prefix+"/history", func(w http.ResponseWriter, r *http.Request) {
 		send(w, m.History(r.URL.Query().Get("provider"), r.URL.Query().Get("refresh") == "1"))
 	})
 	mux.HandleFunc("GET "+Prefix+"/quota", func(w http.ResponseWriter, r *http.Request) {
-		send(w, map[string]any{"quotas": m.Quotas(r.URL.Query().Get("refresh") == "1")})
+		refresh := r.URL.Query().Get("refresh") == "1"
+		if r.URL.Query().Get("accounts") == "1" {
+			// One entry per sign-in, as the Agents tab shows them.
+			send(w, map[string]any{"quotas": m.AccountQuotas(refresh)})
+			return
+		}
+		send(w, map[string]any{"quotas": m.Quotas(refresh)})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
 	mux.HandleFunc("GET "+Prefix+"/accounts", func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +178,8 @@ func (m *Manager) Handler() http.Handler {
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 		wait = min(max(wait, 0), 55)
-		send(w, s.Events(r.Context(), after, time.Duration(wait)*time.Second))
+		watching := r.URL.Query().Get("active") != "0" // older clients send nothing
+		send(w, s.EventsFor(r.Context(), after, time.Duration(wait)*time.Second, watching))
 	})
 	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/items", func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Get(r.PathValue("id"))
@@ -210,7 +227,12 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("DELETE "+Prefix+"/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]string{"status": "deleted"}, m.Delete(r.PathValue("id")))
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) == "" && r.URL.Query().Get("active") == "1" {
+			m.NoteHere()
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {

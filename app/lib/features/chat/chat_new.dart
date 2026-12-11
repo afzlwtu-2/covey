@@ -25,6 +25,7 @@ class NewChatSheet extends StatefulWidget {
     required this.host,
     this.cwd,
     this.provider,
+    this.quotas = const [],
   });
 
   final ChatClient client;
@@ -32,6 +33,9 @@ class NewChatSheet extends StatefulWidget {
   final ChatHost host;
   final String? cwd;
   final String? provider;
+
+  /// Usage limits per sign-in on [host] (from the Agents tab), shown on the agent chips.
+  final List<Map<String, dynamic>> quotas;
 
   @override
   State<NewChatSheet> createState() => _NewChatSheetState();
@@ -86,6 +90,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
         if (!available.any((p) => p['id'] == provider)) {
           provider = available.isEmpty ? null : '${available.first['id']}';
         }
+        _defaultAccount();
         final recent = [
           for (final r in (o['recent'] as List?) ?? const []) '$r',
         ];
@@ -101,11 +106,36 @@ class _NewChatSheetState extends State<NewChatSheet> {
       if (p is Map) p,
   ];
 
-  /// The aisw accounts of the chosen agent (empty: just its default sign-in).
-  List<Map> get _accounts => [
-    for (final a in (overview?['accounts'] as List?) ?? const [])
-      if (a is Map && a['provider'] == provider && '${a['account']}' != '') a,
-  ];
+  /// An agent whose sign-ins are all named profiles (aisw) starts on the active one.
+  void _defaultAccount() {
+    final accts = [
+      for (final a in (overview?['accounts'] as List?) ?? const [])
+        if (a is Map && a['provider'] == provider) a,
+    ];
+    if (accts.isEmpty || accts.any((a) => '${a['account']}' == account)) {
+      return;
+    }
+    account =
+        '${(accts.firstWhere((a) => a['active'] == true, orElse: () => accts.first))['account']}';
+  }
+
+  /// The least usage left (percent) of a sign-in, when its limits are known.
+  int? _left(Map t) {
+    for (final q in widget.quotas) {
+      if (q['provider'] != t['provider'] ||
+          '${q['account'] ?? ''}' != '${t['account']}') {
+        continue;
+      }
+      int? least;
+      for (final l in (q['limits'] as List?) ?? const []) {
+        if (l is! Map) continue;
+        final left = 100 - ((l['used_percent'] as num?)?.round() ?? 0);
+        least = least == null ? left : (left < least ? left : least);
+      }
+      return least?.clamp(0, 100);
+    }
+    return null;
+  }
 
   /// Every sign-in a plan can use: each agent's accounts, or its default sign-in.
   List<Map<String, dynamic>> get _targets {
@@ -263,59 +293,65 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
+                    // One chip per sign-in: an agent's default and each of its accounts.
+                    for (final t in _targets)
+                      Builder(
+                        builder: (_) {
+                          final id = '${t['provider']}';
+                          final acct = '${t['account']}';
+                          final left = _left(t);
+                          final active =
+                              (overview?['accounts'] as List? ?? const []).any(
+                                (a) =>
+                                    a is Map &&
+                                    a['provider'] == id &&
+                                    '${a['account']}' == acct &&
+                                    a['active'] == true,
+                              );
+                          return ChoiceChip(
+                            key: ValueKey(
+                              acct.isEmpty
+                                  ? 'new-chat-agent-$id'
+                                  : 'new-chat-agent-$id-$acct',
+                            ),
+                            avatar: ProviderMark(providerId: id, size: 16),
+                            tooltip: active
+                                ? 'The account aisw has active'
+                                : null,
+                            label: Text(
+                              [
+                                '${t['name']}',
+                                if (active) '●',
+                                if (left != null) '$left%',
+                              ].join(' '),
+                            ),
+                            selected:
+                                !planOn && id == provider && acct == account,
+                            selectedColor: providerColor(
+                              id,
+                              dark: dark,
+                            ).withValues(alpha: 0.18),
+                            onSelected: (_) => setState(() {
+                              provider = id;
+                              account = acct;
+                            }),
+                          );
+                        },
+                      ),
                     for (final pr in providers)
-                      ChoiceChip(
-                        key: ValueKey('new-chat-agent-${pr['id']}'),
-                        avatar: ProviderMark(
-                          providerId: '${pr['id']}',
-                          size: 16,
+                      if (pr['available'] != true)
+                        ChoiceChip(
+                          key: ValueKey('new-chat-agent-${pr['id']}'),
+                          avatar: ProviderMark(
+                            providerId: '${pr['id']}',
+                            size: 16,
+                          ),
+                          label: Text('${pr['name']} (not installed)'),
+                          selected: false,
+                          onSelected: null,
                         ),
-                        label: Text(
-                          pr['available'] == true
-                              ? '${pr['name']}'
-                              : '${pr['name']} (not installed)',
-                        ),
-                        selected: pr['id'] == provider,
-                        selectedColor: providerColor(
-                          '${pr['id']}',
-                          dark: dark,
-                        ).withValues(alpha: 0.18),
-                        onSelected: pr['available'] == true
-                            ? (_) => setState(() {
-                                provider = '${pr['id']}';
-                                account = '';
-                              })
-                            : null,
-                      ),
                   ],
                 ),
-              if (_accounts.isNotEmpty && !planOn) ...[
-                const SizedBox(height: 14),
-                _label(p, 'Account'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Default'),
-                      selected: account.isEmpty,
-                      onSelected: (_) => setState(() => account = ''),
-                    ),
-                    for (final a in _accounts)
-                      ChoiceChip(
-                        key: ValueKey('new-chat-account-${a['account']}'),
-                        label: Text(
-                          a['active'] == true
-                              ? '${a['account']} (active)'
-                              : '${a['account']}',
-                        ),
-                        selected: account == '${a['account']}',
-                        onSelected: (_) =>
-                            setState(() => account = '${a['account']}'),
-                      ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 14),
               _label(p, 'Folder'),
               Material(

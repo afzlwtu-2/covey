@@ -51,7 +51,7 @@ class AgentAnswerReceiver : BroadcastReceiver() {
                 if (reply) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
             val pending = PendingIntent.getBroadcast(context, notification * 8 + index, intent, flags)
             val builder = Notification.Action.Builder(null, answer.label, pending)
-            if (reply) builder.addRemoteInput(RemoteInput.Builder(REPLY).setLabel("Answer").build())
+            if (reply) builder.addRemoteInput(RemoteInput.Builder(REPLY).setLabel(if (answer.label == "Continue") "Next message" else "Answer").build())
             return builder.build()
         }
     }

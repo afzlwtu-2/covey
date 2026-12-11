@@ -62,8 +62,11 @@ type Session struct {
 	saved     map[string]string
 	infoDirty bool
 	lastUse   time.Time
-	lastPoll  time.Time // the last Events call, for watched
-	waiters   int
+	lastPoll  time.Time // the last Events call from a client in front, for watched
+	waiters   int       // long polls from clients in front
+	// alertedAway: the last alert about this chat went to the owner's other devices, so they
+	// are told when it is answered or the chat moves on (Manager.resolved).
+	alertedAway bool
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
 
@@ -308,17 +311,27 @@ func (s *Session) watched() bool {
 	return s.waiters > 0 || time.Since(s.lastPoll) < 5*time.Second
 }
 
-// Events waits up to wait for changes after seq and returns them.
+// Events waits up to wait for changes after seq and returns them, for a client showing the chat.
 func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) Events {
+	return s.EventsFor(ctx, after, wait, true)
+}
+
+// EventsFor is Events; watching is false for a client in the background (a desktop window out
+// of focus), whose polls do not keep notifications away.
+func (s *Session) EventsFor(ctx context.Context, after int64, wait time.Duration, watching bool) Events {
 	s.mu.Lock()
 	s.lastUse = time.Now()
-	s.lastPoll = s.lastUse
+	if watching {
+		s.lastPoll = s.lastUse
+	}
 	if after > s.info.Seq {
 		after = 0 // the agent restarted from its journal: the client starts over
 	}
 	if after > 0 && after >= s.info.Seq && wait > 0 {
 		ch := s.changed
-		s.waiters++
+		if watching {
+			s.waiters++
+		}
 		s.mu.Unlock()
 		t := time.NewTimer(wait)
 		select {
@@ -333,9 +346,11 @@ func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) E
 		}
 		t.Stop()
 		s.mu.Lock()
-		s.waiters--
 		s.lastUse = time.Now()
-		s.lastPoll = s.lastUse
+		if watching {
+			s.waiters--
+			s.lastPoll = s.lastUse
+		}
 	}
 	defer s.mu.Unlock()
 	return s.eventsLocked(after)

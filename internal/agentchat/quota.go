@@ -64,6 +64,24 @@ func (m *Manager) Quotas(refresh bool) []Quota {
 	return out
 }
 
+// AccountQuotas returns every sign-in's usage limits: each agent's default sign-in and each of
+// its accounts (aisw profiles, login wrappers, Antigravity accounts Covey holds).
+func (m *Manager) AccountQuotas(refresh bool) []Quota {
+	var out []Quota
+	for _, a := range m.Accounts(refresh) {
+		if a.Quota == nil {
+			continue
+		}
+		q := *a.Quota
+		q.Provider, q.Account, q.Active = a.Provider, a.Account, a.Active
+		if q.Name == "" || (a.Account != "" && !strings.Contains(q.Name, a.Account)) {
+			q.Name = a.Name
+		}
+		out = append(out, q)
+	}
+	return out
+}
+
 // noteLimits stores limits an agent reported during a chat.
 func (m *Manager) noteLimits(p Provider, limits []Limit) {
 	m.quotaMu.Lock()

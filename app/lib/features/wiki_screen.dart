@@ -1468,9 +1468,17 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Alerts',
-                        'When a chat needs you or finishes and no Covey window shows it, Android posts it to the '
-                            'Agent alerts channel and Linux shows a desktop notification; devices subscribed to this '
-                            'one\'s agent alerts get it too. Tapping it opens the Agents tab.',
+                        'When a chat needs you or finishes and nobody is looking at it, the device running it '
+                            'notifies (Android\'s Agent alerts channel, a Linux desktop notification). While you use '
+                            'Covey on that device (window in front and touched in the last two minutes) only it is '
+                            'told; otherwise every device subscribed to its agent alerts gets the alert too: the Agents '
+                            'tab offers "Notify this device" for each paired device you do not follow yet. Each chat '
+                            'keeps one notification. Its buttons answer a permission or question, Reply types an '
+                            'answer, and on a finished or failed chat Continue sends the next message, so a chat '
+                            'started on the laptop goes on from the phone. Tapping it opens that chat. Once the chat '
+                            'is answered anywhere, its notification goes away on every device. Answering from '
+                            'another device needs Terminal and commands for it, as chats do. The same in the Root, '
+                            'Shizuku and Standard tiers: ordinary notifications and app-private files only.',
                       ),
                       (
                         'While it works',

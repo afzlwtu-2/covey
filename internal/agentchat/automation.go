@@ -812,9 +812,19 @@ func AlertOptions(choices []Choice, questions []Question) []string {
 	return out
 }
 
-// AlertAnswer answers a chat request from a notification button (option "1"–"9") or reply (text).
+// ChatAgent is the alert agent key of a finished chat: a reply to its notification continues it.
+func ChatAgent(chat string) string { return "chat:" + chat }
+
+// AlertAnswer answers a chat request from a notification button (option "1"–"9") or reply
+// (text); a reply to a finished chat's notification (ChatAgent) is its next message.
 func (m *Manager) AlertAnswer(agent, option, text string) error {
 	rest, ok := strings.CutPrefix(agent, "chat:")
+	if ok && rest != "" && !strings.Contains(rest, ":") {
+		if strings.TrimSpace(text) == "" {
+			return fmt.Errorf("%w: type the next message", ErrBadRequest)
+		}
+		return m.Prompt(rest, text)
+	}
 	chat, prefix, ok2 := strings.Cut(rest, ":")
 	if !ok || !ok2 || chat == "" || prefix == "" {
 		return fmt.Errorf("%w: not a chat request", ErrBadRequest)

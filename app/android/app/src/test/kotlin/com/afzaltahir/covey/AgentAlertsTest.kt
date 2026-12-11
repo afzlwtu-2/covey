@@ -18,4 +18,9 @@ class AgentAlertsTest {
             answerActions(listOf("1" to "Yes", "2" to "No")))
         assertEquals(listOf(AnswerAction("", "Reply")), answerActions(emptyList()))
     }
+
+    @Test
+    fun aFinishedChatOffersToContinue() {
+        assertEquals(listOf(AnswerAction("", "Continue")), answerActions(emptyList(), "Continue"))
+    }
 }

@@ -15,7 +15,9 @@ import java.io.File
 /**
  * The Covey agent writes each alert it receives as a JSON file into its private inbox
  * (STATE/alerts/inbox); this watcher posts it to the "Agent alerts" channel and removes the
- * file. A tap opens Covey on a terminal to the sending device. It is the same in the Root,
+ * file. A tap opens Covey on a terminal to the sending device, or on the chat for an agent
+ * chat's alert. Each chat keeps one notification; a "clear" alert takes it down once the chat
+ * was answered anywhere. It is the same in the Root,
  * Shizuku and Standard tiers: app-private files and ordinary notifications only, and the
  * FileObserver sleeps until a file arrives, so it costs no wakeups.
  */
@@ -61,6 +63,15 @@ internal object AgentAlerts {
             return
         }
         file.delete()
+        val chat = alert.optString("chat")
+        // One notification per program: a newer alert from the same pane or chat replaces the older one.
+        val key = alert.optString("from_id") + "|" +
+            if (chat.isNotBlank()) "chat:$chat" else alert.optString("tmux_pane").ifBlank { alert.optString("source") }
+        if (alert.optString("kind") == "clear") {
+            // The chat was answered or continued somewhere: its question is no longer open.
+            context.getSystemService(NotificationManager::class.java).cancel(key.hashCode())
+            return
+        }
         var title = alert.optString("title").ifBlank { "A program needs you" }
         val from = alert.optString("from")
         if (from.isNotBlank()) title += " · $from"
@@ -68,8 +79,6 @@ internal object AgentAlerts {
             .filter { it.isNotBlank() }.joinToString(":")
         val body = listOf(alert.optString("body"), if (where.isNotEmpty()) "tmux $where" else "")
             .filter { it.isNotBlank() }.joinToString("\n")
-        // One notification per program: a newer alert from the same pane replaces the older one.
-        val key = alert.optString("from_id") + "|" + alert.optString("tmux_pane").ifBlank { alert.optString("source") }
         val open = PendingIntent.getActivity(
             context, key.hashCode(),
             Intent(context, MainActivity::class.java)
@@ -102,7 +111,9 @@ internal object AgentAlerts {
             val id = key.hashCode()
             val alertId = alert.optString("id")
             builder.addExtras(android.os.Bundle().apply { putString(AgentAnswerReceiver.EXTRA_ALERT_ID, alertId) })
-            answerActions(choices).forEachIndexed { index, action ->
+            // A finished or failed chat takes its next message from the notification.
+            val finished = alert.optString("kind") in setOf("done", "failed") && agent.startsWith("chat:") && ":" !in agent.removePrefix("chat:")
+            answerActions(choices, if (finished) "Continue" else "Reply").forEachIndexed { index, action ->
                 builder.addAction(AgentAnswerReceiver.action(context, id, index, peer, agent, alertId, title, action))
             }
         }
@@ -121,9 +132,9 @@ internal data class AnswerAction(val option: String, val label: String)
  * The buttons an alert gets. Android shows three: up to two choices and a reply, or the first
  * three choices when there are more (the last choice usually leads to a typed answer anyway).
  */
-internal fun answerActions(choices: List<Pair<String, String>>): List<AnswerAction> {
+internal fun answerActions(choices: List<Pair<String, String>>, reply: String = "Reply"): List<AnswerAction> {
     val buttons = choices.map { (key, label) ->
         AnswerAction(key, "$key. ${label.take(24).trimEnd()}${if (label.length > 24) "…" else ""}")
     }
-    return if (buttons.size >= 3) buttons.take(3) else buttons + AnswerAction("", "Reply")
+    return if (buttons.size >= 3) buttons.take(3) else buttons + AnswerAction("", reply)
 }

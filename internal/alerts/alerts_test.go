@@ -108,3 +108,20 @@ func TestClaudePrompt(t *testing.T) {
 		t.Fatal("PostToolUse reported as a prompt")
 	}
 }
+
+func TestClearReachesTheInboxOnly(t *testing.T) {
+	state := t.TempDir()
+	a := Alert{ID: NewID(), Title: "Claude: fix", Kind: KindClear, Chat: "c1", FromID: "laptop", At: 2}.Sanitize()
+	if a.Kind != KindClear || a.Chat != "c1" {
+		t.Fatalf("sanitized: %+v", a)
+	}
+	if _, err := Receive(state, a); err != nil {
+		t.Fatal(err)
+	}
+	if h := History(state); len(h) != 0 {
+		t.Fatalf("a clear went into the history: %+v", h)
+	}
+	if entries, _ := os.ReadDir(InboxDir(state)); len(entries) != 1 {
+		t.Fatalf("inbox has %d", len(entries))
+	}
+}

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +16,17 @@ import 'chat_thread.dart';
 import 'provider_mark.dart';
 
 /// The Agents tab.
+/// A chat to open, from a tapped notification: [host] is the paired device it runs on
+/// (null for this one).
+class ChatOpenRequest {
+  const ChatOpenRequest(this.host, this.id);
+  final String? host;
+  final String id;
+}
+
+/// Set when a chat's notification is tapped; the Agents tab opens that chat.
+final chatOpenRequests = ValueNotifier<ChatOpenRequest?>(null);
+
 class AgentChatsTab extends StatefulWidget {
   const AgentChatsTab({
     super.key,
@@ -71,6 +83,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Timer? _poll;
   Timer? _clock;
   bool _recentOpen = true;
+  bool _lastWide = false;
+
+  /// This device's subscriptions to paired devices' agent alerts (peer → on/paused), which
+  /// also carry their chats' alerts; null until read.
+  Map<String, String>? _following;
+  final Set<String> _notifyBusy = {};
+
+  /// Devices whose "notify this device" offer the owner dismissed.
+  Set<String> _notifySkipped = {};
 
   @override
   void initState() {
@@ -84,6 +105,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
     unawaited(_refresh());
     unawaited(_loadQuota());
+    unawaited(_readFollowing());
+    chatOpenRequests.addListener(_takeOpenRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
@@ -92,6 +116,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   @override
   void dispose() {
+    chatOpenRequests.removeListener(_takeOpenRequest);
     _poll?.cancel();
     _clock?.cancel();
     _thread?.dispose();
@@ -198,6 +223,143 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   bool _wide(BoxConstraints c) => c.maxWidth >= 900;
 
+  /// Opens the chat a tapped notification is about.
+  void _takeOpenRequest() {
+    final r = chatOpenRequests.value;
+    if (r == null || !mounted || _client == null) return;
+    chatOpenRequests.value = null;
+    final host = r.host == null || r.host == widget.selfId ? null : r.host;
+    if (host != null && !_hosts.any((h) => h.id == host)) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('That device is no longer paired with this one.'),
+        ),
+      );
+      return;
+    }
+    _open(host, {'id': r.id}, wide: _lastWide);
+  }
+
+  File? get _skipFile {
+    final core = widget.core;
+    if (core is! LocalCore || core.stateDir.isEmpty) return null;
+    return File('${core.stateDir}/chat-notify-skipped');
+  }
+
+  Future<void> _readFollowing() async {
+    try {
+      final skip = _skipFile;
+      if (skip != null && await skip.exists()) {
+        _notifySkipped = (await skip.readAsLines())
+            .where((l) => l.trim().isNotEmpty)
+            .toSet();
+      }
+    } catch (_) {}
+    try {
+      final r = await widget.core.run(['agents']);
+      final list = r is Map && r['following'] is List
+          ? r['following'] as List
+          : const [];
+      if (!mounted) return;
+      setState(() {
+        _following = {
+          for (final f in list.whereType<Map>())
+            '${f['peer']}': '${f['state']}',
+        };
+      });
+    } catch (_) {}
+  }
+
+  /// Subscribes this device to [peer]'s agent alerts, which include its chats'.
+  Future<void> _notifyFrom(String peer) async {
+    setState(() => _notifyBusy.add(peer));
+    try {
+      await widget.core.run(['agents', 'subscribe', peer, 'on']);
+      if (!mounted) return;
+      setState(() => _following = {...?_following, peer: 'on'});
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'This device now gets ${_hostName(peer)}\'s chat and agent alerts.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _notifyBusy.remove(peer));
+    }
+  }
+
+  Future<void> _skipNotify(String peer) async {
+    setState(() => _notifySkipped = {..._notifySkipped, peer});
+    try {
+      await _skipFile?.writeAsString('${_notifySkipped.join('\n')}\n');
+    } catch (_) {}
+  }
+
+  /// Offers alerts from a paired device whose chats this device can reach but does not
+  /// follow: one compact line per device, shown until accepted or dismissed.
+  Widget _notifyOffers(AgentsPalette p) {
+    final following = _following;
+    if (following == null) return const SizedBox.shrink();
+    final offers = [
+      for (final h in _hosts)
+        if (h.id != null &&
+            _overviews.containsKey(h.id) &&
+            !_errors.containsKey(h.id) &&
+            following[h.id] != 'on' &&
+            !_notifySkipped.contains(h.id))
+          h,
+    ];
+    if (offers.isEmpty) return const SizedBox.shrink();
+    return Column(
+      children: [
+        for (final h in offers)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: AgentsCard(
+              key: ValueKey('chat-notify-${h.id}'),
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              child: Row(
+                children: [
+                  Icon(Icons.notifications_none, size: 18, color: p.muted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      following[h.id] == 'paused'
+                          ? 'Alerts from ${h.name} are paused here'
+                          : 'Notify this device when chats on ${h.name} need you or finish',
+                      style: TextStyle(color: p.muted, fontSize: 13),
+                    ),
+                  ),
+                  TextButton(
+                    key: ValueKey('chat-notify-on-${h.id}'),
+                    onPressed: _notifyBusy.contains(h.id)
+                        ? null
+                        : () => unawaited(_notifyFrom(h.id!)),
+                    child: Text(
+                      following[h.id] == 'paused' ? 'Resume' : 'Turn on',
+                    ),
+                  ),
+                  IconButton(
+                    key: ValueKey('chat-notify-skip-${h.id}'),
+                    tooltip: 'Not now',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => unawaited(_skipNotify(h.id!)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   void _open(String? host, Map<String, dynamic> info, {required bool wide}) {
     final client = _client!;
     final id = '${info['id']}';
@@ -240,6 +402,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         client: client,
         hosts: _hosts,
         host: _host(_filter == _all ? null : _filter),
+        quotas: _quotaHost == _quotaTarget ? _quotas : const [],
       ),
     );
     if (open == null || !mounted) return;
@@ -395,6 +558,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return LayoutBuilder(
       builder: (context, c) {
         final wide = _wide(c);
+        _lastWide = wide;
         final list = _list(p, wide: wide);
         if (!wide) return list;
         final t = _thread;
@@ -557,6 +721,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   ),
                 _quotaStrip(p),
+                _notifyOffers(p),
                 if (waiting.isNotEmpty) ...[
                   AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
                   for (final c in waiting) _row(p, c, wide: wide),
@@ -667,7 +832,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+                      [
+                        'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+                        if (!_quotaOpen && quotas.isNotEmpty)
+                          '${quotas.length} sign-ins${_leastLeft(quotas) == null ? '' : ' · lowest ${_leastLeft(quotas)}% left'}',
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -709,6 +880,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  /// One line per sign-in: its mark, account and a small bar per limit window; the details
+  /// (reset times, the agent's own text or error) are in the tooltip.
   Widget _quotaRow(AgentsPalette p, Map<String, dynamic> q, DateTime now) {
     final limits = [
       for (final l in (q['limits'] as List?) ?? const [])
@@ -716,100 +889,141 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ];
     final text = '${q['text'] ?? ''}'.trim();
     final error = '${q['error'] ?? ''}'.trim();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, right: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              ProviderMark(providerId: '${q['provider']}', size: 16),
-              const SizedBox(width: 6),
-              Text(
-                '${q['name'] ?? q['provider']}',
+    final account = '${q['account'] ?? ''}';
+    final name = account.isEmpty ? '${q['name'] ?? q['provider']}' : account;
+    final details = [
+      '${q['name'] ?? q['provider']}${'${q['plan'] ?? ''}'.isEmpty ? '' : ' (${q['plan']})'}',
+      for (final l in limits) _limitText(l, now),
+      if (limits.isEmpty && text.isNotEmpty) text,
+      if (error.isNotEmpty) error,
+    ].join('\n');
+    return Tooltip(
+      message: details,
+      waitDuration: const Duration(milliseconds: 400),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6, right: 8),
+        child: Row(
+          key: ValueKey('quota-${q['provider']}-$account'),
+          children: [
+            ProviderMark(providerId: '${q['provider']}', size: 14),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: name,
+                  children: [
+                    if (q['active'] == true)
+                      TextSpan(
+                        text: ' ●',
+                        style: TextStyle(color: p.success, fontSize: 9),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: p.foreground,
                 ),
               ),
-              if ('${q['plan'] ?? ''}'.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                AgentsPill(label: '${q['plan']}', color: p.muted),
-              ],
-            ],
-          ),
-          for (final l in limits)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: _limitBar(p, l, now),
             ),
-          if (limits.isEmpty && text.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                text,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: p.muted,
-                  fontFamily: kAgentsMono,
+            if (limits.isNotEmpty)
+              // The tightest windows first; a phone has room for two.
+              for (final l
+                  in (limits.toList()..sort(
+                        (a, b) => ((b['used_percent'] as num?) ?? 0).compareTo(
+                          (a['used_percent'] as num?) ?? 0,
+                        ),
+                      ))
+                      .take(MediaQuery.sizeOf(context).width >= 600 ? 4 : 2))
+                _miniLimit(p, l)
+            else
+              Flexible(
+                flex: 2,
+                child: Text(
+                  (text.isNotEmpty ? text : error).split('\n').first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(fontSize: 11, color: p.tertiary),
                 ),
               ),
-            ),
-          if (limits.isEmpty && text.isEmpty && error.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                error,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: p.tertiary),
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _limitBar(AgentsPalette p, Map l, DateTime now) {
+  static int? _leastLeft(List<Map<String, dynamic>> quotas) {
+    int? least;
+    for (final q in quotas) {
+      for (final l in (q['limits'] as List?) ?? const []) {
+        if (l is! Map) continue;
+        final left = 100 - ((l['used_percent'] as num?)?.round() ?? 0);
+        if (least == null || left < least) least = left;
+      }
+    }
+    return least?.clamp(0, 100);
+  }
+
+  static String _windowLabel(String w) => switch (w) {
+    // "week · Gemini", "5h · other models": the window and the models' initial.
+    _ when w.contains('·') =>
+      '${_windowLabel(w.split('·').first.trim())}'
+          '${w.split('·').last.trim().characters.firstOrNull?.toUpperCase() ?? ''}',
+    'week' || 'weekly' || '7d' => 'wk',
+    'month' || 'monthly' => 'mo',
+    'day' || 'daily' => 'day',
+    _ => w.length > 4 ? w.substring(0, 4) : w,
+  };
+
+  String _limitText(Map l, DateTime now) {
+    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
+    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
+    return '${l['window']}: ${(100 - used).round()}% left'
+        '${resets > 0 ? ', ${agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now)}' : ''}';
+  }
+
+  Widget _miniLimit(AgentsPalette p, Map l) {
     final used = ((l['used_percent'] as num?)?.toDouble() ?? 0)
         .clamp(0, 100)
         .toDouble();
-    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
     final color = used >= 90 ? p.danger : (used >= 70 ? p.warning : p.success);
-    return Row(
-      children: [
-        SizedBox(
-          width: 44,
-          child: Text(
-            '${l['window']}',
-            style: TextStyle(fontSize: 11, color: p.muted),
-          ),
-        ),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: ((100 - used) / 100).clamp(0.0, 1.0),
-              minHeight: 6,
-              color: color,
-              backgroundColor: p.subtle,
+    return Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: SizedBox(
+        width: 78,
+        child: Row(
+          children: [
+            Text(
+              _windowLabel('${l['window']}'),
+              style: TextStyle(fontSize: 10, color: p.muted),
             ),
-          ),
+            const SizedBox(width: 3),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: ((100 - used) / 100).clamp(0.0, 1.0),
+                  minHeight: 4,
+                  color: color,
+                  backgroundColor: p.subtle,
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            SizedBox(
+              width: 28,
+              child: Text(
+                '${(100 - used).round()}%',
+                textAlign: TextAlign.end,
+                style: TextStyle(fontSize: 10, color: p.muted),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 136,
-          child: Text(
-            '${(100 - used).round()}% left · ${resets > 0 ? agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now).replaceFirst('resets in ', '↻ ') : ''}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: p.muted),
-          ),
-        ),
-      ],
+      ),
     );
   }
 

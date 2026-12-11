@@ -39,12 +39,15 @@ func newChatManager(state string) *agentchat.Manager {
 	m := agentchat.NewManager(state, chatLauncher(state))
 	m.OnAttention = func(a agentchat.Attention) { chatAlert(state, a) }
 	m.OnNotice = func(n agentchat.Notice) { chatNotice(state, n) }
+	m.OnResolved = func(info agentchat.Info) { chatResolved(state, info) }
 	return m
 }
 
 // chatAlert tells the owner a chat needs them or finished, the way terminal agents' hooks do:
 // a notification here (Android's inbox, a Linux desktop notification) and an alert to the
-// devices subscribed to this one's agents. Nothing is sent while a client shows the chat.
+// devices subscribed to this one's agents. Nothing is sent while a client shows the chat, and
+// only this device is told while its owner is using the app here. Each chat keeps one
+// notification: a newer alert replaces it, and chatResolved clears it once answered anywhere.
 func chatAlert(state string, a agentchat.Attention) {
 	if a.Watched {
 		return
@@ -72,7 +75,12 @@ func chatAlert(state string, a agentchat.Attention) {
 		Source: chatAlertSource,
 		Host:   host,
 		Cwd:    a.Info.Cwd,
+		Chat:   a.Info.ID,
 		At:     time.Now().UnixMilli(),
+	}
+	if !a.Waiting {
+		// A reply on a finished or failed chat's notification is its next message.
+		alert.Agent = agentchat.ChatAgent(a.Info.ID)
 	}
 	if a.Waiting && a.RequestID != "" {
 		// Buttons and a reply on the notification answer the chat (agentchat.AlertAnswer).
@@ -84,8 +92,28 @@ func chatAlert(state string, a agentchat.Attention) {
 			alert.Prompt = a.Questions[0].Question
 		}
 	}
-	alert = alert.Sanitize()
-	_, _ = alerts.Queue(state, alert)
+	showChatAlert(state, alert.Sanitize(), !a.Here)
+}
+
+// chatResolved clears a chat's notifications on every device once it was answered or
+// continued, here or from another device, so no stale question is left to answer.
+func chatResolved(state string, info agentchat.Info) {
+	host, _ := os.Hostname()
+	title := info.ProviderName
+	if t := strings.TrimSpace(info.Title); t != "" {
+		title += ": " + t
+	}
+	showChatAlert(state, alerts.Alert{
+		ID: alerts.NewID(), Title: title, Body: "Answered", Kind: alerts.KindClear,
+		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(),
+	}.Sanitize(), true)
+}
+
+// showChatAlert notifies this device and, when share is set, the devices subscribed to it.
+func showChatAlert(state string, alert alerts.Alert, share bool) {
+	if share {
+		_, _ = alerts.Queue(state, alert)
+	}
 	switch runtime.GOOS {
 	case "android":
 		_, _ = alerts.Receive(state, alert)
@@ -111,15 +139,9 @@ func chatNotice(state string, n agentchat.Notice) {
 	alert := alerts.Alert{ID: alerts.NewID(), Title: n.Title, Body: n.Body, Kind: kind, Source: chatAlertSource, Host: host, At: time.Now().UnixMilli()}
 	if n.Chat != nil {
 		alert.Cwd = n.Chat.Cwd
+		alert.Chat = n.Chat.ID
 	}
-	alert = alert.Sanitize()
-	_, _ = alerts.Queue(state, alert)
-	switch runtime.GOOS {
-	case "android":
-		_, _ = alerts.Receive(state, alert)
-	case "linux":
-		go desktopAlert(alert)
-	}
+	showChatAlert(state, alert.Sanitize(), true)
 }
 
 // chatAlertSource marks alerts from agent chats, which open the Agents tab instead of a terminal.
@@ -273,6 +295,7 @@ func runChatSocket(ctx context.Context, state string, m *agentchat.Manager, s *s
 				proxies.serve(w, r, peer, "/"+sub)
 				return
 			}
+			r.Header.Del(agentchat.PeerHeader) // only the mTLS server says a request came from a peer
 			local.ServeHTTP(w, r)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
