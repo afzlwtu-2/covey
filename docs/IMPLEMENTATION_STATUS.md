@@ -1,5 +1,25 @@
 # Implementation status
 
+**2026-12-11T04:28Z — Releases 0.1.14 (`5e53939`) and 0.1.15 (`a36a040`), local signed builds (not tagged or pushed).**
+
+- **0.1.14.**
+  - Model and effort in New chat (`38b7c75`). The agent remembers each sign-in's models and efforts from its last chat in `STATE/agentchat/models.json` and sends them in the overview as `known_models`.
+  - New chat has a chip per agent in the line, which opens the model sheet: the agent's default, the known models with their efforts, and any other model ID. Plan targets carry their own model and effort.
+  - Tests: `TestNewChatKnowsEachSignInsModels`, plus 2 widget tests.
+- **0.1.15** (`a415c97`).
+  - Limit labels read "wk Gem" and "5h other" instead of "wkG".
+  - Tapping a usage line shows its details, what the green dot means and the bar colours.
+  - A device chip's warning icon explains why the device cannot be reached.
+  - The notify offer shows under All devices or that device's chip, not under This device.
+  - Tests: widget tests for both.
+- **Checks.** `go test -race ./internal/agentchat`, full `flutter test` (221 + new), and `flutter analyze` passed.
+- **Installs.**
+  - 0.1.14 was built but not installed; 0.1.15 superseded it.
+  - Laptop: 0.1.15, rollback `.release-0.1.15.rollback.mfCn`, agent active, overview has `known_models` (empty until a chat runs).
+  - POCO: USB `install -r` 0.1.15, power settings 600000 / 3 unchanged. APK XXH64 `2d4f3374ba76f4d5`.
+  - Vivo: not on ADB, so it stays on 0.1.11.
+- **Not exercised.** A live New chat with a chosen model on a device; covered by widget and Go tests only.
+
 **2026-12-11T04:06Z — Releases 0.1.12 (`0db3d55`) and 0.1.13 (`76ddd33`), local signed builds (not tagged or pushed).**
 
 - **Contents.** 0.1.12: agent chats across devices, sign-in tiles, copy, and agent CLI updates (`b536ae7`). 0.1.13: the updater reads agy's version on Android past the log line it prints first (`8ebe8a1`); on the POCO it had read "50.221713".
