@@ -1,5 +1,15 @@
 # Implementation status
 
+**2026-12-11T04:06Z — Releases 0.1.12 (`0db3d55`) and 0.1.13 (`76ddd33`), local signed builds (not tagged or pushed).**
+
+- **Contents.** 0.1.12: agent chats across devices, sign-in tiles, copy, and agent CLI updates (`b536ae7`). 0.1.13: the updater reads agy's version on Android past the log line it prints first (`8ebe8a1`); on the POCO it had read "50.221713".
+- **Build.** The APK `artifacts/android-arm64/covey-0.1.13-arm64-v8a.apk` is versionCode 2001013, signer `RELEASE_SIGNER`, six native libraries, no duplicate Termux binaries, XXH64 `f6359f7347550df3`. The license notices are added only by the GitHub release workflow, so a local APK fails that one `verify_release_apks.py` check (0.1.11 did too).
+- **Laptop.** The bundle and core are installed (rollback `.release-0.1.13.rollback.U2ix`, earlier `.release-0.1.12.rollback.2Vuv`), the agent is active, and the updates settings were kept.
+- **POCO (USB ADB).** `install -r` 0.1.12, then 0.1.13. The agent restarted and power settings stayed at 600000 / 3.
+  - On mobile data, `STATE/metered.json` reads `metered: true` (Android evidence for `NetworkState.kt`), and the holds were written in Termux, including the `profile.d` and fish drop-ins.
+  - The check shows claude 2.1.340 → 2.1.341 waiting for an unmetered network, codex (Termux package) and agy 1.5.28 current.
+- **Vivo.** The 0.1.12 install failed when it dropped off USB ADB mid-install, so it still runs 0.1.11. It is reachable only through the relay, so the 104 MB APK waits for USB or Wi-Fi.
+
 **2026-12-10T15:27Z — Local ADB: adbd on 127.0.0.1:5555 for the built-in Terminal's adb, reconnected after reboots (Waydroid evidence; phone evidence pending; ships with the next update).**
 
 - **Design (from Shizuku 13.6 `BootCompleteReceiver`, thedjchi/Shizuku `AdbStartWorker`/`AdbStarter` TCP mode, Geto, LADB; checkouts in `.work/adb-ref/`).** `SelfAdb.kt`: pairing code typed into a RemoteInput notification, pairing/connect ports found over mDNS (`_adb-tls-pairing._tcp`, `_adb-tls-connect._tcp`, own address only), Termux's own adb (`android-tools`, installed on demand by `termux-setup --mode adb`) runs `pair`, `connect`, `tcpip 5555`. With WRITE_SECURE_SETTINGS (Root/Shizuku `pm grant`, or Standard over its first adb connection) boots set `adb_wifi_enabled` themselves. Opt-in Root feature `root_feature_self_adb_tcp` uses runtime props only. Turning off runs `adb usb` only when Covey started TCP mode. Wiki card "Local ADB (flutter run on this phone)".
