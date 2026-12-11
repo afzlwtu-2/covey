@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.15
+
+- Clearer usage bars ("wk Gem", "5h other") with tap-for-details, and the notify offer under the right device.
+
 ## What's new in 0.1.14
 
 - New chat picks each agent's model and effort before it starts; a chat's model pill changes them at any time.

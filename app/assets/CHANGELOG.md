@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.15
+
+- Agents tab: usage bars name their model group ("wk Gem" is Antigravity's weekly Gemini limit, "5h other" its 5-hour limit for other models); tap a line for its details, what the green dot means (the active sign-in) and the bar colours. A device chip with a warning icon says why that device cannot be reached.
+- "Notify this device when chats on … need you" shows under All devices or that device's chip, not under This device.
+
 ## 0.1.14
 
 - New chat: pick each agent's model and effort before the chat starts (a chip per agent under the tiles), from the models that sign-in listed in its last chat, or type any model ID. In a work plan each agent keeps its own. The model pill in a chat still switches model and effort at any time.
