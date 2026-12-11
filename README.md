@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.32
+
+- What's new lists every release since you last read it.
+
 ## What's new in 0.1.31
 
 - Agent CLIs copied from another device install on Android (the swap failed before and kept the old version).

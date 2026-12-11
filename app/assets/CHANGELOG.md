@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.32
+
+- What's new shows every release since you last closed it, not only the newest: an update opened while you were not looking no longer counts as read.
+
 ## 0.1.31
 
 - A copied Claude Code (or Codex, Qwen Code, Antigravity) installs on Android: the swap failed with "invalid cross-device link" and put the old version back.
