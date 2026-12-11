@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.22
+
+- Agent chats show every usage window, say Attended or Unattended plainly, set up loop mode properly (your own message, how the agent signals it is done, a ringing alert, retry count) and show the instruction files and MCP tools an agent works with. Your messages stand out on every theme.
+
 ## What's new in 0.1.21
 
 - Codex updates from Covey work again after picking a sign-in for terminals.

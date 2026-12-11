@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.22
+
+- Chat screen: every limit window of the chat's sign-in shows under the message box (5h, wk, mo, coloured by what is left; tap for the reset time), taken from the device's readout when the agent does not report them as it works.
+- The answer pill says Attended or Unattended, and "· device" when the chat follows the device's mode. The pills wrap instead of scrolling off the screen.
+- Loop has its own sheet: the message sent after each turn (not only "continue"), how the agent says it is done (a LOOP-DONE: line, the .covey-loop-done file or `covey chat loop-done`), and how Covey calls you then: Ring until I look repeats the alert tone until you see the notification (Android: its own "Agent loop needs you" channel, pick its tone), or Notify once. Set how many times a service error is retried (off to 20), stop a pending retry from its banner, and keep the settings for new chats.
+- Your messages stand out: an accent-tinted, outlined bubble; on the Circuit theme the agent's replies sit on a card instead of the backdrop.
+- The book button in a chat opens its instruction files (AGENTS.md, CLAUDE.md, …) with their text, and its MCP servers with their tools listed.
+
 ## 0.1.21
 
 - Codex updates work again on a device whose terminals use a Covey sign-in: Covey's updater no longer runs `codex update` inside that sign-in's folder, where Codex could not tell how it was installed.
