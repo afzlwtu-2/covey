@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'provider_mark.dart';
@@ -50,10 +51,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
   String account = '';
   bool loop = false;
   bool failover = false;
-  // A work plan: metered agents in order and an unmetered fallback (Target maps).
-  bool planOn = false;
+  // The picked sign-ins in order (the first is first in line) and an optional fallback; more
+  // than one, or a fallback, makes a work plan (Target maps).
   final plan = <Map<String, dynamic>>[];
   Map<String, dynamic>? fallback;
+  bool get planOn => plan.length > 1 || fallback != null;
+  late List<Map<String, dynamic>> quotas = widget.quotas;
   String interaction = '';
   int count = 1;
   bool worktree = true;
@@ -91,6 +94,18 @@ class _NewChatSheetState extends State<NewChatSheet> {
           provider = available.isEmpty ? null : '${available.first['id']}';
         }
         _defaultAccount();
+        if (plan.isEmpty && fallback == null && provider != null) {
+          plan.add(
+            _targets.firstWhere(
+              (t) => t['provider'] == provider && '${t['account']}' == account,
+              orElse: () => _targets.firstWhere(
+                (t) => t['provider'] == provider,
+                orElse: () => _targets.first,
+              ),
+            ),
+          );
+          _sync();
+        }
         final recent = [
           for (final r in (o['recent'] as List?) ?? const []) '$r',
         ];
@@ -99,6 +114,19 @@ class _NewChatSheetState extends State<NewChatSheet> {
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
     }
+    if (host != widget.host || quotas.isEmpty) {
+      try {
+        final q = await widget.client.quota(host.id);
+        if (mounted) setState(() => quotas = q);
+      } catch (_) {}
+    }
+  }
+
+  /// The chat's agent: the first in line (a plan may move it later).
+  void _sync() {
+    final first = plan.isNotEmpty ? plan.first : fallback;
+    provider = first == null ? null : '${first['provider']}';
+    account = first == null ? '' : '${first['account']}';
   }
 
   static List<Map> _providers(Map o) => [
@@ -117,24 +145,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
     }
     account =
         '${(accts.firstWhere((a) => a['active'] == true, orElse: () => accts.first))['account']}';
-  }
-
-  /// The least usage left (percent) of a sign-in, when its limits are known.
-  int? _left(Map t) {
-    for (final q in widget.quotas) {
-      if (q['provider'] != t['provider'] ||
-          '${q['account'] ?? ''}' != '${t['account']}') {
-        continue;
-      }
-      int? least;
-      for (final l in (q['limits'] as List?) ?? const []) {
-        if (l is! Map) continue;
-        final left = 100 - ((l['used_percent'] as num?)?.round() ?? 0);
-        least = least == null ? left : (left < least ? left : least);
-      }
-      return least?.clamp(0, 100);
-    }
-    return null;
   }
 
   /// Every sign-in a plan can use: each agent's accounts, or its default sign-in.
@@ -164,17 +174,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
     return out;
   }
 
-  static bool _same(Map a, Map b) =>
-      a['provider'] == b['provider'] && '${a['account']}' == '${b['account']}';
-
   static Map<String, dynamic> _target(Map t) => {
     'provider': t['provider'],
     if ('${t['account']}'.isNotEmpty) 'account': t['account'],
   };
 
   Future<void> _start() async {
-    if (planOn && plan.isEmpty && fallback == null) return;
-    if ((provider == null && !planOn) || (cwd ?? '').isEmpty || busy) return;
+    if (plan.isEmpty && fallback == null) return;
+    if (provider == null || (cwd ?? '').isEmpty || busy) return;
     final p = _providers(overview!).firstWhere((p) => p['id'] == provider);
     setState(() {
       busy = true;
@@ -239,7 +246,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
     final p = AgentsPalette.of(context);
     final o = overview;
     final providers = o == null ? const <Map>[] : _providers(o);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -269,6 +275,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                             // A plan names that device's sign-ins.
                             plan.clear();
                             fallback = null;
+                            quotas = const [];
                           });
                           unawaited(_load());
                         },
@@ -279,7 +286,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
               const SizedBox(height: 14),
               _label(
                 p,
-                planOn ? 'Agent (the work plan below picks it)' : 'Agent',
+                planOn
+                    ? 'Agents (work moves down the line at each limit)'
+                    : 'Agent',
               ),
               if (o == null && error == null)
                 const Padding(
@@ -289,68 +298,27 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   ),
                 )
               else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    // One chip per sign-in: an agent's default and each of its accounts.
-                    for (final t in _targets)
-                      Builder(
-                        builder: (_) {
-                          final id = '${t['provider']}';
-                          final acct = '${t['account']}';
-                          final left = _left(t);
-                          final active =
-                              (overview?['accounts'] as List? ?? const []).any(
-                                (a) =>
-                                    a is Map &&
-                                    a['provider'] == id &&
-                                    '${a['account']}' == acct &&
-                                    a['active'] == true,
-                              );
-                          return ChoiceChip(
-                            key: ValueKey(
-                              acct.isEmpty
-                                  ? 'new-chat-agent-$id'
-                                  : 'new-chat-agent-$id-$acct',
-                            ),
-                            avatar: ProviderMark(providerId: id, size: 16),
-                            tooltip: active
-                                ? 'The account aisw has active'
-                                : null,
-                            label: Text(
-                              [
-                                '${t['name']}',
-                                if (active) '●',
-                                if (left != null) '$left%',
-                              ].join(' '),
-                            ),
-                            selected:
-                                !planOn && id == provider && acct == account,
-                            selectedColor: providerColor(
-                              id,
-                              dark: dark,
-                            ).withValues(alpha: 0.18),
-                            onSelected: (_) => setState(() {
-                              provider = id;
-                              account = acct;
-                            }),
-                          );
-                        },
-                      ),
-                    for (final pr in providers)
-                      if (pr['available'] != true)
-                        ChoiceChip(
-                          key: ValueKey('new-chat-agent-${pr['id']}'),
-                          avatar: ProviderMark(
-                            providerId: '${pr['id']}',
-                            size: 16,
-                          ),
-                          label: Text('${pr['name']} (not installed)'),
-                          selected: false,
-                          onSelected: null,
-                        ),
+                AgentTiles(
+                  targets: _targets,
+                  order: [for (final t in plan) t],
+                  fallback: fallback,
+                  quotas: quotas,
+                  active: [
+                    for (final a in (o?['accounts'] as List?) ?? const [])
+                      if (a is Map && a['active'] == true)
+                        {'provider': a['provider'], 'account': a['account']},
                   ],
+                  unavailable: [
+                    for (final pr in providers)
+                      if (pr['available'] != true) '${pr['name']}',
+                  ],
+                  onChanged: (order, f) => setState(() {
+                    plan
+                      ..clear()
+                      ..addAll(order);
+                    fallback = f;
+                    _sync();
+                  }),
                 ),
               const SizedBox(height: 14),
               _label(p, 'Folder'),
@@ -396,16 +364,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   [
                         if (count > 1) '$count agents in parallel',
                         if (loop) 'Loop',
-                        if (planOn)
-                          'Plan: ${plan.length} agent${plan.length == 1 ? '' : 's'}${fallback == null ? '' : ' + fallback'}'
-                        else if (failover)
-                          'Failover',
+                        if (!planOn && failover) 'Failover',
                         if (interaction.isNotEmpty) interaction,
                       ]
                       .join(' · ')
-                      .ifEmpty(
-                        'Parallel agents, loop, work plan, failover, answers',
-                      ),
+                      .ifEmpty('Parallel agents, loop, failover, answers'),
                 ),
                 onTap: () => setState(() => more = !more),
               ),
@@ -443,19 +406,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     'Send "continue" whenever a turn and its background work end. Stops and notifies you when the agent has nothing left to do.',
                   ),
                 ),
-                SwitchListTile(
-                  key: const ValueKey('new-chat-plan'),
-                  contentPadding: EdgeInsets.zero,
-                  value: planOn,
-                  onChanged: (v) => setState(() => planOn = v),
-                  secondary: const Icon(Icons.route_outlined),
-                  title: const Text('Work plan'),
-                  subtitle: const Text(
-                    'Agents with 5-hour or weekly limits take turns in this order; when all are out, an unmetered '
-                    'fallback works until one has quota again, then the work moves back.',
-                  ),
-                ),
-                if (planOn) ..._planEditor(p),
                 if (!planOn)
                   SwitchListTile(
                     key: const ValueKey('new-chat-failover'),
@@ -515,9 +465,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
               FilledButton.icon(
                 key: const ValueKey('new-chat-start'),
                 onPressed:
-                    (planOn
-                            ? plan.isEmpty && fallback == null
-                            : provider == null) ||
+                    (plan.isEmpty && fallback == null) ||
                         (cwd ?? '').isEmpty ||
                         busy
                     ? null
@@ -535,87 +483,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
         ),
       ),
     );
-  }
-
-  List<Widget> _planEditor(AgentsPalette p) {
-    final all = _targets;
-    return [
-      _label(p, 'Metered agents, in order'),
-      if (plan.isEmpty)
-        Text(
-          'Add the agents with 5-hour or weekly limits, as many as you like.',
-          style: TextStyle(fontSize: 12, color: p.muted),
-        ),
-      for (final (i, t) in plan.indexed)
-        ListTile(
-          key: ValueKey('plan-${t['provider']}-${t['account']}'),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          leading: ProviderMark(providerId: '${t['provider']}', size: 20),
-          title: Text('${i + 1}. ${t['name']}'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (i > 0)
-                IconButton(
-                  tooltip: 'Earlier',
-                  icon: const Icon(Icons.arrow_upward, size: 18),
-                  onPressed: () => setState(() {
-                    plan.insert(i - 1, plan.removeAt(i));
-                  }),
-                ),
-              IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close, size: 18),
-                onPressed: () => setState(() => plan.removeAt(i)),
-              ),
-            ],
-          ),
-        ),
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final t in all)
-            if (!plan.any((x) => _same(x, t)) &&
-                !(fallback != null && _same(fallback!, t)))
-              ActionChip(
-                key: ValueKey('plan-add-${t['provider']}-${t['account']}'),
-                avatar: const Icon(Icons.add, size: 16),
-                label: Text('${t['name']}'),
-                onPressed: () => setState(() => plan.add(t)),
-              ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      _label(p, 'Unmetered fallback'),
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          ChoiceChip(
-            label: const Text('None'),
-            selected: fallback == null,
-            onSelected: (_) => setState(() => fallback = null),
-          ),
-          for (final t in all)
-            if (!plan.any((x) => _same(x, t)))
-              ChoiceChip(
-                key: ValueKey('plan-fallback-${t['provider']}-${t['account']}'),
-                label: Text('${t['name']}'),
-                selected: fallback != null && _same(fallback!, t),
-                onSelected: (_) => setState(() => fallback = t),
-              ),
-        ],
-      ),
-      Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 12),
-        child: Text(
-          'The chat starts on the first agent with quota and moves on at each limit. From the fallback it moves back with your next message, or by itself in loop mode.',
-          style: TextStyle(fontSize: 12, color: p.muted),
-        ),
-      ),
-    ];
   }
 }
 

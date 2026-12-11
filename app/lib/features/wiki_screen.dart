@@ -1546,8 +1546,12 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Work plans',
-                        'New chat → Work plan lists any number of metered agents (5-hour or weekly limits) in '
-                            'order and an optional unmetered fallback. The chat starts on the first one with quota; '
+                        'New chat shows a tile for every sign-in (each Codex profile, Antigravity account and '
+                            'login) with its 5-hour and weekly bars. Tap tiles to pick agents in order; the numbers '
+                            'show the line. Long press, right click or ⋮ makes one first in line or the unmetered '
+                            'fallback. One tile is a plain chat; more, or a fallback, is a work plan. Every prompt and '
+                            'reply has a copy button (on hover with a mouse), and the chat menu copies the whole '
+                            'conversation. The chat starts on the first one with quota; '
                             'at a limit the work moves down the list, and to the fallback only when all are out. '
                             'When the next message is sent on the fallback (yours, or loop mode\'s "continue"), Covey '
                             're-reads the plan\'s limits side by side and moves the work back to the first agent with '

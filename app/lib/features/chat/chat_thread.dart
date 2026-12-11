@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -340,6 +341,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   value: 'terminal',
                   child: Text('Copy command to continue in a terminal'),
                 ),
+              const PopupMenuItem(
+                value: 'copy',
+                child: Text('Copy conversation'),
+              ),
               const PopupMenuItem(value: 'mcp', child: Text('MCP servers')),
               CheckedPopupMenuItem(
                 value: 'failover',
@@ -360,6 +365,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Future<void> _menu(String v) async {
     switch (v) {
+      case 'copy':
+        final name = '${t.info['provider_name'] ?? 'Agent'}';
+        final parts = <String>[];
+        for (final it in t.items) {
+          final text = '${it['text'] ?? ''}'.trim();
+          if (text.isEmpty) continue;
+          if (it['kind'] == 'user') parts.add('**You:** $text');
+          if (it['kind'] == 'text') parts.add('**$name:** $text');
+        }
+        await Clipboard.setData(ClipboardData(text: parts.join('\n\n')));
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(
+            context,
+          )?.showSnackBar(const SnackBar(content: Text('Conversation copied')));
+        }
       case 'mcp':
         await showModalBottomSheet<void>(
           context: context,
@@ -514,10 +534,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
               ),
             ),
-          ),
+          ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
         );
       case 'text':
-        return MarkdownView(data: text, selectable: false);
+        return MarkdownView(
+          data: text,
+          selectable: false,
+        ).copyable(text, key: ValueKey('copy-${it['id']}'));
       case 'thought':
         return _thought(p, it);
       case 'plan':
@@ -1906,6 +1929,108 @@ class _McpSheetState extends State<McpSheet> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A copy button for a prompt or an agent's reply: shown on hover with a mouse (over the
+/// message, so nothing moves), and as a small button under it on touch screens.
+extension CopyableMessage on Widget {
+  Widget copyable(String text, {bool end = false, Key? key}) =>
+      _Copyable(key: key, text: text, end: end, child: this);
+}
+
+class _Copyable extends StatefulWidget {
+  const _Copyable({
+    super.key,
+    required this.text,
+    required this.end,
+    required this.child,
+  });
+
+  final String text;
+  final bool end;
+  final Widget child;
+
+  @override
+  State<_Copyable> createState() => _CopyableState();
+}
+
+class _CopyableState extends State<_Copyable> {
+  bool hover = false;
+  bool copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => copied = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    if (mounted) setState(() => copied = false);
+  }
+
+  Widget _button(AgentsPalette p) => SizedBox(
+    height: 26,
+    width: 30,
+    child: IconButton(
+      key: const ValueKey('copy-button'),
+      padding: EdgeInsets.zero,
+      iconSize: 15,
+      tooltip: copied ? 'Copied' : 'Copy',
+      icon: Icon(
+        copied ? Icons.check : Icons.copy_rounded,
+        color: copied ? p.success : p.muted,
+      ),
+      onPressed: () => unawaited(_copy()),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    if (widget.text.trim().isEmpty) return widget.child;
+    final mouse = RendererBinding.instance.mouseTracker.mouseIsConnected;
+    if (!mouse) {
+      return Column(
+        crossAxisAlignment: widget.end
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [widget.child, _button(p)],
+      );
+    }
+    if (widget.end) {
+      // A prompt: the button sits left of the bubble while the pointer is over it.
+      return MouseRegion(
+        onEnter: (_) => setState(() => hover = true),
+        onExit: (_) => setState(() => hover = false),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Visibility.maintain(visible: hover || copied, child: _button(p)),
+            Flexible(child: widget.child),
+          ],
+        ),
+      );
+    }
+    return MouseRegion(
+      onEnter: (_) => setState(() => hover = true),
+      onExit: (_) => setState(() => hover = false),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          widget.child,
+          if (hover || copied)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Material(
+                color: p.screen.withValues(alpha: 0.9),
+                shape: const CircleBorder(),
+                child: _button(p),
+              ),
+            ),
+        ],
       ),
     );
   }

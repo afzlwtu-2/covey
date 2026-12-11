@@ -1102,6 +1102,16 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Vivo V2427 hardware.** With the screen off, USB ADB attached, battery power simulated and Android forced into deep Doze (`IDLE`), the laptop waited past Covey's two-minute relay idle window and requested peer capabilities over the relay at 03:35:55Z. The phone logged a high-priority Firebase push, answered in 7.43 seconds, and remained in Android `IDLE`. Android logged the partial wake lock's acquisition and release 6.28 seconds apart. The forced-idle and battery overrides were reset. Natural long standby and the accompanying LAN TCP failure still need separate evidence.
 - **Release deployment.** The locally built arm64 APK `covey-vivo-wake-arm64-v8a.apk` passed the release verifier. It was updated in place on the Vivo V2427 over USB and POCO 2311DRK48G over Wi-Fi ADB, with matching installed XXH64 `e0b38bf9c1b243a2`. The POCO started Covey and its foreground service. Its hotspot and the laptop's relay connectivity remained available. The Waydroid debug launch, MCP hot reload, and runtime error check passed. The physical push-wake test covered the Vivo.
 
+## 2026-12-11 agent chats: sign-in tiles with limits, agents in line, copy
+
+- **Why.** The owner asked for compact tiles (not chips) showing each agent's 5-hour and weekly limits, for picking several agents with a first in line and a fallback, for touch and mouse alike, and for copying prompts and replies.
+- **What** (`agent_tiles.dart`, `chat_new.dart`, `chat_thread.dart`):
+  - One tile per sign-in: two bars (5h and week, else the tightest two) or why there are none, and the aisw-active dot. Two columns on a phone, three when wide.
+  - Tap adds a sign-in to the line or takes it out, with numbered badges. Long press (touch), right click (mouse) or ⋮ opens First in line, Fallback and Remove. One pick is a plain chat; more, or a fallback, sends a work plan, which replaces the old Work plan switch and editor. The sheet loads limits itself when it switches device.
+  - A copy button on every prompt and reply: beside the bubble or at the reply's corner on hover with a mouse, a small button underneath on touch. The chat menu has Copy conversation.
+- **Tests.** `agent_chats_test.dart` (14): tile order, long press and right click menus, fallback, the limits on a tile, copy buttons and Copy conversation.
+- **Linux GUI.** Checked in the debug app against the laptop agent: 11 tiles with live limits, picking osama as #2, gemsharing as the fallback, and the ⋮ menu beside its tile. No chat was started.
+
 ## 2026-12-11 agent chats: continue on another device; one entry per sign-in
 
 - **Why.** The owner asked whether a chat started on the laptop notifies the phone when it asks something or finishes, and whether it can go on from the phone. They also noted that New chat and Usage limits showed one Codex and one Antigravity although there are several profiles, and that the usage card filled the screen.

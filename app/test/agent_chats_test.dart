@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -423,7 +425,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    expect(find.text('Gemini CLI (not installed)'), findsOneWidget);
+    expect(find.text('Not installed: Gemini CLI'), findsOneWidget);
+    // Claude starts picked: swap it for Codex.
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
     expect(find.text('/home/u/proj'), findsOneWidget);
@@ -553,8 +558,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    // Each sign-in is its own agent chip.
-    expect(find.text('Codex · gem ● 60%'), findsOneWidget);
+    // Each sign-in is its own tile.
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.tap(find.byKey(const ValueKey('new-chat-more')));
     await tester.pumpAndSettle();
@@ -701,29 +707,47 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('new-chat-more')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-plan')));
-    await tester.tap(find.byKey(const ValueKey('new-chat-plan')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('plan-add-codex-gem')),
+    Finder tile(String k) => find.byKey(ValueKey('new-chat-agent-$k'));
+    // Claude starts picked; tap adds agents in line.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-claude-badge')),
+      findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('plan-add-codex-gem')));
+    await tester.tap(tile('codex-gem'));
+    await tester.pump();
+    await tester.tap(tile('codex'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-add-claude-')));
-    await tester.pumpAndSettle();
-    // Move Claude first, then make it the fallback instead.
-    await tester.tap(find.byTooltip('Earlier'));
-    await tester.pumpAndSettle();
-    expect(find.text('1. Claude Code'), findsOneWidget);
-    await tester.tap(find.byTooltip('Remove').first);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('plan-fallback-claude-')),
+    expect(
+      (tester.widget(find.byKey(const ValueKey('agent-order'))) as Text).data,
+      'In line: 1. Claude Code → 2. Codex · gem → 3. Codex',
     );
-    await tester.tap(find.byKey(const ValueKey('plan-fallback-claude-')));
+    // Touch: long press for the menu; make gem first in line.
+    await tester.longPress(tile('codex-gem'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-menu-first')));
+    await tester.pumpAndSettle();
+    // Tap again takes an agent out.
+    await tester.tap(tile('codex'));
+    await tester.pumpAndSettle();
+    // Mouse: right click Claude and make it the fallback.
+    await tester.tap(
+      tile('claude'),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-menu-fallback')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('In line: 1. Codex · gem · fallback: Claude Code'),
+      findsOneWidget,
+    );
+    expect(find.text('fallback'), findsOneWidget);
+    // The tile shows its limits.
+    expect(
+      find.descendant(of: tile('codex-gem'), matching: find.text('60%')),
+      findsOneWidget,
+    );
     await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
@@ -819,6 +843,57 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chat-notify-skip-phone')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('copy a prompt, a reply or the whole conversation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.pumpAndSettle();
+    // Touch screen (no mouse): a small button under each message.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('copy-u1')),
+        matching: find.byKey(const ValueKey('copy-button')),
+      ),
+    );
+    await tester.pump();
+    expect(copied, 'Pick a fruit');
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('copy-text-1')),
+        matching: find.byKey(const ValueKey('copy-button')),
+      ),
+    );
+    await tester.pump();
+    expect(copied, 'Here is **my** plan.');
+    await tester.pump(const Duration(seconds: 2));
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy conversation'));
+    await tester.pumpAndSettle();
+    expect(
+      copied,
+      '**You:** Pick a fruit\n\n**Claude Code:** Here is **my** plan.',
+    );
     await tester.pumpWidget(const SizedBox());
   });
 }
