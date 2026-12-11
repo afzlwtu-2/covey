@@ -761,7 +761,7 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 - `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
 - `registry.go` — Tool is one entry of the versioned registry of updatable tools. · Tool, Setting
 - `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
-- tests: `toolupdate_test.go`
+- tests: `signin_env_test.go`, `toolupdate_test.go`
 
 ### `internal/transfer/`
 
@@ -900,4 +900,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_672 files indexed, 100 without a descriptive header._
+_673 files indexed, 100 without a descriptive header._

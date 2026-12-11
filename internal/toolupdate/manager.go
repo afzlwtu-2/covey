@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -239,6 +240,10 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
+// signinVars point an agent at one of Covey's sign-ins (the terminal choice); updates run
+// without them when they point into Covey's state.
+var signinVars = []string{"CODEX_HOME", "CLAUDE_SECURESTORAGE_CONFIG_DIR"}
+
 func (m *Manager) environ() []string {
 	var env []string
 	if m.Env != nil {
@@ -253,11 +258,17 @@ func (m *Manager) environ() []string {
 		k, _, _ := strings.Cut(kv, "=")
 		held[k] = true
 	}
+	// Updates belong to the shared install, not to the sign-in new terminals use: Codex run
+	// with CODEX_HOME at a Covey sign-in (whose packages folder is a link to the shared one)
+	// cannot tell how it was installed and refuses `codex update`.
+	covey := filepath.Join(m.State, "agentchat") + string(filepath.Separator)
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		if k, _, _ := strings.Cut(kv, "="); !held[k] {
-			out = append(out, kv)
+		k, v, _ := strings.Cut(kv, "=")
+		if held[k] || slices.Contains(signinVars, k) && m.State != "" && strings.HasPrefix(filepath.Clean(v)+string(filepath.Separator), covey) {
+			continue
 		}
+		out = append(out, kv)
 	}
 	return out
 }
