@@ -97,6 +97,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   ChatThread? _thread;
 
+  /// Devices whose overview shows what the agent remembered, until it is read live.
+  final _remembered = <String?>{};
+
+  /// The agent answered with its snapshot: its saved file is older and no longer shown.
+  bool _liveSnapshot = false;
+  final _openedAt = DateTime.now();
+
   /// A new chat being written in the main pane (wide screens): its device and folder.
   ({String? host, String? cwd})? _composing;
 
@@ -216,8 +223,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// Shows what the agent remembers at once, then reads every device again behind it.
   Future<void> _start() async {
-    final snap = await _client?.snapshot();
-    if (snap != null && mounted) _showSnapshot(snap);
+    // What the agent last saved shows at once, even while it is still starting; its live
+    // memory, when it answers, is newer still.
+    final client = _client;
+    unawaited(
+      client?.snapshotFromDisk().then((saved) {
+        if (saved != null && mounted && !_liveSnapshot) _showSnapshot(saved);
+      }),
+    );
+    final snap = await client?.snapshot();
+    if (snap != null && mounted) {
+      _liveSnapshot = !snap.fromDisk;
+      _showSnapshot(snap);
+    }
     unawaited(_refresh());
     unawaited(_loadQuota());
     unawaited(_readFollowing());
@@ -227,7 +245,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     setState(() {
       final peers = {for (final h in _hosts) h.id};
       for (final e in snap.overviews.entries) {
-        if (peers.contains(e.key)) _overviews.putIfAbsent(e.key, () => e.value);
+        if (!peers.contains(e.key)) continue;
+        // A remembered overview never replaces one read live.
+        if (!_overviews.containsKey(e.key) || _remembered.contains(e.key)) {
+          _overviews[e.key] = e.value;
+          _remembered.add(e.key);
+        }
       }
       _following ??= snap.following;
       if (_started.isEmpty) _started = snap.started;
@@ -374,10 +397,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (!mounted) return;
       setState(() {
         _overviews[host] = o;
+        _remembered.remove(host);
         _errors.remove(host);
       });
     } catch (e) {
       if (!mounted) return;
+      // The agent starts again after Android or the owner stopped the app: keep showing
+      // what it remembered for a while instead of an error.
+      if (e is ChatError &&
+          e.code == 'agent_down' &&
+          _overviews.containsKey(host) &&
+          DateTime.now().difference(_openedAt) < const Duration(seconds: 30)) {
+        return;
+      }
       setState(() {
         _errors[host] = agentsErrorText(e);
         if (host != null) _overviews.remove(host);
@@ -409,7 +441,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final client = _client;
     if (client == null) return;
     final host = _quotaTarget;
-    setState(() => _quotaLoading = true);
+    // Remembered limits stay on screen while they are read again behind them; the spinner
+    // is for a check the owner asked for, or when there is nothing to show yet.
+    final shown = _quotaHost == host && _quotas.isNotEmpty;
+    if (refresh || !shown) setState(() => _quotaLoading = true);
     try {
       final r = await client.quotaRead(host, refresh: refresh);
       // The owner may have picked another device meanwhile.
@@ -1720,16 +1755,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               _quotaLoading = true;
             }
           });
-          // That device's last limits show while they are read again.
-          unawaited(
-            _client?.snapshot().then((snap) {
-              if (snap != null && mounted && _filter == id) {
-                _showSnapshot(snap);
-              }
-            }),
-          );
           unawaited(_refresh(force: true));
-          unawaited(_loadQuota());
+          // That device's last limits show while they are read again.
+          unawaited(() async {
+            final snap = await _client?.snapshot();
+            if (!mounted || _filter != id) return;
+            if (snap != null) _showSnapshot(snap);
+            if (_quotas.isNotEmpty) setState(() => _quotaLoading = false);
+            await _loadQuota();
+          }());
         },
       ),
     );

@@ -40,12 +40,19 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   Map<String, dynamic>? _local;
   Timer? _poll;
 
+  /// Looks again soon while the agent is starting (its answers come from its file meanwhile).
+  Timer? _retry;
+  int _retries = 0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_connect());
-    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _load());
+    _poll = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_load()),
+    );
   }
 
   /// Home is built before the app has asked where the agent keeps its state; wait for that
@@ -65,23 +72,34 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     }
     if (client == null || !mounted) return;
     setState(() => _client = client);
-    await _load(snapshot: true);
+    // What the agent last saved shows at once, even while it is still starting.
+    unawaited(
+      client.snapshotFromDisk().then((saved) {
+        if (saved != null && mounted && _snap == null) {
+          setState(() => _snap = saved);
+        }
+      }),
+    );
+    await _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    _retry?.cancel();
     if (widget.client == null) _client?.close();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_load(snapshot: true));
+    if (state == AppLifecycleState.resumed) unawaited(_load());
   }
 
-  Future<void> _load({bool snapshot = false}) async {
+  /// Reads the agent's snapshot (cheap: it answers from memory) and this device's chats. The
+  /// snapshot carries the followed devices' chats, which the Agents tab keeps current.
+  Future<void> _load() async {
     final client = _client;
     final life = WidgetsBinding.instance.lifecycleState;
     if (client == null ||
@@ -89,14 +107,22 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
         (life != null && life != AppLifecycleState.resumed)) {
       return;
     }
-    if (snapshot) {
-      final snap = await client.snapshot();
-      if (snap != null && mounted) setState(() => _snap = snap);
-    }
+    final snap = await client.snapshot();
+    if (!mounted) return;
+    if (snap != null) setState(() => _snap = snap);
+    var live = snap != null && !snap.fromDisk;
     try {
       final o = await client.overview(null);
       if (mounted) setState(() => _local = o);
-    } catch (_) {}
+    } catch (_) {
+      live = false;
+    }
+    if (live) {
+      _retries = 0;
+    } else if (_retries < 45 && !(_retry?.isActive ?? false)) {
+      _retries++;
+      _retry = Timer(const Duration(seconds: 2), () => unawaited(_load()));
+    }
   }
 
   String _hostName(String? id) {

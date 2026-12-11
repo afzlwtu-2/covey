@@ -97,6 +97,7 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// `covey-core netstats`: Covey's own traffic since boot, by service, transport and link.
   Map<String, dynamic>? _netstats;
   bool _terminalMeasured = false;
+  static DateTime? _trafficSavedAt;
   StreamSubscription<Map<String, dynamic>>? _transferSub;
   StreamSubscription<Map<String, dynamic>>? _networkSub;
   Timer? _pollTimer;
@@ -114,9 +115,20 @@ class _HomeDashboardState extends State<HomeDashboard>
       unawaited(
         AppCache.of(widget.core).read().then((cache) {
           final saved = cache['runtime'];
-          if (mounted && _runtime.isEmpty && saved is Map) {
-            setState(() => _runtime = Map<String, dynamic>.from(saved));
-          }
+          final traffic = cache['traffic'];
+          if (!mounted) return;
+          setState(() {
+            if (_runtime.isEmpty && saved is Map) {
+              _runtime = Map<String, dynamic>.from(saved);
+            }
+            // Covey traffic shows its last totals at once instead of popping in.
+            if (_netstats == null &&
+                traffic is Map &&
+                traffic['netstats'] is Map) {
+              _netstats = Map<String, dynamic>.from(traffic['netstats'] as Map);
+              _terminalMeasured = traffic['terminal_measured'] == true;
+            }
+          });
         }),
       );
     }
@@ -335,6 +347,17 @@ class _HomeDashboardState extends State<HomeDashboard>
       final inboxCount = results[1] as int;
       final traffic = await _readCoveyTraffic(snap);
       if (!mounted || !_monitoring) return;
+      final trafficSaved = _trafficSavedAt;
+      if (traffic != null &&
+          (trafficSaved == null ||
+              DateTime.now().difference(trafficSaved) >
+                  const Duration(minutes: 1))) {
+        _trafficSavedAt = DateTime.now();
+        AppCache.of(widget.core).put('traffic', {
+          'netstats': traffic.$1,
+          'terminal_measured': traffic.$2,
+        });
+      }
 
       setState(() {
         _runtime = snap;

@@ -1,6 +1,7 @@
 // What the app last showed, kept by the Covey agent (`covey-core app-cache`) so a freshly started app shows its devices, routes and status at once and refreshes them behind.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'bridge.dart';
 
@@ -20,6 +21,22 @@ class AppCache {
 
   /// Every remembered value by key (empty when the agent has none or is too old).
   Future<Map<String, dynamic>> read() => _read ??= () async {
+    // The file itself first: no process to start, and no wait for a starting agent.
+    final c = core;
+    if (c is LocalCore) {
+      try {
+        await c.prepare();
+        final raw = jsonDecode(
+          await File('${c.stateDir}/cache/app-cache.json').readAsString(),
+        );
+        if (raw is Map) {
+          return <String, dynamic>{
+            for (final e in raw.entries)
+              if (e.value is Map) '${e.key}': (e.value as Map)['value'],
+          };
+        }
+      } catch (_) {}
+    }
     try {
       final r = await core.run(['app-cache']);
       if (r is! Map) return <String, dynamic>{};

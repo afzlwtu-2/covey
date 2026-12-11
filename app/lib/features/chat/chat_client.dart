@@ -195,6 +195,9 @@ class ChatClient {
   /// What the agent last read from each device (overviews, limits, updates) and which
   /// devices' chats this one lists, answered at once from the agent's memory so the app
   /// shows them the moment it opens. Null from an older Covey.
+  ///
+  /// While the agent is not answering (it starts again after Android or the owner stopped
+  /// the app), the copy it last wrote to disk is read instead, so the app never opens empty.
   Future<ChatSnapshot?> snapshot() async {
     try {
       final r = await request(
@@ -203,10 +206,46 @@ class ChatClient {
         '/snapshot',
         timeout: const Duration(seconds: 5),
       );
-      return r is Map ? ChatSnapshot(Map<String, dynamic>.from(r)) : null;
-    } catch (_) {
-      return null;
+      if (r is Map) return ChatSnapshot(Map<String, dynamic>.from(r));
+    } catch (_) {}
+    return snapshotFromDisk();
+  }
+
+  /// The snapshot as the agent last saved it (`STATE/cache/chat-snapshot.json`, with the
+  /// devices this one follows and started chats on), or null when there is none. Devices
+  /// that are no longer paired are left to the caller, which knows the paired list.
+  Future<ChatSnapshot?> snapshotFromDisk() async {
+    final state = File(socketPath).parent.path;
+    Future<Object?> read(String path) async {
+      try {
+        return jsonDecode(await File('$state/$path').readAsString());
+      } catch (_) {
+        return null;
+      }
     }
+
+    final entries = await read('cache/chat-snapshot.json');
+    if (entries is! Map) return null;
+    final following = await read('alerts/following.json');
+    final started = await read('alerts/started.json');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return ChatSnapshot({
+      'entries': entries,
+      'following': [
+        if (following is Map)
+          for (final e in following.entries)
+            if (e.value is Map)
+              {'peer': '${e.key}', 'state': '${e.value['state']}'},
+      ],
+      'started': [
+        if (started is Map)
+          for (final e in started.entries)
+            // As the agent: a chat started elsewhere counts for 30 days.
+            if (e.value is num && now - (e.value as num) < 30 * 86400000)
+              {'peer': '${e.key}', 'at': e.value},
+      ],
+      'disk': true,
+    });
   }
 
   Future<Map<String, dynamic>> overview(String? host) async =>
@@ -688,10 +727,12 @@ class ChatSnapshot {
     return out;
   }
 
-  Map<String, dynamic>? quota(String? host) =>
-      _body(host, '/quota?accounts=1');
+  Map<String, dynamic>? quota(String? host) => _body(host, '/quota?accounts=1');
 
   Map<String, dynamic>? updates(String? host) => _body(host, '/updates');
+
+  /// True when this came from the agent's file because the agent was not answering.
+  bool get fromDisk => raw['disk'] == true;
 
   Map<String, String> get following => {
     for (final f in (raw['following'] as List? ?? const []).whereType<Map>())

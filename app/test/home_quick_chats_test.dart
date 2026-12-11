@@ -1,5 +1,8 @@
 // Tests Home's Quick agent chats (shown at once from the agent's snapshot, newest first, only listed devices' chats, a tap opens the chat) and PathText keeping the last folder of a long path.
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_list.dart';
@@ -86,6 +89,55 @@ class _Client extends ChatClient {
   }
 }
 
+/// The agent is still starting: every request fails until [up].
+class _StartingClient extends _Client {
+  _StartingClient(String state) : _socket = '$state/chat.sock';
+  final String _socket;
+  bool up = false;
+
+  @override
+  String get socketPath => _socket;
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    if (!up) throw ChatError('agent_down', 'not running');
+    if (path == '/snapshot') {
+      return {
+        'entries': {
+          'laptop|': {
+            'at': 2,
+            'body': {
+              'sessions': [session('l9', 'Laptop live chat', 500)],
+            },
+          },
+        },
+        'following': [
+          {'peer': 'laptop', 'state': 'on'},
+        ],
+        'started': [],
+      };
+    }
+    return {'sessions': []};
+  }
+}
+
+/// Lets real file reads finish and the widget's follow-up steps run, a few times over.
+Future<void> _settleIo(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+  }
+}
+
 void main() {
   testWidgets(
     'Quick agent chats: snapshot first, newest three, tap opens the chat',
@@ -108,8 +160,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
-      await tester.pump();
+      await _settleIo(tester);
       // From the snapshot, before the live read answers.
       expect(find.text('Laptop refactor'), findsOneWidget);
       expect(find.text('Laptop docs'), findsOneWidget);
@@ -125,6 +176,75 @@ void main() {
       expect(chatOpenRequests.value?.host, 'laptop');
       expect(chatOpenRequests.value?.id, 'l1');
       chatOpenRequests.value = null;
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Quick agent chats: the agent\'s saved copy while it starts, live once it answers',
+    (tester) async {
+      final dir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('covey-quick'),
+      ))!;
+      addTearDown(() => dir.deleteSync(recursive: true));
+      await tester.runAsync(() async {
+        await Directory('${dir.path}/cache').create();
+        await Directory('${dir.path}/alerts').create();
+        await File('${dir.path}/cache/chat-snapshot.json').writeAsString(
+          jsonEncode({
+            'laptop|': {
+              'at': 1,
+              'body': {
+                'sessions': [
+                  {
+                    'id': 'l1',
+                    'title': 'Saved laptop chat',
+                    'provider': 'claude',
+                    'provider_name': 'Claude Code',
+                    'status': 'idle',
+                    'updated': 300,
+                  },
+                ],
+              },
+            },
+          }),
+        );
+        await File('${dir.path}/alerts/following.json').writeAsString(
+          jsonEncode({
+            'laptop': {'state': 'on', 'changed': 1},
+          }),
+        );
+      });
+      final client = _StartingClient(dir.path);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: QuickAgentChats(
+              core: LocalCore(),
+              client: client,
+              selfId: 'me',
+              peers: const [
+                {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
+              ],
+              onOpenAgents: () {},
+            ),
+          ),
+        ),
+      );
+      await _settleIo(tester);
+      expect(find.text('Saved laptop chat'), findsOneWidget);
+      // The agent answers: the next look (every 2 s while it starts) shows its live copy.
+      client.up = true;
+      for (
+        var i = 0;
+        i < 3 && find.text('Laptop live chat').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(seconds: 2));
+        await _settleIo(tester);
+      }
+      expect(find.text('Laptop live chat'), findsOneWidget);
+      expect(find.text('Saved laptop chat'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );
