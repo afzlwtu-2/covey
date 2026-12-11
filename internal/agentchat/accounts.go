@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -433,7 +434,7 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 			return nil, "", err
 		}
 		b, err := cmd.CombinedOutput()
-		text := strings.TrimSpace(ansiRE.ReplaceAllString(string(b), ""))
+		text := agyNoise(strings.TrimSpace(ansiRE.ReplaceAllString(string(b), "")))
 		if i := strings.IndexByte(text, '{'); i >= 0 {
 			if limits := agyLimits([]byte(text[i:])); len(limits) > 0 {
 				return limits, "", nil
@@ -441,6 +442,9 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 		}
 		if err == nil {
 			err = errors.New("no usage readout")
+		}
+		if strings.Contains(text, "Please sign in") {
+			return nil, "", errors.New("not signed in to Antigravity here: sign in from Accounts & limits")
 		}
 		if strings.Contains(text, "not eligible") {
 			return nil, "", errors.New("this Google account is not eligible for Antigravity; verify it in a browser")
@@ -460,6 +464,21 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	defer hold()
 	p.Env = withEnv(p.Env, env)
 	return run()
+}
+
+// agyLogRE matches Antigravity's Go log lines ("I1211 11:25:12.904890 1 file.go:66] …"),
+// including the "logging before google.Init" ones, which are noise in a usage readout.
+var agyLogRE = regexp.MustCompile(`^(ERROR: logging before google\.Init: )?[IWEF]\d{4} \d\d:\d\d:\d\d\.\d+ +\d+ [^ ]+:\d+\] `)
+
+// agyNoise drops Antigravity's log lines from its output.
+func agyNoise(text string) string {
+	var keep []string
+	for _, line := range strings.Split(text, "\n") {
+		if !agyLogRE.MatchString(strings.TrimSpace(line)) {
+			keep = append(keep, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n"))
 }
 
 // agyLimits reads Antigravity's usage buckets ("gemini-5h", "3p-weekly", …: remaining_fraction,

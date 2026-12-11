@@ -193,3 +193,13 @@ func TestChatRemembersTheDeviceThatStartedIt(t *testing.T) {
 }
 
 func jsonNum(n int64) string { return string(mustJSON(n)) }
+
+func TestAgyUsageNoiseIsDropped(t *testing.T) {
+	out := "ERROR: logging before google.Init: I1211 11:25:38.774258       1 server_zerog.go:66] Initialized Android local timezone to Asia/Karachi\nError: Please sign in to view account usage. Launch the CLI without arguments to sign in."
+	if got := agyNoise(out); got != "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in." {
+		t.Fatalf("%q", got)
+	}
+	if got := agyNoise("W1211 01:02:03.5 7 x.go:1] warm\n{\"a\":1}"); got != `{"a":1}` {
+		t.Fatalf("%q", got)
+	}
+}
