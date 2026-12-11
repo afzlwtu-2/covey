@@ -2,6 +2,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"strings"
 )
@@ -33,7 +34,30 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	// Tell the chat API the request is from a paired device (its window is not here).
 	r.Header.Set(chatPeerHeader, peerID(r))
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/attachments") {
+		// A file can take longer than the server's read timeout: keep the deadline moving
+		// while its bytes arrive.
+		body, done := beginStreamUpload(w, r.Body)
+		r.Body = readCloser{body, r.Body}
+		defer done()
+	}
 	s.Chat.ServeHTTP(w, r)
+}
+
+// chatMaxAttachment is agentchat's limit for one attached file (64 MiB).
+const chatMaxAttachment = 64 << 20
+
+// chatBodyLimit caps a POST to the chat API: an attached file, or a JSON request.
+func chatBodyLimit(path string) int64 {
+	if strings.HasSuffix(path, "/attachments") {
+		return chatMaxAttachment + 1
+	}
+	return 1 << 20
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // chatPeerHeader is agentchat.PeerHeader.

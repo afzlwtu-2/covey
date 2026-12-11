@@ -300,9 +300,14 @@ class CoveyKeyboardService with TextInputControl {
     );
   }
 
+  /// Set by a text box that takes pasted files (an agent chat's message box) while it has
+  /// focus: Paste offers it the clipboard first and types text only when it took nothing.
+  Future<bool> Function()? pasteFiles;
+
   Future<void> paste() async {
     final client = _client;
     final sink = _sink;
+    if (sink == null && pasteFiles != null && await pasteFiles!()) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
     if (sink != null) {

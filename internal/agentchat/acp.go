@@ -42,7 +42,10 @@ type acpPending struct {
 
 type acpCaps struct {
 	LoadSession bool `json:"loadSession"`
-	Session     struct {
+	Prompt      struct {
+		Image bool `json:"image"`
+	} `json:"promptCapabilities"`
+	Session struct {
 		Resume *struct{} `json:"resume"`
 		List   *struct{} `json:"list"`
 	} `json:"sessionCapabilities"`
@@ -180,6 +183,7 @@ func (d *acpDriver) start(ctx context.Context) error {
 	d.mu.Unlock()
 	d.s.update(func(i *Info) {
 		i.NativeID = res.SessionID
+		i.Images = init.Caps.Prompt.Image
 		d.applyOptions(i, res)
 	})
 	// Bring the agent to the settings chosen in Covey.
@@ -303,6 +307,19 @@ func (d *acpDriver) sid() string {
 	return d.sessionID
 }
 
+// content is a prompt: the text, then attached images when the agent takes them.
+func (d *acpDriver) content(text string) []map[string]any {
+	blocks := []map[string]any{{"type": "text", "text": text}}
+	if modelTakesImages(d.s.Info()) {
+		for _, a := range d.s.attachedImages(text) {
+			if data, ok := imageData(a); ok {
+				blocks = append(blocks, map[string]any{"type": "image", "mimeType": a.Mime, "data": data})
+			}
+		}
+	}
+	return blocks
+}
+
 func (d *acpDriver) prompt(ctx context.Context, text string) error {
 	d.mu.Lock()
 	d.curText = ""
@@ -312,7 +329,7 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 			StopReason string `json:"stopReason"`
 		}
 		err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
-			"prompt": []map[string]string{{"type": "text", "text": text}}}, &res)
+			"prompt": d.content(text)}, &res)
 		d.mu.Lock()
 		last, lastKind := d.curText, d.curKind
 		d.curText = ""

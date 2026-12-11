@@ -2,7 +2,7 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
@@ -14,8 +14,10 @@ import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../terminal_browser.dart';
 import 'agents_style.dart';
+import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart';
+import 'chat_files.dart';
 import 'diff_view.dart';
 import 'markdown.dart';
 import 'provider_mark.dart';
@@ -76,6 +78,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   bool _sending = false;
   String? _notice;
 
+  /// Files waiting to go with the next message (uploaded to the chat's device at once).
+  final _files = <PendingFile>[];
+
+  /// The @ mention being typed: where its @ is and what follows it.
+  ({int start, String query})? _mention;
+  List<Map<String, dynamic>> _mentionHits = const [];
+  int _mentionIndex = 0;
+
+  /// A mention closed with Escape stays closed until the owner types elsewhere.
+  String? _mentionClosed;
+  Timer? _mentionTimer;
+
   /// The tool steps open beside the chat (wide screens): the last is shown, the ones before
   /// it are the subagents it was opened from.
   final _steps = <String>[];
@@ -129,6 +143,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     t.start();
     _focus.addListener(_focusChanged);
     _focus.onKeyEvent = _composerKey;
+    _input.addListener(_mentionChanged);
     unawaited(_loadSigninLimits());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && t.working) setState(() {});
@@ -147,6 +162,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   void _focusChanged() {
+    // Covey's keyboard offers its Paste to this box first, for files and images.
+    final keys = CoveyKeyboardService.instance;
+    if (_focus.hasFocus) {
+      keys.pasteFiles = _pasteFiles;
+    } else if (keys.pasteFiles == _pasteFiles) {
+      keys.pasteFiles = null;
+    }
     if (mounted) setState(() {});
   }
 
@@ -284,6 +306,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       browser.dispose();
     }
     _focus.removeListener(_focusChanged);
+    if (CoveyKeyboardService.instance.pasteFiles == _pasteFiles) {
+      CoveyKeyboardService.instance.pasteFiles = null;
+    }
+    _mentionTimer?.cancel();
+    for (final f in _files) {
+      unawaited(f.local.discard());
+    }
     t.removeListener(_changed);
     _tick?.cancel();
     final key = '${t.host}|${t.id}';
@@ -327,15 +356,46 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   /// A hardware keyboard's Enter sends the message and Shift+Enter starts a new line, as in
   /// the agents' terminals. Covey's own keyboard types its Enter as text (a new line), and
-  /// an input method still composing a word keeps its Enter.
+  /// an input method still composing a word keeps its Enter. While @ suggestions show, the
+  /// arrows move through them, Tab or Enter picks one and Escape closes them. Ctrl+V also
+  /// pastes files and images.
   KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (event is KeyUpEvent ||
-        (key != LogicalKeyboardKey.enter &&
-            key != LogicalKeyboardKey.numpadEnter)) {
-      return KeyEventResult.ignored;
-    }
     final keys = HardwareKeyboard.instance;
+    final enter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (_mention != null && _mentionHits.isNotEmpty) {
+      final n = _mentionHits.length;
+      if (key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.arrowUp) {
+        final step = key == LogicalKeyboardKey.arrowDown ? 1 : n - 1;
+        setState(() => _mentionIndex = (_mentionIndex + step) % n);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.tab || (enter && !keys.isShiftPressed)) {
+        if (event is KeyDownEvent) {
+          _pickMention(_mentionHits[_mentionIndex.clamp(0, n - 1)]);
+        }
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape) {
+        setState(() {
+          _mentionClosed = _mention!.query;
+          _mentionHits = const [];
+        });
+        return KeyEventResult.handled;
+      }
+    }
+    if (key == LogicalKeyboardKey.keyV &&
+        (keys.isControlPressed || keys.isMetaPressed) &&
+        !keys.isShiftPressed &&
+        !keys.isAltPressed) {
+      if (event is KeyDownEvent) unawaited(_pasteKey());
+      return KeyEventResult.handled;
+    }
+    if (!enter) return KeyEventResult.ignored;
     if (keys.isShiftPressed) {
       final v = _input.value;
       final sel = v.selection.isValid
@@ -358,9 +418,269 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return KeyEventResult.handled;
   }
 
+  /// Ctrl+V: files or an image on the clipboard are attached; text is typed.
+  Future<void> _pasteKey() async {
+    if (await _pasteFiles()) return;
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (text == null || text.isEmpty || !mounted) return;
+    final v = _input.value;
+    final sel = v.selection.isValid
+        ? v.selection
+        : TextSelection.collapsed(offset: v.text.length);
+    _input.value = TextEditingValue(
+      text: v.text.replaceRange(sel.start, sel.end, text),
+      selection: TextSelection.collapsed(offset: sel.start + text.length),
+    );
+  }
+
+  /// Attaches the clipboard's files or image; false when it holds none. [explicit] (the
+  /// attach menu) says why nothing was attached.
+  Future<bool> _pasteFiles({bool explicit = false}) async {
+    List<LocalFile> files;
+    try {
+      files = await ChatFiles.clipboard();
+    } catch (e) {
+      if (explicit && mounted) {
+        _snack(
+          e is PlatformException
+              ? (e.message ?? e.code)
+              : '$e'.replaceFirst('Bad state: ', ''),
+        );
+      }
+      return false;
+    }
+    if (files.isEmpty) {
+      if (explicit && mounted) _snack('The clipboard has no files or images.');
+      return false;
+    }
+    _attach(files);
+    return true;
+  }
+
+  /// An image the system keyboard inserted (a sticker, GIF or screenshot).
+  Future<void> _inserted(KeyboardInsertedContent content) async {
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) return;
+    _attach([await ChatFiles.saveBytes(bytes, mime: content.mimeType)]);
+  }
+
+  void _attach(List<LocalFile> files) {
+    final room = 20 - _files.length;
+    if (!mounted || room <= 0) {
+      for (final f in files) {
+        unawaited(f.discard());
+      }
+      if (mounted) _snack('Attach up to 20 files to a message.');
+      return;
+    }
+    for (final f in files.skip(room)) {
+      unawaited(f.discard());
+    }
+    for (final local in files.take(room)) {
+      final f = PendingFile(local);
+      setState(() => _files.add(f));
+      unawaited(_upload(f));
+    }
+  }
+
+  Future<void> _upload(PendingFile f) async {
+    try {
+      final file = File(f.local.path);
+      if (await file.length() > 64 << 20) {
+        throw ChatError('too_big', 'Attach a file up to 64 MiB.');
+      }
+      final sent = await client.upload(
+        t.host,
+        t.id,
+        file,
+        f.local.name,
+        progress: (done, total) {
+          if (!mounted || !_files.contains(f)) return;
+          final now = total == 0 ? 1.0 : done / total;
+          if (now - f.progress >= 0.02 || done == total) {
+            setState(() => f.progress = now);
+          }
+        },
+      );
+      if (mounted && _files.contains(f)) setState(() => f.sent = sent);
+    } catch (e) {
+      if (mounted && _files.contains(f)) {
+        setState(() => f.error = agentsErrorText(e));
+      }
+    }
+  }
+
+  void _removeFile(PendingFile f) {
+    setState(() => _files.remove(f));
+    unawaited(f.local.discard());
+  }
+
+  /// Says when attached images reach the agent only as paths.
+  String? _imageNote() {
+    if (!_files.any((f) => f.local.image)) return null;
+    final info = t.info;
+    final provider = '${info['provider'] ?? ''}';
+    Map? model;
+    for (final m in (info['models'] as List?) ?? const []) {
+      if (m is Map && m['id'] == info['model']) model = m;
+    }
+    final sees =
+        (info['images'] == true ||
+            provider == 'claude' ||
+            provider == 'codex') &&
+        model?['no_images'] != true;
+    if (sees) return null;
+    return "${info['provider_name'] ?? 'This agent'} does not take images here; it gets each image's path.";
+  }
+
+  Future<void> _attachMenu() async {
+    final cwd = '${t.info['cwd'] ?? ''}';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('attach-pick'),
+              leading: const Icon(Icons.upload_file),
+              title: const Text('Choose files'),
+              subtitle: Text(
+                t.host == null
+                    ? 'Kept with this chat on this device'
+                    : 'Copied to ${widget.hostName(t.host)} for this chat',
+              ),
+              onTap: () => Navigator.pop(ctx, 'pick'),
+            ),
+            ListTile(
+              key: const ValueKey('attach-paste'),
+              leading: const Icon(Icons.content_paste),
+              title: const Text('Paste from clipboard'),
+              subtitle: const Text('An image or copied files'),
+              onTap: () => Navigator.pop(ctx, 'paste'),
+            ),
+            if (cwd.isNotEmpty)
+              ListTile(
+                key: const ValueKey('attach-mention'),
+                leading: const Icon(Icons.alternate_email),
+                title: const Text('Mention a file'),
+                subtitle: Text(
+                  'From ${tailPath(cwd, 40)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => Navigator.pop(ctx, 'mention'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'pick':
+        try {
+          _attach(await ChatFiles.pick());
+        } catch (e) {
+          if (mounted) {
+            _snack(e is PlatformException ? (e.message ?? e.code) : '$e');
+          }
+        }
+      case 'paste':
+        await _pasteFiles(explicit: true);
+      case 'mention':
+        final v = _input.value;
+        final at = v.selection.isValid ? v.selection.start : v.text.length;
+        final end = v.selection.isValid ? v.selection.end : v.text.length;
+        final space = at > 0 && v.text[at - 1].trim().isNotEmpty ? ' ' : '';
+        _mentionClosed = null;
+        _input.value = TextEditingValue(
+          text: v.text.replaceRange(at, end, '$space@'),
+          selection: TextSelection.collapsed(offset: at + space.length + 1),
+        );
+        _focus.requestFocus();
+    }
+  }
+
+  static final _mentionAt = RegExp(r'(?:^|\s)@("?[^\s@"]*)$');
+
+  /// Follows an @ before the cursor and asks the chat's device for matching files.
+  void _mentionChanged() {
+    final v = _input.value;
+    ({int start, String query})? m;
+    final sel = v.selection;
+    if (sel.isValid && sel.isCollapsed && sel.baseOffset <= v.text.length) {
+      final match = _mentionAt.firstMatch(v.text.substring(0, sel.baseOffset));
+      if (match != null) {
+        final typed = match.group(1)!;
+        m = (
+          start: sel.baseOffset - typed.length - 1,
+          query: typed.replaceAll('"', ''),
+        );
+      }
+    }
+    if (m == null || m.query == _mentionClosed) {
+      if (m == null) _mentionClosed = null;
+      _mentionTimer?.cancel();
+      if (_mention != null || _mentionHits.isNotEmpty) {
+        setState(() {
+          _mention = null;
+          _mentionHits = const [];
+        });
+      }
+      return;
+    }
+    if (_mention == m) return;
+    _mention = m;
+    _mentionTimer?.cancel();
+    final asked = m;
+    _mentionTimer = Timer(const Duration(milliseconds: 120), () async {
+      try {
+        final hits = await client.files(t.host, t.id, asked.query);
+        if (!mounted || _mention != asked) return;
+        setState(() {
+          _mentionHits = hits;
+          _mentionIndex = 0;
+        });
+      } catch (_) {
+        if (mounted && _mention == asked) {
+          setState(() => _mentionHits = const []);
+        }
+      }
+    });
+  }
+
+  /// Puts the picked path after the @; a folder stays open for its files.
+  void _pickMention(Map<String, dynamic> hit) {
+    final m = _mention;
+    if (m == null) return;
+    final path = '${hit['path']}';
+    final v = _input.value;
+    final end = v.selection.isValid ? v.selection.baseOffset : v.text.length;
+    final insert = path.contains(' ')
+        ? '@"$path" '
+        : hit['dir'] == true
+        ? '@$path'
+        : '@$path ';
+    _input.value = TextEditingValue(
+      text: v.text.replaceRange(m.start, end, insert),
+      selection: TextSelection.collapsed(offset: m.start + insert.length),
+    );
+    _focus.requestFocus();
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (_sending) return;
+    if (_files.any((f) => !f.ready)) {
+      _snack(
+        _files.any((f) => f.error != null)
+            ? 'Remove the file that could not be attached first.'
+            : 'Wait for the files to finish uploading.',
+      );
+      return;
+    }
+    if (text.isEmpty && _files.isEmpty) return;
     if (t.working && mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
@@ -370,9 +690,19 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       );
     }
     setState(() => _sending = true);
+    final files = [..._files];
     await _run(() async {
-      await client.prompt(t.host, t.id, text);
+      await client.prompt(
+        t.host,
+        t.id,
+        text,
+        files: [for (final f in files) '${f.sent!['path']}'],
+      );
       _input.clear();
+      if (mounted) setState(() => _files.removeWhere(files.contains));
+      for (final f in files) {
+        unawaited(f.local.discard());
+      }
     });
     if (mounted) setState(() => _sending = false);
   }
@@ -1186,33 +1516,63 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final text = '${it['text'] ?? ''}';
     switch (it['kind']) {
       case 'user':
-        return Align(
-          alignment: Alignment.centerRight,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Container(
-              key: ValueKey('user-${it['id']}'),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: p.userBubble,
-                border: Border.all(color: p.userBorder),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(18),
-                  topRight: Radius.circular(18),
-                  bottomLeft: Radius.circular(18),
-                  bottomRight: Radius.circular(6),
-                ),
-              ),
-              child: Text(
-                text,
-                style: TextStyle(
-                  color: p.onUserBubble,
-                  fontSize: 15,
-                  height: 1.4,
+        final files = [
+          for (final f in (it['files'] as List?) ?? const [])
+            if (f is Map) f,
+        ];
+        final bubble = text.isEmpty
+            ? null
+            : Align(
+                alignment: Alignment.centerRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Container(
+                    key: ValueKey('user-${it['id']}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.userBubble,
+                      border: Border.all(color: p.userBorder),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(18),
+                        topRight: Radius.circular(18),
+                        bottomLeft: Radius.circular(18),
+                        bottomRight: Radius.circular(6),
+                      ),
+                    ),
+                    child: Text(
+                      text,
+                      style: TextStyle(
+                        color: p.onUserBubble,
+                        fontSize: 15,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
+              );
+        if (files.isEmpty) return bubble ?? const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ?bubble,
+            if (bubble != null) const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ConstrainedBox(
+                key: ValueKey('user-files-${it['id']}'),
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: SentFiles(
+                  files: files,
+                  cacheKey: '${t.host}|${t.id}',
+                  load: (path) => client.attachment(t.host, t.id, path),
                 ),
               ),
             ),
-          ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
+          ],
         );
       case 'text':
         return _reply(p, [it]);
@@ -2246,7 +2606,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             children: [
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _input,
-                builder: (context, v, _) => _slashSuggestions(p, v.text),
+                builder: (context, v, _) =>
+                    _mention != null && _mentionHits.isNotEmpty
+                    ? MentionList(
+                        hits: _mentionHits,
+                        selected: _mentionIndex,
+                        onPick: _pickMention,
+                      )
+                    : _slashSuggestions(p, v.text),
               ),
               KeyboardLitBorder(
                 key: const ValueKey('chat-box'),
@@ -2271,6 +2638,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_files.isNotEmpty)
+                        AttachmentStrip(
+                          files: _files,
+                          onRemove: _removeFile,
+                          note: _imageNote(),
+                        ),
                       TextField(
                         key: const ValueKey('chat-input'),
                         controller: _input,
@@ -2279,13 +2652,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         maxLines: 6,
                         textInputAction: TextInputAction.newline,
                         enabled: !blocked,
+                        contentInsertionConfiguration:
+                            ContentInsertionConfiguration(
+                              onContentInserted: (c) => unawaited(_inserted(c)),
+                            ),
                         decoration: InputDecoration(
                           isDense: true,
+                          hintMaxLines: 1,
                           hintText: blocked
                               ? 'Answer the agent above first'
                               : working
                               ? 'Add to the running turn…'
-                              : 'Message ${info['provider_name'] ?? 'the agent'}… (/ for commands)',
+                              : 'Message ${info['provider_name'] ?? 'the agent'}… (/ commands, @ files)',
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
@@ -2302,6 +2680,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ),
                       Row(
                         children: [
+                          _chip(
+                            p,
+                            key: const ValueKey('chat-attach'),
+                            icon: Icons.attach_file,
+                            tooltip: 'Attach files, paste an image or mention a file',
+                            onTap: blocked
+                                ? null
+                                : () => unawaited(_attachMenu()),
+                          ),
                           Expanded(
                             child: SingleChildScrollView(
                               key: const ValueKey('chat-settings'),
@@ -2328,7 +2715,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _input,
                             builder: (context, v, _) =>
-                                working && v.text.trim().isEmpty
+                                working &&
+                                    v.text.trim().isEmpty &&
+                                    _files.isEmpty
                                 ? const SizedBox.shrink()
                                 : Padding(
                                     padding: const EdgeInsets.only(left: 6),

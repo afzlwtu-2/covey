@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -260,8 +261,118 @@ class ChatClient {
     await request('POST', host, '/sessions', body: req) as Map,
   );
 
-  Future<void> prompt(String? host, String id, String text) =>
-      request('POST', host, '/sessions/$id/prompt', body: {'text': text});
+  /// Sends a message; [files] are paths [upload] returned.
+  Future<void> prompt(
+    String? host,
+    String id,
+    String text, {
+    List<String> files = const [],
+  }) => request(
+    'POST',
+    host,
+    '/sessions/$id/prompt',
+    body: {'text': text, if (files.isNotEmpty) 'files': files},
+  );
+
+  /// Copies a file to the chat's device for the next message: `{name, path, size, mime, image}`.
+  /// [progress] gets the bytes sent so far.
+  Future<Map<String, dynamic>> upload(
+    String? host,
+    String id,
+    File file,
+    String name, {
+    void Function(int sent, int total)? progress,
+  }) async {
+    final uri = Uri(
+      scheme: 'http',
+      host: 'covey',
+      path: '${_base(host)}/v1/chat/sessions/$id/attachments',
+      queryParameters: {'name': name},
+    );
+    try {
+      final total = await file.length();
+      final req = await _http
+          .openUrl('POST', uri)
+          .timeout(const Duration(seconds: 40));
+      req.headers.contentType = ContentType.binary;
+      req.contentLength = total;
+      var sent = 0;
+      await req.addStream(
+        file.openRead().map((chunk) {
+          sent += chunk.length;
+          progress?.call(sent, total);
+          return chunk;
+        }),
+      );
+      final res = await req.close().timeout(const Duration(minutes: 2));
+      final text = await res.transform(utf8.decoder).join();
+      final decoded = text.isEmpty ? null : jsonDecode(text);
+      if (res.statusCode >= 300) {
+        final m = decoded is Map ? decoded : const {};
+        throw ChatError(
+          '${m['code'] ?? res.statusCode}',
+          _friendly(
+            '${m['code'] ?? ''}',
+            res.statusCode == 413
+                ? 'The device takes files up to 64 MiB.'
+                : '${m['message'] ?? ''}',
+          ),
+        );
+      }
+      return Map<String, dynamic>.from(decoded as Map);
+    } on HttpException {
+      throw ChatError('agent_down', 'Reconnecting to the Covey agent…');
+    } on SocketException {
+      throw ChatError(
+        'agent_down',
+        'The Covey agent on this device is not running.',
+      );
+    } on TimeoutException {
+      throw ChatError('timeout', 'The device did not answer in time.');
+    }
+  }
+
+  /// An attached file's bytes (sent images in the timeline).
+  Future<Uint8List> attachment(String? host, String id, String path) async {
+    final uri = Uri(
+      scheme: 'http',
+      host: 'covey',
+      path: '${_base(host)}/v1/chat/sessions/$id/attachments',
+      queryParameters: {'path': path},
+    );
+    final req = await _http
+        .openUrl('GET', uri)
+        .timeout(const Duration(seconds: 40));
+    final res = await req.close().timeout(const Duration(seconds: 40));
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in res.timeout(const Duration(seconds: 60))) {
+      builder.add(chunk);
+    }
+    if (res.statusCode >= 300) {
+      throw ChatError('${res.statusCode}', 'The attached file is gone.');
+    }
+    return builder.takeBytes();
+  }
+
+  /// Files and folders in the chat's folder matching [query], for an @ mention:
+  /// `[{path, dir}]`, folders ending in "/".
+  Future<List<Map<String, dynamic>>> files(
+    String? host,
+    String id,
+    String query,
+  ) async {
+    final r = await request(
+      'GET',
+      host,
+      '/sessions/$id/files',
+      query: {'q': query},
+      timeout: const Duration(seconds: 10),
+    );
+    return [
+      for (final f in (r is Map ? r['files'] as List? : null) ?? const [])
+        if (f is Map) Map<String, dynamic>.from(f),
+    ];
+  }
 
   Future<void> answer(String? host, String id, Map<String, dynamic> answer) =>
       request('POST', host, '/sessions/$id/answer', body: answer);

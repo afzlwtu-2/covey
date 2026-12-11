@@ -251,12 +251,43 @@ func (m *Manager) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Text string `json:"text"`
+			Text  string   `json:"text"`
+			Files []string `json:"files"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		reply(w, map[string]string{"status": "sent"}, m.Prompt(r.PathValue("id"), req.Text))
+		reply(w, map[string]string{"status": "sent"}, m.PromptFiles(r.PathValue("id"), req.Text, req.Files))
+	})
+	// The owner's file for the next message: the body is the file, ?name= its name.
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/attachments", func(w http.ResponseWriter, r *http.Request) {
+		a, err := m.Attach(r.PathValue("id"), r.URL.Query().Get("name"), r.Body)
+		reply(w, a, err)
+	})
+	// An attached file's bytes (the app shows sent images).
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/attachments", func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Get(r.PathValue("id"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		a, err := s.attachment(r.URL.Query().Get("path"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", a.Mime)
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeFile(w, r, a.Path)
+	})
+	// Files and folders in the chat's folder for an @ mention.
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Files(r.PathValue("id"), r.URL.Query().Get("q"))
+		if list == nil {
+			list = []FileMatch{}
+		}
+		reply(w, map[string]any{"files": list}, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
 		var a Answer

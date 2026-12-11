@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -96,7 +97,8 @@ func (d *codexDriver) start(ctx context.Context) error {
 			Efforts     []struct {
 				Effort string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
-			DefaultEffort string `json:"defaultReasoningEffort"`
+			DefaultEffort string   `json:"defaultReasoningEffort"`
+			Inputs        []string `json:"inputModalities"`
 		} `json:"data"`
 	}
 	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
@@ -108,7 +110,8 @@ func (d *codexDriver) start(ctx context.Context) error {
 		if m.Hidden {
 			continue
 		}
-		o := Option{ID: m.ID, Name: m.DisplayName, Description: m.Description}
+		o := Option{ID: m.ID, Name: m.DisplayName, Description: m.Description,
+			NoImages: m.Inputs != nil && !slices.Contains(m.Inputs, "image")}
 		for _, e := range m.Efforts {
 			o.Efforts = append(o.Efforts, e.Effort)
 		}
@@ -172,7 +175,7 @@ func (d *codexDriver) start(ctx context.Context) error {
 	}
 	d.s.update(func(i *Info) {
 		i.NativeID = res.Thread.ID
-		i.Models, i.Modes = opts, codexModes
+		i.Models, i.Modes, i.Images = opts, codexModes, true
 		i.Commands = codexCommands
 		if i.Mode == "" {
 			i.Mode = mode
@@ -220,7 +223,7 @@ func (d *codexDriver) prompt(ctx context.Context, text string) error {
 	info := d.s.Info()
 	_, _, sandbox := codexPolicy(info.Mode)
 	approval, _, _ := codexPolicy(info.Mode)
-	params := map[string]any{"threadId": d.thread(), "input": []map[string]string{{"type": "text", "text": text}},
+	params := map[string]any{"threadId": d.thread(), "input": d.input(text),
 		"approvalPolicy": approval, "sandboxPolicy": sandbox}
 	if info.Model != "" {
 		params["model"] = info.Model
@@ -251,7 +254,18 @@ func (d *codexDriver) steer(ctx context.Context, text string) error {
 		return errors.New("no running turn")
 	}
 	return d.rpc.Call(ctx, "turn/steer", map[string]any{"threadId": d.thread(), "expectedTurnId": turn,
-		"input": []map[string]string{{"type": "text", "text": text}}}, nil)
+		"input": d.input(text)}, nil)
+}
+
+// input is a message for Codex: the text, then attached images when the model sees them.
+func (d *codexDriver) input(text string) []map[string]any {
+	in := []map[string]any{{"type": "text", "text": text}}
+	if modelTakesImages(d.s.Info()) {
+		for _, a := range d.s.attachedImages(text) {
+			in = append(in, map[string]any{"type": "localImage", "path": a.Path})
+		}
+	}
+	return in
 }
 
 // codexCommands are the slash commands Covey runs through the app-server.

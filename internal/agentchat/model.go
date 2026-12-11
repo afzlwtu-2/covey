@@ -46,6 +46,8 @@ type Item struct {
 	Parent string `json:"parent,omitempty"`
 	// Agent describes a subagent the agent started (on agent tool items).
 	Agent *SubAgent `json:"agent,omitempty"`
+	// Files are the files the owner attached to this message.
+	Files []Attachment `json:"files,omitempty"`
 }
 
 // SubAgent is a helper agent a chat's agent started (Claude's Task, Codex's spawnAgent).
@@ -133,6 +135,8 @@ type Option struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Efforts     []string `json:"efforts,omitempty"` // models only
+	// NoImages marks a model that does not see images (attached images go as their paths).
+	NoImages bool `json:"no_images,omitempty"`
 }
 
 // Limit is one usage window (for example 5 hours or a week).
@@ -177,7 +181,9 @@ type Info struct {
 	Unread       bool     `json:"unread,omitempty"`
 	TurnStarted  int64    `json:"turn_started,omitempty"` // unix ms of the running turn
 	TurnTokens   int64    `json:"turn_tokens,omitempty"`  // output tokens of the running turn so far
-	turnBase     int64    // Usage.OutputTokens when the turn started
+	// Images is true when the agent takes images in a message (see Option.NoImages per model).
+	Images   bool  `json:"images,omitempty"`
+	turnBase int64 // Usage.OutputTokens when the turn started
 	// Account is the agent sign-in the chat runs with (a Covey sign-in, login or borrowed one); empty is the default.
 	Account string `json:"account,omitempty"`
 	// Group ties chats started together (parallel agents).

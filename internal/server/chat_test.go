@@ -1,0 +1,101 @@
+// Tests for the chat API served to paired devices: the grant, and the body limits for long messages and attached files.
+package server
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"covey/internal/auth"
+	"covey/internal/client"
+	"covey/internal/filesproviders"
+	"covey/internal/storage"
+	"covey/internal/transport"
+	"covey/internal/transport/direct"
+)
+
+func TestPeerChatTakesLongMessagesAndFiles(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	open := func(name string) (*storage.Store, *auth.Identity) {
+		t.Helper()
+		store, err := storage.Open(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		id, err := auth.Load(store, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store, id
+	}
+	laptop, laptopID := open("laptop")
+	phone, phoneID := open("phone")
+	if err := phone.TrustOutbound(laptopID.ID, "laptop", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	if err := laptop.TrustOutbound(phoneID.ID, "phone", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	srv := New(laptop, laptopID, &filesproviders.Registry{})
+	srv.Chat = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.Header().Set("X-Covey-Version", "1")
+		_, _ = io.WriteString(w, `{"bytes":`+itoa(n)+`}`)
+	})
+	go func() { _ = srv.Serve(ctx, listener) }()
+	provider, err := direct.NewCIDR("lo", "127.0.0.1/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := client.New(phoneID, phone, provider, transport.Candidate{DeviceID: laptopID.ID, Endpoint: listener.Addr().String()})
+	defer c.Close()
+
+	var res map[string]int64
+	long := map[string]string{"text": strings.Repeat("log line\n", 4000)} // about 36 KiB
+	if err := c.PostJSON(ctx, chatPrefix+"/sessions/x/prompt", long, &res); err == nil || !strings.Contains(err.Error(), "ssh_approval_required") {
+		t.Fatalf("without the grant: %v", err)
+	}
+	if _, err := laptop.SetAgentSSHAccess(ctx, phoneID.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PostJSON(ctx, chatPrefix+"/sessions/x/prompt", long, &res); err != nil || res["bytes"] < 36000 {
+		t.Fatalf("long message: %v %v", err, res)
+	}
+	file := bytes.Repeat([]byte{7}, 2<<20)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+listener.Addr().String()+chatPrefix+"/sessions/x/attachments?name=a.bin", bytes.NewReader(file))
+	req.Header.Set("X-Covey-Version", "1")
+	got, err := c.StreamHTTP.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(got.Body)
+	_ = got.Body.Close()
+	if got.StatusCode != http.StatusOK || string(body) != `{"bytes":`+itoa(int64(len(file)))+`}` {
+		t.Fatalf("attachment: %d %s", got.StatusCode, body)
+	}
+	if chatBodyLimit(chatPrefix+"/sessions/x/attachments") <= chatMaxAttachment || chatBodyLimit(chatPrefix+"/sessions/x/prompt") != 1<<20 {
+		t.Fatal("limits")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

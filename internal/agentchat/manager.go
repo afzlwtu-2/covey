@@ -53,6 +53,7 @@ type Attention struct {
 // Manager runs chats on this device.
 type Manager struct {
 	State    string
+	files    fileIndex // the @ file search's recent folder lists
 	Launcher *Launcher
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
 	OnAttention func(Attention)
@@ -525,21 +526,30 @@ func (m *Manager) Prompt(id, text string) error {
 	if err != nil {
 		return err
 	}
-	text = strings.TrimRight(text, " \n\t")
-	if strings.TrimSpace(text) == "" {
+	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil)
+}
+
+// prompt shows the owner's message (with its attached files) and hands it to the agent.
+func (m *Manager) prompt(s *Session, text string, files []Attachment) error {
+	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
 	}
-	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text})
+	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text, Files: files})
 	m.resolved(s)
 	s.mu.Lock()
 	s.promptGen++
 	s.mu.Unlock()
 	s.update(func(i *Info) {
 		if i.Title == "" || i.Title == "New chat" {
-			i.Title = titleFrom(text)
+			if strings.TrimSpace(text) != "" {
+				i.Title = titleFrom(text)
+			} else {
+				i.Title = titleFrom(files[0].Name)
+			}
 		}
 		i.Unread = false
 	})
+	text = attachedText(text, files)
 	if s.Info().busy() && s.driver() != nil {
 		// The agent is working: steer the turn or queue the message for its end.
 		go m.sendLive(s, text)

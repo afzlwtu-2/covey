@@ -227,6 +227,9 @@ func (s *Server) Handler() http.Handler {
 			limit = transfer.MaxSharedFileBytes
 		} else if r.Method == http.MethodPost && r.URL.Path == folderShareEndpoint && s.SharedFiles != nil {
 			limit = transfer.MaxSharedFolderBytes + (32 << 20)
+		} else if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, chatPrefix+"/") {
+			// Messages to a chat (long pasted text) and files attached to them.
+			limit = chatBodyLimit(r.URL.Path)
 		} else if r.Method == http.MethodPost && s.TermuxFiles {
 			switch r.URL.Path {
 			case managedUploadEndpoint:

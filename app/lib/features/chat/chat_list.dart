@@ -702,29 +702,34 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final current = ValueNotifier(ChatThread(client, host, id));
     if (_fromKeys) _focusOnOpen.add(current.value);
     final route = MaterialPageRoute<void>(
-      builder: (c) => ValueListenableBuilder<ChatThread>(
-        valueListenable: current,
-        builder: (c, thread, _) => Stack(
-          children: [
-            ChatThreadView(
-              key: ValueKey('${thread.host}|${thread.id}'),
-              core: widget.core,
-              thread: thread,
-              hostName: _hostName,
-              deviceMode: _deviceMode,
-              focusComposer: _focusOnOpen.remove(thread),
-              onClose: () => Navigator.pop(c),
-              onDeleted: () => Navigator.pop(c),
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: SafeArea(
-                  // Above the message box and its option row.
-                  child: ChatPrefixHint(armed: _keys.armed, bottom: 112),
+      // A Scaffold of its own, so the chat's messages (snack bars) show above it.
+      builder: (c) => Scaffold(
+        resizeToAvoidBottomInset: false,
+        backgroundColor: Colors.transparent,
+        body: ValueListenableBuilder<ChatThread>(
+          valueListenable: current,
+          builder: (c, thread, _) => Stack(
+            children: [
+              ChatThreadView(
+                key: ValueKey('${thread.host}|${thread.id}'),
+                core: widget.core,
+                thread: thread,
+                hostName: _hostName,
+                deviceMode: _deviceMode,
+                focusComposer: _focusOnOpen.remove(thread),
+                onClose: () => Navigator.pop(c),
+                onDeleted: () => Navigator.pop(c),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: SafeArea(
+                    // Above the message box and its option row.
+                    child: ChatPrefixHint(armed: _keys.armed, bottom: 112),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,8 +1,10 @@
 // Tests the agent chats UI against a fake chat API: sections, the split view, answering a question and a permission, switching to YOLO, sending a message and starting a chat.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:flutter/gestures.dart';
@@ -392,10 +394,48 @@ class _FakeClient extends ChatClient {
       case ('POST', '/sessions'):
         creates.add(body);
         return {...info, 'id': 'c1'};
+      case ('GET', '/sessions/c1/files'):
+        final q = query?['q'] ?? '';
+        return {
+          'files': [
+            for (final f in const [
+              {'path': 'app/', 'dir': true},
+              {'path': 'app/lib/features/chat/chat_thread.dart'},
+              {'path': 'README.md'},
+            ])
+              if ('${f['path']}'.contains(q)) f,
+          ],
+        };
       default:
         return {'status': 'ok'};
     }
   }
+
+  final uploads = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> upload(
+    String? host,
+    String id,
+    File file,
+    String name, {
+    void Function(int sent, int total)? progress,
+  }) async {
+    uploads.add(name);
+    final size = await file.length();
+    progress?.call(size, size);
+    return {
+      'name': name,
+      'path': '/state/agentchat/sessions/$id/attachments/0000-$name',
+      'size': size,
+      'mime': name.endsWith('.png') ? 'image/png' : 'text/plain',
+      'image': name.endsWith('.png'),
+    };
+  }
+
+  @override
+  Future<Uint8List> attachment(String? host, String id, String path) async =>
+      Uint8List(0);
 }
 
 /// The app's own commands: which paired devices' alerts this device follows.
@@ -1246,6 +1286,111 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(client.bodies['POST /sessions/c1/prompt'], {'text': 'one'});
     expect(input.controller!.text, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('attachments: paste files, send them, mention files with @', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.status = 'idle';
+    client.items = [
+      {
+        'id': 'u0',
+        'kind': 'user',
+        'text': '',
+        'files': [
+          {'name': 'notes.md', 'path': '/x/notes.md', 'size': 2048},
+        ],
+      },
+    ];
+    final dir = Directory.systemTemp.createTempSync('covey-attach-test-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final notes = File('${dir.path}/log.txt')..writeAsStringSync('boom');
+    ChatFiles.debugClipboard = () async => [LocalFile(notes.path)];
+    addTearDown(() => ChatFiles.debugClipboard = null);
+    await tester.pumpWidget(_app(client));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // A sent message's files show under it.
+    expect(find.byKey(const ValueKey('user-files-u0')), findsOneWidget);
+    expect(find.text('notes.md'), findsOneWidget);
+    expect(find.text('2 KB'), findsOneWidget);
+
+    // Ctrl+V with a file on the clipboard attaches it instead of typing.
+    await tester.tap(find.byKey(const ValueKey('chat-input')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.uploads, ['log.txt']);
+    expect(find.byKey(const ValueKey('chat-attachment-0')), findsOneWidget);
+    expect(find.text('log.txt'), findsOneWidget);
+
+    // Enter sends the files with no text, once they are uploaded.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('4 B'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.bodies['POST /sessions/c1/prompt'], {
+      'text': '',
+      'files': ['/state/agentchat/sessions/c1/attachments/0000-log.txt'],
+    });
+    expect(find.byKey(const ValueKey('chat-attachment-0')), findsNothing);
+
+    // @ suggests files in the chat's folder; arrows and Enter pick one.
+    await tester.enterText(
+      find.byKey(const ValueKey('chat-input')),
+      'see @cha',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.queries['GET /sessions/c1/files'], {'q': 'cha'});
+    expect(
+      find.byKey(
+        const ValueKey('mention-app/lib/features/chat/chat_thread.dart'),
+      ),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 300));
+    final input = tester.widget<TextField>(
+      find.byKey(const ValueKey('chat-input')),
+    );
+    expect(
+      input.controller!.text,
+      'see @app/lib/features/chat/chat_thread.dart ',
+    );
+    expect(find.byKey(const ValueKey('chat-mentions')), findsNothing);
+    // A folder stays open for its files; Escape closes the list.
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), '@ap');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('mention-app/')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(input.controller!.text, '@app/');
+    expect(find.byKey(const ValueKey('chat-mentions')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('chat-mentions')), findsNothing);
+    // An email address is not a mention.
+    await tester.enterText(
+      find.byKey(const ValueKey('chat-input')),
+      'mail a@b',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('chat-mentions')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

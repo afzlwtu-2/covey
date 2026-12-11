@@ -2,6 +2,7 @@ package com.afzaltahir.covey
 
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1165,6 +1166,28 @@ class MainActivity : FlutterActivity() {
                     val received = sharedDraft
                     sharedDraft = null
                     result.success(received)
+                }
+                "clipboardFiles" -> {
+                    // Files and images copied to the clipboard (a gallery, browser or file
+                    // manager's Copy), staged for an agent chat; text clips give none.
+                    val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+                    val uris = buildList {
+                        if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { add(it) }
+                    }.filter { it.scheme == "content" }.take(10)
+                    if (uris.isEmpty()) {
+                        result.success(emptyList<Map<String, Any?>>())
+                        return@setMethodCallHandler
+                    }
+                    worker.execute {
+                        try {
+                            val files = uris.map { uri ->
+                                mapOf("path" to shareFiles.stage(uri) {}, "mime" to contentResolver.getType(uri))
+                            }
+                            runOnUiThread { result.success(files) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("clipboard_files_failed", e.message, null) }
+                        }
+                    }
                 }
                 "pickShareFile" -> {
                     if (sharePickResult != null) {

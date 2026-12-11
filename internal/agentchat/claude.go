@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -85,6 +86,10 @@ func (d *claudeDriver) start(ctx context.Context) error {
 	if info.NativeID != "" {
 		args = append(args, "--resume", info.NativeID)
 	}
+	// Files attached to the chat open without a permission prompt.
+	if dir := d.s.attachDir(); os.MkdirAll(dir, 0o700) == nil {
+		args = append(args, "--add-dir", dir)
+	}
 	cmd, err := d.m.Launcher.command(context.Background(), d.p, info.Cwd, args...)
 	if err != nil {
 		return err
@@ -142,7 +147,7 @@ func (d *claudeDriver) start(ctx context.Context) error {
 		cmds = append(cmds, Command{Name: strings.TrimPrefix(c.Name, "/"), Description: c.Description, Hint: c.Hint})
 	}
 	d.s.update(func(i *Info) {
-		i.Models, i.Modes = models, claudeModes
+		i.Models, i.Modes, i.Images = models, claudeModes, true
 		if len(cmds) > 0 {
 			i.Commands = cmds
 		}
@@ -216,8 +221,16 @@ func (d *claudeDriver) control(ctx context.Context, req map[string]any, out any)
 }
 
 func (d *claudeDriver) prompt(ctx context.Context, text string) error {
+	content := []map[string]any{{"type": "text", "text": text}}
+	// Attached images go inside the message, as when they are pasted into Claude Code.
+	for _, a := range d.s.attachedImages(text) {
+		if data, ok := imageData(a); ok {
+			content = append(content, map[string]any{"type": "image",
+				"source": map[string]any{"type": "base64", "media_type": a.Mime, "data": data}})
+		}
+	}
 	return d.write(map[string]any{"type": "user", "session_id": "", "parent_tool_use_id": nil,
-		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": text}}}})
+		"message": map[string]any{"role": "user", "content": content}})
 }
 
 // steer sends a message while a turn runs; Claude Code takes it into the running turn or the
