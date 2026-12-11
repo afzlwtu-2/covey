@@ -3,6 +3,19 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.35
+
+- Agent chats show cached tokens, the model's context window and a steady cost.
+- Messages you send while the agent works wait in a queue, like the CLIs: Claude reads them at its next step, other agents when the turn ends. Edit or delete a queued message until the agent reads it, or send it now (Ctrl+Enter on a keyboard), which stops the current step.
+- Running shells and other steps show above the message box with how long each has run.
+- /usage no longer stops the running work, and its table keeps its columns.
+- "Reconnecting to Covey agent" no longer appears after a quiet minute (idle connections were closed).
+- New chat: type part of a folder's name to find it, like zoxide (folders you used, zoxide's list and your home folder).
+- On a laptop, the chat list shows the open chat's context use, limit windows with their resets, tokens and cost.
+- Compaction: compact before your next message, or automatically when 3%, 10% or 20% of the context is left (Usage sheet).
+- Linux: Settings → Appearance → Window opacity makes the whole window translucent on Wayland compositors such as COSMIC and Hyprland (restart Covey after first turning it on).
+- Only one of your devices starts an account's 5-hour window: a window already running is never pinged again, and paired devices take turns.
+
 ## 0.1.34
 
 - Agent chats take files: the paperclip in the message box chooses files, pastes an image or copied files from the clipboard, or mentions a file. Ctrl+V and the Covey keyboard's Paste attach a copied image or files too, and the system keyboard's image insert works. Files go to the chat's device; Claude Code and Codex see attached images (an agent that cannot gets the image's path).

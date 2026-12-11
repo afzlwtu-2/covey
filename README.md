@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.35
+
+- Agent chats: queued messages you can edit or send now, running shells, cached tokens and context, compaction, folder search by name, and a usage panel beside the chat list on laptops.
+- Linux: adjustable window opacity on Wayland.
+- One device warms up a shared account's 5-hour window, not each.
+
 ## What's new in 0.1.34
 
 - Agent chats: attach files, paste images or copied files, and mention files with @ (phone and laptop).
