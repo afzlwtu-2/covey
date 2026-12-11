@@ -1636,11 +1636,24 @@ class ModelSheet extends StatefulWidget {
     required this.models,
     required this.model,
     required this.effort,
+    this.title = 'Model',
+    this.offerDefault = false,
+    this.defaultModel = '',
+    this.offerCustom = false,
   });
 
   final List<Map> models;
   final String model;
   final String effort;
+  final String title;
+
+  /// New chat: "Agent's default" (an empty model) leads the list; [defaultModel] is the model
+  /// it would be (from the sign-in's last chat), whose efforts are offered.
+  final bool offerDefault;
+  final String defaultModel;
+
+  /// New chat: any model ID the agent accepts, for an agent that has not listed its models yet.
+  final bool offerCustom;
 
   @override
   State<ModelSheet> createState() => _ModelSheetState();
@@ -1649,17 +1662,31 @@ class ModelSheet extends StatefulWidget {
 class _ModelSheetState extends State<ModelSheet> {
   late String model = widget.model;
   late String effort = widget.effort;
+  late final custom = TextEditingController(
+    text: widget.models.any((m) => m['id'] == widget.model) ? '' : widget.model,
+  );
+
+  @override
+  void dispose() {
+    custom.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    final shown = model.isEmpty ? widget.defaultModel : model;
     final current = widget.models.firstWhere(
-      (m) => m['id'] == model,
+      (m) => m['id'] == shown,
       orElse: () => const {},
     );
     final efforts = [
       for (final e in (current['efforts'] as List?) ?? const []) '$e',
     ];
+    final defaultName = widget.models.firstWhere(
+      (m) => m['id'] == widget.defaultModel,
+      orElse: () => const {},
+    )['name'];
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -1672,7 +1699,7 @@ class _ModelSheetState extends State<ModelSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                'Model',
+                widget.title,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -1680,6 +1707,29 @@ class _ModelSheetState extends State<ModelSheet> {
               child: ListView(
                 shrinkWrap: true,
                 children: [
+                  if (widget.offerDefault)
+                    ListTile(
+                      key: const ValueKey('model-default'),
+                      dense: true,
+                      selected: model.isEmpty,
+                      leading: Icon(
+                        model.isEmpty
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                      ),
+                      title: const Text("Agent's default"),
+                      subtitle: Text(
+                        defaultName != null
+                            ? 'Last time: $defaultName'
+                            : widget.models.isEmpty
+                            ? 'Its models show here after its first chat on this device'
+                            : 'What the agent is set to use',
+                      ),
+                      onTap: () => setState(() {
+                        model = '';
+                        custom.clear();
+                      }),
+                    ),
                   for (final m in widget.models)
                     ListTile(
                       dense: true,
@@ -1697,7 +1747,28 @@ class _ModelSheetState extends State<ModelSheet> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                      onTap: () => setState(() => model = '${m['id']}'),
+                      onTap: () => setState(() {
+                        model = '${m['id']}';
+                        custom.clear();
+                      }),
+                    ),
+                  if (widget.offerCustom)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: TextField(
+                        key: const ValueKey('model-custom'),
+                        controller: custom,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'Other model ID',
+                          prefixIcon: Icon(Icons.edit_outlined, size: 18),
+                        ),
+                        onChanged: (v) => setState(() {
+                          final t = v.trim();
+                          model = t;
+                          if (t.isNotEmpty) effort = '';
+                        }),
+                      ),
                     ),
                 ],
               ),
@@ -1715,8 +1786,16 @@ class _ModelSheetState extends State<ModelSheet> {
                 child: Wrap(
                   spacing: 6,
                   children: [
+                    if (widget.offerDefault)
+                      ChoiceChip(
+                        key: const ValueKey('effort-default'),
+                        label: const Text('default'),
+                        selected: effort.isEmpty,
+                        onSelected: (_) => setState(() => effort = ''),
+                      ),
                     for (final e in efforts)
                       ChoiceChip(
+                        key: ValueKey('effort-$e'),
                         label: Text(e),
                         selected: e == effort,
                         onSelected: (_) => setState(() => effort = e),
@@ -1728,8 +1807,12 @@ class _ModelSheetState extends State<ModelSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: FilledButton(
-                onPressed: () =>
-                    Navigator.pop(context, {'model': model, 'effort': effort}),
+                key: const ValueKey('model-use'),
+                onPressed: () => Navigator.pop(context, {
+                  'model': model,
+                  // An effort the chosen model does not offer is dropped.
+                  'effort': efforts.contains(effort) ? effort : '',
+                }),
                 child: const Text('Use'),
               ),
             ),

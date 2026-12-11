@@ -498,6 +498,7 @@ func (s *Session) save() error {
 		}
 	}
 	info.Live = false
+	s.m.rememberModels(info)
 	b, _ := json.MarshalIndent(info, "", " ")
 	return writeAtomic(filepath.Join(s.dir, "info.json"), b)
 }

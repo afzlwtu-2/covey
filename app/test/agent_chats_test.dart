@@ -209,6 +209,28 @@ class _FakeClient extends ChatClient {
                 ]
               : [],
           'recent': ['/home/u/proj', '/home/u'],
+          'known_models': {
+            'claude': {
+              'models': [
+                {
+                  'id': 'sonnet',
+                  'name': 'Sonnet',
+                  'efforts': ['low', 'high'],
+                },
+                {'id': 'haiku', 'name': 'Haiku'},
+              ],
+              'model': 'sonnet',
+            },
+            'codex/gem': {
+              'models': [
+                {
+                  'id': 'gpt-6',
+                  'name': 'GPT-6',
+                  'efforts': ['low', 'medium', 'high'],
+                },
+              ],
+            },
+          },
           'mode': 'unattended',
           'accounts': [
             {'provider': 'codex', 'account': '', 'name': 'Codex'},
@@ -447,6 +469,90 @@ void main() {
     });
     // The new chat opens.
     expect(find.text('Fruit chat'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new chat: model and effort before it starts', (tester) async {
+    tester.view.physicalSize = const Size(420, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    final chip = find.byKey(const ValueKey('new-chat-model-claude'));
+    expect(
+      find.descendant(of: chip, matching: find.text('default model')),
+      findsOneWidget,
+    );
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    // The sign-in's models from its last chat; the default is what it used then.
+    expect(find.text('Last time: Sonnet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
+    await tester.tap(find.text('Sonnet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effort-high')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('model-use')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: chip, matching: find.text('Sonnet · high')),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const ValueKey('new-chat-prompt')), 'Go');
+    await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions'], {
+      'provider': 'claude',
+      'cwd': '/home/u/proj',
+      'prompt': 'Go',
+      'model': 'sonnet',
+      'effort': 'high',
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new chat: each agent in the line keeps its own model', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
+    await tester.pumpAndSettle();
+    final codex = find.byKey(const ValueKey('new-chat-model-codex-gem'));
+    expect(
+      find.descendant(of: codex, matching: find.text('2 · default model')),
+      findsOneWidget,
+    );
+    await tester.tap(codex);
+    await tester.pumpAndSettle();
+    expect(find.text('GPT-6'), findsOneWidget);
+    // A model the agent has not listed yet, by its ID.
+    await tester.enterText(
+      find.byKey(const ValueKey('model-custom')),
+      'gpt-6-mini',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('model-use')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 · gpt-6-mini'), findsOneWidget);
+    // Default again for Claude: nothing is sent for it.
+    await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    final body = client.bodies['POST /sessions']! as Map;
+    expect((body['plan'] as Map)['targets'], [
+      {'provider': 'claude'},
+      {'provider': 'codex', 'account': 'gem', 'model': 'gpt-6-mini'},
+    ]);
+    expect(body.containsKey('model'), isFalse);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -680,3 +680,36 @@ func TestAccountQuotasListEachSignIn(t *testing.T) {
 		t.Fatalf("api: %s", w.Body.String())
 	}
 }
+
+func TestNewChatKnowsEachSignInsModels(t *testing.T) {
+	m, _ := newTestManager(t)
+	// Chosen at the start: the agent starts on that model and effort.
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Model: "sonnet", Effort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "models", func(i Info, _ []Item) bool { return len(i.Models) > 0 })
+	if got, _ := m.Get(info.ID); got.Info().Effort != "high" || got.Info().Model != "sonnet" {
+		t.Fatalf("start: %+v", got.Info())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && len(m.Known()["claude"].Models) == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	k := m.Known()["claude"]
+	if len(k.Models) != 1 || k.Models[0].ID != "sonnet" || len(k.Models[0].Efforts) != 2 || k.Effort != "high" {
+		t.Fatalf("known: %+v", k)
+	}
+	if _, ok := m.Known()["codex"]; ok {
+		t.Fatal("an agent never started has no models")
+	}
+	r := httptest.NewRequest(http.MethodGet, Prefix, nil)
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"known_models":{"claude":{"models":[{"id":"sonnet"`) {
+		t.Fatalf("overview: %s", w.Body.String())
+	}
+	if knownKey("codex", "work") != "codex/work" {
+		t.Fatal("key per sign-in")
+	}
+}

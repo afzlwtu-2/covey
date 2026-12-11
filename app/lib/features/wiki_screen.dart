@@ -1560,6 +1560,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'agents as each one\'s own approve-everything mode.',
                       ),
                       (
+                        'Model and effort',
+                        'In a chat, the model pill above the message box switches the model and its effort '
+                            'for the next turn. In New chat, each picked agent has a chip under the tiles: its '
+                            'models are the ones that sign-in listed in its last chat on that device (STATE/'
+                            'agentchat/models.json), "Agent\'s default" keeps the agent\'s own setting, and '
+                            'Other model ID takes any model the agent accepts. In a work plan each agent keeps '
+                            'its own model and effort.',
+                      ),
+                      (
                         'Automatic retry',
                         'A turn that ends on a temporary service error (overloaded or 529, other 5xx, 424 "model '
                             'connection was interrupted", a dropped stream or connection) is retried with "continue" '

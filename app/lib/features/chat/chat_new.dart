@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_thread.dart' show ModelSheet;
 import 'provider_mark.dart';
 
 /// What a sheet asks the chats pane to open: a chat on [host].
@@ -56,6 +57,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
   final plan = <Map<String, dynamic>>[];
   Map<String, dynamic>? fallback;
   bool get planOn => plan.length > 1 || fallback != null;
+
+  /// Model and effort per picked sign-in (key provider/account); missing is the agent's default.
+  final choices = <String, Map<String, String>>{};
   late List<Map<String, dynamic>> quotas = widget.quotas;
   String interaction = '';
   int count = 1;
@@ -174,10 +178,109 @@ class _NewChatSheetState extends State<NewChatSheet> {
     return out;
   }
 
-  static Map<String, dynamic> _target(Map t) => {
-    'provider': t['provider'],
-    if ('${t['account']}'.isNotEmpty) 'account': t['account'],
-  };
+  static String _key(Map t) =>
+      '${t['provider']}'
+      '${'${t['account'] ?? ''}'.isEmpty ? '' : '/${t['account']}'}';
+
+  Map<String, dynamic> _target(Map t) {
+    final c = choices[_key(t)] ?? const {};
+    return {
+      'provider': t['provider'],
+      if ('${t['account']}'.isNotEmpty) 'account': t['account'],
+      if ((c['model'] ?? '').isNotEmpty) 'model': c['model'],
+      if ((c['effort'] ?? '').isNotEmpty) 'effort': c['effort'],
+    };
+  }
+
+  /// The sign-in's models from its last chat here, else the agent's default sign-in's.
+  Map<String, dynamic> _known(Map t) {
+    final all = (overview?['known_models'] as Map?) ?? const {};
+    final k = all[_key(t)] ?? all['${t['provider']}'];
+    if (k is Map) return Map<String, dynamic>.from(k);
+    // Another sign-in of the same agent offers the same models.
+    for (final e in all.entries) {
+      if ('${e.key}'.split('/').first == '${t['provider']}' && e.value is Map) {
+        return {...Map<String, dynamic>.from(e.value as Map), 'model': ''};
+      }
+    }
+    return const {};
+  }
+
+  String _choiceLabel(Map t) {
+    final c = choices[_key(t)] ?? const {};
+    final model = c['model'] ?? '';
+    final models = (_known(t)['models'] as List?) ?? const [];
+    var name = model.isEmpty ? 'default model' : model;
+    for (final m in models) {
+      if (m is Map && m['id'] == model && '${m['name'] ?? ''}'.isNotEmpty) {
+        name = '${m['name']}';
+      }
+    }
+    final effort = c['effort'] ?? '';
+    return effort.isEmpty ? name : '$name · $effort';
+  }
+
+  Future<void> _pickModel(Map t) async {
+    final k = _known(t);
+    final c = choices[_key(t)] ?? const {};
+    final r = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => ModelSheet(
+        title: 'Model · ${t['name'] ?? t['provider']}',
+        models: [
+          for (final m in (k['models'] as List?) ?? const [])
+            if (m is Map) m,
+        ],
+        model: c['model'] ?? '',
+        effort: c['effort'] ?? '',
+        offerDefault: true,
+        defaultModel: '${k['model'] ?? ''}',
+        offerCustom: true,
+      ),
+    );
+    if (r == null || !mounted) return;
+    setState(() {
+      if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
+        choices.remove(_key(t));
+      } else {
+        choices[_key(t)] = {
+          'model': r['model'] ?? '',
+          'effort': r['effort'] ?? '',
+        };
+      }
+    });
+  }
+
+  /// One chip per agent in the line: its model and effort, tap to change.
+  Widget _modelRow(AgentsPalette p) {
+    final line = [...plan, ?fallback];
+    if (line.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (i, t) in line.indexed)
+            ActionChip(
+              key: ValueKey('new-chat-model-${_key(t).replaceAll('/', '-')}'),
+              visualDensity: VisualDensity.compact,
+              avatar: ProviderMark(providerId: '${t['provider']}', size: 16),
+              tooltip: 'Model and effort for ${t['name'] ?? t['provider']}',
+              label: Text(
+                [
+                  if (line.length > 1) t == fallback ? 'fallback' : '${i + 1}',
+                  _choiceLabel(t),
+                ].join(' · '),
+              ),
+              onPressed: () => unawaited(_pickModel(t)),
+            ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _start() async {
     if (plan.isEmpty && fallback == null) return;
@@ -208,6 +311,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
           if (count > 1 && text.isNotEmpty)
             'title': '${text.split('\n').first} · ${i + 1}/$count',
           if (account.isNotEmpty && !planOn) 'account': account,
+          if (!planOn) ...{
+            for (final e in _target(
+              plan.isNotEmpty ? plan.first : fallback!,
+            ).entries)
+              if (e.key == 'model' || e.key == 'effort') e.key: e.value,
+          },
           if (loop) 'loop': true,
           if (failover) 'failover': true,
           if (interaction.isNotEmpty) 'interaction': interaction,
@@ -320,6 +429,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                     _sync();
                   }),
                 ),
+              if (o != null) _modelRow(p),
               const SizedBox(height: 14),
               _label(p, 'Folder'),
               Material(
