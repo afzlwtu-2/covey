@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.29
+
+- Agent CLI and Termux updates copy from a paired device on the same network again. Covey never found the other device's newer copy before (its requests lacked Covey's protocol version), so Update now downloaded from the internet, also on mobile data.
+- Update now looks for a copy on the network first instead of waiting for the next look, every 15 minutes.
+- Termux packages another device downloaded count as an update here even when this device's package lists are too old to know about them, and a Termux-installed Codex copies from them too.
+- Claude chats show Claude Code's own words while it works (Befuddling, Kneading…) instead of "Thinking" or "Run a command", and the tokens count up while it thinks instead of jumping when a message ends.
+- When the connection to Claude's service drops, the chat says so ("No connection · retry 2 of 10") with Stop, ends the turn after a few failed tries instead of loading for minutes, and offers Retry now.
+- The chat header just says Working (the line above the message box has what and how long), and the moving bar under it is gone.
+
 ## 0.1.28
 
 - Quick agent chats show on Home right after Android (or a swipe from recents) stopped Covey: while the Covey agent starts again, the app reads the copy it saved on disk instead of waiting for it, and it looks again every 2 seconds until the agent answers. Before, chats from your other devices stayed missing until you left the app and came back.

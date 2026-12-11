@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.29
+
+- Agent CLI and Termux updates copy from a paired device on the same network instead of downloading (they never found the other device before), and Update now looks there first.
+- Claude chats show Claude Code's own working words and live token counts, say when the connection drops and offer Retry now instead of loading forever, and lose the bar under the header.
+
 ## What's new in 0.1.28
 
 - Reopening Covey after Android or a swipe from recents stopped it shows Quick agent chats, the Agents tab, usage limits and Covey traffic at once from what the agent saved, and refreshes them quietly behind.
