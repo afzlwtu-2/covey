@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.26
+
+- Agent chats on Android get the Workspace browser: watch the web app the agent builds, point at an element or send the page, and the address, element, console errors and a screenshot go into your message. The browser now opens plain-HTTP dev servers.
+
 ## What's new in 0.1.25
 
 - Quick agent chats show on Home as soon as the app opens. Home's top bar keeps to Networks, Settings and a More menu (Find a device, Vaults, Stay reachable offline); the Workspace leads Quick terminals.

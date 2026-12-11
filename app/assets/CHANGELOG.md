@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.26
+
+- Browser in agent chats (Android): chat menu → Browser opens the Workspace browser above the chat, and links in replies open there. Point at an element on the page, or Send the page, and its address, the element, console errors and a screenshot go into your message for the agent.
+- The in-app browser opens plain-HTTP pages (dev servers on localhost, the LAN or a tailnet); before, only 127.0.0.1 loaded.
+- Links in agent replies open on the first tap while a chat is loading or streaming.
+- The Workspace bar and the browser bar fit a 360 dp phone: compact buttons, and Back appears only when the page has history.
+
 ## 0.1.25
 
 - Quick agent chats appear on Home right after the app opens; before, they showed only after a visit to the Agents tab.
