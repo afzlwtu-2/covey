@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.34
+
+- Agent chats take files: the paperclip in the message box chooses files, pastes an image or copied files from the clipboard, or mentions a file. Ctrl+V and the Covey keyboard's Paste attach a copied image or files too, and the system keyboard's image insert works. Files go to the chat's device; Claude Code and Codex see attached images (an agent that cannot gets the image's path).
+- Type @ in the message box to pick a file or folder from the chat's folder; arrows and Enter or Tab pick, Escape closes.
+- Long messages (over 4 KB, such as pasted logs) reach a chat on another device; they were refused before.
+- Notices in a chat (for example "Sent to the running turn") show on phones; they were hidden behind the chat.
+
 ## 0.1.33
 
 - In an agent chat, Enter on a hardware keyboard sends your message and Shift+Enter starts a new line. Covey's on-screen keyboard still starts a new line with Enter.

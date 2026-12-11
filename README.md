@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.34
+
+- Agent chats: attach files, paste images or copied files, and mention files with @ (phone and laptop).
+- Long messages reach a chat on another device.
+
 ## What's new in 0.1.33
 
 - Agent chats: Enter on a hardware keyboard sends, Shift+Enter starts a new line.
