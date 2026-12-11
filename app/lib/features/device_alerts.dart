@@ -1,19 +1,72 @@
-// Alerts from devices: which paired devices send this one their agent chats' alerts and `covey notify` messages (get, pause, stop), and the core error text helper.
+// Chats from devices: per paired device, whether its agent chats show here (Agents tab and Home) and alert this device, only the chats started here, or nothing (hidden locally); and the core error text helper.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 
-/// Lists paired devices with this device's subscription to their alerts.
+/// The file listing the paired devices whose chats this device hides (one ID per line).
+File? hiddenDevicesFile(CoreBridge core) =>
+    core is LocalCore && core.stateDir.isNotEmpty
+    ? File('${core.stateDir}/chat-hidden-devices')
+    : null;
+
+/// The paired devices whose chats this device hides everywhere (Agents tab, Home).
+Future<Set<String>> readHiddenDevices(CoreBridge core) async {
+  try {
+    final f = hiddenDevicesFile(core);
+    if (f == null || !await f.exists()) return {};
+    return (await f.readAsLines())
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toSet();
+  } catch (_) {
+    return {};
+  }
+}
+
+/// Saves the hide list (an empty file when none is hidden).
+Future<void> writeHiddenDevices(CoreBridge core, Set<String> ids) async {
+  final f = hiddenDevicesFile(core);
+  if (f == null) return;
+  final list = ids.toList()..sort();
+  await f.writeAsString(list.isEmpty ? '' : '${list.join('\n')}\n');
+}
+
+/// What this device shows of a paired device's chats.
+enum DeviceChats {
+  /// Every chat, and its alerts ring here (subscription `on`).
+  alerts('Chats and alerts', 'Every chat shows here and alerts this device'),
+
+  /// Every chat, without alerts (subscription `paused`).
+  chats('Chats only', 'Every chat shows here, with no alerts'),
+
+  /// Only the chats this device started there (no subscription).
+  started('Started here', 'Only chats you start there from this device'),
+
+  /// Nothing: not listed, not checked (no subscription, hidden here).
+  hidden('Hidden', 'None of its chats show here');
+
+  const DeviceChats(this.label, this.detail);
+  final String label;
+  final String detail;
+}
+
+/// Lists paired devices with what this device shows of their chats.
 ///
 /// Subscribing asks the other device, which needs this one to hold its "Terminal and commands"
 /// grant; it then sends its agent chats' alerts and `covey notify` messages here, directly
 /// when this device is reachable or through the relay, which wakes a dozing phone. Chats this
 /// device starts there alert here without a subscription.
 class DeviceAlertsScreen extends StatefulWidget {
-  const DeviceAlertsScreen({super.key, required this.core, required this.peers, this.selfId});
+  const DeviceAlertsScreen({
+    super.key,
+    required this.core,
+    required this.peers,
+    this.selfId,
+  });
 
   final CoreBridge core;
   final List peers;
@@ -25,6 +78,7 @@ class DeviceAlertsScreen extends StatefulWidget {
 
 class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
   Map<String, String>? following;
+  Set<String> hidden = {};
   final errors = <String, String>{};
   final busy = <String>{};
 
@@ -40,11 +94,7 @@ class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
         if (p['status'] == 'paired' && p['id'] != widget.selfId)
           Map<String, dynamic>.from(p),
     ];
-    int rank(Map p) => switch (following?[p['id']]) {
-      'on' => 0,
-      'paused' => 1,
-      _ => 2,
-    };
+    int rank(Map p) => _choice('${p['id']}').index;
     out.sort((a, b) {
       final r = rank(a).compareTo(rank(b));
       return r != 0 ? r : '${a['name']}'.compareTo('${b['name']}');
@@ -52,15 +102,52 @@ class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
     return out;
   }
 
+  DeviceChats _choice(String id) => hidden.contains(id)
+      ? DeviceChats.hidden
+      : switch (following?[id]) {
+          'on' => DeviceChats.alerts,
+          'paused' => DeviceChats.chats,
+          _ => DeviceChats.started,
+        };
+
+  /// Shows [peer]'s chats as [to]: the subscription on both devices, and the local hide list.
+  Future<void> _choose(String peer, DeviceChats to) async {
+    final hide = to == DeviceChats.hidden;
+    if (hide != hidden.contains(peer)) {
+      final next = {...hidden};
+      hide ? next.add(peer) : next.remove(peer);
+      setState(() => hidden = next);
+      unawaited(
+        writeHiddenDevices(widget.core, next).catchError((Object e) {
+          if (mounted) setState(() => errors[peer] = agentErrorText(e));
+        }),
+      );
+    }
+    final sub = switch (to) {
+      DeviceChats.alerts => 'on',
+      DeviceChats.chats => 'paused',
+      _ => 'off',
+    };
+    if ((following?[peer] ?? 'off') != sub) await _subscribe(peer, sub);
+  }
+
   /// This device's own record of its subscriptions (it rolls back a refused one).
   Future<void> _load() async {
+    unawaited(
+      readHiddenDevices(widget.core).then((h) {
+        if (mounted) setState(() => hidden = h);
+      }),
+    );
     try {
       final r = await widget.core.run(['agents']);
-      final list = r is Map && r['following'] is List ? r['following'] as List : const [];
+      final list = r is Map && r['following'] is List
+          ? r['following'] as List
+          : const [];
       if (!mounted) return;
       setState(() {
         following = {
-          for (final f in list.whereType<Map>()) '${f['peer']}': '${f['state']}',
+          for (final f in list.whereType<Map>())
+            '${f['peer']}': '${f['state']}',
         };
       });
     } catch (_) {
@@ -105,9 +192,9 @@ class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
             child: Text(
-              'A device you follow sends this one its agent chats\' alerts and the '
-              'messages its programs send with covey notify. Chats you start there alert here anyway. '
-              'Following needs Terminal and commands on that device.',
+              'Choose what this device shows of each paired device\'s agent chats, in the Agents '
+              'tab and on Home. Alerts include the messages its programs send with covey notify. '
+              'Showing every chat needs Terminal and commands on that device.',
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -130,82 +217,81 @@ class _DeviceAlertsScreenState extends State<DeviceAlertsScreen> {
 
   Widget _peerRow(ThemeData theme, Map<String, dynamic> peer) {
     final id = '${peer['id']}';
-    final sub = following?[id] ?? 'off';
+    final choice = _choice(id);
     return Card(
       key: ValueKey('alerts-peer-$id'),
       margin: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListTile(
-            dense: true,
-            leading: Icon(
-              switch (sub) {
-                'on' => Icons.notifications_active,
-                'paused' => Icons.notifications_paused,
-                _ => Icons.notifications_none,
-              },
-              color: sub == 'on' ? theme.colorScheme.primary : null,
-            ),
-            title: Text('${peer['name'] ?? 'Device'}'),
-            subtitle: Text(switch (sub) {
-              'on' => 'Alerts on',
-              'paused' => 'Paused',
-              _ => 'Only chats started here',
-            }),
-            trailing: busy.contains(id)
-                ? const SizedBox.square(
-                    dimension: 20,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  switch (choice) {
+                    DeviceChats.alerts => Icons.notifications_active,
+                    DeviceChats.chats => Icons.notifications_paused,
+                    DeviceChats.started => Icons.notifications_none,
+                    DeviceChats.hidden => Icons.visibility_off_outlined,
+                  },
+                  size: 20,
+                  color: choice == DeviceChats.alerts
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${peer['name'] ?? 'Device'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(choice.detail, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                if (busy.contains(id))
+                  const SizedBox.square(
+                    dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : _control(id, sub),
-          ),
-          if (errors[id] != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                errors[id]!,
-                key: ValueKey('alerts-error-$id'),
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-              ),
+                  ),
+              ],
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _control(String id, String sub) {
-    if (sub == 'off') {
-      return FilledButton.tonal(
-        key: ValueKey('alerts-subscribe-$id'),
-        onPressed: () => unawaited(_subscribe(id, 'on')),
-        child: const Text('Follow'),
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (sub == 'on')
-          IconButton(
-            key: ValueKey('alerts-pause-$id'),
-            tooltip: 'Pause alerts',
-            icon: const Icon(Icons.pause_circle_outline),
-            onPressed: () => unawaited(_subscribe(id, 'paused')),
-          )
-        else
-          IconButton(
-            key: ValueKey('alerts-resume-$id'),
-            tooltip: 'Resume alerts',
-            icon: const Icon(Icons.play_circle_outline),
-            onPressed: () => unawaited(_subscribe(id, 'on')),
-          ),
-        IconButton(
-          key: ValueKey('alerts-stop-$id'),
-          tooltip: 'Stop following',
-          icon: const Icon(Icons.notifications_off_outlined),
-          onPressed: () => unawaited(_subscribe(id, 'off')),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final c in DeviceChats.values)
+                  ChoiceChip(
+                    key: ValueKey('device-chats-$id-${c.name}'),
+                    label: Text(c.label),
+                    selected: choice == c,
+                    onSelected: busy.contains(id)
+                        ? null
+                        : (_) => unawaited(_choose(id, c)),
+                  ),
+              ],
+            ),
+            if (errors[id] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  errors[id]!,
+                  key: ValueKey('alerts-error-$id'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

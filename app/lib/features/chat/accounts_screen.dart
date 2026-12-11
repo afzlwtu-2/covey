@@ -556,20 +556,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }
 
   Future<void> _agyLogin({String provider = 'agy', String? again}) async {
-    final added = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => _AgyLoginDialog(
-        client: widget.client,
-        host: widget.host,
-        provider: provider,
-        agentName: _agentNames[provider] ?? provider,
-        again: again,
-      ),
+    final added = await showSigninDialog(
+      context,
+      client: widget.client,
+      host: widget.host,
+      provider: provider,
+      again: again,
     );
     if (added == null || !mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text('${_agentNames[provider]} · $added signed in')),
+      SnackBar(
+        content: Text(
+          '${_agentNames[provider]}${added.isEmpty ? '' : ' · $added'} signed in',
+        ),
+      ),
     );
     await _load(refresh: true);
   }
@@ -847,7 +847,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
               ),
               const SizedBox(height: 8),
               for (final l in limits) _limit(p, l, now),
-              if ('${q['error'] ?? ''}'.isNotEmpty)
+              if (q['signin'] == true)
+                SigninNeeded(
+                  key: ValueKey('account-signin-$k'),
+                  detail: '${q['error']}',
+                  onSignIn: () => unawaited(
+                    _agyLogin(
+                      provider: '${a['provider']}',
+                      again: '${a['account'] ?? ''}',
+                    ),
+                  ),
+                )
+              else if ('${q['error'] ?? ''}'.isNotEmpty)
                 Text(
                   '${q['error']}',
                   style: TextStyle(fontSize: 12, color: p.warning),
@@ -978,8 +989,103 @@ String _hm(int unixSeconds) {
 
 /// Signs an account in through Covey: a name, then the sign-in page and its code (Antigravity,
 /// Claude Code), or the page and a one-time code to enter there (Codex).
-class _AgyLoginDialog extends StatefulWidget {
-  const _AgyLoginDialog({
+/// A sign-in that stopped working: "Signed out" and a Sign in button instead of the CLI's error
+/// (the error stays in the tooltip).
+class SigninNeeded extends StatelessWidget {
+  const SigninNeeded({
+    super.key,
+    required this.onSignIn,
+    this.detail = '',
+    this.dense = false,
+  });
+
+  final VoidCallback onSignIn;
+  final String detail;
+
+  /// One small line for the limits lists.
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final button = dense
+        ? TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 26),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            onPressed: onSignIn,
+            child: const Text('Sign in'),
+          )
+        : FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: onSignIn,
+            icon: const Icon(Icons.login, size: 16),
+            label: const Text('Sign in'),
+          );
+    final note = Tooltip(
+      message: detail.isEmpty ? 'The sign-in expired or was revoked' : detail,
+      triggerMode: TooltipTriggerMode.tap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.lock_clock_outlined,
+            size: dense ? 13 : 15,
+            color: p.warning,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Signed out',
+            style: TextStyle(fontSize: dense ? 11 : 12, color: p.warning),
+          ),
+        ],
+      ),
+    );
+    if (dense) {
+      return Row(mainAxisSize: MainAxisSize.min, children: [note, button]);
+    }
+    return Row(children: [note, const Spacer(), button]);
+  }
+}
+
+/// Agent names for sign-in titles.
+const signinAgentNames = {
+  'claude': 'Claude Code',
+  'codex': 'Codex',
+  'agy': 'Antigravity',
+};
+
+/// Signs an account in (or, with [again], an existing sign-in anew; an empty [again] is the
+/// device's own Claude Code or Codex sign-in). Returns the account's name once it is signed in.
+Future<String?> showSigninDialog(
+  BuildContext context, {
+  required ChatClient client,
+  required String? host,
+  required String provider,
+  String? again,
+}) => showDialog<String>(
+  context: context,
+  barrierDismissible: false,
+  builder: (context) => SigninDialog(
+    client: client,
+    host: host,
+    provider: provider,
+    agentName: signinAgentNames[provider] ?? provider,
+    again: again,
+  ),
+);
+
+/// The sign-in steps: a name, the page to open, and the code it shows.
+class SigninDialog extends StatefulWidget {
+  const SigninDialog({
+    super.key,
     required this.client,
     required this.host,
     this.provider = 'agy',
@@ -996,10 +1102,10 @@ class _AgyLoginDialog extends StatefulWidget {
   final String? again;
 
   @override
-  State<_AgyLoginDialog> createState() => _AgyLoginDialogState();
+  State<SigninDialog> createState() => _SigninDialogState();
 }
 
-class _AgyLoginDialogState extends State<_AgyLoginDialog> {
+class _SigninDialogState extends State<SigninDialog> {
   late final name = TextEditingController(text: widget.again ?? '');
   final code = TextEditingController();
   Map<String, dynamic>? login;
@@ -1083,6 +1189,8 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
       title: Text(
         widget.again == null
             ? 'Sign in to ${widget.agentName}'
+            : widget.again!.isEmpty
+            ? 'Sign in again: ${widget.agentName}'
             : 'Sign in again: ${widget.agentName} · ${widget.again}',
       ),
       content: SingleChildScrollView(
@@ -1090,7 +1198,13 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (l == null) ...[
+            if (l == null && widget.again == '') ...[
+              Text(
+                'This device\'s own ${widget.agentName} sign-in, the one terminals use. '
+                'Its old sign-in has expired or was revoked.',
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+            ] else if (l == null) ...[
               Text(
                 widget.provider == 'agy'
                     ? 'Covey keeps this sign-in in the account\'s own keyring, so it runs beside '

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
+import '../device_alerts.dart' show readHiddenDevices;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_list.dart' show ChatOpenRequest, chatOpenRequests;
@@ -39,6 +40,9 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   ChatSnapshot? _snap;
   Map<String, dynamic>? _local;
   Timer? _poll;
+
+  /// Paired devices whose chats this device hides (Chats from devices → Hidden).
+  Set<String> _hidden = {};
 
   /// Looks again soon while the agent is starting (its answers come from its file meanwhile).
   Timer? _retry;
@@ -108,8 +112,12 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
       return;
     }
     final snap = await client.snapshot();
+    final hidden = await readHiddenDevices(widget.core);
     if (!mounted) return;
-    if (snap != null) setState(() => _snap = snap);
+    setState(() {
+      if (snap != null) _snap = snap;
+      _hidden = hidden;
+    });
     var live = snap != null && !snap.fromDisk;
     try {
       final o = await client.overview(null);
@@ -150,7 +158,9 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     final out = <(String?, Map<String, dynamic>)>[];
     for (final e in overviews.entries) {
       final host = e.key;
-      if (host != null && !paired.contains(host)) continue;
+      if (host != null && (!paired.contains(host) || _hidden.contains(host))) {
+        continue;
+      }
       final all =
           host == null ||
           following[host] == 'on' ||

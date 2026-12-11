@@ -1,0 +1,120 @@
+// The wide sidebar's limits list shows every sign-in's windows with what is left and when each resets, in 5-hour, weekly, monthly order, and a Sign in button for a signed-out account instead of its error.
+import 'package:covey/features/chat/chat_limits_panel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  test('short window names', () {
+    expect(limitShortName('5h'), '5h');
+    expect(limitShortName('week'), 'Week');
+    expect(limitShortName('month'), 'Month');
+    expect(limitShortName('5h · Gemini'), '5h Gemini');
+    expect(limitShortName('week · other models'), 'Week other');
+  });
+
+  testWidgets(
+    'every sign-in, its windows and resets; Sign in when signed out',
+    (tester) async {
+      final now = DateTime.now();
+      int at(Duration d) => now.add(d).millisecondsSinceEpoch ~/ 1000;
+      Map? signIn;
+      var open = true;
+      late StateSetter set;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 290,
+              child: StatefulBuilder(
+                builder: (context, s) {
+                  set = s;
+                  return AccountLimitsPanel(
+                    open: open,
+                    onToggle: () => set(() => open = !open),
+                    highlight: 'codex/osama',
+                    onSignIn: (q) => signIn = q,
+                    quotas: [
+                      {
+                        'provider': 'claude',
+                        'name': 'Claude Code',
+                        'error':
+                            'this Claude sign-in does not report usage limits',
+                      },
+                      {
+                        'provider': 'codex',
+                        'name': 'Codex',
+                        'signin': true,
+                        'error': 'failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized',
+                      },
+                      {
+                        'provider': 'codex',
+                        'account': 'osama',
+                        'plan': 'plus',
+                        'limits': [
+                          {
+                            'window': 'week',
+                            'used_percent': 39,
+                            'resets_at': at(
+                              const Duration(days: 3, hours: 4, minutes: 30),
+                            ),
+                          },
+                          {
+                            'window': '5h',
+                            'used_percent': 38,
+                            'resets_at': at(
+                              const Duration(hours: 2, minutes: 5, seconds: 30),
+                            ),
+                          },
+                        ],
+                      },
+                      {
+                        'provider': 'codex',
+                        'account': 'afzlwtu',
+                        'limits': [
+                          {'window': 'month', 'used_percent': 95},
+                        ],
+                      },
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      // Windows in 5-hour, weekly order, with what is left and the reset.
+      final five = tester.getTopLeft(find.text('5h')).dy;
+      final week = tester.getTopLeft(find.text('Week')).dy;
+      expect(five, lessThan(week));
+      expect(find.text('62%'), findsOneWidget);
+      expect(find.text('↻ 2h 05m'), findsOneWidget);
+      expect(find.text('↻ 3d 4h'), findsOneWidget);
+      expect(find.text('Month'), findsOneWidget);
+      expect(find.text('5%'), findsOneWidget);
+      // The signed-out account: a button, not the 401 text.
+      expect(find.textContaining('401'), findsNothing);
+      expect(find.text('Signed out'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('sidebar-signin-codex-')),
+          matching: find.text('Sign in'),
+        ),
+      );
+      expect(signIn?['provider'], 'codex');
+      // A sign-in without a readout says so briefly.
+      expect(find.text('no readout'), findsOneWidget);
+      expect(find.textContaining('does not report'), findsNothing);
+      // Folded: one line with the lowest window and the signed-out count.
+      await tester.tap(find.byKey(const ValueKey('sidebar-limits-toggle')));
+      await tester.pump();
+      expect(find.text('5h'), findsNothing);
+      expect(
+        find.textContaining(
+          'lowest 5% left · 1 signed out',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+}

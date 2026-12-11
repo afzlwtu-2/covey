@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accounts_screen.dart' show showSigninDialog;
 import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
@@ -126,6 +127,22 @@ class _NewChatSheetState extends State<NewChatSheet> {
         if (mounted) setState(() => quotas = q);
       } catch (_) {}
     }
+  }
+
+  /// Signs a signed-out sign-in in again, then reads the limits anew.
+  Future<void> _signIn(Map q) async {
+    final added = await showSigninDialog(
+      context,
+      client: widget.client,
+      host: host.id,
+      provider: '${q['provider']}',
+      again: '${q['account'] ?? ''}',
+    );
+    if (added == null || !mounted) return;
+    try {
+      final fresh = await widget.client.quota(host.id, refresh: true);
+      if (mounted) setState(() => quotas = fresh);
+    } catch (_) {}
   }
 
   /// The chat's agent: the first in line (a plan may move it later).
@@ -419,6 +436,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   order: [for (final t in plan) t],
                   fallback: fallback,
                   quotas: quotas,
+                  onSignIn: (q) => unawaited(_signIn(q)),
                   active: [
                     for (final a in (o?['accounts'] as List?) ?? const [])
                       if (a is Map && a['active'] == true)

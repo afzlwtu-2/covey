@@ -1,4 +1,6 @@
-// Tests Alerts from devices: one-tap follow, pause, resume and stop, and a refusal without the terminal grant.
+// Tests Chats from devices: chats and alerts, chats only, started here and hidden (kept in the state folder), and a refusal without the terminal grant.
+import 'dart:io';
+
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/device_alerts.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,10 @@ class _Core extends LocalCore {
   final calls = <String>[];
   String subscription = 'off';
   bool granted = true;
+  final dir = Directory.systemTemp.createTempSync('covey-hidden-');
+
+  @override
+  String get stateDir => dir.path;
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
@@ -55,32 +61,48 @@ Future<_Core> _pump(WidgetTester tester, {bool granted = true}) async {
 }
 
 void main() {
-  testWidgets('Follow, pause, resume and stop a device', (tester) async {
+  testWidgets('Chats and alerts, chats only, started here, hidden', (
+    tester,
+  ) async {
     final core = await _pump(tester);
+    Finder chip(String c) => find.byKey(ValueKey('device-chats-laptop-$c'));
+    bool selected(String c) => tester.widget<ChoiceChip>(chip(c)).selected;
     expect(find.byKey(const ValueKey('alerts-peer-phone')), findsNothing);
     expect(find.byKey(const ValueKey('alerts-peer-old')), findsNothing);
-    expect(find.text('Only chats started here'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('alerts-subscribe-laptop')));
+    expect(selected('started'), isTrue);
+    await tester.tap(chip('alerts'));
     await tester.pumpAndSettle();
-    expect(core.calls, contains('agents subscribe laptop on'));
-    expect(find.text('Alerts on'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('alerts-pause-laptop')));
+    expect(core.calls.last, 'agents subscribe laptop on');
+    expect(selected('alerts'), isTrue);
+    await tester.tap(chip('chats'));
     await tester.pumpAndSettle();
-    expect(find.text('Paused'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('alerts-resume-laptop')));
-    await tester.pumpAndSettle();
-    expect(find.text('Alerts on'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('alerts-stop-laptop')));
+    expect(core.calls.last, 'agents subscribe laptop paused');
+    expect(find.text('Every chat shows here, with no alerts'), findsOneWidget);
+    // Hidden: no subscription, and the device is on the local hide list.
+    await tester.tap(chip('hidden'));
     await tester.pumpAndSettle();
     expect(core.calls.last, 'agents subscribe laptop off');
-    expect(find.byKey(const ValueKey('alerts-subscribe-laptop')), findsOneWidget);
+    expect(selected('hidden'), isTrue);
+    await tester.tap(chip('started'));
+    await tester.pumpAndSettle();
+    expect(selected('started'), isTrue);
+    expect(core.calls.where((c) => c.contains('subscribe')), hasLength(3));
+  });
+
+  test('the hide list is kept in the state folder', () async {
+    final core = _Core();
+    expect(await readHiddenDevices(core), isEmpty);
+    await writeHiddenDevices(core, {'vivo', 'laptop'});
+    expect(await readHiddenDevices(core), {'laptop', 'vivo'});
+    await writeHiddenDevices(core, {});
+    expect(await readHiddenDevices(core), isEmpty);
   });
 
   testWidgets('Without Terminal and commands the device says what to turn on', (
     tester,
   ) async {
     await _pump(tester, granted: false);
-    await tester.tap(find.byKey(const ValueKey('alerts-subscribe-laptop')));
+    await tester.tap(find.byKey(const ValueKey('device-chats-laptop-alerts')));
     await tester.pumpAndSettle();
     expect(
       find.text(
@@ -88,7 +110,14 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('alerts-subscribe-laptop')), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('device-chats-laptop-started')),
+          )
+          .selected,
+      isTrue,
+    );
   });
 
   test('Core errors show their message, escaped quotes included', () {

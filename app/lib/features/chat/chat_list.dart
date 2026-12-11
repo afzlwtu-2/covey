@@ -15,6 +15,7 @@ import 'accounts_screen.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_keys.dart';
+import 'chat_limits_panel.dart';
 import 'chat_new.dart';
 import 'chat_controls.dart' show UsageSheet;
 import 'chat_thread.dart';
@@ -76,6 +77,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   List<Map<String, dynamic>> _quotas = [];
   String? _quotaHost;
   bool _quotaOpen = true;
+  bool _limitsOpen = true; // the wide sidebar's limits list
   bool _quotaLoading = false;
   DateTime? _quotaAt;
 
@@ -183,6 +185,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// This device's subscriptions to paired devices' agent alerts (peer → on/paused), which
   /// also carry their chats' alerts; null until read.
   Map<String, String>? _following;
+
+  /// Paired devices whose chats this device hides (Chats from devices → Hidden).
+  Set<String> _hidden = {};
   final Set<String> _notifyBusy = {};
 
   /// Devices this one started or used chats on lately: those chats are listed (only those)
@@ -297,14 +302,16 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   List<ChatHost> get _hosts => [
     const ChatHost(null, 'This device'),
     for (final p in widget.peers.whereType<Map>())
-      if (p['status'] == 'paired' && p['id'] != widget.selfId)
+      if (p['status'] == 'paired' &&
+          p['id'] != widget.selfId &&
+          !_hidden.contains('${p['id']}'))
         ChatHost('${p['id']}', '${p['name'] ?? p['id']}'),
   ];
 
   String _hostName(String? id) {
     if (id == null) return 'This device';
-    for (final h in _hosts) {
-      if (h.id == id) return h.name;
+    for (final p in widget.peers.whereType<Map>()) {
+      if ('${p['id']}' == id) return '${p['name'] ?? id}';
     }
     return id;
   }
@@ -511,6 +518,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   List<_Chat> get _chats {
     final out = <_Chat>[];
     for (final e in _overviews.entries) {
+      if (e.key != null && _hidden.contains(e.key)) continue;
       // An unfollowed device lists only the chats this device started there.
       final all = _listed(e.key);
       if (!all && !_started.contains(e.key)) continue;
@@ -558,6 +566,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             .toSet();
       }
     } catch (_) {}
+    final hidden = await readHiddenDevices(widget.core);
+    if (mounted) {
+      setState(() {
+        _hidden = hidden;
+        if (_filter != null && hidden.contains(_filter)) _filter = null;
+      });
+    }
     try {
       final r = await widget.core.run(['agents']);
       final list = r is Map && r['following'] is List
@@ -1102,7 +1117,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           .push(
             MaterialPageRoute<void>(
               builder: (c) => Scaffold(
-                appBar: AppBar(title: const Text('Alerts from devices')),
+                appBar: AppBar(title: const Text('Chats from devices')),
                 body: DeviceAlertsScreen(
                   core: widget.core,
                   peers: widget.peers,
@@ -1311,7 +1326,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 hostName: _hostName,
                 onOpen: (h) => unawaited(_openUpdates(h)),
               ),
-              _quotaStrip(p),
               _notifyOffers(p),
             ],
           ),
@@ -1434,6 +1448,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               ),
             ),
           ),
+          AccountLimitsPanel(
+            quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+            open: _limitsOpen,
+            onToggle: () => setState(() => _limitsOpen = !_limitsOpen),
+            title:
+                'Limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+            checkedAt: _quotaAt,
+            loading: _quotaLoading,
+            onRefresh: () => unawaited(_loadQuota(refresh: true)),
+            onSignIn: (q) => unawaited(_signIn(q)),
+            highlight: _thread != null && _thread!.host == _quotaHost
+                ? '${_thread!.info['provider'] ?? ''}/${_thread!.info['account'] ?? ''}'
+                : null,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.38,
+          ),
           if (_thread != null && _composing == null) _openChatUsage(_thread!),
           Container(height: 1, color: p.border),
           // The system's navigation bar must not cover the toolbar (the chat pane beside it
@@ -1465,11 +1494,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   ),
                   _updatesButton(),
                   IconButton(
-                    tooltip: 'Alerts from devices',
-                    icon: const Icon(
-                      Icons.notifications_active_outlined,
-                      size: 20,
-                    ),
+                    key: const ValueKey('agent-devices'),
+                    tooltip: 'Chats from devices',
+                    icon: const Icon(Icons.devices_outlined, size: 20),
                     onPressed: _deviceAlerts,
                   ),
                   const Spacer(),
@@ -1502,13 +1529,43 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return own;
   }
 
+  /// Whether the sidebar's limits list already shows the open chat's sign-in.
+  bool _chatInLimits(ChatThread t) =>
+      _quotaHost == t.host &&
+      _quotaHost == _quotaTarget &&
+      _quotas.any(
+        (q) =>
+            '${q['provider']}' == '${t.info['provider'] ?? ''}' &&
+            '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}' &&
+            (q['limits'] as List?)?.isNotEmpty == true,
+      );
+
+  /// Signs a signed-out account in again, then reads the limits anew.
+  Future<void> _signIn(Map q) async {
+    final client = _client;
+    if (client == null) return;
+    final host = _quotaHost;
+    final added = await showSigninDialog(
+      context,
+      client: client,
+      host: host,
+      provider: '${q['provider']}',
+      again: '${q['account'] ?? ''}',
+    );
+    if (added == null || !mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('${q['name'] ?? q['provider']} signed in')),
+    );
+    await _loadQuota(refresh: true);
+  }
+
   /// The open chat's context, limits and tokens under the chat list (wide screens).
   Widget _openChatUsage(ChatThread t) => ListenableBuilder(
     listenable: t,
     builder: (context, _) => ChatUsagePanel(
       key: ValueKey('usage-panel-${t.id}'),
       info: t.info,
-      limits: _chatLimits(t),
+      limits: _chatInLimits(t) ? const [] : _chatLimits(t),
       onCompactNext: (on) {
         final messenger = ScaffoldMessenger.maybeOf(context);
         unawaited(
@@ -1674,8 +1731,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                       _updatesButton(),
                       IconButton(
-                        tooltip: 'Alerts from devices',
-                        icon: const Icon(Icons.notifications_active_outlined),
+                        key: const ValueKey('agent-devices'),
+                        tooltip: 'Chats from devices',
+                        icon: const Icon(Icons.devices_outlined),
                         onPressed: _deviceAlerts,
                       ),
                     ],
@@ -1975,7 +2033,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 ),
               ),
             ),
-            if (limits.isNotEmpty)
+            if (q['signin'] == true)
+              SigninNeeded(
+                key: ValueKey('quota-signin-${q['provider']}-$account'),
+                dense: true,
+                detail: error,
+                onSignIn: () => unawaited(_signIn(q)),
+              )
+            else if (limits.isNotEmpty)
               // The tightest windows first; a phone has room for two.
               for (final l
                   in (limits.toList()..sort(

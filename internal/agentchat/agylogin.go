@@ -61,14 +61,17 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	if provider != "agy" && !slices.Contains(signinAgents, provider) {
 		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code and Codex accounts", ErrBadRequest)
 	}
-	if !loginNameRE.MatchString(account) {
+	own := account == "" && again && (provider == "claude" || provider == "codex") // the device's own sign-in
+	if !own && !loginNameRE.MatchString(account) {
 		return AgyLogin{}, fmt.Errorf("%w: an account name is up to 48 letters, digits and . _ @ -", ErrBadRequest)
 	}
 	p, err := m.provider(provider)
 	if err != nil {
 		return AgyLogin{}, err
 	}
-	if again {
+	if own {
+		// Signs the CLI's own folder in again, as `claude auth login` / `codex login` in a terminal would.
+	} else if again {
 		if !m.isCoveySignin(provider, account) {
 			return AgyLogin{}, fmt.Errorf("%w: %s has no sign-in %q to sign in again", ErrBadRequest, p.Name, account)
 		}
@@ -80,7 +83,7 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	}
 	m.agyLoginMu.Lock()
 	for _, r := range m.agyLogins {
-		if r.Account == account {
+		if r.Account == account && (r.Provider == provider || account != "") {
 			m.agyLoginMu.Unlock()
 			return AgyLogin{}, fmt.Errorf("%w: %q is already signing in", ErrBadRequest, account)
 		}
@@ -96,16 +99,20 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 		}
 	case "claude":
 		args = []string{"auth", "login"}
-		env = map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": m.signinDir(provider, account)}
+		if !own {
+			env = map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": m.signinDir(provider, account)}
+		}
 	case "codex":
 		args = []string{"login", "--device-auth"}
-		dir := m.signinDir(provider, account)
-		if err := linkShared(m.sharedCodexHome(), dir); err != nil {
-			return AgyLogin{}, err
+		if !own {
+			dir := m.signinDir(provider, account)
+			if err := linkShared(m.sharedCodexHome(), dir); err != nil {
+				return AgyLogin{}, err
+			}
+			env = map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": m.sharedCodexHome()}
 		}
-		env = map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": m.sharedCodexHome()}
 	}
-	if provider != "agy" {
+	if provider != "agy" && !own {
 		dir := m.signinDir(provider, account)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return AgyLogin{}, err
@@ -215,7 +222,7 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 	select {
 	case <-r.done:
 		m.dropAgyLogin(id)
-		if r.err == nil && m.isCoveySignin(r.Provider, r.Account) {
+		if r.err == nil && m.signedIn(r.Provider, r.Account) {
 			break // Codex finished on its own
 		}
 		return Account{}, loginError(r.Provider, r.out.String(), r.err)
@@ -235,15 +242,46 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 		return Account{}, ctx.Err()
 	}
 	m.dropAgyLogin(id)
-	if r.err != nil || !m.isCoveySignin(r.Provider, r.Account) {
+	if r.err != nil || !m.signedIn(r.Provider, r.Account) {
 		return Account{}, loginError(r.Provider, r.out.String(), r.err)
 	}
+	m.forgetQuota(r.Provider, r.Account)
 	for _, a := range m.accountList(ctx) {
 		if a.Provider == r.Provider && a.Account == r.Account {
 			return a, nil
 		}
 	}
 	return Account{Provider: r.Provider, Account: r.Account, Name: r.Provider + " · " + r.Account, Covey: true}, nil
+}
+
+// signedIn reports whether a sign-in has its credentials: one Covey holds, or the device's own
+// (empty account), whose CLI keeps them in its own folder.
+func (m *Manager) signedIn(provider, account string) bool {
+	if account != "" {
+		return m.isCoveySignin(provider, account)
+	}
+	var file string
+	switch provider {
+	case "codex":
+		file = filepath.Join(m.sharedCodexHome(), "auth.json")
+	case "claude":
+		file = filepath.Join(m.home(), ".claude", ".credentials.json")
+	default:
+		return false
+	}
+	st, err := os.Stat(file)
+	return err == nil && st.Mode().IsRegular() && st.Size() > 0
+}
+
+// forgetQuota drops an account's cached limits so the next read asks its CLI again (after a
+// new sign-in, the old readout is the failed one).
+func (m *Manager) forgetQuota(provider, account string) {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	delete(m.quotaChecked, accountKey(provider, account))
+	if account == "" {
+		delete(m.quotaChecked, provider)
+	}
 }
 
 // CancelAgyLogin stops a sign-in.

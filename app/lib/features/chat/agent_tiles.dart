@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accounts_screen.dart' show SigninNeeded;
 import 'agents_style.dart';
 import 'provider_mark.dart';
 
@@ -22,7 +23,11 @@ class AgentTiles extends StatelessWidget {
     this.quotas = const [],
     this.active = const [],
     this.unavailable = const [],
+    this.onSignIn,
   });
+
+  /// Signs a signed-out sign-in in again (its readout failed with an expired sign-in).
+  final void Function(Map<String, dynamic> quota)? onSignIn;
 
   /// Every sign-in on the device.
   final List<AgentTarget> targets;
@@ -52,6 +57,17 @@ class AgentTiles extends StatelessWidget {
       }
     }
     return const [];
+  }
+
+  Map<String, dynamic>? _signedOut(AgentTarget t) {
+    for (final q in quotas) {
+      if (q['provider'] == t['provider'] &&
+          '${q['account'] ?? ''}' == '${t['account']}' &&
+          q['signin'] == true) {
+        return q;
+      }
+    }
+    return null;
   }
 
   String? _quotaNote(AgentTarget t) {
@@ -335,7 +351,19 @@ class AgentTiles extends StatelessWidget {
                 const SizedBox(height: 5),
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: limits.isEmpty
+                  child: _signedOut(t) != null && onSignIn != null
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: SigninNeeded(
+                            key: ValueKey(
+                              'tile-signin-${t['provider']}-${t['account']}',
+                            ),
+                            dense: true,
+                            detail: '${_signedOut(t)!['error'] ?? ''}',
+                            onSignIn: () => onSignIn!(_signedOut(t)!),
+                          ),
+                        )
+                      : limits.isEmpty
                       ? Text(
                           note ?? 'No usage limits reported',
                           maxLines: 1,

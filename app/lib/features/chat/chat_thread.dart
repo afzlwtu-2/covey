@@ -13,11 +13,13 @@ import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../terminal_browser.dart';
+import 'accounts_screen.dart' show showSigninDialog;
 import 'agents_style.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
+import 'chat_limits_panel.dart';
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'diff_view.dart';
@@ -107,9 +109,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// report them as they go.
   List<Map> _signinLimits = const [];
 
-  Future<void> _loadSigninLimits() async {
+  /// Every sign-in's readout on the chat's device (the usage card lists them).
+  List<Map<String, dynamic>> _quotas = const [];
+
+  /// This chat's sign-in failed its last read with an expired sign-in.
+  bool get _signedOut => _quotas.any(
+    (q) =>
+        q['signin'] == true &&
+        '${q['provider']}' == '${t.info['provider'] ?? ''}' &&
+        '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}',
+  );
+
+  Future<void> _loadSigninLimits({bool refresh = false}) async {
     try {
-      final quotas = await client.quota(t.host);
+      final quotas = await client.quota(t.host, refresh: refresh);
+      if (mounted) setState(() => _quotas = quotas);
       final provider = '${t.info['provider'] ?? ''}';
       final account = '${t.info['account'] ?? ''}';
       for (final q in quotas) {
@@ -1072,9 +1086,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   ),
                 ),
                 Text(
+                  // Phones: the mark names the agent, so the folder keeps the room.
                   [
-                    '${info['provider_name'] ?? provider}',
-                    widget.hostName(t.host),
+                    if (!narrow) '${info['provider_name'] ?? provider}',
+                    if (!narrow || t.host != null) widget.hostName(t.host),
                     _shortPath(cwd),
                   ].where((s) => s.isNotEmpty).join(' · '),
                   maxLines: 1,
@@ -1084,7 +1099,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ],
             ),
           ),
-          if (status.isNotEmpty)
+          // Working and starting show on the working line and idle needs no word; only what
+          // the screen does not say otherwise gets a pill (needs you, error, asleep).
+          if (status.isNotEmpty &&
+              status != 'idle' &&
+              status != 'working' &&
+              status != 'starting')
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: narrow ? 104 : 260),
               child: AgentsPill(label: statusLabel, color: statusColor),
@@ -1228,80 +1248,213 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return n == 0 ? 'off' : '$n×';
   }
 
-  /// The tightest limit window as a small ring (monitoring, apart from the chat's settings);
-  /// wide windows also name each window. Opens Usage.
+  /// The chat's context (used / window) and its sign-in's main windows as a small two-line
+  /// number, no ring: what is left matters most. Opens the usage card.
   Widget _usageGauge(AgentsPalette p, {required bool wide}) {
     final limits = _limits(t.info);
     final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
-    if (limits.isEmpty && size <= 0) return const SizedBox.shrink();
+    final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
+    final signedOut = _signedOut;
+    if (limits.isEmpty && size <= 0 && !signedOut) {
+      return const SizedBox.shrink();
+    }
     double leftOf(Map l) =>
         (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
             .clamp(0.0, 100.0)
             .toDouble();
-    final left = limits.isNotEmpty
-        ? limits.map(leftOf).reduce((a, b) => a < b ? a : b)
-        : (100 -
-                  ((usage?['context_used'] as num?)?.toDouble() ?? 0) *
-                      100 /
-                      size)
-              .clamp(0.0, 100.0);
-    final color = chatLeftColor(p, left);
-    final ring = SizedBox.square(
-      dimension: 26,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CircularProgressIndicator(
-            value: left / 100,
-            strokeWidth: 2.6,
-            color: color,
-            backgroundColor: p.subtle,
-          ),
-          Text(
-            '${left.round()}',
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
+    // One figure per window kind (5h, week, month): the tightest model group of each.
+    final main = <String, Map>{};
+    for (final l in limits) {
+      final base = _windowName('${l['window'] ?? ''}'.split('·').first.trim());
+      final had = main[base];
+      if (had == null || leftOf(l) < leftOf(had)) main[base] = l;
+    }
+    int rank(String w) => switch (w) {
+      '5h' => 0,
+      'day' => 1,
+      'wk' => 2,
+      'mo' => 3,
+      _ => 4,
+    };
+    final windows = main.keys.toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    final figure = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
     final tip = [
       for (final l in limits)
         '${chatWindowTitle('${l['window'] ?? ''}')}: ${leftOf(l).round()}% left',
-      if (size > 0) 'Context: ${_contextLabel(usage!)}',
+      if (size > 0) 'Context: ${chatTokens(used)} of ${chatTokens(size)}',
     ].join('\n');
     return Tooltip(
       message: tip,
       child: InkWell(
         key: const ValueKey('chat-usage'),
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => unawaited(_openUsage()),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => unawaited(_openUsageCard()),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              ring,
-              if (wide)
-                for (final l in limits.take(3))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      '${_windowName('${l['window'] ?? ''}')} ${leftOf(l).round()}%',
-                      key: ValueKey('usage-label-${l['window']}'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: chatLeftColor(p, leftOf(l)),
-                      ),
-                    ),
+              if (size > 0)
+                Text(
+                  '${chatTokens(used)} / ${chatTokens(size)}',
+                  key: const ValueKey('usage-context'),
+                  style: figure.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: p.muted,
                   ),
+                ),
+              if (signedOut)
+                Text(
+                  'Signed out',
+                  key: const ValueKey('usage-signed-out'),
+                  style: figure.copyWith(color: p.warning),
+                )
+              else if (windows.isNotEmpty)
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final (i, w) in windows.indexed) ...[
+                        if (i > 0)
+                          TextSpan(
+                            text: ' · ',
+                            style: TextStyle(color: p.tertiary),
+                          ),
+                        TextSpan(
+                          text:
+                              '$w ${leftOf(main[w]!).round()}${wide ? '%' : ''}',
+                          style: TextStyle(
+                            color: chatLeftColor(p, leftOf(main[w]!)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  key: const ValueKey('usage-limits'),
+                  style: figure,
+                ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Whether the agent has reported context, tokens or cost for this chat yet.
+  static bool _hasUsage(Map info) {
+    final u = info['usage'] is Map ? info['usage'] as Map : const {};
+    return [
+      'context_size',
+      'input_tokens',
+      'cost_usd',
+    ].any((k) => ((u[k] as num?) ?? 0) > 0);
+  }
+
+  /// A compact card: this chat's context, tokens and cost, then every sign-in's windows on the
+  /// chat's device with what is left and when each resets. Details opens the full Usage sheet.
+  Future<void> _openUsageCard() async {
+    unawaited(_loadSigninLimits(refresh: true));
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => ListenableBuilder(
+        listenable: t,
+        builder: (sheet, _) => StatefulBuilder(
+          builder: (sheet, setSheet) {
+            final p = AgentsPalette.of(sheet);
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+                ),
+                child: SingleChildScrollView(
+                  key: const ValueKey('usage-card'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Usage',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: p.foreground,
+                              ),
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              key: const ValueKey('usage-card-details'),
+                              onPressed: () {
+                                Navigator.pop(sheet);
+                                unawaited(_openUsage());
+                              },
+                              child: const Text('Details & compaction'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_hasUsage(t.info))
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                          child: AgentsCard(
+                            padding: EdgeInsets.zero,
+                            child: ChatUsagePanel(
+                              info: t.info,
+                              limits: const [],
+                              onCompactNext: (on) =>
+                                  unawaited(_configure({'compact_next': on})),
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                        child: AgentsCard(
+                          padding: EdgeInsets.zero,
+                          child: AccountLimitsPanel(
+                            quotas: _quotas,
+                            open: true,
+                            foldable: false,
+                            onToggle: () {},
+                            title: 'Limits · ${widget.hostName(t.host)}',
+                            onRefresh: () async {
+                              await _loadSigninLimits(refresh: true);
+                              setSheet(() {});
+                            },
+                            onSignIn: (q) async {
+                              final added = await showSigninDialog(
+                                sheet,
+                                client: client,
+                                host: t.host,
+                                provider: '${q['provider']}',
+                                again: '${q['account'] ?? ''}',
+                              );
+                              if (added == null) return;
+                              await _loadSigninLimits(refresh: true);
+                              setSheet(() {});
+                            },
+                            highlight:
+                                '${t.info['provider'] ?? ''}/${t.info['account'] ?? ''}',
+                            maxHeight: MediaQuery.sizeOf(sheet).height * 0.55,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -2727,10 +2880,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                           hintText: blocked
                               ? 'Answer the agent above first'
                               : working
-                              ? (Platform.isAndroid
-                                    ? 'Queue a message for the agent…'
+                              ? (Platform.isAndroid ||
+                                        MediaQuery.sizeOf(context).width < 600
+                                    ? 'Queue a message'
                                     : 'Queue a message · Ctrl+Enter sends it now')
-                              : 'Message ${info['provider_name'] ?? 'the agent'}… (/ commands, @ files)',
+                              : Platform.isAndroid ||
+                                    MediaQuery.sizeOf(context).width < 600
+                              ? 'Message'
+                              : 'Message · / commands · @ files',
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
@@ -3118,12 +3275,6 @@ String _windowName(String w) {
   if (lower.startsWith('month')) return 'mo$group';
   if (lower.startsWith('day')) return 'day$group';
   return w;
-}
-
-String _contextLabel(Map usage) {
-  final used = (usage['context_used'] as num?)?.toDouble() ?? 0;
-  final size = (usage['context_size'] as num?)?.toDouble() ?? 1;
-  return 'context ${(used * 100 / size).clamp(0, 100).round()}%';
 }
 
 String _base(String path) {

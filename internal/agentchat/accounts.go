@@ -182,11 +182,24 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 		go func() {
 			defer wg.Done()
 			q := m.accountQuotaAge(ctx, out[i].Provider, out[i].Account, maxAge)
+			q.SignIn = signInError(q.Error) && m.canSignInAgain(out[i])
 			out[i].Quota = &q
 		}()
 	}
 	wg.Wait()
 	return out
+}
+
+// canSignInAgain reports whether Covey can sign a in anew: a sign-in Covey holds, or the
+// device's own Claude Code or Codex sign-in (Antigravity's own lives in the system keyring).
+func (m *Manager) canSignInAgain(a Account) bool {
+	if a.BorrowedFrom != "" || a.LentTo != "" {
+		return false
+	}
+	if a.Account == "" {
+		return a.Provider == "claude" || a.Provider == "codex"
+	}
+	return a.Covey
 }
 
 // accountList lists the accounts with the owner's settings, without reading limits.

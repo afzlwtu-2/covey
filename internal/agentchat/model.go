@@ -345,6 +345,9 @@ type Quota struct {
 	Warmed int64 `json:"warmed,omitempty"`
 	// Active marks the sign-in new terminals use (AccountQuotas only).
 	Active bool `json:"active,omitempty"`
+	// SignIn: the read failed because the sign-in expired or was revoked, and Covey can sign
+	// it in again (POST /accounts/agy-login with again).
+	SignIn bool `json:"signin,omitempty"`
 }
 
 // MCPServer is one MCP server an agent has configured.

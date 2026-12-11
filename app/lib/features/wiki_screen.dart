@@ -1495,8 +1495,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'When a chat needs you or finishes and nobody is looking at it, the device running it '
                             'notifies (Android\'s Agent alerts channel, a Linux desktop notification). While you use '
                             'Covey on that device (window in front and touched in the last two minutes) only it is '
-                            'told; otherwise every device that follows it gets the alert too (Agents → the bell, '
-                            'Alerts from devices), and the Agents tab offers "Notify this device" for each paired '
+                            'told; otherwise every device that follows it gets the alert too (Agents → the devices '
+                            'icon, Chats from devices), and the Agents tab offers "Notify this device" for each paired '
                             'device you do not follow yet. The device '
                             'that started a chat (or sent it a message in the last 30 days) gets that chat\'s alerts '
                             'without following, while it still has Terminal and commands there; pausing that device\'s '
@@ -1595,7 +1595,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'folder to take over from the project\'s lock file, PROGRESS.md or handoff. Warm-up and '
                             'refill alerts are on by default on Linux and off on Android; a global switch turns every '
                             'warm-up off, and only Codex and Antigravity are warmed (Claude has no 5-hour window to '
-                            'start on these plans).',
+                            'start on these plans). A sign-in whose limits fail because it expired or was revoked shows '
+                            'Signed out with a Sign in button (the limits lists, New chat and Accounts), the device\'s '
+                            'own Claude Code or Codex sign-in included. A chat\'s header shows its context (used / '
+                            'window) and what is left of its 5-hour, weekly and monthly windows; tapping them shows '
+                            'every sign-in\'s windows with their resets, which the laptop\'s sidebar lists too.',
                       ),
                       (
                         'Work plans',
@@ -1819,12 +1823,13 @@ class _WikiScreenState extends State<WikiScreen> {
                             'tab. It works on local and remote tabs, and can be put on a keyboard gesture as Prompt Box.',
                       ),
                       (
-                        'Following a device',
-                        'Agents → the bell (Alerts from devices) → Follow on a paired device. That device must have '
-                            'given this one Terminal and commands. It then sends this one its agent chats\' alerts and '
-                            'the messages its programs send with covey notify --title … --body …; Pause keeps the '
-                            'subscription but stops them, Stop removes it. Chats you start on a device alert you '
-                            'without following it.',
+                        'Chats from devices',
+                        'Agents → the devices icon (Chats from devices) chooses, per paired device, what this one '
+                            'shows in the Agents tab and on Home: Chats and alerts (every chat, and its alerts and '
+                            'covey notify --title … --body … messages ring here), Chats only (every chat, no alerts), '
+                            'Started here (only chats you start there from this device; they still alert you) or '
+                            'Hidden (none of its chats, and Covey stops checking it; kept on this device). Showing '
+                            'every chat needs that device to give this one Terminal and commands.',
                       ),
                       (
                         'Old hooks',

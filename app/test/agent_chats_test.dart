@@ -7,6 +7,7 @@ import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_controls.dart' show UsageSheet;
 import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
+import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -1027,9 +1028,14 @@ void main() {
           .data!;
       String text(String key) =>
           tester.widget<Text>(find.byKey(ValueKey(key))).data!;
-      expect(text('usage-label-5h'), '5h 60%');
-      expect(text('usage-label-week'), 'wk 25%');
-      expect(text('usage-label-month'), 'mo 5%');
+      // What is left of each window, in one small line (no ring), 5-hour first.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('usage-limits')))
+            .textSpan!
+            .toPlainText(),
+        '5h 60% · wk 25% · mo 5%',
+      );
       expect(find.byKey(const ValueKey('pill-limit-5h')), findsNothing);
       // The answer mode says what it is, even when it follows the device.
       expect(label('pill-answers'), 'Unattended · device');
@@ -1042,7 +1048,18 @@ void main() {
       expect((bubble.decoration! as BoxDecoration).border, isNotNull);
 
       // Usage opens from the gauge: each window with its bar.
+      // The figures open a compact card: this chat, then every sign-in's windows.
       await tester.tap(find.byKey(const ValueKey('chat-usage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('usage-card')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('usage-card')),
+          matching: find.byType(AccountLimitsPanel),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('usage-card-details')));
       await tester.pumpAndSettle();
       // (the sidebar's usage panel shows the same windows; look inside the sheet)
       Finder inSheet(Finder f) =>
