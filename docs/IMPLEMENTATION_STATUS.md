@@ -1,5 +1,17 @@
 # Implementation status
 
+**2026-12-11T15:18Z — Release 0.1.32 (`ff21809`): What's new lists every release since the owner last closed it.**
+
+- **Why.** After 0.1.29–0.1.31 the owner saw only one release's notes. The seen marker was written when the dialog opened, and the app had been started by a script after each install, so the unseen dialogs counted as read.
+- **What.**
+  - `WhatsNew.showFor` writes `whats-new-seen` only after the dialog closes.
+  - The title names the range ("What's new in Covey 0.1.29–0.1.32").
+  - The markers on the laptop, POCO and Vivo were reset to 0.1.28 so the owner sees 0.1.29–0.1.32 once.
+- **Checks.**
+  - Widget test `what is new lists every release since the owner last read them`.
+  - POCO (physical, portrait) 0.1.32 release showed the range title and all four sections, scrollable, with the marker still 0.1.28 while open (dialog left for the owner).
+- **Installs.** Laptop (rollback `.release-0.1.32.rollback.BUhj`), POCO and Vivo (power settings unchanged). APK XXH64 `9dae9f0b8a532f12`, signer `RELEASE_SIGNER`, 11 libs.
+
 **2026-12-11T15:10Z — Releases 0.1.29 (`b705646`), 0.1.30 (`6ed5857`) and 0.1.31 (`9be9fdc`): LAN copies of agent CLI and Termux updates work; agent chat fixes. Local signed builds, not tagged or pushed.**
 
 - **Why.** The Vivo downloaded tmux, codex and agy from the internet on mobile data instead of copying them from the POCO on the same hotspot.
