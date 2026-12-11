@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.14
+
+- New chat: pick each agent's model and effort before the chat starts (a chip per agent under the tiles), from the models that sign-in listed in its last chat, or type any model ID. In a work plan each agent keeps its own. The model pill in a chat still switches model and effort at any time.
+
 ## 0.1.13
 
 - Tool updates read Antigravity's version correctly on Android (it printed a log line first).

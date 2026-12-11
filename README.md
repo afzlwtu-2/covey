@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.14
+
+- New chat picks each agent's model and effort before it starts; a chat's model pill changes them at any time.
+
 ## What's new in 0.1.13
 
 - Tool updates read Antigravity's version correctly on Android.
