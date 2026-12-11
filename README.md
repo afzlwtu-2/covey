@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.33
+
+- Agent chats: Enter on a hardware keyboard sends, Shift+Enter starts a new line.
+
 ## What's new in 0.1.32
 
 - What's new lists every release since you last read it.

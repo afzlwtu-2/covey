@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.33
+
+- In an agent chat, Enter on a hardware keyboard sends your message and Shift+Enter starts a new line. Covey's on-screen keyboard still starts a new line with Enter.
+
 ## 0.1.32
 
 - What's new shows every release since you last closed it, not only the newest: an update opened while you were not looking no longer counts as read.
