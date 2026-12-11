@@ -628,7 +628,7 @@ func (m *Manager) turnDone(s *Session, errText string) {
 	s.mu.Unlock()
 	// A loop that goes on, a queued message or a failover is not the end of the work.
 	// A service error that Covey retries alerts only once the retries run out.
-	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText)) || s.willRetry(errText)
+	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && (isLimitError(errText) || signInError(errText))) || s.willRetry(errText)
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

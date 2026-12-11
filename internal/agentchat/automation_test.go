@@ -411,3 +411,46 @@ func TestSmokeCheck(t *testing.T) {
 		t.Fatalf("out of quota: %#v after %s", r, time.Since(start))
 	}
 }
+
+func TestFailoverWhenAccountCannotSignIn(t *testing.T) {
+	m, _ := newTestManager(t)
+	var mu sync.Mutex
+	var notes []Notice
+	m.OnNotice = func(n Notice) { mu.Lock(); notes = append(notes, n); mu.Unlock() }
+	if err := m.SaveSettings(Settings{Failover: []Target{{Provider: "fake-acp"}, {Provider: "codex"}}}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "unverified account", Failover: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, items := waitFor(t, m, info.ID, "failover", func(i Info, _ []Item) bool { return i.Next != "" })
+	if !findText(items, KindError, "not eligible to run Fake ACP") || !signInError(lastError(items)) {
+		t.Fatalf("no sign-in error: %#v", items)
+	}
+	next, items := waitFor(t, m, old.Next, "next chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "could not sign in") && i.Status != StatusStarting
+	})
+	if next.Provider != "codex" {
+		t.Fatalf("next: %#v", next)
+	}
+	mu.Lock()
+	found := false
+	for _, n := range notes {
+		found = found || (n.Kind == NoticeFailover && strings.Contains(n.Title, "cannot sign in"))
+	}
+	mu.Unlock()
+	if !found {
+		t.Fatalf("no failover notice: %+v", notes)
+	}
+	_ = m.Stop(next.ID)
+
+	// Without failover the error stays in the chat.
+	info, err = m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "unverified account"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "sign-in error", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindError, "Verification Required")
+	})
+}

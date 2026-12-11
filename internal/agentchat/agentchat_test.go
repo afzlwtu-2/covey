@@ -465,3 +465,62 @@ func TestAttentionSkipsWatchedChats(t *testing.T) {
 		t.Fatalf("watched: %+v", got)
 	}
 }
+
+func TestClaudeSystemNoticesAndCommandsChanged(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x"})
+	d := &claudeDriver{m: m, s: s, p: Provider{ID: "claude"}}
+	feed := func(line string) {
+		var l claudeLine
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatal(err)
+		}
+		d.handle(l)
+	}
+	feed(`{"type":"system","subtype":"commands_changed","commands":[{"name":"/review","description":"Review","argumentHint":"[pr]"},{"name":"deploy","description":"Ship it"}]}`)
+	if c := s.Info().Commands; len(c) != 2 || c[0].Name != "review" || c[0].Hint != "[pr]" || c[1].Name != "deploy" {
+		t.Fatalf("commands: %+v", c)
+	}
+	feed(`{"type":"system","subtype":"notification","key":"k","text":"low one","priority":"low"}`)
+	feed(`{"type":"system","subtype":"notification","key":"k","text":"Plugin updated","priority":"medium"}`)
+	feed(`{"type":"system","subtype":"informational","content":"just info","level":"info"}`)
+	feed(`{"type":"system","subtype":"informational","content":"Careful now","level":"warning"}`)
+	feed(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"t","message":"Bash was denied by a rule"}`)
+	feed(`{"type":"system","subtype":"model_refusal_fallback","trigger":"refusal","direction":"retry","original_model":"a","fallback_model":"b","request_id":null,"content":""}`)
+	feed(`{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript"]}`)
+	feed(`{"type":"conversation_reset","new_conversation_id":"n"}`)
+	items := s.Events(context.Background(), 0, 0).Items
+	for _, want := range []string{"Plugin updated", "Careful now", "Bash was denied by a rule", "switched to b", "could not save transcript (ENOSPC)"} {
+		if !findText(items, KindNotice, want) {
+			t.Fatalf("missing notice %q: %+v", want, items)
+		}
+	}
+	if findText(items, KindNotice, "low one") || findText(items, KindNotice, "just info") {
+		t.Fatalf("quiet messages shown: %+v", items)
+	}
+	if u := m.unknownTypes("claude"); len(u) != 0 {
+		t.Fatalf("unknown types: %v", u)
+	}
+}
+
+func TestCodexWarningsAndReroute(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x", Model: "gpt-a"})
+	d := &codexDriver{m: m, s: s, p: Provider{ID: "codex"}}
+	d.onNotify("warning", json.RawMessage(`{"message":"Sandbox is off"}`))
+	d.onNotify("configWarning", json.RawMessage(`{"summary":"Bad key","details":"line 3"}`))
+	d.onNotify("model/rerouted", json.RawMessage(`{"fromModel":"gpt-a","toModel":"gpt-b","reason":"x","threadId":"t","turnId":"u"}`))
+	d.onNotify("remoteControl/status/changed", json.RawMessage(`{"installationId":"i","serverName":"s","status":"disabled"}`))
+	items := s.Events(context.Background(), 0, 0).Items
+	for _, want := range []string{"Sandbox is off", "Bad key: line 3", "from gpt-a to gpt-b"} {
+		if !findText(items, KindNotice, want) {
+			t.Fatalf("missing notice %q: %+v", want, items)
+		}
+	}
+	if s.Info().Model != "gpt-b" {
+		t.Fatalf("model not updated: %q", s.Info().Model)
+	}
+	if u := m.unknownTypes("codex"); len(u) != 0 {
+		t.Fatalf("unknown types: %v", u)
+	}
+}

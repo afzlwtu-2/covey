@@ -344,6 +344,22 @@ type claudeLine struct {
 	Patch      struct {
 		Status string `json:"status"`
 	} `json:"patch"`
+	// commands_changed: the full new slash-command list.
+	Commands []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Hint        string `json:"argumentHint"`
+	} `json:"commands"`
+	// Notices: notification (text, priority), informational (content, level), model refusals
+	// (content, fallback_model), permission_denied (message as a string), session_writes_lost.
+	Text          string   `json:"text"`
+	Priority      string   `json:"priority"`
+	Content       string   `json:"content"`
+	Level         string   `json:"level"`
+	FallbackModel string   `json:"fallback_model"`
+	ToolName      string   `json:"tool_name"`
+	ErrorCode     string   `json:"error_code"`
+	Lost          []string `json:"lost"`
 }
 
 func (d *claudeDriver) read(r io.Reader) {
@@ -405,6 +421,14 @@ func (d *claudeDriver) handle(l claudeLine) {
 			})
 		} else if l.Subtype == "compact_boundary" {
 			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Conversation compacted"})
+		} else if l.Subtype == "commands_changed" {
+			cmds := make([]Command, 0, len(l.Commands))
+			for _, c := range l.Commands {
+				cmds = append(cmds, Command{Name: strings.TrimPrefix(c.Name, "/"), Description: c.Description, Hint: c.Hint})
+			}
+			d.s.update(func(i *Info) { i.Commands = cmds })
+		} else if text := claudeNotice(l); text != "" {
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
 		}
 	case "stream_event":
 		if l.Parent == nil || *l.Parent == "" {
@@ -454,6 +478,33 @@ func (d *claudeDriver) handle(l claudeLine) {
 		}
 		d.m.turnDone(d.s, errText)
 	}
+}
+
+// claudeNotice is the text a system message shows in the chat, or "" for one that shows nothing.
+func claudeNotice(l claudeLine) string {
+	switch l.Subtype {
+	case "notification":
+		if l.Priority == "low" {
+			return ""
+		}
+		return strings.TrimSpace(l.Text)
+	case "informational":
+		if l.Level != "warning" && l.Level != "notice" {
+			return ""
+		}
+		return strings.TrimSpace(l.Content)
+	case "model_refusal_fallback":
+		return firstNonEmpty(strings.TrimSpace(l.Content), "The model refused; Claude Code switched to "+l.FallbackModel)
+	case "model_refusal_no_fallback":
+		return firstNonEmpty(strings.TrimSpace(l.Content), "The model refused this request")
+	case "permission_denied":
+		var msg string
+		_ = json.Unmarshal(l.Message, &msg)
+		return firstNonEmpty(strings.TrimSpace(msg), "Claude Code denied "+l.ToolName)
+	case "session_writes_lost":
+		return "Claude Code could not save " + strings.Join(l.Lost, " and ") + " (" + l.ErrorCode + "): the disk is full"
+	}
+	return ""
 }
 
 // streamEvent applies a partial message (Anthropic streaming events) for live text.

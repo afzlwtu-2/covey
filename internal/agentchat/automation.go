@@ -318,6 +318,10 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 		m.limitReached(s, errText)
 		return
 	}
+	if info.Failover && !cancelled && signInError(errText) {
+		m.signInFailed(s, errText)
+		return
+	}
 	if isTransientError(errText) && !cancelled {
 		if m.retryTurn(s, errText) {
 			return
@@ -479,12 +483,31 @@ func (m *Manager) limitReached(s *Session, why string) {
 		}
 		return
 	}
-	next, err := m.failover(s, why, true)
+	next, err := m.failover(s, why, failLimit)
 	if err != nil {
 		m.pauseLoop(s, "Usage limit reached and no other account or agent is free: "+err.Error(), true)
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + " hit its limit",
+		Body: "Continuing with " + next.ProviderName + accountSuffix(next.Account) + ": " + info.Title, Chat: &next})
+}
+
+// signInFailed moves a failover chat whose account cannot sign in (signed out, not eligible)
+// to the next account or agent; the account rests like one at its limit.
+func (m *Manager) signInFailed(s *Session, why string) {
+	info := s.Info()
+	m.quotaMu.Lock()
+	if m.limitHits == nil {
+		m.limitHits = map[string]int64{}
+	}
+	m.limitHits[accountKey(info.Provider, info.Account)] = time.Now().Unix()
+	m.quotaMu.Unlock()
+	next, err := m.failover(s, why, failSignIn)
+	if err != nil {
+		m.pauseLoop(s, "This account cannot sign in and no other account or agent is free: "+err.Error(), true)
+		return
+	}
+	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + accountSuffix(info.Account) + " cannot sign in",
 		Body: "Continuing with " + next.ProviderName + accountSuffix(next.Account) + ": " + info.Title, Chat: &next})
 }
 
@@ -588,7 +611,14 @@ func (m *Manager) targetFree(plan *Plan, t Target) (Provider, string) {
 
 // failover stops this chat and continues its work in a new chat on the next free target. limit
 // tells a usage limit from a service that kept failing.
-func (m *Manager) failover(s *Session, why string, limit bool) (Info, error) {
+// Why a failover moves a chat.
+const (
+	failLimit   = "limit"
+	failService = "service"
+	failSignIn  = "signin"
+)
+
+func (m *Manager) failover(s *Session, why string, kind string) (Info, error) {
 	cur := s.Info()
 	here := Target{Provider: cur.Provider, Account: cur.Account}
 	var reasons []string
@@ -606,8 +636,11 @@ func (m *Manager) failover(s *Session, why string, limit bool) (Info, error) {
 			continue
 		}
 		cause, stopped := "Usage limit reached", "stopped at its usage limit"
-		if !limit {
+		switch kind {
+		case failService:
 			cause, stopped = "The agent's service kept failing", "stopped after repeated service errors"
+		case failSignIn:
+			cause, stopped = "This account cannot sign in", "could not sign in"
 		}
 		note := cause + ". The work continues with " + p.Name + accountSuffix(t.Account) + " in a new chat."
 		if isFallback(cur.Plan, t) {

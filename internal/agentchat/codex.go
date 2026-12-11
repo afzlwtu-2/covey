@@ -426,6 +426,11 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 		Name       string                          `json:"name"`
 		Plan       []struct{ Step, Status string } `json:"plan"`
 		RateLimits json.RawMessage                 `json:"rateLimits"`
+		Message    string                          `json:"message"`   // warning, guardianWarning
+		Summary    string                          `json:"summary"`   // configWarning, deprecationNotice
+		Details    *string                         `json:"details"`   // configWarning, deprecationNotice
+		FromModel  string                          `json:"fromModel"` // model/rerouted
+		ToModel    string                          `json:"toModel"`
 		WillRetry  bool                            `json:"willRetry"`
 		Error      struct {
 			Message string `json:"message"`
@@ -503,6 +508,22 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 		if limits := codexLimits(p.RateLimits); len(limits) > 0 {
 			d.s.update(func(i *Info) { i.Limits = limits })
 			d.m.noteLimits(d.p, limits)
+		}
+	case "warning", "guardianWarning":
+		if p.Message != "" {
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: p.Message})
+		}
+	case "configWarning", "deprecationNotice":
+		if text := strings.TrimSpace(p.Summary); text != "" {
+			if p.Details != nil && strings.TrimSpace(*p.Details) != "" {
+				text += ": " + strings.TrimSpace(*p.Details)
+			}
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
+		}
+	case "model/rerouted":
+		if p.ToModel != "" {
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex moved this turn from " + p.FromModel + " to " + p.ToModel})
+			d.s.update(func(i *Info) { i.Model = p.ToModel })
 		}
 	case "error":
 		if !p.WillRetry && p.Error.Message != "" {

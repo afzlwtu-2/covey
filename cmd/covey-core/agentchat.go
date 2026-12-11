@@ -27,7 +27,7 @@ import (
 )
 
 const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
-chat post PATH -                 POST stdin as JSON
+chat post PATH [JSON|-]          POST a JSON body (an argument, - for stdin, {} if none)
 chat delete PATH
 PATH may start with /peer/<device>/ to reach a paired device`
 
@@ -351,12 +351,18 @@ func chatCommand(state string, args []string, stdin io.Reader) error {
 	var body io.Reader
 	if method == http.MethodPost {
 		body = strings.NewReader("{}")
-		if len(rest) > 0 && rest[0] == "-" {
+		switch {
+		case len(rest) > 0 && rest[0] == "-":
 			b, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 			if err != nil {
 				return err
 			}
 			body = bytes.NewReader(b)
+		case len(rest) > 0:
+			if !json.Valid([]byte(rest[0])) {
+				return fmt.Errorf("the body is not valid JSON: %s", rest[0])
+			}
+			body = strings.NewReader(rest[0])
 		}
 	}
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

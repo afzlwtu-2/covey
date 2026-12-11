@@ -74,7 +74,7 @@ func (m *Manager) serviceFailed(s *Session, errText string) {
 	info := s.Info()
 	why := clipN(firstLine(errText), 200)
 	if info.Failover {
-		if next, err := m.failover(s, why, false); err == nil {
+		if next, err := m.failover(s, why, failService); err == nil {
 			m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + " kept failing",
 				Body: "Continuing with " + next.ProviderName + accountSuffix(next.Account) + ": " + info.Title, Chat: &next})
 			return

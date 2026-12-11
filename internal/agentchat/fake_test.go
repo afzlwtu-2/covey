@@ -126,6 +126,12 @@ func fakeACP() {
 				reply(map[string]string{"stopReason": "end_turn"})
 				continue
 			}
+			if strings.Contains(text, "unverified") {
+				// Antigravity's answer for an account it cannot run.
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "\n⚠ Verification Required\n"}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			if strings.Contains(text, "overload") {
 				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment."}})
 				continue

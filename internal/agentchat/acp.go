@@ -291,6 +291,7 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 		err := d.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": d.sid(),
 			"prompt": []map[string]string{{"type": "text", "text": text}}}, &res)
 		d.mu.Lock()
+		last, lastKind := d.curText, d.curKind
 		d.curText = ""
 		d.mu.Unlock()
 		msg := ""
@@ -299,6 +300,10 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 			return // the exit is reported by the manager
 		case err != nil:
 			msg = err.Error()
+		case lastKind == KindText && acpSignInReply(d.s, last):
+			// Antigravity answers an account it cannot run with this reply instead of an error.
+			msg = "This account is not eligible to run " + d.p.Name + ` (it replied "Verification Required"). ` +
+				"Verify the Google account in a browser, or sign in with another account."
 		case res.StopReason == "refusal":
 			msg = "The agent refused to continue."
 		case res.StopReason == "max_tokens" || res.StopReason == "max_turn_requests":
@@ -307,6 +312,16 @@ func (d *acpDriver) prompt(ctx context.Context, text string) error {
 		d.m.turnDone(d.s, msg)
 	}()
 	return nil
+}
+
+// acpSignInReply reports whether the agent's last message is only a sign-in notice.
+func acpSignInReply(s *Session, id string) bool {
+	it, ok := s.item(id)
+	if !ok {
+		return false
+	}
+	t := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(it.Text), "⚠️ "))
+	return strings.EqualFold(t, "Verification Required")
 }
 
 func (d *acpDriver) interrupt(ctx context.Context) error {
