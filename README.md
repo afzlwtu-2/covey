@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.18
+
+- A cleaner desktop Agents tab: chats grouped by project with one New chat (Ctrl+N), device chips that pick usage limits, every followed device's chats in one list, and Sign in again for an expired sign-in.
+
 ## What's new in 0.1.17
 
 - Sign in to Claude Code, Codex and Antigravity from Covey, several accounts each, without aisw: only credentials are kept apart, so instructions, MCP servers, skills and memories stay shared. Lend a sign-in to another of your devices, and see a live working line in running chats.
