@@ -17,6 +17,9 @@ class _FakeClient extends ChatClient {
   final calls = <String>[];
   final bodies = <String, Object?>{};
   final queries = <String, Map<String, String>?>{};
+
+  /// When set, /quota numbers its readouts and holds requests that wait for a newer one.
+  List<({String since, Completer<dynamic> reply})>? quotaWaits;
   late List<Map<String, dynamic>> items = [
     {'id': 'u1', 'kind': 'user', 'text': 'Pick a fruit'},
     {'id': 'text-1', 'kind': 'text', 'text': 'Here is **my** plan.'},
@@ -225,6 +228,16 @@ class _FakeClient extends ChatClient {
                     'status': 'sleeping',
                     'updated': 900,
                   },
+                  {
+                    'id': 'p2',
+                    'provider': 'claude',
+                    'provider_name': 'Claude Code',
+                    'title': 'Started from here',
+                    'cwd': '/data/home/app',
+                    'status': 'sleeping',
+                    'updated': 800,
+                    'mine': true,
+                  },
                 ],
           'recent': ['/home/u/proj', '/home/u'],
           'known_models': {
@@ -257,6 +270,26 @@ class _FakeClient extends ChatClient {
               'account': 'gem',
               'name': 'Codex · gem',
               'active': true,
+            },
+          ],
+        };
+      case ('GET', '/quota') when quotaWaits != null:
+        if (query?['since'] != null) {
+          final c = Completer<dynamic>();
+          quotaWaits!.add((since: query!['since']!, reply: c));
+          return c.future;
+        }
+        return {
+          'seq': 1,
+          'quotas': [
+            {
+              'provider': 'codex',
+              'account': 'gem',
+              'name': 'Codex · gem',
+              'updated': 1700000000,
+              'limits': [
+                {'window': '5h', 'used_percent': 40},
+              ],
             },
           ],
         };
@@ -324,8 +357,11 @@ class _FakeClient extends ChatClient {
 
 /// The app's own commands: which paired devices' alerts this device follows.
 class _FakeCore extends LocalCore {
-  _FakeCore([this.following = const {}]);
+  _FakeCore([this.following = const {}, this.started = const []]);
   final Map<String, String> following;
+
+  /// Devices this one started chats on.
+  final List<String> started;
   final runs = <List<String>>[];
 
   @override
@@ -335,6 +371,9 @@ class _FakeCore extends LocalCore {
       return {
         'following': [
           for (final e in following.entries) {'peer': e.key, 'state': e.value},
+        ],
+        'started': [
+          for (final id in started) {'peer': id, 'at': 1},
         ],
       };
     }
@@ -1198,6 +1237,70 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'chats started on an unfollowed device are listed, and only those',
+    (tester) async {
+      tester.view.physicalSize = const Size(500, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(_FakeClient(), core: _FakeCore(const {}, const ['phone'])),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Started from here'), findsOneWidget);
+      expect(find.text('Phone chat'), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('chat-device-p2'))).data,
+        'POCO',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('limits update when their device reads them again', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(500, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient()..quotaWaits = [];
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    String gem() => tester
+        .widget<Tooltip>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('quota-codex-gem')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(gem(), contains('5h: 60% left'));
+    // The tab waits on the device for its next readout instead of asking it to read.
+    expect(client.quotaWaits, hasLength(1));
+    expect(client.quotaWaits!.single.since, '1');
+    expect(client.queries['GET /quota']?['refresh'], isNull);
+    client.quotaWaits!.single.reply.complete({
+      'seq': 2,
+      'quotas': [
+        {
+          'provider': 'codex',
+          'account': 'gem',
+          'name': 'Codex · gem',
+          'updated': 1700000120,
+          'limits': [
+            {'window': '5h', 'used_percent': 55},
+          ],
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+    expect(gem(), contains('5h: 45% left'));
+    // And waits again, for the readout after that.
+    expect(client.quotaWaits, hasLength(2));
+    expect(client.quotaWaits!.last.since, '2');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('copy a prompt, a reply or the whole conversation', (
     tester,

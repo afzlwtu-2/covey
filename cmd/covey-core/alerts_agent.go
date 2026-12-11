@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -134,11 +135,17 @@ type alertOutbox struct {
 func (o *alertOutbox) subscribers() []string {
 	var out []string
 	for _, id := range agentwatch.ActiveSubscribers(o.state) {
-		if access, err := o.store.AgentSSHAccess(context.Background(), id, ""); err == nil && access.Allowed {
+		if o.allowed(id) {
 			out = append(out, id)
 		}
 	}
 	return out
+}
+
+// allowed reports whether peer still has a terminal here (the grant answers need).
+func (o *alertOutbox) allowed(peer string) bool {
+	access, err := o.store.AgentSSHAccess(context.Background(), peer, "")
+	return err == nil && access.Allowed
 }
 
 func (o *alertOutbox) scan() {
@@ -165,9 +172,15 @@ func (o *alertOutbox) scan() {
 		}
 		// The hook ran as the agent drew its question; read the choices off the pane now.
 		a = agentwatch.WithChoices(o.state, a.Sanitize()).Sanitize()
+		to := o.subscribers()
+		if a.Also != "" && !slices.Contains(to, a.Also) && o.allowed(a.Also) {
+			// The device that started the chat hears about it without subscribing.
+			to = append(to, a.Also)
+		}
+		a.Also = ""
 		body, _ := json.Marshal(a)
 		item := &outboxItem{alert: a, body: body, pending: map[string]string{}, results: map[string]string{}, next: o.now()}
-		for _, id := range o.subscribers() {
+		for _, id := range to {
 			if p, err := o.store.Peer(id); err == nil && p.Status == "paired" {
 				item.pending[p.ID] = p.Name
 			}

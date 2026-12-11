@@ -158,7 +158,10 @@ func (m *Manager) runTool(ctx context.Context, name string, args ...string) (str
 }
 
 // Accounts lists every installed agent's sign-ins with their limits and the owner's settings.
-func (m *Manager) Accounts(refresh bool) []Account {
+func (m *Manager) Accounts(refresh bool) []Account { return m.accounts(quotaAge(refresh)) }
+
+// accounts lists the accounts with limits no older than maxAge.
+func (m *Manager) accounts(maxAge time.Duration) []Account {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	out := m.accountList(ctx)
@@ -167,7 +170,7 @@ func (m *Manager) Accounts(refresh bool) []Account {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			q := m.accountQuota(ctx, out[i].Provider, out[i].Account, refresh)
+			q := m.accountQuotaAge(ctx, out[i].Provider, out[i].Account, maxAge)
 			out[i].Quota = &q
 		}()
 	}
@@ -243,28 +246,20 @@ func boolOr(b *bool, def bool) bool {
 	return *b
 }
 
-// accountQuota reads (or reuses) one account's limits.
+// accountQuota reads (or reuses) one account's limits; refresh wants a readout under
+// quotaFresh old.
 func (m *Manager) accountQuota(ctx context.Context, provider, account string, refresh bool) Quota {
-	key := accountKey(provider, account)
-	m.quotaMu.Lock()
-	q, ok := m.quotas[key]
-	m.quotaMu.Unlock()
-	if ok && !refresh && time.Since(time.Unix(q.Updated, 0)) < QuotaTTL {
-		return q
-	}
-	p, err := m.provider(provider)
-	if err != nil {
-		return Quota{Provider: provider, Account: account, Error: err.Error(), Updated: time.Now().Unix()}
-	}
-	q = m.readAccountQuota(ctx, p, account)
-	m.quotaMu.Lock()
-	if old, ok := m.quotas[key]; ok && q.Error != "" && len(old.Limits) > 0 {
-		old.Error = q.Error
-		q = old
-	}
-	m.quotas[key] = q
-	m.quotaMu.Unlock()
-	return q
+	return m.accountQuotaAge(ctx, provider, account, quotaAge(refresh))
+}
+
+func (m *Manager) accountQuotaAge(ctx context.Context, provider, account string, maxAge time.Duration) Quota {
+	return m.cachedQuota(accountKey(provider, account), maxAge, func() Quota {
+		p, err := m.provider(provider)
+		if err != nil {
+			return Quota{Provider: provider, Account: account, Error: err.Error(), Updated: time.Now().Unix()}
+		}
+		return m.readAccountQuota(ctx, p, account)
+	})
 }
 
 func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account string) Quota {

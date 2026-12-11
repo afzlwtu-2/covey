@@ -179,3 +179,54 @@ func TestAgentsCommandUsesTheRunningAgentsLink(t *testing.T) {
 		t.Fatal(iface, cidr)
 	}
 }
+
+// A chat's alert also goes to the device that started it, which need not subscribe, as long
+// as that device may still open a terminal here; the extra address is never sent.
+func TestAlertOutboxTellsTheDeviceThatStartedTheChat(t *testing.T) {
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := storage.Open(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, p := range [][2]string{{"aa", "phone"}, {"bb", "tablet"}, {"cc", "old"}} {
+		if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)`, p[0], p[1], "paired"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := agentwatch.SetSubscriber(state, "aa", "", agentwatch.On); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"aa", "bb"} {
+		if _, err := s.SetAgentSSHAccess(context.Background(), id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := map[string]int{}
+	var mu sync.Mutex
+	o := &alertOutbox{state: state, store: s, items: map[string]*outboxItem{}, now: time.Now,
+		post: func(_ context.Context, peer string, body []byte) (alertResult, string) {
+			mu.Lock()
+			calls[peer]++
+			mu.Unlock()
+			if strings.Contains(string(body), `"also"`) {
+				t.Errorf("the extra address was sent: %s", body)
+			}
+			return alertDelivered, "delivered"
+		}}
+	if _, err := alerts.Queue(state, alerts.Alert{Title: "Codex: tests", Kind: "done", Source: "chat", Chat: "c1", Also: "bb"}); err != nil {
+		t.Fatal(err)
+	}
+	// cc started a chat but has no terminal grant any more.
+	if _, err := alerts.Queue(state, alerts.Alert{Title: "Codex: other", Kind: "done", Source: "chat", Chat: "c2", Also: "cc"}); err != nil {
+		t.Fatal(err)
+	}
+	o.scan()
+	o.due(context.Background())
+	if calls["aa"] != 2 || calls["bb"] != 1 || calls["cc"] != 0 {
+		t.Fatalf("calls %v", calls)
+	}
+}

@@ -387,7 +387,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +3
 - `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sig… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
 - `agylogin.go` — Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign… · AgyLogin
-- `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail
+- `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail, mine
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeContent, claudeTool, diffOf, toolResultText +8
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, firstOptionID, isClosed, codexAgentState, codexLimits, windowName
@@ -404,13 +404,13 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
-- `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
+- `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · quotaAge, textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
-- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `permit_test.go`, `signins_test.go`, `smoke_live_test.go`
+- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `permit_test.go`, `quota_share_test.go`, `signins_test.go`, `smoke_live_test.go`
 
 ### `internal/agentwatch/`
 
@@ -418,7 +418,7 @@ Package agentwatch keeps which paired devices subscribe to this device's agent a
 
 - `hooks.go` — Installs the Claude Code hooks and the Codex notify program that report agent status and alerts to Covey, keeping every other setting. · HookResult, ShellJoin, EnsureHooks, AddClaudeHooks, AddCodexNotify
 - `status.go` — Records each coding-agent pane's status (working, waiting, done) from its hooks, lists the live ones and applies answers to them. · Agent, Answer, AgentsDir, Key, Record, List, WithChoices, Apply
-- `subscriptions.go` — Subscription is one device's interest in another's agent alerts. · Subscription, Subscribers, SetSubscriber, ActiveSubscribers, Following, SetFollowing, FollowState
+- `subscriptions.go` — Subscription is one device's interest in another's agent alerts. · Subscription, Subscribers, SetSubscriber, ActiveSubscribers, Following, SetFollowing, FollowState, NoteStarted, Started
 - `tmux.go` — Reads agent panes through tmux (live panes, the visible screen, numbered choices) and types answers into them. · SocketFromEnv, Capture, ParseOptions
 - tests: `agentwatch_test.go`, `hooks_test.go`
 
@@ -650,7 +650,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 
 - `actions.go` — (no header) · agentActions
 - `agents.go` — Serves a paired device's Agents tab: its alert subscription (on, paused, off), the status of each coding agent here and answers typed into their panes. · AgentWatch
-- `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to (POST /v1/alerts).
+- `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
 - `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and…
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
@@ -900,4 +900,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_671 files indexed, 100 without a descriptive header._
+_672 files indexed, 100 without a descriptive header._

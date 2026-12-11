@@ -74,8 +74,13 @@ type Manager struct {
 	pending  map[*Session]bool
 	saveWake chan struct{}
 
-	quotaMu sync.Mutex
-	quotas  map[string]Quota
+	quotaMu      sync.Mutex
+	quotas       map[string]Quota
+	quotaChecked map[string]time.Time     // key → when the CLI was last asked (errors included)
+	quotaFlight  map[string]chan struct{} // key → a read in progress, which other askers wait for
+	quotaWanted  time.Time                // the last time any device asked for limits
+	quotaSeq     int64                    // counts readouts, so a device can wait for a newer one
+	quotaNews    chan struct{}            // closed (and replaced) at each new readout
 
 	histMu sync.Mutex
 	hist   map[string]histCache
@@ -108,7 +113,7 @@ func NewManager(state string, l *Launcher) *Manager {
 		l = &Launcher{}
 	}
 	m := &Manager{State: state, Launcher: l, sessions: map[string]*Session{}, pending: map[*Session]bool{},
-		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, hist: map[string]histCache{},
+		saveWake: make(chan struct{}, 1), quotas: map[string]Quota{}, quotaChecked: map[string]time.Time{}, quotaFlight: map[string]chan struct{}{}, quotaNews: make(chan struct{}), hist: map[string]histCache{},
 		keepWake: make(chan struct{}, 1)}
 	entries, _ := os.ReadDir(m.sessionsDir())
 	for _, e := range entries {
@@ -133,6 +138,7 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 	go m.runBorrows(ctx)
 	go m.runKeeper(ctx)
+	go m.runQuotas(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -319,7 +325,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
-		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from}
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin}
 	s := newSession(m, info)
 	s.quiet = req.quiet
 	m.mu.Lock()

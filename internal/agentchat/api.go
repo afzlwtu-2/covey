@@ -37,20 +37,33 @@ func (m *Manager) Handler() http.Handler {
 		send(w, m.History(r.URL.Query().Get("provider"), r.URL.Query().Get("refresh") == "1"))
 	})
 	mux.HandleFunc("GET "+Prefix+"/quota", func(w http.ResponseWriter, r *http.Request) {
-		refresh := r.URL.Query().Get("refresh") == "1"
+		// Other devices get the readout this device keeps (at most QuotaEvery old while anyone
+		// looks); only its own app's refresh asks the agents again.
+		refresh := r.URL.Query().Get("refresh") == "1" && r.Header.Get(PeerHeader) == ""
+		m.WantQuota()
+		// since=<seq>&wait=<seconds>: answer once a readout newer than seq exists, so a device
+		// showing these limits updates when this one reads them again.
+		if since, err := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64); err == nil && !refresh {
+			wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+			m.WaitQuota(r.Context(), since, time.Duration(min(max(wait, 0), 90))*time.Second)
+			m.WantQuota()
+		}
 		if r.URL.Query().Get("accounts") == "1" {
 			// One entry per sign-in, as the Agents tab shows them.
-			send(w, map[string]any{"quotas": m.AccountQuotas(refresh)})
+			q := m.AccountQuotas(refresh)
+			send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 			return
 		}
-		send(w, map[string]any{"quotas": m.Quotas(refresh)})
+		q := m.Quotas(refresh)
+		send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
 	mux.HandleFunc("GET "+Prefix+"/accounts", func(w http.ResponseWriter, r *http.Request) {
 		mode, source := m.DeviceMode()
 		set := m.Settings()
 		set.Logins = m.logins(set)
-		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1"), "settings": set,
+		m.WantQuota()
+		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1" && r.Header.Get(PeerHeader) == ""), "settings": set,
 			"mode": mode, "mode_source": source, "smoke": m.SmokeResults(),
 			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled()})
 	})
@@ -209,7 +222,9 @@ func (m *Manager) Handler() http.Handler {
 		if !decode(w, r, &req) {
 			return
 		}
+		req.origin = r.Header.Get(PeerHeader)
 		info, err := m.Create(req)
+		info.Mine = info.Origin != ""
 		reply(w, info, err)
 	})
 	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/events", func(w http.ResponseWriter, r *http.Request) {
@@ -313,7 +328,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false})
 		}
 	}
-	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "sessions": m.List(), "recent": m.recentDirs(home),
+	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "sessions": mine(m.List(), r.Header.Get(PeerHeader)), "recent": m.recentDirs(home),
 		"mode": mode, "accounts": accts})
 }
 
@@ -414,4 +429,12 @@ func fail(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+}
+
+// mine marks the chats the asking paired device started.
+func mine(list []Info, peer string) []Info {
+	for i := range list {
+		list[i].Mine = peer != "" && list[i].Origin == peer
+	}
+	return list
 }

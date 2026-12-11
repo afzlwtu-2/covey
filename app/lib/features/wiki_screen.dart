@@ -1451,7 +1451,13 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Limits',
                         'Usage limits shows each agent\'s 5-hour, weekly or monthly windows with the time to reset, '
                             'from the agent itself (Claude\'s usage request, Codex rate limits, agy usage). A sign-in '
-                            'that does not report limits says so.',
+                            'that does not report limits says so. Only the device that runs the agents reads them: '
+                            'while any device shows its limits (asked in the last 10 minutes) it reads every sign-in '
+                            'once every two minutes and answers every device from that readout, so ten devices '
+                            'watching cost one read and a quiet device reads nothing. A device showing them waits '
+                            'for the next readout and updates the moment it lands; the time shown is when the owner '
+                            'read them. Refresh on the owner itself reads again (at most every 30 seconds); refresh '
+                            'from another device gets the shared readout. The same in Root, Shizuku and Standard.',
                       ),
                       (
                         'Resume',
@@ -1467,7 +1473,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'that device\'s agent over mTLS (direct first, then covey-relay), and that device must give '
                             'this one Terminal and commands, because its agents run commands there. The device chips '
                             'pick whose usage limits show (This device first) and where New chat starts; a device you '
-                            'do not follow yet offers to show its chats here. On a wide window the sidebar groups '
+                            'do not follow yet offers to show its chats here. Chats this device started or used on a '
+                            'device it does not follow are listed too (only those). On a wide window the sidebar groups '
                             'chats by project folder (+ starts a chat in that folder), New chat (Ctrl+N) opens beside '
                             'it, and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
                             'sidebar\'s footer.',
@@ -1478,7 +1485,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'notifies (Android\'s Agent alerts channel, a Linux desktop notification). While you use '
                             'Covey on that device (window in front and touched in the last two minutes) only it is '
                             'told; otherwise every device subscribed to its agent alerts gets the alert too: the Agents '
-                            'tab offers "Notify this device" for each paired device you do not follow yet. Each chat '
+                            'tab offers "Notify this device" for each paired device you do not follow yet. The device '
+                            'that started a chat (or sent it a message in the last 30 days) gets that chat\'s alerts '
+                            'without following, while it still has Terminal and commands there; pausing that device\'s '
+                            'alerts stops them. The output always stays on the device that runs the chat; others read '
+                            'it only while they show the chat. Each chat '
                             'keeps one notification. Its buttons answer a permission or question, Reply types an '
                             'answer, and on a finished or failed chat Continue sends the next message, so a chat '
                             'started on the laptop goes on from the phone. Tapping it opens that chat. Once the chat '

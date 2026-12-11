@@ -120,3 +120,39 @@ func FollowState(state, peer string) string {
 	}
 	return Off
 }
+
+// startedPath records the paired devices this one started or used agent chats on lately.
+func startedPath(state string) string { return filepath.Join(alerts.Dir(state), "started.json") }
+
+// StartedFor is how long a chat started on another device keeps its alerts coming here
+// without a subscription.
+const StartedFor = 30 * 24 * time.Hour
+
+// NoteStarted records that this device started or used an agent chat on peer: that device's
+// alerts about the chats this one started come here even without a subscription.
+func NoteStarted(state, peer string) error {
+	if peer == "" {
+		return errors.New("device ID required")
+	}
+	subMu.Lock()
+	defer subMu.Unlock()
+	all := Started(state)
+	all[peer] = time.Now().UnixMilli()
+	b, _ := json.Marshal(all)
+	return alerts.WritePrivate(startedPath(state), b)
+}
+
+// Started lists the devices this one used agent chats on within StartedFor: device ID → when
+// (Unix milliseconds).
+func Started(state string) map[string]int64 {
+	out := map[string]int64{}
+	if raw, err := os.ReadFile(startedPath(state)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	for id, at := range out {
+		if time.Since(time.UnixMilli(at)) > StartedFor {
+			delete(out, id)
+		}
+	}
+	return out
+}

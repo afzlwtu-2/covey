@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"covey/internal/agentchat"
+	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/bootstrap"
 	"covey/internal/storage"
@@ -95,6 +96,7 @@ func chatAlert(state string, a agentchat.Attention) {
 			alert.Prompt = a.Questions[0].Question
 		}
 	}
+	alert.Also = a.Info.Origin
 	showChatAlert(state, alert.Sanitize(), !a.Here)
 }
 
@@ -108,7 +110,7 @@ func chatResolved(state string, info agentchat.Info) {
 	}
 	showChatAlert(state, alerts.Alert{
 		ID: alerts.NewID(), Title: title, Body: "Answered", Kind: alerts.KindClear,
-		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(),
+		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(), Also: info.Origin,
 	}.Sanitize(), true)
 }
 
@@ -143,6 +145,7 @@ func chatNotice(state string, n agentchat.Notice) {
 	if n.Chat != nil {
 		alert.Cwd = n.Chat.Cwd
 		alert.Chat = n.Chat.ID
+		alert.Also = n.Chat.Origin
 	}
 	showChatAlert(state, alert.Sanitize(), true)
 }
@@ -293,7 +296,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		return
 	}
 	_ = os.Chmod(path, 0o600)
-	proxies := &peerProxies{dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	proxies := &peerProxies{state: state, dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if rest, ok := strings.CutPrefix(r.URL.Path, "/peer/"); ok {
@@ -317,6 +320,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 }
 
 type peerProxies struct {
+	state string
 	dial  alertPeerDialer
 	store *storage.Store
 	mu    sync.Mutex
@@ -358,6 +362,10 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 		p.m[id] = rp
 	}
 	p.mu.Unlock()
+	if r.Method == http.MethodPost && strings.HasPrefix(path, agentchat.Prefix+"/sessions") {
+		// Chats this device starts or talks to there send their alerts here unasked.
+		_ = agentwatch.NoteStarted(p.state, peer.ID)
+	}
 	r2 := r.Clone(r.Context())
 	r2.URL.Path, r2.URL.RawPath = path, ""
 	rp.ServeHTTP(w, r2)

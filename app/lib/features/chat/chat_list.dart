@@ -75,6 +75,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   bool _quotaLoading = false;
   DateTime? _quotaAt;
 
+  /// The shown device's latest readout number, for waiting on its next one (null: the
+  /// device is older and is asked again every two minutes instead).
+  int? _quotaSeq;
+
+  /// Bumped to stop the wait for the shown device's next readout.
+  int _quotaWatch = 0;
+
   /// Agent CLI updates per device (null = this one); devices without the API are absent.
   final _updates = <String?, ToolUpdates>{};
 
@@ -106,6 +113,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Map<String, String>? _following;
   final Set<String> _notifyBusy = {};
 
+  /// Devices this one started or used chats on lately: those chats are listed (only those)
+  /// and alert here without following the device.
+  Set<String> _started = {};
+
   /// Devices whose "notify this device" offer the owner dismissed.
   Set<String> _notifySkipped = {};
 
@@ -126,12 +137,23 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      // An older Covey cannot say when it read its limits again: ask every two minutes.
+      final at = _quotaAt;
+      if (_quotaSeq == null &&
+          !_quotaLoading &&
+          _visible &&
+          at != null &&
+          DateTime.now().difference(at) > const Duration(minutes: 2)) {
+        unawaited(_loadQuota());
+      }
     });
   }
 
   @override
   void dispose() {
+    _quotaWatch++;
     chatOpenRequests.removeListener(_takeOpenRequest);
     _poll?.cancel();
     _clock?.cancel();
@@ -171,7 +193,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             state == AppLifecycleState.detached)) {
       return;
     }
-    final hosts = _hosts.where((h) => h.id == _filter || _listed(h.id));
+    final hosts = _hosts.where(
+      (h) => h.id == _filter || _listed(h.id) || _started.contains(h.id),
+    );
     await Future.wait([
       for (final h in hosts)
         // Devices that refused (old Covey, no grant) are retried only on demand.
@@ -260,20 +284,25 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return f == 'on' || f == 'paused';
   }
 
+  /// Whether the app is in front (a desktop window out of focus still counts).
+  bool get _visible {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state != AppLifecycleState.paused &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.detached;
+  }
+
   Future<void> _loadQuota({bool refresh = false}) async {
     final client = _client;
     if (client == null) return;
     final host = _quotaTarget;
     setState(() => _quotaLoading = true);
     try {
-      final q = await client.quota(host, refresh: refresh);
+      final r = await client.quotaRead(host, refresh: refresh);
       // The owner may have picked another device meanwhile.
       if (!mounted || host != _quotaTarget) return;
-      setState(() {
-        _quotas = q;
-        _quotaHost = host;
-        _quotaAt = DateTime.now();
-      });
+      _showQuota(host, r);
+      _watchQuota(client, host);
     } catch (_) {
       if (mounted && host == _quotaTarget && _quotaHost != host) {
         setState(() => _quotas = []);
@@ -285,12 +314,58 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
+  void _showQuota(
+    String? host,
+    ({List<Map<String, dynamic>> quotas, int? seq}) r,
+  ) {
+    // When the device read them, not when this one asked.
+    var read = 0;
+    for (final q in r.quotas) {
+      final u = (q['updated'] as num?)?.toInt() ?? 0;
+      if (u > read) read = u;
+    }
+    setState(() {
+      _quotas = r.quotas;
+      _quotaHost = host;
+      _quotaSeq = r.seq;
+      _quotaAt = read > 0
+          ? DateTime.fromMillisecondsSinceEpoch(read * 1000)
+          : DateTime.now();
+    });
+  }
+
+  /// Waits on [host] for its next readout of its limits and shows it, until another device is
+  /// picked or the tab closes. The device that runs the agents reads them every two minutes
+  /// while anyone looks, so every device showing them updates together.
+  void _watchQuota(ChatClient client, String? host) {
+    final gen = ++_quotaWatch;
+    unawaited(() async {
+      while (mounted && gen == _quotaWatch && host == _quotaTarget) {
+        final seq = _quotaSeq;
+        if (seq == null) return; // an older Covey: the clock asks again instead
+        if (!_visible) {
+          await Future<void>.delayed(const Duration(seconds: 5));
+          continue;
+        }
+        try {
+          final r = await client.quotaRead(host, since: seq);
+          if (!mounted || gen != _quotaWatch || host != _quotaTarget) return;
+          if (r.seq != seq || r.seq == null) _showQuota(host, r);
+        } catch (_) {
+          await Future<void>.delayed(const Duration(seconds: 30));
+        }
+      }
+    }());
+  }
+
   List<_Chat> get _chats {
     final out = <_Chat>[];
     for (final e in _overviews.entries) {
-      if (!_listed(e.key)) continue;
+      // An unfollowed device lists only the chats this device started there.
+      final all = _listed(e.key);
+      if (!all && !_started.contains(e.key)) continue;
       for (final s in (e.value['sessions'] as List?) ?? const []) {
-        if (s is Map) {
+        if (s is Map && (all || s['mine'] == true)) {
           out.add(_Chat(_host(e.key), Map<String, dynamic>.from(s)));
         }
       }
@@ -339,11 +414,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           ? r['following'] as List
           : const [];
       if (!mounted) return;
+      final started = r is Map && r['started'] is List
+          ? r['started'] as List
+          : const [];
       setState(() {
         _following = {
           for (final f in list.whereType<Map>())
             '${f['peer']}': '${f['state']}',
         };
+        _started = {for (final f in started.whereType<Map>()) '${f['peer']}'};
       });
       // Followed devices' chats join the list now rather than at the next poll.
       unawaited(_refresh(force: true));
@@ -479,6 +558,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  /// The agent noted the chat started on [host]; list it at once.
+  void _noteStarted(String? host) {
+    if (host != null && !_started.contains(host)) {
+      setState(() => _started = {..._started, host});
+    }
+  }
+
   /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
   void _compose({String? host, String? cwd, bool pickHost = true}) {
     if (_client == null) return;
@@ -504,6 +590,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ),
     );
     if (open == null || !mounted) return;
+    _noteStarted(open.host);
     unawaited(_refresh(force: true));
     _open(open.host, open.info, wide: wide);
   }
@@ -519,6 +606,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           HistorySheet(client: client, hosts: _hosts, host: _host(_filter)),
     );
     if (open == null || !mounted) return;
+    _noteStarted(open.host);
     unawaited(_refresh(force: true));
     _open(open.host, open.info, wide: wide);
   }
@@ -700,6 +788,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 cwd: c.cwd,
                 quotas: _quotaHost == _quotaTarget ? _quotas : const [],
                 onOpen: (open) {
+                  _noteStarted(open.host);
                   setState(() => _composing = null);
                   unawaited(_refresh(force: true));
                   _open(open.host, open.info, wide: true);

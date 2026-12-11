@@ -203,6 +203,11 @@ type Info struct {
 	// From and Next link chats a failover moved work between.
 	From string `json:"from,omitempty"`
 	Next string `json:"next,omitempty"`
+	// Origin is the paired device that started the chat (empty: this device), which gets its
+	// alerts even without subscribing here.
+	Origin string `json:"origin,omitempty"`
+	// Mine tells the device asking that it started the chat (set per reply, never saved).
+	Mine bool `json:"mine,omitempty"`
 }
 
 // Command is a slash command an agent offers.
@@ -247,7 +252,8 @@ type CreateRequest struct {
 	Failover    bool   `json:"failover,omitempty"`
 	Plan        *Plan  `json:"plan,omitempty"`
 	from        string
-	quiet       bool // Covey's own check: not listed, saved or alerted
+	origin      string // the paired device asking (PeerHeader)
+	quiet       bool   // Covey's own check: not listed, saved or alerted
 }
 
 // ConfigRequest changes a chat's model, mode or effort.

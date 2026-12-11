@@ -14,8 +14,143 @@ import (
 	"time"
 )
 
-// QuotaTTL is how long a quota readout is reused before the CLI is asked again.
-var QuotaTTL = 5 * time.Minute
+// Limits are read only on the device that runs the agents. While any device shows them (asked
+// within quotaInterest), it reads every sign-in's limits once per QuotaEvery and answers every
+// device, its own app included, from that readout, so ten devices watching cost one read.
+var (
+	QuotaEvery = 2 * time.Minute
+	// quotaStale: an older readout is read again when asked (the background read is not running).
+	quotaStale = QuotaEvery + 30*time.Second
+	// quotaFresh: a refresh asked on this device reuses a readout this young.
+	quotaFresh = 30 * time.Second
+	// quotaInterest: how long after the last ask the background reads go on.
+	quotaInterest = 10 * time.Minute
+)
+
+// quotaAge is how old a reused readout may be: a refresh from this device's own app wants a
+// new one; anything else (other devices included) gets the shared one.
+func quotaAge(refresh bool) time.Duration {
+	if refresh {
+		return quotaFresh
+	}
+	return quotaStale
+}
+
+// WantQuota notes that a device is showing limits, which keeps the background reads going.
+func (m *Manager) WantQuota() {
+	m.quotaMu.Lock()
+	m.quotaWanted = time.Now()
+	m.quotaMu.Unlock()
+}
+
+// runQuotas reads every sign-in's limits once per QuotaEvery while any device shows them.
+func (m *Manager) runQuotas(ctx context.Context) {
+	tick := time.NewTicker(QuotaEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			m.quotaMu.Lock()
+			wanted := time.Since(m.quotaWanted) < quotaInterest
+			m.quotaMu.Unlock()
+			if wanted {
+				// Just under the interval, so each tick reads again.
+				m.accounts(QuotaEvery - 10*time.Second)
+			}
+		}
+	}
+}
+
+// cachedQuota returns key's readout when it is younger than maxAge, and otherwise reads it,
+// once: devices asking while a read runs wait for that read. A failed read keeps the last
+// good limits, with the error.
+func (m *Manager) cachedQuota(key string, maxAge time.Duration, read func() Quota) Quota {
+	m.quotaMu.Lock()
+	for {
+		q, ok := m.quotas[key]
+		if ok && time.Since(m.quotaChecked[key]) < maxAge {
+			m.quotaMu.Unlock()
+			return q
+		}
+		wait := m.quotaFlight[key]
+		if wait == nil {
+			break
+		}
+		m.quotaMu.Unlock()
+		<-wait
+		m.quotaMu.Lock()
+		maxAge = time.Hour // that read is the answer, whatever it found
+	}
+	done := make(chan struct{})
+	m.quotaFlight[key] = done
+	m.quotaMu.Unlock()
+	q := read()
+	m.quotaMu.Lock()
+	if old, ok := m.quotas[key]; ok && q.Error != "" && len(old.Limits) > 0 {
+		old.Error = q.Error
+		q = old
+	}
+	m.quotas[key] = q
+	m.quotaChecked[key] = time.Now()
+	m.quotaNewsLocked()
+	delete(m.quotaFlight, key)
+	close(done)
+	m.quotaMu.Unlock()
+	return q
+}
+
+// quotaNewsLocked wakes the devices waiting for a newer readout (quotaMu held).
+func (m *Manager) quotaNewsLocked() {
+	m.quotaSeq++
+	close(m.quotaNews)
+	m.quotaNews = make(chan struct{})
+}
+
+// QuotaSeq is the number of the latest readout.
+func (m *Manager) QuotaSeq() int64 {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	return m.quotaSeq
+}
+
+// WaitQuota waits until a readout newer than seq exists, wait passes or ctx ends, so another
+// device's limits refresh as soon as this one reads them again. Reads finish at once in a
+// batch, so it lingers briefly for the rest of the batch.
+func (m *Manager) WaitQuota(ctx context.Context, seq int64, wait time.Duration) {
+	m.quotaMu.Lock()
+	news, cur := m.quotaNews, m.quotaSeq
+	m.quotaMu.Unlock()
+	if cur != seq {
+		return
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-news:
+	case <-t.C:
+		return
+	case <-ctx.Done():
+		return
+	}
+	// The other sign-ins of the same pass land within moments.
+	for {
+		m.quotaMu.Lock()
+		flying := len(m.quotaFlight)
+		m.quotaMu.Unlock()
+		if flying == 0 {
+			return
+		}
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-t.C:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}
 
 // Quotas returns the usage limits of every installed agent that reports them.
 func (m *Manager) Quotas(refresh bool) []Quota {
@@ -30,30 +165,14 @@ func (m *Manager) Quotas(refresh bool) []Quota {
 		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 {
 			continue
 		}
-		m.quotaMu.Lock()
-		q, ok := m.quotas[p.ID]
-		m.quotaMu.Unlock()
-		if ok && !refresh && time.Since(time.Unix(q.Updated, 0)) < QuotaTTL {
-			mu.Lock()
-			out = append(out, q)
-			mu.Unlock()
-			continue
-		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-			defer cancel()
-			q := m.readQuota(ctx, p)
-			m.quotaMu.Lock()
-			if old, ok := m.quotas[p.ID]; ok && q.Error != "" && len(old.Limits) > 0 {
-				// Keep the last good readout, with the error.
-				old.Error = q.Error
-				q = old
-			} else {
-				m.quotas[p.ID] = q
-			}
-			m.quotaMu.Unlock()
+			q := m.cachedQuota(p.ID, quotaAge(refresh), func() Quota {
+				ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+				defer cancel()
+				return m.readQuota(ctx, p)
+			})
 			mu.Lock()
 			out = append(out, q)
 			mu.Unlock()
@@ -68,7 +187,7 @@ func (m *Manager) Quotas(refresh bool) []Quota {
 // its accounts (sign-ins Covey holds, login wrappers, borrowed sign-ins).
 func (m *Manager) AccountQuotas(refresh bool) []Quota {
 	var out []Quota
-	for _, a := range m.Accounts(refresh) {
+	for _, a := range m.accounts(quotaAge(refresh)) {
 		if a.Quota == nil {
 			continue
 		}
@@ -91,6 +210,8 @@ func (m *Manager) noteLimits(p Provider, limits []Limit) {
 	q.Limits = mergeLimits(q.Limits, limits)
 	q.Updated = time.Now().Unix()
 	m.quotas[p.ID] = q
+	// Shown at once, but not a full readout (no plan): the next ask still reads.
+	m.quotaNewsLocked()
 }
 
 func (m *Manager) readQuota(ctx context.Context, p Provider) Quota {

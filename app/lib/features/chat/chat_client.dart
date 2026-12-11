@@ -268,19 +268,36 @@ class ChatClient {
   Future<List<Map<String, dynamic>>> quota(
     String? host, {
     bool refresh = false,
+  }) async => (await quotaRead(host, refresh: refresh)).quotas;
+
+  /// The limits [host] keeps for its agents, with the number of that readout ([seq]; null
+  /// from an older Covey). With [since], the device answers once it has a readout newer than
+  /// [since] or [wait] passes, so a shown device's limits update as soon as it reads them again.
+  Future<({List<Map<String, dynamic>> quotas, int? seq})> quotaRead(
+    String? host, {
+    bool refresh = false,
+    int? since,
+    int wait = 60,
   }) async {
     final r = await request(
       'GET',
       host,
       '/quota',
       // One entry per sign-in (each account); older agents answer per agent.
-      query: {'accounts': '1', if (refresh) 'refresh': '1'},
-      timeout: const Duration(seconds: 100),
+      query: {
+        'accounts': '1',
+        if (refresh) 'refresh': '1',
+        if (since != null) ...{'since': '$since', 'wait': '$wait'},
+      },
+      timeout: Duration(seconds: 100 + (since == null ? 0 : wait)),
     );
-    return [
-      for (final q in (r is Map ? r['quotas'] as List? : null) ?? const [])
-        if (q is Map) Map<String, dynamic>.from(q),
-    ];
+    return (
+      quotas: [
+        for (final q in (r is Map ? r['quotas'] as List? : null) ?? const [])
+          if (q is Map) Map<String, dynamic>.from(q),
+      ],
+      seq: r is Map ? (r['seq'] as num?)?.toInt() : null,
+    );
   }
 
   Future<Map<String, dynamic>> dirs(String? host, String? path) async =>

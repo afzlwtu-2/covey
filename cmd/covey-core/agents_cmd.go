@@ -115,7 +115,13 @@ func agentsCommand(s *storage.Store, state string, a []string, stdin io.Reader, 
 			list = append(list, map[string]any{"peer": id, "name": name, "state": sub.State, "changed": sub.Changed})
 		}
 		sort.Slice(list, func(i, j int) bool { return fmt.Sprint(list[i]["name"]) < fmt.Sprint(list[j]["name"]) })
-		return output(map[string]any{"following": list})
+		// Devices this one started agent chats on lately: those chats list and alert here.
+		started := []map[string]any{}
+		for id, at := range agentwatch.Started(state) {
+			started = append(started, map[string]any{"peer": id, "at": at})
+		}
+		sort.Slice(started, func(i, j int) bool { return fmt.Sprint(started[i]["peer"]) < fmt.Sprint(started[j]["peer"]) })
+		return output(map[string]any{"following": list, "started": started})
 	}
 	if len(a) < 3 {
 		return errors.New(agentsUsage)

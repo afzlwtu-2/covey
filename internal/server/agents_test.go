@@ -125,6 +125,20 @@ func TestAgentsTabSubscription(t *testing.T) {
 		Agent: "t0000000000-3", Options: []alerts.Option{{Key: "1", Label: "Yes"}, {Key: "2", Label: "No"}}}
 	var reply map[string]string
 	expect(toPhone.PostJSON(ctx, alerts.Path, alert, &reply), "not_subscribed")
+	// A device that started agent chats on the laptop gets those chats' alerts unasked, and
+	// nothing else from it.
+	if err := agentwatch.NoteStarted(phoneState, laptopID.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect(toPhone.PostJSON(ctx, alerts.Path, alert, &reply), "not_subscribed")
+	chatAlert := alerts.Alert{ID: alerts.NewID(), Title: "Claude Code: fix it", Body: "Finished", Kind: "done", Source: "chat", Chat: "c1"}
+	expect(toPhone.PostJSON(ctx, alerts.Path, chatAlert, &reply), "")
+	if h := alerts.History(phoneState); len(h) != 1 || h[0].Chat != "c1" {
+		t.Fatalf("%+v", h)
+	}
+	if err := alerts.Dismiss(phoneState, chatAlert.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := agentwatch.SetFollowing(phoneState, laptopID.ID, "laptop", agentwatch.On); err != nil {
 		t.Fatal(err)
 	}

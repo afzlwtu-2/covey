@@ -670,7 +670,7 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	s.stopDriver()
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
 		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
-		Plan: cur.Plan, Group: cur.Group, from: cur.ID})
+		Plan: cur.Plan, Group: cur.Group, from: cur.ID, origin: cur.Origin})
 	if err != nil {
 		return Info{}, err
 	}
