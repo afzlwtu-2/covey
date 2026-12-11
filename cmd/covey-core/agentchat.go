@@ -24,6 +24,7 @@ import (
 	"covey/internal/alerts"
 	"covey/internal/bootstrap"
 	"covey/internal/storage"
+	"covey/internal/toolupdate"
 )
 
 const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
@@ -156,12 +157,16 @@ func chatLauncher(state string) *agentchat.Launcher {
 				if err != nil {
 					return []string{"PATH=/system/bin"}
 				}
-				return env
+				// Agents never update themselves in the background (Covey's updates do it).
+				return append(env, toolupdate.HoldEnv()...)
 			},
 			Shell: termuxShell(state),
 		}
 	}
-	return &agentchat.Launcher{Env: loginEnvironment, Shell: "/bin/sh"}
+	return &agentchat.Launcher{Env: func() []string {
+		// Agents never update themselves in the background (Covey's updates do it).
+		return append(loginEnvironment(), toolupdate.HoldEnv()...)
+	}, Shell: "/bin/sh"}
 }
 
 func termuxShell(state string) string {
@@ -271,7 +276,7 @@ func passwdShell() string {
 
 // runChatSocket serves the chat API to the app on STATE/chat.sock until ctx ends. Paths under
 // /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
-func runChatSocket(ctx context.Context, state string, m *agentchat.Manager, s *storage.Store, dial alertPeerDialer) {
+func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial alertPeerDialer) {
 	path := chatSocket(state)
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		// Another agent with this state serves chats; never take its socket.
@@ -286,7 +291,6 @@ func runChatSocket(ctx context.Context, state string, m *agentchat.Manager, s *s
 		return
 	}
 	_ = os.Chmod(path, 0o600)
-	local := m.Handler()
 	proxies := &peerProxies{dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

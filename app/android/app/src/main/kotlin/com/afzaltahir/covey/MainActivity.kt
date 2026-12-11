@@ -172,6 +172,7 @@ class MainActivity : FlutterActivity() {
         receiveShareIntent(intent)
         receiveAlertIntent(intent)
         AgentAlerts.start(this)
+        NetworkState.start(this)
         DeviceRing.start(this)
         ShellUserServer.start(this)
         // Settings → Local ADB: reconnect adbd on 127.0.0.1:5555 if a restart dropped it.

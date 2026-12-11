@@ -14,6 +14,7 @@ import 'chat_client.dart';
 import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'provider_mark.dart';
+import 'tool_updates.dart';
 
 /// The Agents tab.
 /// A chat to open, from a tapped notification: [host] is the paired device it runs on
@@ -71,6 +72,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   bool _quotaOpen = true;
   bool _quotaLoading = false;
   DateTime? _quotaAt;
+
+  /// Agent CLI updates per device (null = this one); devices without the API are absent.
+  final _updates = <String?, ToolUpdates>{};
+  DateTime? _updatesAt;
 
   /// Host chip filter; [_all] shows every device.
   static const _all = '\u0000all';
@@ -162,6 +167,51 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         if (force || h.id == null || !_errors.containsKey(h.id))
           _refreshHost(client, h.id),
     ]);
+    unawaited(_loadUpdates(force: force));
+  }
+
+  /// Reads each reachable device's update status, at most once a minute unless forced.
+  Future<void> _loadUpdates({bool force = false}) async {
+    final client = _client;
+    if (client == null || !mounted) return;
+    final at = _updatesAt;
+    if (!force && at != null && DateTime.now().difference(at).inSeconds < 60) {
+      return;
+    }
+    _updatesAt = DateTime.now();
+    await Future.wait([
+      for (final h in _hosts)
+        if (h.id == null ||
+            (_overviews.containsKey(h.id) && !_errors.containsKey(h.id)))
+          () async {
+            try {
+              final u = ToolUpdates(await client.updates(h.id));
+              if (mounted) setState(() => _updates[h.id] = u);
+            } catch (_) {
+              // Covey there is older than the updates API, or the device went away.
+              if (mounted && _updates.containsKey(h.id)) {
+                setState(() => _updates.remove(h.id));
+              }
+            }
+          }(),
+    ]);
+  }
+
+  Future<void> _openUpdates(String? host) async {
+    final client = _client;
+    if (client == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => ToolUpdatesSheet(
+        client: client,
+        host: host,
+        hostName: _hostName(host),
+        initial: _updates[host],
+      ),
+    );
+    if (mounted) unawaited(_loadUpdates(force: true));
   }
 
   Future<void> _refreshHost(ChatClient client, String? host) async {
@@ -671,6 +721,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         icon: const Icon(Icons.local_gas_station_outlined),
                         onPressed: _client == null ? null : _accounts,
                       ),
+                      _updatesButton(),
                       IconButton(
                         tooltip: 'Terminal agent alerts',
                         icon: const Icon(Icons.notifications_active_outlined),
@@ -720,6 +771,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                     ),
                   ),
+                ToolUpdatesStrip(
+                  updates: {
+                    for (final e in _updates.entries)
+                      if (_filter == _all || e.key == _filter) e.key: e.value,
+                  },
+                  hostName: _hostName,
+                  onOpen: (h) => unawaited(_openUpdates(h)),
+                ),
                 _quotaStrip(p),
                 _notifyOffers(p),
                 if (waiting.isNotEmpty) ...[
@@ -785,6 +844,24 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Tool updates of the device the list shows (this one under All devices), with a count.
+  Widget _updatesButton() {
+    final host = _quotaTarget;
+    final u = _updates[host];
+    if (u == null) return const SizedBox.shrink();
+    final n = u.pending.length;
+    return IconButton(
+      key: const ValueKey('agent-tool-updates'),
+      tooltip: 'Tool updates · ${u.plan}',
+      icon: Badge(
+        isLabelVisible: n > 0,
+        label: Text('$n'),
+        child: const Icon(Icons.system_update_alt),
+      ),
+      onPressed: () => unawaited(_openUpdates(host)),
     );
   }
 

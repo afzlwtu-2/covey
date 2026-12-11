@@ -48,6 +48,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Developer Mode (logs, errors, screen control in any build) | `../core/dev_server.dart` (socket `STATE/dev.sock`, semantics tree, synthetic touches, screenshots), `settings_screen.dart` (switch), `home_dashboard.dart` (reminder) | `internal/devmode` (switch file, logcat, forwarding), `internal/server/devmode.go` (`POST /v1/dev`, Terminal grant), `cmd/covey-core/dev_cmd.go` (`covey dev`) | — |
 | Background, notifications | — | — | `BackgroundService.kt`, `CoveyStatus.kt`, `StartReceiver.kt` |
 | Agent chats (Agents tab: chats with Claude Code, Codex and ACP agents, limits, history/resume, peers) | `chat/chat_list.dart` (tab, split view, quota strip), `chat/chat_thread.dart` (timeline, answer dock, composer pills), `chat/chat_new.dart` (new chat, folder picker, history), `chat/chat_client.dart` (socket client, long-poll sync), `chat/accounts_screen.dart` (accounts, warm-up, failover order, device mode) | `internal/agentchat` (manager, sessions + journal, drivers `claude.go`/`codex.go`/`acp.go`, `providers.go` + `STATE/agentchat/providers.json`, `quota.go`, `history.go`, `api.go` `/v1/chat`, `mcp.go`, `automation.go` (attended/unattended, loop, failover, steering, slash commands, notification answers), `accounts.go` (aisw profiles, settings), `keeper.go` (5-hour warm-up, refill alerts)), `internal/server/chat.go` (peer route, Terminal and commands grant), `cmd/covey-core/agentchat.go` (agent env, `STATE/chat.sock` + `/peer/<id>/` proxy, alerts, `covey chat`) | `AgentAlerts.kt` + `AgentAnswerReceiver.kt` (chat answer buttons via `covey chat post /v1/chat/alert-answer`) |
+| Agent CLI updates (holds, "N updates" line, unmetered-only installs, LAN copies between paired devices) | `chat/tool_updates.dart` (line + sheet), `chat/chat_list.dart` (header button), `chat/chat_client.dart` (`/updates` calls) | `internal/toolupdate` (`registry.go` tools and kinds, `hold.go` self-update holds, `network*.go` metered decision, `manager.go` check/update/auto, `share.go` LAN bundles + debs with XXH64, `api.go` `/v1/chat/updates`), `cmd/covey-core/toolupdate.go` (wiring, busy chats, LAN peer dialer) | `NetworkState.kt` (`STATE/metered.json`) |
 | Terminal agent alerts and answers (Agents → bell) | `agents_tab.dart` (subscribe/pause, status, choices, replies), `home_dashboard.dart` (alert history card) | `internal/agentwatch` (subscriptions, pane status, tmux answers, hook install), `internal/alerts`, `internal/server/agents.go` + `alerts.go`, `cmd/covey-core/agents_cmd.go`, `notify_cmd.go`, `alerts_agent.go` (outbox to subscribers) | `AgentAlerts.kt` (notification with choice buttons), `AgentAnswerReceiver.kt` (buttons and inline reply) |
 | Find a device (ring, notify, vibrate) | `device_ring.dart` (Find button, Home sheet), `remote_files.dart`, `home_dashboard.dart` | `internal/ring`, `internal/server/ring.go` (`POST /v1/ring`), `cmd/covey-core/ring_cmd.go` (`covey ring`), `ring_desktop_linux.go` | `DeviceRing.kt` (inbox watcher, alarm at full volume, hardware-button stop, `RingActivity`) |
 | Covey traffic card (Covey-only bytes by service, transport, link; 24 h / 7 d; activity dots) | `covey_traffic_card.dart`, `terminal_traffic.dart` (terminal programs now), `home_dashboard.dart` (reads `covey netstats`) | `internal/netstats` (meters, per-process files, boot totals, terminal share, `activity.go`, hourly `history.go`), `cmd/covey-core/netstats_cmd.go` (+ agent hourly sampler), `netstats_procs.go` (Linux terminal programs via ss), `internal/server/server.go` (service per request), transport providers (dial meters), `spikes/tsnet/traffic.go` (tsnet node, SOCKS, Tailscale SSH) | `LanCoordinator.kt` (answers the agent's UID traffic request), `ResourceUsage.kt` (terminal connections with Root) |
@@ -142,6 +143,7 @@ first comment does not describe it yet; adding one improves this map.
 - `LocalTerminal.kt` — Multi-session local PTY shell manager (fish / bash / sh) targeting the app-private terminal prefix. · LocalTerminal
 - `MainActivity.kt` — (no header) · MainActivity
 - `MediaPlayerActivity.kt` — Built-in video and audio player. · MediaPlayerActivity
+- `NetworkState.kt` — Publishes whether Android's default network is metered (STATE/metered.json) for the Covey agent, which updates coding-agent CLIs only on unmetered networks. · NetworkState
 - `OpusPlayer.kt` — Plays a remote desktop's Opus stream (48 kHz stereo, 20 ms packets) with the platform decoder and a low-latency AudioTrack. · OpusPlayer
 - `ParakeetSpeech.kt` — On-device speech-to-text with NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0 weights) in Google's int8 LiteRT conversion. · ParakeetModel, ParakeetFeatures, ParakeetTokenizer, ParakeetEngine, ParakeetDictation
 - `PdfDocuments.kt` — Renders PDF pages with the platform PdfRenderer. · PdfDocuments
@@ -168,7 +170,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `NetworkStateTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
 
 ### `app/assets/`
 
@@ -273,10 +275,11 @@ first comment does not describe it yet; adding one improves this map.
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
+- `tool_updates.dart` — Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on… · ToolUpdates, ToolUpdatesStrip, ToolUpdatesSheet
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
+- tests: `agent_chats_test.dart`, `agents_tab_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -342,6 +345,7 @@ first comment does not describe it yet; adding one improves this map.
 - `terminal_busy.go` — Tells whether a program in Covey's Android terminal may be using the network, so Home does not count protocol overhead as Terminal traffic. · markTerminalBusy, termuxProgram, terminalNetworkBusy, terminalNetworkBusyIn
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
+- `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, lanPeers
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
@@ -740,6 +744,21 @@ Package tmuxtabs gives every tmux window tab a filled-circle state icon, for the
 - `tabs.go` — processTable maps each visible process to its children, read once per refresh from /proc/*/stat (works where /proc/<pid>/task/*/children is missing, as on some Android k… · Classify, AgentState, PlainState, CommandIcon, Compact, PromptLabel, SetPanePrompt, Refresh, Main
 - tests: `tabs_test.go`
 
+### `internal/toolupdate/`
+
+Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating themselves, shows which updates are available, installs them on unmetered networks, and…
+
+- `api.go` — HTTP API under /v1/chat/updates (served beside the chat API, so paired devices reach it with the same Terminal and commands grant): status, check, update now, settings,… · longWrite, serveFile, code, send, fail
+- `hold.go` — Stops coding-agent CLIs updating themselves: keys in their own settings files (edited in place, other keys and their order kept) and environment variables exported for s… · HoldResult, HoldEnv
+- `manager.go` — The updater: finds each tool's installed and newest version, keeps the CLIs from updating themselves, installs updates only on unmetered networks (or when the owner says… · Settings, ToolStatus, Status, Manager, New
+- `network.go` — Whether this device's internet is unmetered: the owner's list of free Wi-Fi networks when set, else the system's own metered flag (NetworkManager on Linux, Android's def… · Network
+- `network_android.go` — Reads the default network the app publishes (STATE/metered.json, NetworkState.kt): Android's own metered flag. · networkFromState
+- `network_linux.go` — Reads the default network from NetworkManager over D-Bus: its metered flag and, for Wi-Fi, the network's name. · currentNetwork, networkFromState
+- `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
+- `registry.go` — Tool is one entry of the versioned registry of updatable tools. · Tool, Setting
+- `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
+- tests: `toolupdate_test.go`
+
 ### `internal/transfer/`
 
 Package transfer stages resumable, checksum-verified one-off downloads.
@@ -877,4 +896,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_650 files indexed, 100 without a descriptive header._
+_665 files indexed, 100 without a descriptive header._

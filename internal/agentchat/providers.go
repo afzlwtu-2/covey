@@ -89,6 +89,9 @@ type Launcher struct {
 	until time.Time
 }
 
+// Environ is the agents' environment (cached for two minutes).
+func (l *Launcher) Environ() []string { return l.environ() }
+
 func (l *Launcher) environ() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

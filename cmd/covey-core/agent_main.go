@@ -14,6 +14,7 @@ import (
 	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/internal/synccontrol"
+	"covey/internal/toolupdate"
 	"covey/internal/transfer"
 	"covey/internal/transport/direct"
 	"covey/protocol"
@@ -462,9 +463,11 @@ func runAgent() error {
 	// Chats belong to the main agent; Android's second (direct-link) agent leaves them alone.
 	var chatMgr *agentchat.Manager
 	var chatHandler http.Handler
+	var tools *toolupdate.Manager
 	if os.Getenv("COVEY_DIRECT_AGENT") != "1" {
 		chatMgr = newChatManager(*state)
-		chatHandler = chatMgr.Handler()
+		tools = newToolUpdater(*state, chatMgr)
+		chatHandler = tools.Mount(chatMgr.Handler())
 		go chatMgr.Run(ctx)
 	}
 	newSrv = func() *server.Server {
@@ -542,7 +545,9 @@ func runAgent() error {
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
 	if chatMgr != nil {
-		go runChatSocket(ctx, *state, chatMgr, s, newAlertDialer(s, id, *state, agentRoute))
+		go runChatSocket(ctx, *state, chatHandler, s, newAlertDialer(s, id, *state, agentRoute))
+		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
+		go tools.Run(ctx)
 	}
 	refreshRoutes()
 	lbPort := *loopbackPort

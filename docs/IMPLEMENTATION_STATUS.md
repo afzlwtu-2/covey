@@ -1102,6 +1102,33 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Vivo V2427 hardware.** With the screen off, USB ADB attached, battery power simulated and Android forced into deep Doze (`IDLE`), the laptop waited past Covey's two-minute relay idle window and requested peer capabilities over the relay at 03:35:55Z. The phone logged a high-priority Firebase push, answered in 7.43 seconds, and remained in Android `IDLE`. Android logged the partial wake lock's acquisition and release 6.28 seconds apart. The forced-idle and battery overrides were reset. Natural long standby and the accompanying LAN TCP failure still need separate evidence.
 - **Release deployment.** The locally built arm64 APK `covey-vivo-wake-arm64-v8a.apk` passed the release verifier. It was updated in place on the Vivo V2427 over USB and POCO 2311DRK48G over Wi-Fi ADB, with matching installed XXH64 `e0b38bf9c1b243a2`. The POCO started Covey and its foreground service. Its hotspot and the laptop's relay connectivity remained available. The Waydroid debug launch, MCP hot reload, and runtime error check passed. The physical push-wake test covered the Vivo.
 
+## 2026-12-11 agent CLI updates: holds, unmetered-only installs, LAN copies
+
+- **Why.** The owner asked that no CLI update itself on the phones or the laptop, that available updates show compactly, that the POCO and the laptop update by themselves on unmetered Wi-Fi, and that the Vivo take binaries from the POCO when both are on the same LAN.
+- **What.**
+  - `internal/toolupdate` is a versioned registry of tools (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode, Termux packages) and their kinds (native, standalone, binary, npm, Termux).
+  - It holds the self-updaters through each tool's settings and env drop-ins, which keep other keys, their order and linked dotfiles.
+  - It checks npm, Antigravity's changelog and apt every 6 hours, and installs only on unmetered networks (free Wi-Fi list, else NetworkManager or Android's NOT_METERED). A tool is not updated while its chat is live.
+  - Peers it reaches directly on the LAN offer tar bundles and kept .debs, checked with XXH64 after the copy, extracted path-safely, swapped in and rolled back on a version mismatch.
+  - The API is `/v1/chat/updates`. In the app, `tool_updates.dart` shows a compact line per device, a header button with a count, and a sheet with Update now (asks first on metered networks), automatic, LAN copies, holds, free Wi-Fi names and per-tool skip.
+  - `NetworkState.kt` writes `STATE/metered.json`.
+- **Tests.**
+  - `go test -race ./...` all passed. `toolupdate_test.go` covers versions, holds (JSON/TOML, links, profile globs), the unmetered decision, check/update/auto against a fake registry, a two-device LAN copy, a tampered checksum, rollback, unsafe bundles, the API, and that commands resolve only on the agents' PATH.
+  - `flutter test` 219 plus `tool_updates_test.dart` (9).
+  - Gradle offline `NetworkStateTest` (3) and `AgentAlertsTest`.
+  - `GOOS=android` vet of the package, and a `GOOS=darwin` build.
+- **Laptop (live).** The agent was deployed with rollback `.core.rollback.tools1-20261211T0343Z`.
+  - The USB phone tether was seen as metered by NetworkManager.
+  - The check found codex 0.172.0 → 0.177.0 and qwen 0.29.0 → 0.29.9 waiting. Claude 2.1.345 is ahead of npm's 2.1.341, and agy 1.5.28 is current.
+  - All 10 holds were written. Key-level diffs show nothing lost.
+  - In the Linux debug app, the line "2 updates · waits for unmetered Wi-Fi", the badge and the sheet were checked.
+  - Nothing was downloaded.
+- **Not exercised.**
+  - An unmetered automatic install.
+  - A real POCO → Vivo LAN copy: both phones need this build.
+  - Android on a device or on Waydroid.
+  - macOS has no metered source, so every network counts as metered there.
+
 ## 2026-12-11 agent chats: sign-in tiles with limits, agents in line, copy
 
 - **Why.** The owner asked for compact tiles (not chips) showing each agent's 5-hour and weekly limits, for picking several agents with a first in line and a fallback, for touch and mouse alike, and for copying prompts and replies.

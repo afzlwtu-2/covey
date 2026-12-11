@@ -79,6 +79,7 @@ class BackgroundService : Service() {
         }
         CoreRuntime.stateDir(this)
         AgentAlerts.start(this)
+        NetworkState.start(this)
         DeviceRing.start(this)
         ShellUserServer.start(this)
         DesktopHost.startIfEnabled(applicationContext)

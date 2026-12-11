@@ -1599,6 +1599,62 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Agent CLI updates',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('Unmetered only', true),
+                    ],
+                    summary:
+                        'Covey stops the agent CLIs updating themselves and updates them itself: on an unmetered '
+                        'network, or by copying a newer install from a paired device on the same network. The '
+                        'Agents tab shows a compact line per device with updates; tap it for each tool, Update now '
+                        'and the settings.',
+                    rows: const [
+                      (
+                        'Holds',
+                        'Claude Code: DISABLE_AUTOUPDATER in ~/.claude/settings.json and the environment. Codex: '
+                            'check_for_update_on_startup = false in ~/.codex/config.toml and every aisw profile. '
+                            'Antigravity: AGY_CLI_DISABLE_AUTO_UPDATE. Qwen Code, Gemini CLI and OpenCode: their '
+                            'own auto-update settings. Shells get the variables from ~/.config/environment.d and '
+                            'fish conf.d on Linux, \$PREFIX/etc/profile.d and fish conf.d in Termux. Other keys and '
+                            'linked dotfiles are kept. Turn the switch off to stop writing them; delete the drop-ins '
+                            'to undo.',
+                      ),
+                      (
+                        'Unmetered',
+                        'With free Wi-Fi names set (Settings in the sheet), only those networks count. Otherwise '
+                            'the system decides: NetworkManager\'s metered flag on Linux (a tethered phone is '
+                            'metered), Android\'s NOT_METERED capability on phones (mobile data and hotspots are '
+                            'metered; Wi-Fi marked metered in Android settings too). Android gives Covey no Wi-Fi '
+                            'name without location access, so there its own flag decides. Unknown counts as '
+                            'metered. Update now on a metered network asks first.',
+                      ),
+                      (
+                        'From a paired device',
+                        'Every 15 minutes, a device asks paired devices it reaches directly on the LAN (never the '
+                            'relay or Tailscale) what they have. A newer install of the same system and CPU is '
+                            'copied as one TLS stream, checked with XXH64 after the copy, swapped in, and rolled '
+                            'back if the new program does not report the expected version. Termux packages travel '
+                            'the same way as the .deb files the other phone downloaded. Copies run on any network '
+                            'because they never touch the internet. Needs Terminal and commands on the giving device.',
+                      ),
+                      (
+                        'Automatic',
+                        'Checks npm, Antigravity\'s changelog and apt every 6 hours (a few kilobytes). A tool '
+                            'with a live chat waits until the chat is idle. Covey runs the CLI\'s own updater '
+                            '(claude update, codex update, agy update, npm, apt) with the holds lifted for that '
+                            'run only.',
+                      ),
+                      (
+                        'Tiers',
+                        'Identical in Standard, Shizuku and Root: everything runs as the app in Covey\'s Termux '
+                            '(or as you on Linux), and the metered flag comes from an ordinary network callback '
+                            'with no permission. Root and Shizuku add nothing here.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Prompt box and agent alerts',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

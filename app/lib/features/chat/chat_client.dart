@@ -333,6 +333,32 @@ class ChatClient {
     ) as Map,
   );
 
+  /// Agent CLI and Termux updates on that device: `{tools, plan, free, why, settings, …}`.
+  Future<Map<String, dynamic>> updates(String? host) async =>
+      Map<String, dynamic>.from(await request('GET', host, '/updates') as Map);
+
+  /// Asks the registries again (npm, the agy changelog, apt) and applies the holds.
+  Future<Map<String, dynamic>> checkUpdates(String? host) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'POST',
+          host,
+          '/updates/check',
+          timeout: const Duration(seconds: 150),
+        ) as Map,
+      );
+
+  /// Starts one tool's update now; the status shows how it goes.
+  Future<void> updateTool(String? host, String id) =>
+      request('POST', host, '/updates/tools/${Uri.encodeComponent(id)}');
+
+  Future<Map<String, dynamic>> saveUpdateSettings(
+    String? host,
+    Map<String, dynamic> settings,
+  ) async => Map<String, dynamic>.from(
+    await request('PUT', host, '/updates/settings', body: settings) as Map,
+  );
+
   Future<void> saveSettings(String? host, Map<String, dynamic> settings) =>
       request('POST', host, '/settings', body: settings);
 
