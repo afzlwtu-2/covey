@@ -210,36 +210,196 @@ func (i Info) busy() bool {
 	return i.Status == StatusWorking || i.Status == StatusWaiting
 }
 
-// sendLive delivers a message while a turn runs: steered into it where the agent allows,
-// otherwise queued for the end of the turn.
-func (m *Manager) sendLive(s *Session, text string) {
+// queuedMsg is a message sent while a turn ran that the agent has not read yet.
+type queuedMsg struct {
+	text  string // as the owner wrote it (edits change it)
+	files []Attachment
+	item  string // its user item
+}
+
+func (q queuedMsg) prompt() string { return attachedText(q.text, q.files) }
+
+// gatherer is implemented by drivers that read queued messages at the running turn's next tool
+// result (Claude Code). Covey hands the messages over when a tool call starts, so they stay
+// editable until then, and the driver reports when the agent takes each one in.
+type gatherer interface {
+	// gather hands messages to the agent for its next tool result; it returns how many went.
+	gather(msgs []queuedMsg) (int, error)
+	// progressCount changes whenever the agent reads a message or replies.
+	progressCount() int
+	// dropPending forgets messages the agent will not read and returns their items.
+	dropPending() []string
+}
+
+// sendLive handles a message sent while a turn runs. Agents that take messages into a running
+// turn at once (Codex) get it steered in. Otherwise it waits, editable, in Covey's queue: for a
+// gatherer until the turn's next tool call, else until the turn ends. Slash commands always wait
+// for the turn's end, because Claude Code stops a running turn to run one. now stops the turn so
+// the message is read next.
+func (m *Manager) sendLive(s *Session, q queuedMsg, now bool) {
 	d := s.driver()
-	if st, ok := d.(steerer); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := st.steer(ctx, text); err == nil {
-			return
+	_, _, slash := slashCommand(q.text)
+	if _, gathers := d.(gatherer); !slash && !gathers {
+		if st, ok := d.(steerer); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := st.steer(ctx, q.prompt()); err == nil {
+				return
+			}
 		}
 	}
+	s.modify(q.item, func(it *Item) { it.Queued = true })
 	s.mu.Lock()
-	s.queue = append(s.queue, text)
+	s.queue = append(s.queue, q)
 	n := len(s.queue)
 	s.mu.Unlock()
 	s.update(func(i *Info) { i.Queued = n })
+	if now {
+		_ = m.sendNow(s, q.item)
+	}
 }
 
-// sendQueued sends messages that waited for the turn to end, as one prompt.
+// gatherQueued hands the queued messages (not slash commands) to a gatherer; its driver calls
+// it when the running turn starts a tool call.
+func (m *Manager) gatherQueued(s *Session) {
+	g, ok := s.driver().(gatherer)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	var take, keep []queuedMsg
+	for _, q := range s.queue {
+		if _, _, slash := slashCommand(q.text); slash {
+			keep = append(keep, q)
+		} else {
+			take = append(take, q)
+		}
+	}
+	if len(take) == 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.queue = keep
+	n := len(keep)
+	s.mu.Unlock()
+	s.update(func(i *Info) { i.Queued = n })
+	if sent, err := g.gather(take); err != nil {
+		s.mu.Lock()
+		s.queue = append(take[sent:], s.queue...)
+		n = len(s.queue)
+		s.mu.Unlock()
+		s.update(func(i *Info) { i.Queued = n })
+	}
+}
+
+// takenIn marks a queued message read by the agent: it moves to where the agent read it.
+func (s *Session) takenIn(item string) {
+	if s.modify(item, func(it *Item) { it.Queued = false }) {
+		s.moveToEnd(item)
+	}
+}
+
+// sendQueued starts the next turn with messages that waited for the turn to end: a slash
+// command on its own, or the messages before the next slash command as one prompt.
 func (m *Manager) sendQueued(s *Session) bool {
 	s.mu.Lock()
-	q := s.queue
-	s.queue = nil
-	s.mu.Unlock()
-	if len(q) == 0 {
+	if len(s.queue) == 0 {
+		s.mu.Unlock()
 		return false
 	}
-	s.update(func(i *Info) { i.Queued = 0 })
-	go m.deliver(s, strings.Join(q, "\n\n"))
+	n := 1
+	if _, _, slash := slashCommand(s.queue[0].text); !slash {
+		for n < len(s.queue) {
+			if _, _, slash := slashCommand(s.queue[n].text); slash {
+				break
+			}
+			n++
+		}
+	}
+	q := append([]queuedMsg(nil), s.queue[:n]...)
+	s.queue = append([]queuedMsg(nil), s.queue[n:]...)
+	left := len(s.queue)
+	s.mu.Unlock()
+	s.update(func(i *Info) { i.Queued = left })
+	texts := make([]string, 0, len(q))
+	for _, x := range q {
+		s.takenIn(x.item)
+		texts = append(texts, x.prompt())
+	}
+	go m.deliver(s, strings.Join(texts, "\n\n"))
 	return true
+}
+
+// sendNow stops the running turn so a queued message is read next.
+func (m *Manager) sendNow(s *Session, item string) error {
+	s.mu.Lock()
+	found := false
+	for i, q := range s.queue {
+		if q.item == item {
+			// It goes first, on its own unless it is a plain message after plain messages.
+			s.queue = append(append([]queuedMsg{q}, s.queue[:i]...), s.queue[i+1:]...)
+			found = true
+			break
+		}
+	}
+	s.mu.Unlock()
+	if !found {
+		if it, ok := s.item(item); !ok || !it.Queued {
+			return fmt.Errorf("%w: the agent already read this message", ErrBadRequest)
+		}
+	}
+	d := s.driver()
+	if d == nil || !s.Info().busy() {
+		if found && d != nil {
+			m.sendQueued(s)
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return d.interrupt(ctx)
+}
+
+// EditQueued changes or withdraws (remove) a message the agent has not read yet.
+func (m *Manager) EditQueued(id, item, text string, remove, now bool) (Item, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return Item{}, err
+	}
+	if now {
+		return Item{}, m.sendNow(s, item)
+	}
+	s.mu.Lock()
+	at := -1
+	for i, q := range s.queue {
+		if q.item == item {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		s.mu.Unlock()
+		return Item{}, fmt.Errorf("%w: the agent already read this message", ErrBadRequest)
+	}
+	if !remove && strings.TrimSpace(text) == "" && len(s.queue[at].files) == 0 {
+		s.mu.Unlock()
+		return Item{}, fmt.Errorf("%w: empty message", ErrBadRequest)
+	}
+	if remove {
+		s.queue = append(s.queue[:at:at], s.queue[at+1:]...)
+	} else {
+		s.queue[at].text = text
+	}
+	n := len(s.queue)
+	s.mu.Unlock()
+	s.update(func(i *Info) { i.Queued = n })
+	if remove {
+		s.remove(item)
+		return Item{}, nil
+	}
+	s.modify(item, func(it *Item) { it.Text = text })
+	it, _ := s.item(item)
+	return it, nil
 }
 
 // deliver starts a turn with text (the user item is already shown).

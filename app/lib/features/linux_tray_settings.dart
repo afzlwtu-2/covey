@@ -169,6 +169,72 @@ class _LinuxWindowSettingsState extends State<LinuxWindowSettings> {
   }
 }
 
+/// Linux: how much of the desktop shows through the window, for compositors that show the
+/// wallpaper (COSMIC) or frost it (Hyprland's blur).
+class LinuxWindowOpacity extends StatefulWidget {
+  const LinuxWindowOpacity({super.key, required this.core});
+  final CoreBridge core;
+
+  @override
+  State<LinuxWindowOpacity> createState() => _LinuxWindowOpacityState();
+}
+
+class _LinuxWindowOpacityState extends State<LinuxWindowOpacity> {
+  bool? translucent;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      LinuxShell.windowTranslucent().then((v) {
+        if (mounted) setState(() => translucent = v);
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = widget.core;
+    return ValueListenableBuilder<double>(
+      valueListenable: LinuxShell.windowOpacity,
+      builder: (context, opacity, _) {
+        final percent = (opacity * 100).round();
+        final String note;
+        if (opacity >= 1) {
+          note = 'Opaque. Lower it to see the wallpaper through the window.';
+        } else if (translucent == false) {
+          note = 'Restart Covey to see through the window. Your compositor must support transparency.';
+        } else {
+          note = 'Hyprland blurs it with decoration:blur; COSMIC shows the wallpaper.';
+        }
+        return ListTile(
+          key: const ValueKey('settings-window-opacity'),
+          contentPadding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
+          leading: const Icon(Icons.opacity),
+          title: Text('Window opacity · $percent%'),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Slider(
+                key: const ValueKey('settings-window-opacity-slider'),
+                value: opacity,
+                min: 0.3,
+                max: 1,
+                divisions: 14,
+                label: '$percent%',
+                onChanged: core is LocalCore
+                    ? (v) => unawaited(LinuxShell.setWindowOpacity(core, v))
+                    : null,
+              ),
+              Text(note),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Linux: open terminals in the user's own tmux (an attached client, or a new terminal
 /// window attached to their session) instead of inside the Covey window.
 class LinuxTerminalSettings extends StatefulWidget {

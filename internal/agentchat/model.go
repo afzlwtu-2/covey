@@ -48,6 +48,9 @@ type Item struct {
 	Agent *SubAgent `json:"agent,omitempty"`
 	// Files are the files the owner attached to this message.
 	Files []Attachment `json:"files,omitempty"`
+	// Queued marks a message sent while the agent worked that it has not read yet. It moves to
+	// where the agent read it, as in the agents' CLIs.
+	Queued bool `json:"queued,omitempty"`
 }
 
 // SubAgent is a helper agent a chat's agent started (Claude's Task, Codex's spawnAgent).

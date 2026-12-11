@@ -53,7 +53,8 @@ type Attention struct {
 // Manager runs chats on this device.
 type Manager struct {
 	State    string
-	files    fileIndex // the @ file search's recent folder lists
+	files    fileIndex  // the @ file search's recent folder lists
+	folders  folderWalk // the new-chat folder search's walk of the home folder
 	Launcher *Launcher
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
 	OnAttention func(Attention)
@@ -447,6 +448,11 @@ func (m *Manager) ensureLive(s *Session) error {
 		}
 		s.closeOpenRequests("cancelled")
 		s.finishStreaming()
+		if g, ok := d.(gatherer); ok {
+			for _, id := range g.dropPending() {
+				s.modify(id, func(it *Item) { it.Queued = false })
+			}
+		}
 		s.update(func(i *Info) {
 			i.Live = false
 			if i.Status == StatusWorking || i.Status == StatusWaiting || i.Status == StatusStarting {
@@ -526,15 +532,16 @@ func (m *Manager) Prompt(id, text string) error {
 	if err != nil {
 		return err
 	}
-	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil)
+	return m.prompt(s, strings.TrimRight(text, " \n\t"), nil, false)
 }
 
 // prompt shows the owner's message (with its attached files) and hands it to the agent.
-func (m *Manager) prompt(s *Session, text string, files []Attachment) error {
+func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
 	}
-	s.upsert(Item{ID: "u-" + newID(), Kind: KindUser, Text: text, Files: files})
+	id := "u-" + newID()
+	s.upsert(Item{ID: id, Kind: KindUser, Text: text, Files: files})
 	m.resolved(s)
 	s.mu.Lock()
 	s.promptGen++
@@ -549,13 +556,12 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment) error {
 		}
 		i.Unread = false
 	})
-	text = attachedText(text, files)
 	if s.Info().busy() && s.driver() != nil {
-		// The agent is working: steer the turn or queue the message for its end.
-		go m.sendLive(s, text)
+		// The agent is working: steer the turn or queue the message (see sendLive).
+		go m.sendLive(s, queuedMsg{text: text, files: files, item: id}, now)
 		return nil
 	}
-	go m.deliver(s, text)
+	go m.deliver(s, attachedText(text, files))
 	return nil
 }
 
@@ -706,11 +712,27 @@ func (m *Manager) resolved(s *Session) {
 }
 
 // turnDone marks the end of a turn.
-func (m *Manager) turnDone(s *Session, errText string) {
+func (m *Manager) turnDone(s *Session, errText string) { m.turnEnded(s, errText, false) }
+
+// gatherWait is how long a turn's end waits for the agent to start answering messages it read
+// or was handed during the turn.
+var gatherWait = 20 * time.Second
+
+// turnEnded ends a turn. follow means the agent goes on with messages sent during the turn
+// (Claude Code answers them in its next turn on its own), so the chat stays working.
+func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.finishStreaming()
 	s.closeOpenRequests("cancelled")
 	if errText != "" && !s.lastErrorIs(errText) {
 		s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: errText})
+	}
+	if g, ok := s.driver().(gatherer); ok && follow {
+		s.setStatus(StatusWorking, "Reading your message")
+		s.mu.Lock()
+		s.cancelled = false
+		s.mu.Unlock()
+		go m.awaitFollowUp(s, g, g.progressCount(), errText)
+		return
 	}
 	s.setStatus(StatusIdle, "")
 	info := s.Info()
@@ -728,6 +750,24 @@ func (m *Manager) turnDone(s *Session, errText string) {
 		m.attention(s, Attention{Info: info, Title: info.Title, Body: body, Failed: errText != ""})
 	}
 	m.afterTurn(s, errText)
+}
+
+// awaitFollowUp ends the work after all if the agent does not go on with the messages it read.
+func (m *Manager) awaitFollowUp(s *Session, g gatherer, progress int, errText string) {
+	time.Sleep(gatherWait)
+	if cur, _ := s.driver().(gatherer); cur != g || g.progressCount() != progress {
+		return
+	}
+	if lost := g.dropPending(); len(lost) > 0 {
+		for _, id := range lost {
+			s.modify(id, func(it *Item) { it.Queued = false })
+		}
+		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "The agent did not read the message sent while it worked. Send it again."})
+	}
+	if i := s.Info(); i.Status != StatusWorking || i.Activity != "Reading your message" {
+		return
+	}
+	m.turnEnded(s, errText, false)
 }
 
 // Configure changes the model, mode or effort.

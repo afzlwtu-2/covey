@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,10 @@ type claudeDriver struct {
 	shownOut int64            // the turn's tokens last shown
 	costBase float64          // the chat's cost before this process (Claude's total starts at 0)
 	model    string           // the main conversation's model, from its last reply
+	// Messages sent during a turn (gatherer): handed to Claude Code, not yet read.
+	pend     []queuedMsg
+	lateAcks int // messages Claude read since its last reply (it answers them next)
+	progress int // counts replays and replies, so a wait for a follow-up turn sees one start
 }
 
 type claudeRequest struct {
@@ -78,7 +83,7 @@ func (d *claudeDriver) start(ctx context.Context) error {
 		d.costBase = info.Usage.CostUSD
 	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--allow-dangerously-skip-permissions"}
+		"--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--allow-dangerously-skip-permissions"}
 	if info.Model != "" {
 		args = append(args, "--model", info.Model)
 	}
@@ -238,9 +243,90 @@ func (d *claudeDriver) prompt(ctx context.Context, text string) error {
 		"message": map[string]any{"role": "user", "content": content}})
 }
 
-// steer sends a message while a turn runs; Claude Code takes it into the running turn or the
-// next one.
-func (d *claudeDriver) steer(ctx context.Context, text string) error { return d.prompt(ctx, text) }
+// gather hands messages sent during the turn to Claude Code, which reads them at the next tool
+// result (or as its next turn) and replays each one when it does.
+func (d *claudeDriver) gather(msgs []queuedMsg) (int, error) {
+	for i, q := range msgs {
+		d.mu.Lock()
+		d.pend = append(d.pend, q)
+		d.mu.Unlock()
+		if err := d.prompt(context.Background(), q.prompt()); err != nil {
+			d.mu.Lock()
+			d.pend = slices.DeleteFunc(d.pend, func(p queuedMsg) bool { return p.item == q.item })
+			d.mu.Unlock()
+			return i, err
+		}
+	}
+	return len(msgs), nil
+}
+
+func (d *claudeDriver) progressCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.progress
+}
+
+func (d *claudeDriver) dropPending() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ids []string
+	for _, q := range d.pend {
+		ids = append(ids, q.item)
+	}
+	d.pend, d.lateAcks = nil, 0
+	return ids
+}
+
+// replayed handles Claude Code's echo of a message it read.
+func (d *claudeDriver) replayed(l claudeLine) {
+	var msg struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(l.Message, &msg) != nil {
+		return
+	}
+	var text string
+	var blocks []claudeContent
+	if json.Unmarshal(msg.Content, &blocks) == nil {
+		var parts []string
+		for _, b := range blocks {
+			if b.Type == "text" {
+				parts = append(parts, b.Text)
+			}
+		}
+		text = strings.Join(parts, "\n\n")
+	} else {
+		_ = json.Unmarshal(msg.Content, &text)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	d.mu.Lock()
+	var read []string
+	keep := d.pend[:0:0]
+	exact := slices.IndexFunc(d.pend, func(q queuedMsg) bool { return strings.TrimSpace(q.prompt()) == text })
+	for i, q := range d.pend {
+		p := strings.TrimSpace(q.prompt())
+		if i == exact || (exact < 0 && p != "" && strings.Contains(text, p)) {
+			read = append(read, q.item)
+		} else {
+			keep = append(keep, q)
+		}
+	}
+	d.pend = keep
+	if len(read) > 0 {
+		d.lateAcks += len(read)
+		d.progress++
+	}
+	d.mu.Unlock()
+	for _, id := range read {
+		d.s.takenIn(id)
+	}
+	if len(read) > 0 {
+		d.s.setStatus(StatusWorking, "Reading your message")
+	}
+}
 
 func (d *claudeDriver) interrupt(ctx context.Context) error {
 	return d.control(ctx, map[string]any{"subtype": "interrupt"}, nil)
@@ -361,6 +447,10 @@ type claudeLine struct {
 	} `json:"modelUsage"`
 	RateLimit json.RawMessage `json:"rate_limit_info"`
 	Errors    []string        `json:"errors"`
+	// Replay: a user message Claude Code echoes as it reads it (--replay-user-messages).
+	Replay bool `json:"isReplay"`
+	// LocalCommand marks the output of a command Claude Code ran itself (/usage, /cost…).
+	LocalCommand json.RawMessage `json:"local_command_run"`
 	// api_retry: Claude retries a failed API request.
 	Attempt     int             `json:"attempt"`
 	MaxRetries  int             `json:"max_retries"`
@@ -473,11 +563,19 @@ func (d *claudeDriver) handle(l claudeLine) {
 		}
 	case "stream_event":
 		if l.Parent == nil || *l.Parent == "" {
+			d.replying()
 			d.streamEvent(l.Event)
 		}
 	case "assistant":
+		if l.Parent == nil || *l.Parent == "" {
+			d.replying()
+		}
 		d.assistant(l)
 	case "user":
+		if l.Replay {
+			d.replayed(l)
+			return
+		}
 		d.userMessage(l)
 	case "rate_limit_event":
 		if limits := parseLimits(l.RateLimit); len(limits) > 0 {
@@ -491,6 +589,9 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.turnOut, d.turnEst, d.shownOut = nil, nil, 0
 		netFail := d.netFail
 		d.netFail = ""
+		// Messages Claude read but has not answered, or has not read yet, start its next turn.
+		follow := len(d.pend) > 0 || d.lateAcks > 0
+		d.lateAcks = 0
 		d.mu.Unlock()
 		d.clearAgentRetry()
 		var u struct {
@@ -542,7 +643,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 		if netFail != "" {
 			errText = netFail // Covey stopped the turn: no connection
 		}
-		d.m.turnDone(d.s, errText)
+		d.m.turnEnded(d.s, errText, follow)
 	}
 }
 
@@ -751,6 +852,12 @@ type claudeContent struct {
 }
 
 // assistant handles a complete assistant message: text that was not streamed, and tool calls.
+// localCommand reports whether an assistant message is a command's output, not the model's.
+func localCommand(l claudeLine) bool {
+	v := strings.TrimSpace(string(l.LocalCommand))
+	return v != "" && v != "null" && v != "false"
+}
+
 func (d *claudeDriver) assistant(l claudeLine) {
 	var msg struct {
 		ID      string          `json:"id"`
@@ -811,6 +918,9 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			kind, text := KindText, c.Text
 			if c.Type == "thinking" {
 				kind, text = KindThought, c.Thinking
+			} else if localCommand(l) && strings.TrimSpace(text) != "" {
+				// Claude Code's own command output is laid out in columns.
+				text = "```text\n" + strings.Trim(text, "\n") + "\n```"
 			}
 			if strings.TrimSpace(text) != "" {
 				d.s.upsert(Item{ID: "a-" + newID(), Kind: kind, Text: text})
@@ -843,9 +953,19 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			}
 			if !sub {
 				d.s.setStatus(StatusWorking, t.Title)
+				// Claude reads messages sent meanwhile when this tool's result comes in.
+				d.m.gatherQueued(d.s)
 			}
 		}
 	}
+}
+
+// replying notes that Claude is answering: the messages it read are being answered.
+func (d *claudeDriver) replying() {
+	d.mu.Lock()
+	d.lateAcks = 0
+	d.progress++
+	d.mu.Unlock()
 }
 
 // task follows Claude's background tasks (shells and subagents): how many still run, and each

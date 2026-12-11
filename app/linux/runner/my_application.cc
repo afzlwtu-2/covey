@@ -16,6 +16,8 @@ struct _MyApplication {
   // A page requested before Dart asked for it with "ready".
   gchar* pending_page;
   gboolean dart_ready;
+  // The window has an alpha channel: Flutter's translucent background shows the desktop.
+  gboolean translucent;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -85,6 +87,22 @@ static gboolean window_decorated() {
   return TRUE;
 }
 
+// Whether the window should see through: Settings → Appearance → Window
+// opacity writes a value below 1 to <data dir>/covey/window-opacity. GTK picks
+// a window's visual before it is shown, so turning it on takes a restart;
+// Flutter changes the opacity itself live.
+static gboolean window_opacity_wanted() {
+  g_autofree gchar* path = g_build_filename(g_get_user_data_dir(), "covey",
+                                            "window-opacity", nullptr);
+  g_autofree gchar* text = nullptr;
+  if (!g_file_get_contents(path, &text, nullptr, nullptr) || text == nullptr) {
+    return FALSE;
+  }
+  g_strstrip(text);
+  gdouble value = g_ascii_strtod(text, nullptr);
+  return value > 0 && value < 0.995;
+}
+
 // Pages come from the tray ("open-page" action) or --page=; Dart shows
 // them (see LinuxShell in lib/core/linux_shell.dart).
 static void open_page(MyApplication* self, const gchar* page) {
@@ -122,6 +140,9 @@ static void shell_call_cb(FlMethodChannel* channel, FlMethodCall* call,
       gtk_window_set_decorated(self->window, fl_value_get_bool(args));
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "translucent") == 0) {
+    g_autoptr(FlValue) value = fl_value_new_bool(self->translucent);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   } else if (g_strcmp0(method, "decorated") == 0) {
     g_autoptr(FlValue) value = fl_value_new_bool(
         self->window == nullptr ? TRUE : gtk_window_get_decorated(self->window));
@@ -189,11 +210,24 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
+  // A translucent window needs an RGBA visual and a compositor (any Wayland
+  // compositor, or a compositing X11 window manager).
+  self->translucent = FALSE;
+  if (window_opacity_wanted()) {
+    GdkScreen* screen = gtk_widget_get_screen(GTK_WIDGET(window));
+    GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
+    if (visual != nullptr && gdk_screen_is_composited(screen)) {
+      gtk_widget_set_visual(GTK_WIDGET(window), visual);
+      gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+      self->translucent = TRUE;
+    }
+  }
+
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  // Black until Flutter paints; clear when the window shows the desktop.
+  gdk_rgba_parse(&background_color,
+                 self->translucent ? "#00000000" : "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

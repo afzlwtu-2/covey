@@ -122,6 +122,23 @@ class _FakeClient extends ChatClient {
     bodies[key] = body;
     queries[key] = query;
     switch ((method, path)) {
+      case ('GET', '/dirs'):
+        return {
+          'path': '/home/u',
+          'parent': '/home',
+          'dirs': ['proj'],
+        };
+      case ('GET', '/dirs/find'):
+        return {
+          'folders': [
+            if ('cov'.startsWith(query?['q'] ?? '-'))
+              {
+                'path': '/home/u/@Projects/mine/covey',
+                'source': 'zoxide',
+                'git': true,
+              },
+          ],
+        };
       case ('GET', '/sessions/c1/mcp'):
         return {
           'can_toggle': true,
@@ -1234,7 +1251,9 @@ void main() {
     // The subagent's text is inside its card, not in the timeline.
     expect(find.text('sub says hi'), findsNothing);
     expect(find.textContaining('Explore · background'), findsOneWidget);
-    expect(find.textContaining('1 background task running'), findsOneWidget);
+    // The running helper shows above the composer (not as a count).
+    expect(find.text('Running · 1 other step'), findsOneWidget);
+    expect(find.textContaining('background task'), findsNothing);
     expect(find.text('Loop on'), findsOneWidget);
     // The header says Working; what and how long is the working line's, and no bar runs under it.
     expect(find.text('Working'), findsWidgets);
@@ -1246,7 +1265,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('chat-agent-retry-stop')), findsOneWidget);
-    await tester.tap(find.text('Agent: dig'));
+    await tester.tap(find.text('Agent: dig').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('sub says hi'), findsOneWidget);
 
@@ -1287,6 +1306,133 @@ void main() {
     expect(client.bodies['POST /sessions/c1/prompt'], {'text': 'one'});
     expect(input.controller!.text, isEmpty);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('folder picker finds a folder by typing its name', (
+    tester,
+  ) async {
+    final client = _FakeClient();
+    String? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => FolderPicker(client: client, host: null),
+              ),
+              child: const Text('pick'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('pick'));
+    await tester.pumpAndSettle();
+    expect(find.text('proj'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('folder-find')), 'cov');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(client.queries['GET /dirs/find'], {'q': 'cov'});
+    expect(find.text('covey'), findsOneWidget);
+    expect(find.text('proj'), findsNothing);
+    expect(find.text('Use covey'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(picked, '/home/u/@Projects/mine/covey');
+  });
+
+  testWidgets('queued messages: edit, send now, Ctrl+Enter; running shells', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.status = 'working';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    client.items = [
+      {'id': 'u1', 'kind': 'user', 'text': 'Build it'},
+      {
+        'id': 't-sh',
+        'kind': 'tool',
+        'time': now - 75000,
+        'tool': {
+          'name': 'Bash',
+          'title': 'Run a command',
+          'kind': 'exec',
+          'status': 'running',
+          'input': 'npm run build\necho done',
+        },
+      },
+      {
+        'id': 't-bg',
+        'kind': 'tool',
+        'time': now - 5000,
+        'tool': {
+          'name': 'Bash',
+          'title': 'Run a command',
+          'kind': 'exec',
+          'status': 'done',
+          'input': 'tail -f server.log',
+        },
+        'agent': {'status': 'running', 'background': true},
+      },
+      {
+        'id': 'u2',
+        'kind': 'user',
+        'text': 'also run the linter',
+        'queued': true,
+      },
+    ];
+    await tester.pumpWidget(_app(client));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Running shells, the background one tagged, with how long each has run.
+    expect(find.byKey(const ValueKey('chat-running')), findsOneWidget);
+    expect(find.text('Running · 2 shells'), findsOneWidget);
+    Finder running(String text) => find.descendant(
+      of: find.byKey(const ValueKey('chat-running')),
+      matching: find.text(text),
+    );
+    expect(running('npm run build'), findsOneWidget);
+    expect(running('background'), findsOneWidget);
+    expect(running('1m 15s'), findsOneWidget);
+    // The queued message waits above the composer, not in the timeline.
+    expect(find.byKey(const ValueKey('queued-u2')), findsOneWidget);
+    expect(find.text('also run the linter'), findsOneWidget);
+    expect(
+      find.text('Queue a message · Ctrl+Enter sends it now'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('queued-now-u2')));
+    await tester.pump();
+    expect(client.bodies['POST /sessions/c1/queued/u2'], {'now': true});
+
+    // Edit takes it back into the text box.
+    await tester.tap(find.byKey(const ValueKey('queued-edit-u2')));
+    await tester.pump();
+    expect(client.bodies['POST /sessions/c1/queued/u2'], {'remove': true});
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('chat-input')),
+    );
+    expect(field.controller!.text, 'also run the linter');
+
+    // Ctrl+Enter sends it with now.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(client.bodies['POST /sessions/c1/prompt'], {
+      'text': 'also run the linter',
+      'now': true,
+    });
   });
 
   testWidgets('attachments: paste files, send them, mention files with @', (

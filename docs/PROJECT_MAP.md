@@ -225,7 +225,7 @@ first comment does not describe it yet; adding one improves this map.
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
-- `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxTerminalSettings
+- `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
 - `local_terminal.dart` — Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding plus each key's 2 px gap. · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `matte_editor.dart` — (no header) · MatteThemeEditor
 - `media_viewer.dart` — (no header) · MediaKind, MediaUrls, MediaItem, PhotoViewer, PdfViewer, MediaGridTile
@@ -278,6 +278,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_keys.dart` — tmux-style keys for the Agents tab on a hardware keyboard: Ctrl+B prefix commands, Ctrl+D close and the chat picker. · ChatKey, ChatKeyCommand, ChatPrefixKeys, ChatPrefixHint, ChatPickEntry
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
+- `chat_queue.dart` — Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running. · QueuedMessages, RunningWork
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
@@ -397,9 +398,10 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail, mine
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
-- `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeRetryWhy, claudeContent, claudeTool, diffOf +9
+- `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeRetryWhy, claudeContent, localCommand, claudeTool +10
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, firstOptionID, isClosed, codexAgentState, codexLimits, windowName
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
+- `folders.go` — Finding a folder for a new chat by typing part of its name, as zoxide does: zoxide's own scores where it is installed, the folders of earlier chats, and a bounded walk o… · FolderHit
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
 - `instructions.go` — Instruction files per chat: which AGENTS.md, CLAUDE.md, GEMINI.md or QWEN.md files the chat's agent reads for its folder (by each agent's own lookup rules) and their tex… · InstructionFile, Instructions
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
@@ -419,7 +421,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `quota_share_test.go`, `signins_test.go`, `smoke_live_test.go`, `usage_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `fake_test.go`, `folders_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `signins_test.go`, `smoke_live_test.go`, `usage_test.go`
 
 ### `internal/agentwatch/`
 
@@ -907,4 +909,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_690 files indexed, 100 without a descriptive header._
+_694 files indexed, 100 without a descriptive header._

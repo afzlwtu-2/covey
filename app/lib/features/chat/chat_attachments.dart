@@ -13,6 +13,16 @@ import 'chat_files.dart';
 class PendingFile {
   PendingFile(this.local);
 
+  /// A file already stored with the chat (a queued message taken back for editing).
+  PendingFile.sent(Map<String, dynamic> stored)
+    : local = LocalFile(
+        '${stored['path']}',
+        name: '${stored['name'] ?? ''}'.isEmpty ? null : '${stored['name']}',
+        mime: stored['mime'] as String?,
+      ),
+      sent = stored,
+      progress = 1;
+
   final LocalFile local;
 
   /// The agent's record of the stored copy (`{path, name, size, mime, image}`).

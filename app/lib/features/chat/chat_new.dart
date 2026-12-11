@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agent_tiles.dart';
 import 'agents_style.dart';
+import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
 import 'chat_thread.dart' show ModelSheet;
 import 'provider_mark.dart';
@@ -531,11 +532,88 @@ class _FolderPickerState extends State<FolderPicker> {
   Map<String, dynamic>? dir;
   String? error;
   bool moved = false; // recent folders show until the owner browses
+  final _find = TextEditingController();
+  List<Map<String, dynamic>>? hits; // the search's folders (null: browsing)
+  Timer? _wait;
+  int _gen = 0;
 
   @override
   void initState() {
     super.initState();
     unawaited(_open(widget.start));
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _find.dispose();
+    super.dispose();
+  }
+
+  /// Finds folders as the owner types, like zoxide's `z words`.
+  void _search(String q) {
+    _wait?.cancel();
+    final gen = ++_gen;
+    if (q.trim().isEmpty) {
+      setState(() => hits = null);
+      return;
+    }
+    _wait = Timer(const Duration(milliseconds: 200), () async {
+      try {
+        final found = await widget.client.findDirs(widget.host, q.trim());
+        if (!mounted || gen != _gen) return;
+        setState(() {
+          hits = found;
+          error = null;
+        });
+      } catch (e) {
+        if (!mounted || gen != _gen) return;
+        setState(() => error = agentsErrorText(e));
+      }
+    });
+  }
+
+  Widget _hits(AgentsPalette p, List<Map<String, dynamic>> found) {
+    if (found.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text(
+          'No folder matches. Type part of its name; more words narrow it '
+          '(the last one is the folder\'s own name).',
+          style: TextStyle(color: p.muted),
+        ),
+      );
+    }
+    return ListView(
+      key: const ValueKey('folder-hits'),
+      children: [
+        for (final f in found)
+          ListTile(
+            key: ValueKey('folder-hit-${f['path']}'),
+            dense: true,
+            leading: Icon(
+              f['source'] == 'home' ? Icons.folder_outlined : Icons.history,
+            ),
+            title: Text(
+              '${f['path']}'
+                  .split('/')
+                  .lastWhere((s) => s.isNotEmpty, orElse: () => '/'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              tailPath('${f['path']}', 56),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: kAgentsMono, fontSize: 12),
+            ),
+            trailing: f['git'] == true
+                ? AgentsPill(label: 'git', color: p.success)
+                : null,
+            onTap: () => Navigator.pop(context, '${f['path']}'),
+          ),
+      ],
+    );
   }
 
   Future<void> _open(String? path) async {
@@ -566,45 +644,76 @@ class _FolderPickerState extends State<FolderPicker> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 12, 4),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Up',
-                    icon: const Icon(Icons.arrow_upward),
-                    onPressed: d == null || d['parent'] == path
-                        ? null
-                        : () {
-                            moved = true;
-                            unawaited(_open('${d['parent']}'));
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: TextField(
+                key: const ValueKey('folder-find'),
+                controller: _find,
+                onChanged: _search,
+                onSubmitted: (_) {
+                  final first = hits?.firstOrNull;
+                  if (first != null) Navigator.pop(context, '${first['path']}');
+                },
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  hintText: 'Find a folder by name, like zoxide',
+                  suffixIcon: _find.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () {
+                            _find.clear();
+                            _search('');
                           },
-                  ),
-                  Expanded(
-                    child: Text(
-                      path,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: kAgentsMono,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  if (d?['git'] == true)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: AgentsPill(label: 'git', color: p.success),
-                    ),
-                ],
+                        ),
+                  border: const OutlineInputBorder(),
+                ),
               ),
             ),
+            if (hits == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 12, 4),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Up',
+                      icon: const Icon(Icons.arrow_upward),
+                      onPressed: d == null || d['parent'] == path
+                          ? null
+                          : () {
+                              moved = true;
+                              unawaited(_open('${d['parent']}'));
+                            },
+                    ),
+                    Expanded(
+                      child: Text(
+                        path,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: kAgentsMono,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    if (d?['git'] == true)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: AgentsPill(label: 'git', color: p.success),
+                      ),
+                  ],
+                ),
+              ),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(error!, style: TextStyle(color: p.danger)),
               ),
             Expanded(
-              child: d == null && error == null
+              child: hits != null
+                  ? _hits(p, hits!)
+                  : d == null && error == null
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
@@ -656,11 +765,20 @@ class _FolderPickerState extends State<FolderPicker> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FilledButton(
                 key: const ValueKey('folder-use'),
-                onPressed: d == null
+                onPressed: hits != null
+                    ? (hits!.isEmpty
+                          ? null
+                          : () => Navigator.pop(
+                              context,
+                              '${hits!.first['path']}',
+                            ))
+                    : d == null
                     ? null
                     : () => Navigator.pop(context, path),
                 child: Text(
-                  'Use ${path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path}',
+                  'Use ${(hits != null ? '${hits!.firstOrNull?['path'] ?? ''}' : path).split('/').where((s) => s.isNotEmpty).lastOrNull ?? path}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
@@ -957,4 +1075,3 @@ class _HistorySheetState extends State<HistorySheet> {
     );
   }
 }
-

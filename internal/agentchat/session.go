@@ -42,6 +42,7 @@ type op struct {
 	delta string // item ID with appended text
 	text  string
 	info  bool
+	reset bool // items moved or went away: clients fetch the timeline again
 }
 
 // Session is one chat.
@@ -61,6 +62,7 @@ type Session struct {
 	// saved is the item version last written to the journal (by ID).
 	saved     map[string]string
 	infoDirty bool
+	rewrite   bool // the journal must be written again in full (an item moved or went away)
 	lastUse   time.Time
 	lastPoll  time.Time // the last Events call from a client in front, for watched
 	waiters   int       // long polls from clients in front
@@ -71,9 +73,9 @@ type Session struct {
 	busy sync.Mutex
 
 	// Automation (automation.go).
-	queue       []string // messages for the end of the running turn
-	cancelled   bool     // the owner stopped the running turn
-	loopQuiet   int      // loop turns in a row without a tool call
+	queue       []queuedMsg // messages for the end of the running turn
+	cancelled   bool        // the owner stopped the running turn
+	loopQuiet   int         // loop turns in a row without a tool call
 	loopTimes   []time.Time
 	loopPending bool
 	loopSent    int
@@ -228,6 +230,48 @@ func (s *Session) modify(id string, fn func(*Item)) bool {
 	return true
 }
 
+// moveToEnd puts an item after all the others (clients move it when they see its update).
+func (s *Session) moveToEnd(id string) {
+	s.mu.Lock()
+	it := s.index[id]
+	if it == nil {
+		s.mu.Unlock()
+		return
+	}
+	for i, p := range s.items {
+		if p == it {
+			s.items = append(append(s.items[:i:i], s.items[i+1:]...), it)
+			break
+		}
+	}
+	s.rewrite = true
+	s.bumpLocked(op{item: id})
+	s.mu.Unlock()
+	s.m.saveSoon(s)
+}
+
+// remove takes an item out of the chat.
+func (s *Session) remove(id string) {
+	s.mu.Lock()
+	it := s.index[id]
+	if it == nil {
+		s.mu.Unlock()
+		return
+	}
+	for i, p := range s.items {
+		if p == it {
+			s.items = append(s.items[:i:i], s.items[i+1:]...)
+			break
+		}
+	}
+	delete(s.index, id)
+	delete(s.saved, id)
+	s.rewrite = true
+	s.bumpLocked(op{reset: true})
+	s.mu.Unlock()
+	s.m.saveSoon(s)
+}
+
 // appendText streams text into a text or thought item, creating it when needed.
 func (s *Session) appendText(id, kind, text string) {
 	if text == "" {
@@ -373,7 +417,14 @@ func (s *Session) eventsLocked(after int64) Events {
 	if len(s.ops) > 0 {
 		first = s.ops[0].seq
 	}
-	if after <= 0 || first < 0 || after < first-1 {
+	reset := false
+	for _, o := range s.ops {
+		if o.seq > after && o.reset {
+			reset = true
+			break
+		}
+	}
+	if reset || after <= 0 || first < 0 || after < first-1 {
 		info := s.info
 		ev.Reset, ev.Info = true, &info
 		start := 0
@@ -491,8 +542,12 @@ func (s *Session) save() error {
 	}
 	s.infoDirty = false
 	total := len(s.saved)
+	rewrite := s.rewrite
+	s.rewrite = false
 	s.mu.Unlock()
-	if len(lines) > 0 {
+	if rewrite {
+		s.compact()
+	} else if len(lines) > 0 {
 		f, err := os.OpenFile(filepath.Join(s.dir, "items.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			return err
@@ -572,6 +627,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 		if it.Tool != nil && it.Tool.Status == "running" {
 			it.Tool.Status = "failed"
 		}
+		it.Queued = false // the agent that held it has gone
 	}
 	s.info.Live = false
 	if s.info.Status != StatusError {

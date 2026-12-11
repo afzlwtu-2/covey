@@ -114,7 +114,8 @@ class ChatClient {
           InternetAddress(socketPath, type: InternetAddressType.unix),
           0,
         );
-    _http.idleTimeout = const Duration(seconds: 20);
+    // Below the agent's idle timeout (2 minutes), so a kept connection is still open.
+    _http.idleTimeout = const Duration(seconds: 15);
     ChatPresence.changes.addListener(_interrupt);
   }
 
@@ -143,6 +144,25 @@ class ChatClient {
     Map<String, String>? query,
     Duration timeout = const Duration(seconds: 40),
   }) async {
+    try {
+      return await _request(method, host, path, body, query, timeout);
+    } on ChatError catch (e) {
+      // A read that met a connection the agent had just closed (or the agent restarting)
+      // is asked again once before the owner sees "Reconnecting…".
+      if (e.code != 'agent_down' || method != 'GET') rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      return _request(method, host, path, body, query, timeout);
+    }
+  }
+
+  Future<dynamic> _request(
+    String method,
+    String? host,
+    String path,
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout,
+  ) async {
     final uri = Uri(
       scheme: 'http',
       host: 'covey',
@@ -261,17 +281,39 @@ class ChatClient {
     await request('POST', host, '/sessions', body: req) as Map,
   );
 
-  /// Sends a message; [files] are paths [upload] returned.
+  /// Sends a message; [files] are paths [upload] returned. While the agent works the message
+  /// waits for it (queued); [now] stops the current step so the agent reads it next.
   Future<void> prompt(
     String? host,
     String id,
     String text, {
     List<String> files = const [],
+    bool now = false,
   }) => request(
     'POST',
     host,
     '/sessions/$id/prompt',
-    body: {'text': text, if (files.isNotEmpty) 'files': files},
+    body: {
+      'text': text,
+      if (files.isNotEmpty) 'files': files,
+      if (now) 'now': true,
+    },
+  );
+
+  /// Changes a queued message the agent has not read: new [text], [remove] it, or send it
+  /// [now] (stopping the current step).
+  Future<void> editQueued(
+    String? host,
+    String id,
+    String item, {
+    String? text,
+    bool remove = false,
+    bool now = false,
+  }) => request(
+    'POST',
+    host,
+    '/sessions/$id/queued/$item',
+    body: {'text': ?text, if (remove) 'remove': true, if (now) 'now': true},
   );
 
   /// Copies a file to the chat's device for the next message: `{name, path, size, mime, image}`.
@@ -476,6 +518,19 @@ class ChatClient {
           query: path == null ? null : {'path': path},
         ) as Map,
       );
+
+  /// Folders whose path matches [query] as zoxide matches it (words in order, the last in the
+  /// folder's name), the most used first: `[{path, source, git}]`.
+  Future<List<Map<String, dynamic>>> findDirs(
+    String? host,
+    String query,
+  ) async {
+    final r = await request('GET', host, '/dirs/find', query: {'q': query});
+    return [
+      for (final f in ((r as Map?)?['folders'] as List?) ?? const [])
+        if (f is Map) Map<String, dynamic>.from(f),
+    ];
+  }
 
   /// The chat agent's MCP servers: `{servers, can_toggle, note}`.
   Future<Map<String, dynamic>> mcp(String? host, String id) async =>
@@ -737,9 +792,12 @@ class ChatThread extends ChangeNotifier {
       final id = '${it['id']}';
       final old = _index[id];
       if (old != null) {
+        // A queued message the agent read moves to where it read it.
+        final read = old['queued'] == true && it['queued'] != true;
         old
           ..clear()
           ..addAll(it);
+        if (read && items.remove(old)) items.add(old);
       } else {
         items.add(it);
         _index[id] = it;

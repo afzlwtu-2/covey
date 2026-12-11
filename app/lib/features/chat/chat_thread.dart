@@ -18,6 +18,7 @@ import 'chat_attachments.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
+import 'chat_queue.dart';
 import 'diff_view.dart';
 import 'markdown.dart';
 import 'provider_mark.dart';
@@ -395,7 +396,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       if (event is KeyDownEvent) unawaited(_pasteKey());
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.arrowUp &&
+        _input.text.isEmpty &&
+        !keys.isShiftPressed) {
+      // As in the CLIs: Up takes the last queued message back for editing.
+      final queued = queuedItems(t.items);
+      if (queued.isEmpty) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) unawaited(_editQueued(queued.last));
+      return KeyEventResult.handled;
+    }
     if (!enter) return KeyEventResult.ignored;
+    if (keys.isControlPressed && !keys.isShiftPressed && !keys.isAltPressed) {
+      // Ctrl+Enter: stop the current step and have the agent read this next.
+      if (event is KeyDownEvent) unawaited(_send(now: t.working));
+      return KeyEventResult.handled;
+    }
     if (keys.isShiftPressed) {
       final v = _input.value;
       final sel = v.selection.isValid
@@ -669,7 +684,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     _focus.requestFocus();
   }
 
-  Future<void> _send() async {
+  Future<void> _send({bool now = false}) async {
     final text = _input.text.trim();
     if (_sending) return;
     if (_files.any((f) => !f.ready)) {
@@ -681,14 +696,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       return;
     }
     if (text.isEmpty && _files.isEmpty) return;
-    if (t.working && mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('Sent to the running turn (or queued for its end).'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
     setState(() => _sending = true);
     final files = [..._files];
     await _run(() async {
@@ -697,6 +704,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         t.id,
         text,
         files: [for (final f in files) '${f.sent!['path']}'],
+        now: now,
       );
       _input.clear();
       if (mounted) setState(() => _files.removeWhere(files.contains));
@@ -705,6 +713,61 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       }
     });
     if (mounted) setState(() => _sending = false);
+  }
+
+  /// What is running and what waits for the agent, above the composer.
+  List<Widget> _livePanels(AgentsPalette p) {
+    final running = runningItems(t.items);
+    final queued = queuedItems(t.items);
+    return [
+      if (running.isNotEmpty)
+        RunningWork(items: running, icon: _toolIcon, onOpen: _openStep),
+      if (queued.isNotEmpty)
+        QueuedMessages(
+          items: queued,
+          // Claude Code takes plain messages at its next tool result; slash commands wait.
+          nextStep:
+              t.info['provider'] == 'claude' &&
+              queued.any(
+                (it) => !'${it['text'] ?? ''}'.trimLeft().startsWith('/'),
+              ),
+          onEdit: (it) => unawaited(_editQueued(it)),
+          onSendNow: (it) => unawaited(
+            _run(
+              () => client.editQueued(t.host, t.id, '${it['id']}', now: true),
+            ),
+          ),
+          onRemove: (it) => unawaited(
+            _run(
+              () =>
+                  client.editQueued(t.host, t.id, '${it['id']}', remove: true),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  /// Takes a queued message back into the text box (with its files) to edit and send again.
+  Future<void> _editQueued(Map<String, dynamic> it) async {
+    var ok = false;
+    await _run(() async {
+      await client.editQueued(t.host, t.id, '${it['id']}', remove: true);
+      ok = true;
+    });
+    if (!ok || !mounted) return;
+    final text = '${it['text'] ?? ''}';
+    final now = _input.text;
+    _input.value = TextEditingValue(
+      text: now.isEmpty ? text : '$text\n$now',
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    for (final f in (it['files'] as List?) ?? const []) {
+      if (f is! Map) continue;
+      setState(
+        () => _files.add(PendingFile.sent(Map<String, dynamic>.from(f))),
+      );
+    }
+    _focus.requestFocus();
   }
 
   Future<void> _answer(Map<String, dynamic> answer) =>
@@ -737,6 +800,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
         if (_notice != null)
           _banner(p, _notice!, p.danger, p.dangerBg, Icons.error_outline),
+        ..._livePanels(p),
         if (t.working && req == null) WorkingLine(info: t.info),
         if (req != null) _dock(p, req),
         _composer(p, blocked: req != null),
@@ -824,7 +888,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final from = '${info['from'] ?? ''}';
     final note = '${info['loop_note'] ?? ''}';
     final background = (info['background'] as num?)?.toInt() ?? 0;
-    final queued = (info['queued'] as num?)?.toInt() ?? 0;
     if (next.isNotEmpty) {
       out.add(
         _banner(
@@ -939,16 +1002,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       );
     }
-    if (background > 0 || queued > 0) {
+    // Running steps and queued messages show above the composer; agents that only count
+    // their background work (without items) show the count here.
+    if (background > 0 && runningItems(t.items).isEmpty) {
       out.add(
         _banner(
           p,
-          [
-            if (background > 0)
-              '$background background task${background == 1 ? '' : 's'} running',
-            if (queued > 0)
-              '$queued message${queued == 1 ? '' : 's'} queued for the end of this turn',
-          ].join(' · '),
+          '$background background task${background == 1 ? '' : 's'} running',
           p.working,
           p.working.withValues(alpha: 0.08),
           Icons.hourglass_top,
@@ -1496,6 +1556,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       final kind = it['kind'];
       if (kind == 'request' && (it['request'] as Map?)?['state'] == 'open') {
         continue; // shown in the dock
+      }
+      if (kind == 'user' && it['queued'] == true) {
+        continue; // shown above the composer until the agent reads it
       }
       if ('${it['parent'] ?? ''}'.isNotEmpty &&
           t.byId('${it['parent']}') != null) {
@@ -2662,7 +2725,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                           hintText: blocked
                               ? 'Answer the agent above first'
                               : working
-                              ? 'Add to the running turn…'
+                              ? (Platform.isAndroid
+                                    ? 'Queue a message for the agent…'
+                                    : 'Queue a message · Ctrl+Enter sends it now')
                               : 'Message ${info['provider_name'] ?? 'the agent'}… (/ commands, @ files)',
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,

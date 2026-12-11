@@ -58,6 +58,10 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
+	// Folders whose path matches ?q= (zoxide-style words), the most used first.
+	mux.HandleFunc("GET "+Prefix+"/dirs/find", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"folders": m.FindFolders(r.Context(), r.URL.Query().Get("q"), 30)})
+	})
 	mux.HandleFunc("GET "+Prefix+"/accounts", func(w http.ResponseWriter, r *http.Request) {
 		mode, source := m.DeviceMode()
 		set := m.Settings()
@@ -253,11 +257,25 @@ func (m *Manager) Handler() http.Handler {
 		var req struct {
 			Text  string   `json:"text"`
 			Files []string `json:"files"`
+			Now   bool     `json:"now"` // stop the running turn so the agent reads it next
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		reply(w, map[string]string{"status": "sent"}, m.PromptFiles(r.PathValue("id"), req.Text, req.Files))
+		reply(w, map[string]string{"status": "sent"}, m.PromptFiles(r.PathValue("id"), req.Text, req.Files, req.Now))
+	})
+	// A queued message the agent has not read: edit its text, withdraw it or send it now.
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/queued/{item}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text   string `json:"text"`
+			Remove bool   `json:"remove"`
+			Now    bool   `json:"now"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		it, err := m.EditQueued(r.PathValue("id"), r.PathValue("item"), req.Text, req.Remove, req.Now)
+		reply(w, it, err)
 	})
 	// The owner's file for the next message: the body is the file, ?name= its name.
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/attachments", func(w http.ResponseWriter, r *http.Request) {

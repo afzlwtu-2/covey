@@ -323,6 +323,9 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 			snap.wrap("", local.ServeHTTP)(w, r)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
+		// Without it Go closes idle connections after ReadHeaderTimeout, sooner than the app
+		// stops reusing them, and a request on a closed one showed "Reconnecting…".
+		IdleTimeout: 2 * time.Minute,
 	}
 	go func() {
 		<-ctx.Done()
@@ -365,8 +368,10 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 				pr.Out.Header.Set("X-Covey-Version", "1")
 			},
 			Transport: &http.Transport{
-				DialTLSContext:  func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, id) },
-				IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4,
+				DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, id) },
+				// Under the peer server's 30-second IdleTimeout, so a request never goes out
+				// on a connection the other device just closed.
+				IdleConnTimeout: 20 * time.Second, MaxIdleConnsPerHost: 4,
 			},
 			FlushInterval: -1,
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

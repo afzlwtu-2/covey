@@ -210,11 +210,9 @@ func modelTakesImages(info Info) bool {
 	return true
 }
 
-// PromptFiles sends the owner's message with attached files (paths from Attach).
-func (m *Manager) PromptFiles(id, text string, paths []string) error {
-	if len(paths) == 0 {
-		return m.Prompt(id, text)
-	}
+// PromptFiles sends the owner's message with attached files (paths from Attach). now stops a
+// running turn so the agent reads the message next.
+func (m *Manager) PromptFiles(id, text string, paths []string, now bool) error {
 	s, err := m.Get(id)
 	if err != nil {
 		return err
@@ -230,7 +228,7 @@ func (m *Manager) PromptFiles(id, text string, paths []string) error {
 		}
 		files = append(files, a)
 	}
-	return m.prompt(s, strings.TrimRight(text, " \n\t"), files)
+	return m.prompt(s, strings.TrimRight(text, " \n\t"), files, now)
 }
 
 // fileIndex caches a folder's file list for the @ search while the owner types.

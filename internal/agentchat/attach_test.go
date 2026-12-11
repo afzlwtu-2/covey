@@ -78,11 +78,11 @@ func TestPromptFilesRefusesFilesOutsideTheChat(t *testing.T) {
 	}
 	for _, p := range []string{outside, filepath.Join(s.attachDir(), "..", "info.json"), s.attachDir(), link,
 		filepath.Join(s.attachDir(), "gone.txt"), "relative.txt"} {
-		if err := m.PromptFiles(id, "look", []string{a.Path, p}); !errors.Is(err, ErrBadRequest) {
+		if err := m.PromptFiles(id, "look", []string{a.Path, p}, false); !errors.Is(err, ErrBadRequest) {
 			t.Fatalf("%s: %v", p, err)
 		}
 	}
-	if err := m.PromptFiles(id, "", []string{a.Path}); err != nil {
+	if err := m.PromptFiles(id, "", []string{a.Path}, false); err != nil {
 		t.Fatal(err)
 	}
 	_, items := waitFor(t, m, id, "the message with its file", func(i Info, items []Item) bool {

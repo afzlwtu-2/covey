@@ -84,6 +84,54 @@ class LinuxShell {
     }
   }
 
+  static String _opacityFile(LocalCore core) =>
+      '${core.stateDir}/window-opacity';
+
+  /// The window's opacity (0.3 to 1): below 1 the wallpaper shows through the background, and
+  /// compositors that blur translucent windows (Hyprland, KWin) frost it.
+  static final windowOpacity = ValueNotifier<double>(1);
+
+  /// Reads the saved opacity into [windowOpacity].
+  static void loadWindowOpacity(LocalCore core) {
+    if (!Platform.isLinux) return;
+    try {
+      final v = double.tryParse(
+        File(_opacityFile(core)).readAsStringSync().trim(),
+      );
+      if (v != null) windowOpacity.value = v.clamp(0.3, 1.0);
+    } catch (_) {
+      // Not set: opaque.
+    }
+  }
+
+  /// Whether the window can show what is behind it (it started with a transparent opacity on a
+  /// compositing desktop).
+  static Future<bool> windowTranslucent() async {
+    try {
+      return await _channel.invokeMethod<bool>('translucent') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Changes the window's opacity now and remembers it for the next start.
+  static Future<void> setWindowOpacity(LocalCore core, double value) async {
+    final v = value.clamp(0.3, 1.0);
+    windowOpacity.value = v;
+    final file = File(_opacityFile(core));
+    try {
+      if (v >= 1) {
+        if (file.existsSync()) file.deleteSync();
+      } else {
+        await file.writeAsString(v.toStringAsFixed(2));
+      }
+    } on FileSystemException catch (error) {
+      DebugTrace.logCore('Window', 'could not save the opacity: $error');
+    }
+  }
+
   static String get bundleDir => File(Platform.resolvedExecutable).parent.path;
 
   /// The version Flutter wrote into this bundle.

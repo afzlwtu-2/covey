@@ -624,6 +624,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       trailing: const Icon(Icons.chevron_right),
                       onTap: _pickTheme,
                     ),
+                    if (!android && Platform.isLinux) ...[
+                      const Divider(height: 1),
+                      LinuxWindowOpacity(core: widget.core),
+                    ],
                     if (android) ...[
                       const Divider(height: 1),
                       toggle(

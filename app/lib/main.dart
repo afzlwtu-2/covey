@@ -117,6 +117,10 @@ class _CoveyAppState extends State<CoveyApp> {
     final core = widget.core;
     try {
       if (core is LocalCore) await core.prepare();
+      if (core is LocalCore && Platform.isLinux) {
+        LinuxShell.loadWindowOpacity(core);
+        _translucent = await LinuxShell.windowTranslucent();
+      }
       try {
         final saved = await core.run(['theme']) as Map;
         appearance = saved['theme'] as String? ?? 'circuit';
@@ -151,6 +155,44 @@ class _CoveyAppState extends State<CoveyApp> {
       if (mounted) unawaited(SettingsScreen.prefetch(widget.core));
       widget.onAppearanceReady?.call();
     }
+  }
+
+  /// The Linux window can show the desktop behind it (see [LinuxShell.windowOpacity]).
+  bool _translucent = false;
+
+  /// With a see-through window, the screens' background is one translucent layer at the root:
+  /// scaffolds, app bars and canvases go clear and cards stay solid.
+  Widget _glass(BuildContext context, Widget child) {
+    if (!_translucent) return child;
+    return ValueListenableBuilder<double>(
+      valueListenable: LinuxShell.windowOpacity,
+      builder: (context, opacity, _) {
+        final theme = Theme.of(context);
+        final base = theme.scaffoldBackgroundColor;
+        // Themes with their own backdrop (Circuit) paint it themselves.
+        if (base.a == 0) {
+          return ColoredBox(
+            color: Colors.black.withValues(alpha: opacity),
+            child: child,
+          );
+        }
+        if (opacity >= 1) return ColoredBox(color: base, child: child);
+        return ColoredBox(
+          color: base.withValues(alpha: opacity),
+          child: Theme(
+            data: theme.copyWith(
+              scaffoldBackgroundColor: Colors.transparent,
+              canvasColor: Colors.transparent,
+              appBarTheme: theme.appBarTheme.copyWith(
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+              ),
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
   }
 
   ThemeData get dark {
@@ -195,33 +237,36 @@ class _CoveyAppState extends State<CoveyApp> {
       // The boundary lets Developer Mode capture screenshots, dialogs included.
       builder: (context, child) => RepaintBoundary(
         key: DevServer.boundaryKey,
-        child: AppearanceSurface(
-          appearance: appearance,
-          matteItems: matteItems,
-          matteNight: matteNight,
-          amoledConfig: amoledConfig,
-          circuitConfig: circuitConfig,
-          child: TerminalWorkspaceScope(
-            openRemote: (target) =>
-                _homeKey.currentState?._openRemoteTerminal(target),
-            openLocalDirectory: (root, path) async {
-              await _homeKey.currentState?._openLocalTerminalDirectory(
-                root,
-                path,
-              );
-            },
-            openRemoteDirectory: (peer, root, path) async {
-              await _homeKey.currentState?._openRemoteTerminalDirectory(
-                peer,
-                root,
-                path,
-              );
-            },
-            child: CoveyKeyboardScope(
-              core: widget.core,
-              appearance: appearance,
-              amoled: amoledConfig,
-              child: child ?? const SizedBox.shrink(),
+        child: _glass(
+          context,
+          AppearanceSurface(
+            appearance: appearance,
+            matteItems: matteItems,
+            matteNight: matteNight,
+            amoledConfig: amoledConfig,
+            circuitConfig: circuitConfig,
+            child: TerminalWorkspaceScope(
+              openRemote: (target) =>
+                  _homeKey.currentState?._openRemoteTerminal(target),
+              openLocalDirectory: (root, path) async {
+                await _homeKey.currentState?._openLocalTerminalDirectory(
+                  root,
+                  path,
+                );
+              },
+              openRemoteDirectory: (peer, root, path) async {
+                await _homeKey.currentState?._openRemoteTerminalDirectory(
+                  peer,
+                  root,
+                  path,
+                );
+              },
+              child: CoveyKeyboardScope(
+                core: widget.core,
+                appearance: appearance,
+                amoled: amoledConfig,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         ),
