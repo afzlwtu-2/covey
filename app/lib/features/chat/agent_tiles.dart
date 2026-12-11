@@ -385,15 +385,6 @@ class AgentTiles extends StatelessWidget {
     return out;
   }
 
-  static String _label(String w) {
-    final base = w.split('·').first.trim();
-    return switch (base) {
-      'week' || 'weekly' || '7d' => 'wk',
-      'month' || 'monthly' => 'mo',
-      _ => base.length > 4 ? base.substring(0, 4) : base,
-    };
-  }
-
   Widget _bar(AgentsPalette p, Map l) {
     final used = ((l['used_percent'] as num?)?.toDouble() ?? 0)
         .clamp(0, 100)
@@ -402,7 +393,7 @@ class AgentTiles extends StatelessWidget {
     return Row(
       children: [
         Text(
-          _label('${l['window']}'),
+          agentsWindowLabel('${l['window']}'),
           style: TextStyle(fontSize: 10, color: p.muted),
         ),
         const SizedBox(width: 3),

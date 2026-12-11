@@ -287,3 +287,21 @@ String agentsErrorText(Object error) {
       .replaceFirst(RegExp(r'^(Exception|StateError|Bad state): ?'), '')
       .trim();
 }
+
+/// A limit window's short label for the small bars: "5h", "wk", "mo", and for agents with
+/// several model groups (Antigravity) the group as well: "wk Gem", "5h other".
+String agentsWindowLabel(String w) {
+  final parts = w.split('·');
+  final base = switch (parts.first.trim()) {
+    'week' || 'weekly' || '7d' => 'wk',
+    'month' || 'monthly' => 'mo',
+    'day' || 'daily' => 'day',
+    final b => b.length > 4 ? b.substring(0, 4) : b,
+  };
+  if (parts.length < 2) return base;
+  final group = parts.last.trim().split(' ').first;
+  final short = group == 'Gemini'
+      ? 'Gem'
+      : (group.length > 5 ? group.substring(0, 5) : group);
+  return '$base $short';
+}

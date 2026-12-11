@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -924,6 +925,13 @@ void main() {
       find.text('Notify this device when chats on POCO need you or finish'),
       findsOneWidget,
     );
+    // Under "This device" the offer about POCO's chats does not belong; under POCO it does.
+    await tester.tap(find.text('This device'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat-notify-phone')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
     await tester.pumpAndSettle();
     expect(
@@ -1001,5 +1009,13 @@ void main() {
       '**You:** Pick a fruit\n\n**Claude Code:** Here is **my** plan.',
     );
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('limit labels say the window and the model group', () {
+    expect(agentsWindowLabel('5h'), '5h');
+    expect(agentsWindowLabel('week'), 'wk');
+    expect(agentsWindowLabel('week · Gemini'), 'wk Gem');
+    expect(agentsWindowLabel('5h · other models'), '5h other');
+    expect(agentsWindowLabel('month'), 'mo');
   });
 }

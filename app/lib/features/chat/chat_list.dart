@@ -359,6 +359,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final offers = [
       for (final h in _hosts)
         if (h.id != null &&
+            (_filter == _all || _filter == h.id) &&
             _overviews.containsKey(h.id) &&
             !_errors.containsKey(h.id) &&
             following[h.id] != 'on' &&
@@ -870,6 +871,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
+        tooltip: failed ? '$label cannot be reached: ${_errors[id]}' : null,
         label: Text(label),
         avatar: failed
             ? Icon(Icons.cloud_off, size: 14, color: p.warning)
@@ -973,9 +975,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       for (final l in limits) _limitText(l, now),
       if (limits.isEmpty && text.isNotEmpty) text,
       if (error.isNotEmpty) error,
+      if (q['active'] == true)
+        '● the active sign-in: the one terminal agents use now',
+      if (limits.isNotEmpty)
+        'Bars show what is left: green, yellow under 30%, red under 10%',
     ].join('\n');
     return Tooltip(
       message: details,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 6),
       waitDuration: const Duration(milliseconds: 400),
       child: Padding(
         padding: const EdgeInsets.only(top: 6, right: 8),
@@ -1044,17 +1052,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return least?.clamp(0, 100);
   }
 
-  static String _windowLabel(String w) => switch (w) {
-    // "week · Gemini", "5h · other models": the window and the models' initial.
-    _ when w.contains('·') =>
-      '${_windowLabel(w.split('·').first.trim())}'
-          '${w.split('·').last.trim().characters.firstOrNull?.toUpperCase() ?? ''}',
-    'week' || 'weekly' || '7d' => 'wk',
-    'month' || 'monthly' => 'mo',
-    'day' || 'daily' => 'day',
-    _ => w.length > 4 ? w.substring(0, 4) : w,
-  };
-
   String _limitText(Map l, DateTime now) {
     final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
     final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
@@ -1070,11 +1067,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return Padding(
       padding: const EdgeInsets.only(left: 10),
       child: SizedBox(
-        width: 78,
+        width: 96,
         child: Row(
           children: [
             Text(
-              _windowLabel('${l['window']}'),
+              agentsWindowLabel('${l['window']}'),
               style: TextStyle(fontSize: 10, color: p.muted),
             ),
             const SizedBox(width: 3),
