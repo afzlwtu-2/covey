@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.23
+
+- Agent chats are compact on phones: one row of small buttons in the message box, limits as a ring in the header, separate Loop and On errors settings, steps that open in full without moving the chat, and a message box and Send button that light with Covey's keyboard decoration. On a laptop, the agents to start with show at once, panes resize, and chats use the width.
+
 ## What's new in 0.1.22
 
 - Agent chats show every usage window, say Attended or Unattended plainly, set up loop mode properly (your own message, how the agent signals it is done, a ringing alert, retry count) and show the instruction files and MCP tools an agent works with. Your messages stand out on every theme.

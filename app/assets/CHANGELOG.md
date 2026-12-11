@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.23
+
+- Chat screen, compact: the message box holds a single row of small buttons (model, permissions, questions, loop, errors), icons with tooltips on a phone and named on a wide window, instead of three rows of pills. The Send button is darker, and with Keyboard decoration on, the message box and Send button light with Covey's keyboard (new "Agent chat box" switch), like the terminal window.
+- Limits are monitoring, not settings: a small ring in the chat's header shows the tightest window (wide windows name each one); tap it for every window, its reset time and the chat's context.
+- Loop and errors have separate settings. Loop: its message, the done signal and how Covey calls you. On errors: how many retries, Stop retrying, and whether to ring or notify when they run out (by default it rings while the loop is on and notifies otherwise). Each section can be kept for new chats on its own.
+- The chat menu has icons, every setting with its state (loop, errors, failover) and Usage, and fits a phone.
+- Steps (commands, files, edits, subagents) open in full without moving the chat: beside it on a wide window, in a sheet with a close button on a phone. They no longer expand in place and jump.
+- Laptop: with no chat open, the Agents pane shows New chat with every agent and its sign-ins at once. Drag the sidebar's edge (and the step viewer's) to resize; Covey keeps the widths. Chats use more of a wide window, and clickable steps show the hand pointer.
+
 ## 0.1.22
 
 - Chat screen: every limit window of the chat's sign-in shows under the message box (5h, wk, mo, coloured by what is left; tap for the reset time), taken from the device's readout when the agent does not report them as it works.
