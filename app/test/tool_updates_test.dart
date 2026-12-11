@@ -161,7 +161,7 @@ void main() {
       await tester.pumpWidget(_tab(client));
       await tester.pumpAndSettle();
 
-      // Under All devices: each device with something to install, named.
+      // Each device with something to install, named, whichever chip is picked.
       expect(find.byKey(const ValueKey('tool-updates-local')), findsOneWidget);
       expect(find.byKey(const ValueKey('tool-updates-poco')), findsOneWidget);
       expect(find.byKey(const ValueKey('tool-updates-old')), findsNothing);

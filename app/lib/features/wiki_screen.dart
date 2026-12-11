@@ -1462,9 +1462,15 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Other devices',
-                        'The device chips show a paired device\'s chats through its Covey agent over mTLS (direct '
-                            'first, then covey-relay). That device must give this one Terminal and commands, because '
-                            'its agents run commands there.',
+                        'The chat list shows this device\'s chats and those of every paired device this one follows '
+                            '(its agent alerts on or paused), each row naming its device; Covey reaches them through '
+                            'that device\'s agent over mTLS (direct first, then covey-relay), and that device must give '
+                            'this one Terminal and commands, because its agents run commands there. The device chips '
+                            'pick whose usage limits show (This device first) and where New chat starts; a device you '
+                            'do not follow yet offers to show its chats here. On a wide window the sidebar groups '
+                            'chats by project folder (+ starts a chat in that folder), New chat (Ctrl+N) opens beside '
+                            'it, and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
+                            'sidebar\'s footer.',
                       ),
                       (
                         'Alerts',

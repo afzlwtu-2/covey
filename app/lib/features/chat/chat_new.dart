@@ -28,6 +28,8 @@ class NewChatSheet extends StatefulWidget {
     this.cwd,
     this.provider,
     this.quotas = const [],
+    this.onOpen,
+    this.onClose,
   });
 
   final ChatClient client;
@@ -35,6 +37,12 @@ class NewChatSheet extends StatefulWidget {
   final ChatHost host;
   final String? cwd;
   final String? provider;
+
+  /// Set when the sheet sits in a pane instead of a modal: called with the new chat.
+  final void Function(OpenChat open)? onOpen;
+
+  /// Set with [onOpen]: closes the pane.
+  final VoidCallback? onClose;
 
   /// Usage limits per sign-in on [host] (from the Agents tab), shown on the agent chips.
   final List<Map<String, dynamic>> quotas;
@@ -325,7 +333,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
         });
         first ??= info;
       }
-      if (mounted) Navigator.pop(context, OpenChat(host.id, first!));
+      if (!mounted) return;
+      final open = OpenChat(host.id, first!);
+      if (widget.onOpen != null) {
+        widget.onOpen!(open);
+      } else {
+        Navigator.pop(context, open);
+      }
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
     } finally {
@@ -364,7 +378,23 @@ class _NewChatSheetState extends State<NewChatSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('New chat', style: Theme.of(context).textTheme.titleLarge),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'New chat',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  if (widget.onClose != null)
+                    IconButton(
+                      key: const ValueKey('new-chat-close'),
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close),
+                      onPressed: widget.onClose,
+                    ),
+                ],
+              ),
               if (widget.hosts.length > 1) ...[
                 const SizedBox(height: 14),
                 _label(p, 'Device'),

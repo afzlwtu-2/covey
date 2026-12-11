@@ -49,12 +49,12 @@ var (
 
 // StartAgyLogin starts signing account in to Antigravity in its own keyring.
 func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, error) {
-	return m.StartSignin(ctx, "agy", account)
+	return m.StartSignin(ctx, "agy", account, false)
 }
 
 // StartSignin starts signing account in to provider (agy, claude or codex) and returns the URL
-// to open.
-func (m *Manager) StartSignin(ctx context.Context, provider, account string) (AgyLogin, error) {
+// to open. again signs an existing Covey sign-in in anew (its token expired or was revoked).
+func (m *Manager) StartSignin(ctx context.Context, provider, account string, again bool) (AgyLogin, error) {
 	if provider == "" {
 		provider = "agy"
 	}
@@ -68,7 +68,14 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string) (Ag
 	if err != nil {
 		return AgyLogin{}, err
 	}
-	if m.isCoveySignin(provider, account) || m.login(provider, account) != nil || m.borrowed(provider, account) != nil {
+	if again {
+		if !m.isCoveySignin(provider, account) {
+			return AgyLogin{}, fmt.Errorf("%w: %s has no sign-in %q to sign in again", ErrBadRequest, p.Name, account)
+		}
+		if err := m.checkNotLent(provider, account); err != nil {
+			return AgyLogin{}, err
+		}
+	} else if m.isCoveySignin(provider, account) || m.login(provider, account) != nil || m.borrowed(provider, account) != nil {
 		return AgyLogin{}, fmt.Errorf("%w: %s already has a sign-in %q; pick another name", ErrBadRequest, p.Name, account)
 	}
 	m.agyLoginMu.Lock()

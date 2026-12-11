@@ -380,12 +380,17 @@ class ChatClient {
     String? host,
     String account, {
     String provider = 'agy',
+    bool again = false,
   }) async => Map<String, dynamic>.from(
     await request(
       'POST',
       host,
       '/accounts/agy-login',
-      body: {'provider': provider, 'account': account},
+      body: {
+        'provider': provider,
+        'account': account,
+        if (again) 'again': true,
+      },
       timeout: const Duration(seconds: 50),
     ) as Map,
   );

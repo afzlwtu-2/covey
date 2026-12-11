@@ -70,13 +70,14 @@ func (m *Manager) Handler() http.Handler {
 		var req struct {
 			Provider string `json:"provider"`
 			Account  string `json:"account"`
+			Again    bool   `json:"again"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
-		l, err := m.StartSignin(ctx, req.Provider, strings.TrimSpace(req.Account))
+		l, err := m.StartSignin(ctx, req.Provider, strings.TrimSpace(req.Account), req.Again)
 		reply(w, l, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/agy-login/{id}", func(w http.ResponseWriter, r *http.Request) {

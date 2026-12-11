@@ -350,7 +350,7 @@ echo "Successfully logged in"
 	m := NewManager(state, &Launcher{Env: func() []string { return []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home} }})
 	ctx := context.Background()
 
-	l, err := m.StartSignin(ctx, "claude", "team")
+	l, err := m.StartSignin(ctx, "claude", "team", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,11 +363,25 @@ echo "Successfully logged in"
 	if !m.isCoveySignin("claude", "team") {
 		t.Fatal("claude sign-in not stored")
 	}
-	if _, err := m.StartSignin(ctx, "claude", "team"); err == nil {
+	if _, err := m.StartSignin(ctx, "claude", "team", false); err == nil {
 		t.Fatal("signed in twice under one name")
 	}
+	// Signing in again replaces the credentials; a failed attempt keeps the old ones.
+	l, err = m.StartSignin(ctx, "claude", "team", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.FinishAgyLogin(ctx, l.ID, "wrong#s"); err == nil {
+		t.Fatal("a wrong code signed in")
+	}
+	if !m.isCoveySignin("claude", "team") {
+		t.Fatal("a failed sign-in-again lost the old credentials")
+	}
+	if _, err := m.StartSignin(ctx, "claude", "nobody", true); err == nil {
+		t.Fatal("signed in again to a sign-in that does not exist")
+	}
 
-	l, err = m.StartSignin(ctx, "codex", "work")
+	l, err = m.StartSignin(ctx, "codex", "work", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +396,7 @@ echo "Successfully logged in"
 	}
 
 	// A cancelled sign-in leaves no folder behind.
-	l, err = m.StartSignin(ctx, "claude", "gone")
+	l, err = m.StartSignin(ctx, "claude", "gone", false)
 	if err != nil {
 		t.Fatal(err)
 	}

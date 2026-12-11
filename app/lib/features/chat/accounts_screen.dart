@@ -545,6 +545,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
         case 'signout':
           await _removeSignin(a);
           return;
+        case 'again':
+          await _agyLogin(provider: provider, again: name);
+          return;
       }
       await _load();
     } catch (e) {
@@ -552,7 +555,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
-  Future<void> _agyLogin({String provider = 'agy'}) async {
+  Future<void> _agyLogin({String provider = 'agy', String? again}) async {
     final added = await showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -561,6 +564,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         host: widget.host,
         provider: provider,
         agentName: _agentNames[provider] ?? provider,
+        again: again,
       ),
     );
     if (added == null || !mounted) return;
@@ -781,6 +785,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
         const PopupMenuItem(value: 'unborrow', child: Text('Stop borrowing')),
       if (a['covey'] == true)
+        const PopupMenuItem(value: 'again', child: Text('Sign in again')),
+      if (a['covey'] == true)
         const PopupMenuItem(value: 'signout', child: Text('Sign out')),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
@@ -977,6 +983,7 @@ class _AgyLoginDialog extends StatefulWidget {
     required this.host,
     this.provider = 'agy',
     this.agentName = 'Antigravity',
+    this.again,
   });
 
   final ChatClient client;
@@ -984,12 +991,15 @@ class _AgyLoginDialog extends StatefulWidget {
   final String provider;
   final String agentName;
 
+  /// An existing sign-in to sign in anew (its token expired or was revoked).
+  final String? again;
+
   @override
   State<_AgyLoginDialog> createState() => _AgyLoginDialogState();
 }
 
 class _AgyLoginDialogState extends State<_AgyLoginDialog> {
-  final name = TextEditingController();
+  late final name = TextEditingController(text: widget.again ?? '');
   final code = TextEditingController();
   Map<String, dynamic>? login;
   String? error;
@@ -1012,6 +1022,7 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
         widget.host,
         name.text.trim(),
         provider: widget.provider,
+        again: widget.again != null,
       );
       if (mounted) setState(() => login = l);
     } catch (e) {
@@ -1068,7 +1079,11 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
     final deviceCode = '${l?['code'] ?? ''}';
     final needsCode = l?['needs_code'] != false;
     return AlertDialog(
-      title: Text('Sign in to ${widget.agentName}'),
+      title: Text(
+        widget.again == null
+            ? 'Sign in to ${widget.agentName}'
+            : 'Sign in again: ${widget.agentName} · ${widget.again}',
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1087,7 +1102,7 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
                 key: const ValueKey('agy-login-name'),
                 controller: name,
                 autofocus: true,
-                enabled: !busy,
+                enabled: !busy && widget.again == null,
                 decoration: const InputDecoration(
                   labelText: 'Name',
                   hintText: 'work',

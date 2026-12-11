@@ -7,6 +7,7 @@ import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:covey/features/chat/chat_new.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,6 +62,9 @@ class _FakeClient extends ChatClient {
   };
 
   String status = 'waiting';
+
+  /// Answers the POCO's usage limits when completed (null: answer at once).
+  Completer<dynamic>? phoneQuota;
   Map<String, dynamic> extra = {};
   final creates = <Object?>[];
 
@@ -211,7 +215,17 @@ class _FakeClient extends ChatClient {
                     'updated': 1000,
                   },
                 ]
-              : [],
+              : [
+                  {
+                    'id': 'p1',
+                    'provider': 'codex',
+                    'provider_name': 'Codex',
+                    'title': 'Phone chat',
+                    'cwd': '/data/home/app',
+                    'status': 'sleeping',
+                    'updated': 900,
+                  },
+                ],
           'recent': ['/home/u/proj', '/home/u'],
           'known_models': {
             'claude': {
@@ -246,6 +260,8 @@ class _FakeClient extends ChatClient {
             },
           ],
         };
+      case ('GET', '/quota') when host == 'phone' && phoneQuota != null:
+        return phoneQuota!.future;
       case ('GET', '/quota'):
         return {
           'quotas': [
@@ -400,6 +416,67 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'wide: one New chat, projects in the sidebar, New chat in the pane',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      // A single New chat, in the sidebar; the tools sit in its footer.
+      expect(find.text('New chat'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byKey(const ValueKey('agent-accounts')), findsOneWidget);
+      expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
+
+      // Chats group under their project folder, which folds.
+      final project = find.byKey(const ValueKey('project-null|/home/u/other'));
+      expect(project, findsOneWidget);
+      expect(find.text('Old chat'), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: project, matching: find.text('other')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Old chat'), findsNothing);
+      await tester.tap(
+        find.descendant(of: project, matching: find.text('other')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Old chat'), findsOneWidget);
+
+      // + on a project opens New chat in the main pane for that folder, not a modal.
+      await tester.tap(find.byTooltip('New chat in other'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      final sheet = tester.widget<NewChatSheet>(find.byType(NewChatSheet));
+      expect(sheet.cwd, '/home/u/other');
+      await tester.tap(find.byKey(const ValueKey('new-chat-close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NewChatSheet), findsNothing);
+
+      // Ctrl+N opens it too; starting a chat opens that chat in the pane.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(NewChatSheet), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('new-chat-prompt')),
+        'Hello',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+      await tester.pumpAndSettle();
+      expect(client.creates, hasLength(1));
+      expect(find.byType(NewChatSheet), findsNothing);
+      expect(find.text('Pick a fruit'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('permission choices answer with the choice id', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
@@ -893,7 +970,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    expect(find.text('Use in new terminals'), findsNothing); // already the terminal's
+    expect(
+      find.text('Use in new terminals'),
+      findsNothing,
+    ); // already the terminal's
     await tester.tap(find.text('Lend to my devices'));
     await tester.pumpAndSettle();
     expect((client.bodies['POST /settings'] as Map)['lend'], ['codex/gem']);
@@ -1032,54 +1112,92 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('offer to notify this device about a paired device\'s chats', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(500, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final client = _FakeClient();
-    final core = _FakeCore();
-    await tester.pumpWidget(_app(client, core: core));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Notify this device when chats on POCO need you or finish'),
-      findsOneWidget,
-    );
-    // Under "This device" the offer about POCO's chats does not belong; under POCO it does.
-    await tester.tap(find.text('This device'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chat-notify-phone')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
-    await tester.pumpAndSettle();
-    expect(
-      core.runs.map((r) => r.join(' ')),
-      contains('agents subscribe phone on'),
-    );
-    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
+  testWidgets(
+    'device chips pick usage; chats list followed devices with their device',
+    (tester) async {
+      tester.view.physicalSize = const Size(500, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()..phoneQuota = Completer<dynamic>();
+      final core = _FakeCore();
+      await tester.pumpWidget(_app(client, core: core));
+      await tester.pumpAndSettle();
+      // This device is picked; there is no "All devices".
+      expect(find.text('All devices'), findsNothing);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'This device'))
+            .selected,
+        isTrue,
+      );
+      // Not following POCO: its chats are not listed and no offer shows under This device.
+      expect(find.text('Phone chat'), findsNothing);
+      expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-device-c1')), findsOneWidget);
 
-    // Already following: no offer. Paused: offer to resume.
-    await tester.pumpWidget(
-      _app(_FakeClient(), core: _FakeCore({'phone': 'on'})),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(
-      _app(_FakeClient(), core: _FakeCore({'phone': 'paused'})),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Alerts from POCO are paused here'), findsOneWidget);
-    expect(find.text('Resume'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('chat-notify-skip-phone')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
+      // POCO's chip: its limits replace this device's at once (nothing stale while loading),
+      // and the offer to follow it appears.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
+      client.phoneQuota!.complete({
+        'quotas': [
+          {
+            'provider': 'agy',
+            'name': 'Antigravity',
+            'limits': [
+              {'window': 'week · Gemini', 'used_percent': 20},
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Usage limits · POCO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
+      expect(
+        find.text(
+          "Show POCO's chats here and notify this device when they need you or finish",
+        ),
+        findsOneWidget,
+      );
+      // The list still shows this device's chats under POCO's chip.
+      expect(find.text('Fruit chat'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-notify-on-phone')));
+      await tester.pumpAndSettle();
+      expect(
+        core.runs.map((r) => r.join(' ')),
+        contains('agents subscribe phone on'),
+      );
+      expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+      // Following POCO: its chats join the list, each saying where it runs.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'This device'));
+      await tester.pumpAndSettle();
+      expect(find.text('Phone chat'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('chat-device-p1'))).data,
+        'POCO',
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('chat-device-c1'))).data,
+        'This device',
+      );
+      await tester.pumpWidget(const SizedBox());
+
+      // Paused: its chats stay listed, and POCO's chip offers to resume alerts.
+      await tester.pumpWidget(
+        _app(_FakeClient(), core: _FakeCore({'phone': 'paused'})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Phone chat'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'POCO'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alerts from POCO are paused here'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-notify-skip-phone')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-notify-phone')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('copy a prompt, a reply or the whole conversation', (
     tester,

@@ -1,9 +1,11 @@
-/// Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; a split view on wide screens, a pushed chat on phones.
+/// Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of chats grouped by project beside the open chat (or New chat, or an overview), on phones a list with pushed chats.
 library;
 
 import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
@@ -75,13 +77,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// Agent CLI updates per device (null = this one); devices without the API are absent.
   final _updates = <String?, ToolUpdates>{};
+
+  /// Devices whose update status could not be read (retried only when forced).
+  final _updatesFailed = <String?>{};
   DateTime? _updatesAt;
 
-  /// Host chip filter; [_all] shows every device.
-  static const _all = '\u0000all';
-  String? _filter = _all;
+  /// The device chip: whose usage limits, updates and new chats (null = this device). The
+  /// chat list itself always shows every followed device's chats.
+  String? _filter;
 
   ChatThread? _thread;
+
+  /// A new chat being written in the main pane (wide screens): its device and folder.
+  ({String? host, String? cwd})? _composing;
+
+  /// Project groups folded in the sidebar (host|folder).
+  final Set<String> _folded = {};
 
   /// A chat fills the screen (phones): only it is followed, the list waits.
   bool _routeOpen = false;
@@ -160,7 +171,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             state == AppLifecycleState.detached)) {
       return;
     }
-    final hosts = _hosts.where((h) => _filter == _all || h.id == _filter);
+    final hosts = _hosts.where((h) => h.id == _filter || _listed(h.id));
     await Future.wait([
       for (final h in hosts)
         // Devices that refused (old Covey, no grant) are retried only on demand.
@@ -181,13 +192,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _updatesAt = DateTime.now();
     await Future.wait([
       for (final h in _hosts)
+        // Every paired device's updates show, whichever device chip is picked.
         if (h.id == null ||
-            (_overviews.containsKey(h.id) && !_errors.containsKey(h.id)))
+            (!_errors.containsKey(h.id) &&
+                (force || !_updatesFailed.contains(h.id))))
           () async {
             try {
               final u = ToolUpdates(await client.updates(h.id));
+              _updatesFailed.remove(h.id);
               if (mounted) setState(() => _updates[h.id] = u);
             } catch (_) {
+              _updatesFailed.add(h.id);
               // Covey there is older than the updates API, or the device went away.
               if (mounted && _updates.containsKey(h.id)) {
                 setState(() => _updates.remove(h.id));
@@ -235,7 +250,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
   }
 
-  String? get _quotaTarget => _filter == _all ? null : _filter;
+  String? get _quotaTarget => _filter;
+
+  /// Whether [host]'s chats are listed: this device, and paired devices this one follows
+  /// (Covey reaches only those that gave it Terminal and commands).
+  bool _listed(String? host) {
+    if (host == null) return true;
+    final f = _following?[host];
+    return f == 'on' || f == 'paused';
+  }
 
   Future<void> _loadQuota({bool refresh = false}) async {
     final client = _client;
@@ -244,23 +267,28 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     setState(() => _quotaLoading = true);
     try {
       final q = await client.quota(host, refresh: refresh);
-      if (!mounted) return;
+      // The owner may have picked another device meanwhile.
+      if (!mounted || host != _quotaTarget) return;
       setState(() {
         _quotas = q;
         _quotaHost = host;
         _quotaAt = DateTime.now();
       });
     } catch (_) {
-      if (mounted && _quotaHost != host) setState(() => _quotas = []);
+      if (mounted && host == _quotaTarget && _quotaHost != host) {
+        setState(() => _quotas = []);
+      }
     } finally {
-      if (mounted) setState(() => _quotaLoading = false);
+      if (mounted && host == _quotaTarget) {
+        setState(() => _quotaLoading = false);
+      }
     }
   }
 
   List<_Chat> get _chats {
     final out = <_Chat>[];
     for (final e in _overviews.entries) {
-      if (_filter != _all && e.key != _filter) continue;
+      if (!_listed(e.key)) continue;
       for (final s in (e.value['sessions'] as List?) ?? const []) {
         if (s is Map) {
           out.add(_Chat(_host(e.key), Map<String, dynamic>.from(s)));
@@ -317,6 +345,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             '${f['peer']}': '${f['state']}',
         };
       });
+      // Followed devices' chats join the list now rather than at the next poll.
+      unawaited(_refresh(force: true));
     } catch (_) {}
   }
 
@@ -327,6 +357,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       await widget.core.run(['agents', 'subscribe', peer, 'on']);
       if (!mounted) return;
       setState(() => _following = {...?_following, peer: 'on'});
+      unawaited(_refresh(force: true));
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
           content: Text(
@@ -359,7 +390,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final offers = [
       for (final h in _hosts)
         if (h.id != null &&
-            (_filter == _all || _filter == h.id) &&
+            _filter == h.id &&
             _overviews.containsKey(h.id) &&
             !_errors.containsKey(h.id) &&
             following[h.id] != 'on' &&
@@ -383,7 +414,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     child: Text(
                       following[h.id] == 'paused'
                           ? 'Alerts from ${h.name} are paused here'
-                          : 'Notify this device when chats on ${h.name} need you or finish',
+                          : 'Show ${h.name}\'s chats here and notify this device when they need you or finish',
                       style: TextStyle(color: p.muted, fontSize: 13),
                     ),
                   ),
@@ -415,9 +446,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final client = _client!;
     final id = '${info['id']}';
     if (wide) {
-      if (_thread?.id == id && _thread?.host == host) return;
+      if (_thread?.id == id && _thread?.host == host) {
+        if (_composing != null) setState(() => _composing = null);
+        return;
+      }
       _thread?.dispose();
-      setState(() => _thread = ChatThread(client, host, id));
+      setState(() {
+        _composing = null;
+        _thread = ChatThread(client, host, id);
+      });
       return;
     }
     final thread = ChatThread(client, host, id);
@@ -442,9 +479,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  /// Opens New chat in the main pane (wide screens), for [cwd] on [host] when given.
+  void _compose({String? host, String? cwd, bool pickHost = true}) {
+    if (_client == null) return;
+    setState(() => _composing = (host: pickHost ? _filter : host, cwd: cwd));
+  }
+
   Future<void> _newChat({required bool wide}) async {
     final client = _client;
     if (client == null) return;
+    if (wide) {
+      _compose();
+      return;
+    }
     final open = await showModalBottomSheet<OpenChat>(
       context: context,
       isScrollControlled: true,
@@ -452,7 +499,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (_) => NewChatSheet(
         client: client,
         hosts: _hosts,
-        host: _host(_filter == _all ? null : _filter),
+        host: _host(_filter),
         quotas: _quotaHost == _quotaTarget ? _quotas : const [],
       ),
     );
@@ -468,11 +515,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => HistorySheet(
-        client: client,
-        hosts: _hosts,
-        host: _host(_filter == _all ? null : _filter),
-      ),
+      builder: (_) =>
+          HistorySheet(client: client, hosts: _hosts, host: _host(_filter)),
     );
     if (open == null || !mounted) return;
     unawaited(_refresh(force: true));
@@ -614,55 +658,332 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (context, c) {
         final wide = _wide(c);
         _lastWide = wide;
-        final list = _list(p, wide: wide);
-        if (!wide) return list;
-        final t = _thread;
-        return Row(
-          children: [
-            SizedBox(width: 360, child: list),
-            Container(width: 1, color: p.border),
-            Expanded(
-              child: t == null
-                  ? ColoredBox(
-                      color: p.screen,
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.forum_outlined,
-                              size: 40,
-                              color: p.tertiary,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Pick a chat or start a new one',
-                              style: TextStyle(color: p.muted),
-                            ),
-                            const SizedBox(height: 14),
-                            FilledButton.icon(
-                              onPressed: () => unawaited(_newChat(wide: true)),
-                              icon: const Icon(Icons.add),
-                              label: const Text('New chat'),
-                            ),
-                          ],
-                        ),
+        if (!wide) return _list(p, wide: false);
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
+                _compose(),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Row(
+              children: [
+                SizedBox(width: 290, child: _sidebar(p)),
+                Container(width: 1, color: p.border),
+                Expanded(child: _mainPane(p)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The wide screen's right side: New chat, the open chat, or an overview.
+  Widget _mainPane(AgentsPalette p) {
+    final c = _composing;
+    final t = _thread;
+    if (c != null) {
+      return Material(
+        color: p.screen,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: NewChatSheet(
+                key: ValueKey('compose|${c.host}|${c.cwd}'),
+                client: _client!,
+                hosts: _hosts,
+                host: _host(c.host),
+                cwd: c.cwd,
+                quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+                onOpen: (open) {
+                  setState(() => _composing = null);
+                  unawaited(_refresh(force: true));
+                  _open(open.host, open.info, wide: true);
+                },
+                onClose: () => setState(() => _composing = null),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (t != null) {
+      return ChatThreadView(
+        key: ValueKey('${t.host}|${t.id}'),
+        thread: t,
+        hostName: _hostName,
+        onDeleted: () {
+          _thread?.dispose();
+          setState(() => _thread = null);
+          unawaited(_refresh(force: true));
+        },
+      );
+    }
+    return ColoredBox(
+      color: p.screen,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: ListView(
+            key: const ValueKey('agents-overview'),
+            padding: const EdgeInsets.fromLTRB(8, 28, 8, 24),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Icon(Icons.forum_outlined, size: 22, color: p.tertiary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Pick a chat or start a new one',
+                        style: TextStyle(fontSize: 15, color: p.muted),
                       ),
-                    )
-                  : ChatThreadView(
-                      key: ValueKey('${t.host}|${t.id}'),
-                      thread: t,
-                      hostName: _hostName,
-                      onDeleted: () {
-                        _thread?.dispose();
-                        setState(() => _thread = null);
-                        unawaited(_refresh(force: true));
-                      },
+                    ),
+                    Text(
+                      'Ctrl+N',
+                      style: TextStyle(fontSize: 12, color: p.tertiary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              ToolUpdatesStrip(
+                updates: _updates,
+                hostName: _hostName,
+                onOpen: (h) => unawaited(_openUpdates(h)),
+              ),
+              _quotaStrip(p),
+              _notifyOffers(p),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The wide screen's sidebar: one New chat, the device filter, chats that need you, then
+  /// chats grouped by project folder, and the tab's tools in a footer.
+  Widget _sidebar(AgentsPalette p) {
+    final chats = _chats;
+    final waiting = chats.where((c) => c.status == 'waiting').toList();
+    final groups = <String, List<_Chat>>{};
+    for (final c in chats) {
+      if (waiting.contains(c)) continue;
+      groups
+          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
+          .add(c);
+    }
+    final order = groups.keys.toList()
+      ..sort(
+        (a, b) => groups[b]!
+            .map((c) => c.updated)
+            .reduce(max)
+            .compareTo(groups[a]!.map((c) => c.updated).reduce(max)),
+      );
+    final hosts = _hosts;
+    final localError = _errors[null];
+    final error =
+        _clientError ??
+        localError ??
+        (_filter != null ? _errors[_filter] : null);
+    return Material(
+      color: p.screen,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Agents',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: p.foreground,
+                    ),
+                  ),
+                ),
+                Tooltip(
+                  message: 'New chat (Ctrl+N)',
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('agent-new-chat'),
+                    onPressed: _client == null ? null : _compose,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('New chat'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (hosts.length > 1)
+            SizedBox(
+              height: 42,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                children: [for (final h in hosts) _hostChip(p, h.id, h.name)],
+              ),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+              child: AgentsCard(
+                color: p.warningBg,
+                padding: const EdgeInsets.all(10),
+                child: Text(
+                  error,
+                  style: TextStyle(fontSize: 12, color: p.warning),
+                ),
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async {
+                await Future.wait([
+                  _refresh(force: true),
+                  _loadQuota(refresh: true),
+                ]);
+              },
+              child: ListView(
+                key: const ValueKey('agent-chats'),
+                padding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  if (waiting.isNotEmpty) ...[
+                    AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
+                    for (final c in waiting) _row(p, c, wide: true),
+                  ],
+                  for (final k in order) ...[
+                    _projectHeader(p, k, groups[k]!),
+                    if (!_folded.contains(k))
+                      for (final c in groups[k]!) _row(p, c, wide: true),
+                  ],
+                  if (chats.isEmpty && _client != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
+                      child: Text(
+                        'Chat with Claude Code, Codex, Antigravity, Qwen and other agents '
+                        'on this device or a paired one, without a terminal.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: p.muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Container(height: 1, color: p.border),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('agent-history'),
+                  tooltip: 'Resume a session',
+                  icon: const Icon(Icons.history, size: 20),
+                  onPressed: _client == null
+                      ? null
+                      : () => unawaited(_history(wide: true)),
+                ),
+                IconButton(
+                  key: const ValueKey('agent-accounts'),
+                  tooltip: 'Accounts & limits',
+                  icon: const Icon(Icons.local_gas_station_outlined, size: 20),
+                  onPressed: _client == null ? null : _accounts,
+                ),
+                _updatesButton(),
+                IconButton(
+                  tooltip: 'Terminal agent alerts',
+                  icon: const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 20,
+                  ),
+                  onPressed: _terminalAlerts,
+                ),
+                const Spacer(),
+                _modeChip(p),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A project folder in the sidebar: fold it, or start a chat there.
+  Widget _projectHeader(AgentsPalette p, String key, List<_Chat> chats) {
+    final first = chats.first;
+    final cwd = '${first.info['cwd'] ?? ''}';
+    final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
+    final folded = _folded.contains(key);
+    final working = chats.where((c) => c.status == 'working').length;
+    return InkWell(
+      key: ValueKey('project-$key'),
+      onTap: () =>
+          setState(() => folded ? _folded.remove(key) : _folded.add(key)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 4, 2),
+        child: Row(
+          children: [
+            Icon(
+              folded ? Icons.folder_outlined : Icons.folder_open_outlined,
+              size: 16,
+              color: p.muted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Tooltip(
+                message: [
+                  if (cwd.isNotEmpty) cwd,
+                  if (first.host.id != null) first.host.name,
+                ].join(' · '),
+                child: Text(
+                  [
+                    name,
+                    if (first.host.id != null) first.host.name,
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.muted,
+                  ),
+                ),
+              ),
+            ),
+            Text(
+              working > 0 ? '$working working' : '${chats.length}',
+              style: TextStyle(
+                fontSize: 11,
+                color: working > 0 ? p.working : p.tertiary,
+              ),
+            ),
+            IconButton(
+              tooltip: 'New chat in $name',
+              visualDensity: VisualDensity.compact,
+              iconSize: 16,
+              icon: const Icon(Icons.add),
+              onPressed: _client == null
+                  ? null
+                  : () => _compose(
+                      host: first.host.id,
+                      cwd: cwd.isEmpty ? null : cwd,
+                      pickHost: false,
                     ),
             ),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -745,7 +1066,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         vertical: 6,
                       ),
                       children: [
-                        _hostChip(p, _all, 'All devices'),
                         for (final h in hosts) _hostChip(p, h.id, h.name),
                       ],
                     ),
@@ -762,9 +1082,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ),
                     ),
                   ),
-                if (_filter != _all &&
-                    _filter != null &&
-                    _errors[_filter] != null)
+                if (_filter != null && _errors[_filter] != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: AgentsCard(
@@ -777,10 +1095,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   ),
                 ToolUpdatesStrip(
-                  updates: {
-                    for (final e in _updates.entries)
-                      if (_filter == _all || e.key == _filter) e.key: e.value,
-                  },
+                  updates: _updates,
                   hostName: _hostName,
                   onOpen: (h) => unawaited(_openUpdates(h)),
                 ),
@@ -871,20 +1186,31 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   Widget _hostChip(AgentsPalette p, String? id, String label) {
-    final failed = id != _all && _errors.containsKey(id);
+    final failed = _errors.containsKey(id);
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
-        tooltip: failed ? '$label cannot be reached: ${_errors[id]}' : null,
+        tooltip: failed
+            ? '$label cannot be reached: ${_errors[id]}'
+            : '$label: usage limits, updates and new chats',
         label: Text(label),
         avatar: failed
             ? Icon(Icons.cloud_off, size: 14, color: p.warning)
             : null,
         selected: _filter == id,
         onSelected: (_) {
-          setState(() => _filter = id);
+          setState(() {
+            _filter = id;
+            // Never show the last device's limits under this one's name.
+            if (_quotaHost != id) {
+              _quotas = [];
+              _quotaHost = id;
+              _quotaAt = null;
+              _quotaLoading = true;
+            }
+          });
           unawaited(_refresh(force: true));
-          if (_quotaHost != _quotaTarget) unawaited(_loadQuota());
+          unawaited(_loadQuota());
         },
       ),
     );
@@ -1120,7 +1446,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (info['loop'] == true) '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
       if (background > 0) '$background in background',
-      if (_filter == _all && _hosts.length > 1) c.host.name,
       _tail('${info['cwd'] ?? ''}'),
     ].where((s) => s.isNotEmpty).join(' · ');
     final activity = '${info['activity'] ?? ''}';
@@ -1189,6 +1514,36 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                     style: TextStyle(fontSize: 11, color: p.tertiary),
                   ),
+                  if (_hosts.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            c.host.id == null
+                                ? Icons.computer
+                                : Icons.devices_other,
+                            size: 11,
+                            color: p.tertiary,
+                          ),
+                          const SizedBox(width: 3),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 90),
+                            child: Text(
+                              c.host.name,
+                              key: ValueKey('chat-device-${c.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: p.tertiary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   switch (status) {
                     'waiting' => AgentsPill(

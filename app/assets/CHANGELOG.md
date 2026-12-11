@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Agents tab on a wide window, closer to T3 Code: a sidebar of chats grouped by project folder with one New chat (Ctrl+N) that opens beside the list, + on a project to start a chat in that folder, and the tab's tools in the sidebar's footer instead of crowding its top.
+- The chat list always shows this device's chats and those of the devices you follow, each naming its device; there is no "All devices" chip. Device chips pick whose usage limits show, starting on This device, and switching no longer shows the previous device's limits until a refresh.
+- Sign in again (⋮ on a sign-in) when its token expired or was revoked.
+
 ## 0.1.17
 
 - Agent sign-ins without aisw: sign in to Claude Code, Codex or Antigravity from Accounts & limits. Each sign-in keeps only its credentials apart; instructions (AGENTS.md, CLAUDE.md), MCP servers, skills, settings, memories, history and CLI tools stay shared on the device, and chats on different sign-ins run at once. aisw profiles are copied in once at start, so aisw can be uninstalled.
