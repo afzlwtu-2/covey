@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.19
+
+- Usage limits are read only by the device that runs the agents: every two minutes while any device shows them, and every device gets that one readout, so watching from several devices no longer runs the agents' usage checks several times. A device showing another's limits updates by itself as soon as that device reads them again, and shows when they were read.
+- A chat started from another device sends its "needs you" and "finished" alerts to that device too, even when it does not follow the device running the chat, and lists there (only the chats it started). The device running it still notifies as before; answering anywhere clears both.
+
 ## 0.1.18
 
 - Agents tab on a wide window, closer to T3 Code: a sidebar of chats grouped by project folder with one New chat (Ctrl+N) that opens beside the list, + on a project to start a chat in that folder, and the tab's tools in the sidebar's footer instead of crowding its top.
