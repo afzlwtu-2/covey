@@ -594,9 +594,23 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 	if m.Busy != nil && m.Busy(id) {
 		return fmt.Errorf("%w: a chat is running on %s; stop it first", ErrBadRequest, t.Name)
 	}
+	fromPeers := m.Peers != nil && peerable(ts.Kind) && on(m.Settings().FromPeers)
+	if fromPeers && ts.PeerID == "" {
+		// Asked now: a paired device on this LAN may have it before the next look (every 15
+		// minutes), and a copy beats a download.
+		m.findPeers(ctx)
+		m.mu.Lock()
+		for _, x := range m.status.Tools {
+			if x.ID == id {
+				ts = x
+			}
+		}
+		m.mu.Unlock()
+	}
 	m.setState(id, "updating", "")
 	var err error
-	if ts.PeerID != "" && m.Peers != nil && peerable(ts.Kind) && on(m.Settings().FromPeers) {
+	copied := fromPeers && ts.PeerID != ""
+	if copied {
 		err = m.pull(ctx, t, ts)
 		if err != nil {
 			// The copy failed; download it instead when allowed.
@@ -614,7 +628,8 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 	for i, x := range m.status.Tools {
 		if x.ID == id {
 			m.status.Tools[i].State, m.status.Tools[i].UpdatedAt = "updated", time.Now().Unix()
-			if x.Update {
+			// A copy brings what the other device has, which may still be older than the newest.
+			if x.Update && !copied {
 				m.status.Tools[i].State = "failed"
 				m.status.Tools[i].Error = "still on " + x.Installed + " after the update"
 			}

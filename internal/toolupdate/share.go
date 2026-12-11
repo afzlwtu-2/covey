@@ -218,16 +218,17 @@ func writeBundle(path, home string, man bundleManifest) (string, error) {
 	return fmt.Sprintf("%016x", h.Sum64()), nil
 }
 
-// findPeers asks each paired device on the LAN what it offers and marks newer installations.
+// findPeers asks each paired device on the LAN what it offers and marks newer installations,
+// and newer Termux packages the device kept (even when this device's own package lists are
+// too old to know about them: it may not have refreshed them on a metered network).
 func (m *Manager) findPeers(ctx context.Context) {
 	env := m.environ()
-	home := envValue(env, "HOME")
 	type found struct {
 		peer    Peer
 		version string
+		debs    int
 	}
 	best := map[string]found{}
-	debPeer := map[string]Peer{}
 	for _, p := range m.Peers.Peers() {
 		o, err := m.peerOffer(ctx, p.ID)
 		if err != nil || o.OS != runtime.GOOS || o.Arch != runtime.GOARCH || o.Registry != RegistryVersion {
@@ -244,28 +245,47 @@ func (m *Manager) findPeers(ctx context.Context) {
 			if !ok || t.Kind != ot.Kind || !newer(ot.Version, t.Installed) || !newer(ot.Version, best[ot.ID].version) {
 				continue
 			}
-			best[ot.ID] = found{p, ot.Version}
+			best[ot.ID] = found{peer: p, version: ot.Version}
 		}
-		if len(o.Debs) > 0 && m.Android {
-			if n := len(m.wantedDebs(ctx, env, o.Debs)); n > 0 {
-				debPeer["termux"] = p
+		if len(o.Debs) == 0 || !m.Android {
+			continue
+		}
+		want := m.wantedDebs(ctx, env, o.Debs)
+		if len(want) > best["termux"].debs {
+			best["termux"] = found{peer: p, debs: len(want)}
+		}
+		// A tool installed as a Termux package (codex) comes from its package file.
+		for id, t := range mine {
+			if t.Kind != KindTermux {
+				continue
+			}
+			reg, _ := toolByID(id)
+			pkg := firstNonEmpty(reg.Termux, reg.Bin)
+			for _, d := range want {
+				if d.Package == pkg && newer(d.Version, best[id].version) {
+					best[id] = found{peer: p, version: d.Version}
+				}
 			}
 		}
 	}
-	_ = home
 	m.mu.Lock()
 	for i, t := range m.status.Tools {
-		if f, ok := best[t.ID]; ok {
-			m.status.Tools[i].Peer, m.status.Tools[i].PeerID = f.peer.Name, f.peer.ID
-			m.status.Tools[i].Latest = maxVersion(t.Latest, f.version)
-			m.status.Tools[i].Update = true
-			if t.State == "current" || t.State == "failed" {
-				m.status.Tools[i].State = "available"
-			}
-		} else if p, ok := debPeer[t.ID]; ok {
-			m.status.Tools[i].Peer, m.status.Tools[i].PeerID = p.Name, p.ID
-		} else {
+		f, ok := best[t.ID]
+		if !ok {
 			m.status.Tools[i].Peer, m.status.Tools[i].PeerID = "", ""
+			continue
+		}
+		m.status.Tools[i].Peer, m.status.Tools[i].PeerID = f.peer.Name, f.peer.ID
+		if f.debs > 0 {
+			if n := max(t.Packages, f.debs); n != t.Packages || !t.Update {
+				m.status.Tools[i].Packages, m.status.Tools[i].Latest = n, plural(n, "package")
+			}
+		} else {
+			m.status.Tools[i].Latest = maxVersion(t.Latest, f.version)
+		}
+		m.status.Tools[i].Update = true
+		if t.State == "current" || t.State == "updated" || t.State == "failed" {
+			m.status.Tools[i].State = "available"
 		}
 	}
 	m.mu.Unlock()
@@ -279,12 +299,22 @@ func maxVersion(a, b string) string {
 	return a
 }
 
+// peerGet asks a paired device's updates API; every request between Covey devices carries the
+// protocol version, and a device answers one without it with 426.
+func (m *Manager) peerGet(ctx context.Context, peerID, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://covey.peer"+Prefix+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Covey-Version", "1")
+	return m.Peers.Client(peerID).Do(req)
+}
+
 func (m *Manager) peerOffer(ctx context.Context, peerID string) (Offer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var o Offer
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://covey.peer"+Prefix+"/offer", nil)
-	res, err := m.Peers.Client(peerID).Do(req)
+	res, err := m.peerGet(ctx, peerID, "/offer")
 	if err != nil {
 		return o, err
 	}
@@ -297,8 +327,7 @@ func (m *Manager) peerOffer(ctx context.Context, peerID string) (Offer, error) {
 
 // download copies a file from a peer, checking its XXH64 once the copy is complete.
 func (m *Manager) download(ctx context.Context, peerID, path, dest string) error {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://covey.peer"+Prefix+path, nil)
-	res, err := m.Peers.Client(peerID).Do(req)
+	res, err := m.peerGet(ctx, peerID, path)
 	if err != nil {
 		return err
 	}

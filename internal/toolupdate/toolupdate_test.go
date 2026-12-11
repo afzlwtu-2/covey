@@ -313,6 +313,21 @@ type lanPeers struct {
 	name string
 }
 
+// peerServer serves a device's updates API the way its Covey agent does to paired devices,
+// which answer a request without the protocol version with 426.
+func peerServer(m *Manager, wrap func(http.ResponseWriter, *http.Request) http.ResponseWriter) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Covey-Version") != "1" {
+			http.Error(w, `{"code":"unsupported_protocol_version"}`, http.StatusUpgradeRequired)
+			return
+		}
+		if wrap != nil {
+			w = wrap(w, r)
+		}
+		m.Mount(http.NotFoundHandler()).ServeHTTP(w, r)
+	}))
+}
+
 func (l lanPeers) Peers() []Peer { return []Peer{{ID: "a", Name: l.name}} }
 func (l lanPeers) Client(string) *http.Client {
 	target, _ := url.Parse(l.srv.URL)
@@ -327,12 +342,12 @@ func TestCopyFromPeerOnTheLAN(t *testing.T) {
 	script(t, filepath.Join(a.home, ".local/bin/agy"), "2.0.0")
 	a.m.Check(ctx)
 	var tamper bool
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	bad := peerServer(a.m, func(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
 		if tamper && strings.Contains(r.URL.Path, "/bundle/") {
-			w = wrongSum{w}
+			return wrongSum{w}
 		}
-		a.m.Mount(http.NotFoundHandler()).ServeHTTP(w, r)
-	}))
+		return w
+	})
 	defer bad.Close()
 
 	// b is metered, with an older agy: it copies from a instead of downloading.
@@ -368,6 +383,36 @@ func TestCopyFromPeerOnTheLAN(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(b.m.dir(), "backup", "agy")); len(entries) != 0 {
 		t.Fatal("backup left behind")
+	}
+}
+
+// Update now looks for a copy on the LAN before downloading, and a copy older than the
+// newest release still counts as updated.
+func TestUpdateNowCopiesFromPeer(t *testing.T) {
+	ctx := context.Background()
+	regA := fakeRegistry(map[string]string{"agy": "2.0.0"})
+	defer regA.Close()
+	a := newDevice(t, regA, false)
+	script(t, filepath.Join(a.home, ".local/bin/agy"), "2.0.0")
+	a.m.Check(ctx)
+	srv := peerServer(a.m, nil)
+	defer srv.Close()
+
+	regB := fakeRegistry(map[string]string{"agy": "3.0.0"})
+	defer regB.Close()
+	b := newDevice(t, regB, false) // metered
+	script(t, filepath.Join(b.home, ".local/bin/agy"), "1.0.0")
+	b.m.Peers = lanPeers{srv: srv, name: "POCO"}
+	if v := tool(b.m.Check(ctx), "agy"); v.Peer != "" || !v.Update {
+		t.Fatalf("before: %+v", v)
+	}
+	if err := b.m.Update(ctx, "agy"); err != nil {
+		t.Fatal(err)
+	}
+	v := tool(b.m.Status(), "agy")
+	// The program's own updater would have made it 9.9.9: 2.0.0 came from the peer.
+	if v.Installed != "2.0.0" || v.State != "updated" {
+		t.Fatalf("after Update now: %+v", v)
 	}
 }
 
