@@ -34,6 +34,7 @@ type Account struct {
 	WarmupError   string `json:"warmup_error,omitempty"`   // the last warm-up's failure
 	GlobalSwitch  bool   `json:"global_switch,omitempty"`  // using it switches aisw for the whole device
 	SwitchBlocked string `json:"switch_blocked,omitempty"` // why it cannot be switched to now
+	Covey         bool   `json:"covey,omitempty"`          // signed in through Covey (Antigravity), not aisw
 }
 
 // AccountPrefs are the owner's choices for one account.
@@ -244,13 +245,23 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				names = append(names, l.Name)
 			}
 		}
+		var covey []string
+		if p.ID == "agy" {
+			covey = m.coveyAgyAccounts()
+			for _, n := range covey {
+				if !slices.Contains(names, n) {
+					names = append(names, n)
+				}
+			}
+		}
 		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) == 1 {
 			// An agent without usage limits or accounts: nothing to show.
 			continue
 		}
 		for _, n := range names {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Active: n != "" && n == active,
-				CanWarmup: p.ID == "codex" || p.ID == "agy", GlobalSwitch: n != "" && p.ID == "agy" && m.Launcher.lookPath("dbus-daemon") == ""}
+				CanWarmup: p.ID == "codex" || p.ID == "agy", Covey: slices.Contains(covey, n)}
+			a.GlobalSwitch = n != "" && p.ID == "agy" && !a.Covey && m.Launcher.lookPath("dbus-daemon") == ""
 			if n != "" {
 				a.Name += " · " + n
 			}

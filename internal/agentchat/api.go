@@ -47,6 +47,36 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "started"}, m.WarmupNow(req.Provider, req.Account))
 	})
+	// Antigravity sign-ins held by Covey: start returns the Google URL, the code finishes it.
+	mux.HandleFunc("POST "+Prefix+"/accounts/agy-login", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Account string `json:"account"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		l, err := m.StartAgyLogin(ctx, strings.TrimSpace(req.Account))
+		reply(w, l, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/accounts/agy-login/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code string `json:"code"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		a, err := m.FinishAgyLogin(r.Context(), r.PathValue("id"), req.Code)
+		reply(w, a, err)
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/accounts/agy-login/{id}", func(w http.ResponseWriter, r *http.Request) {
+		m.CancelAgyLogin(r.PathValue("id"))
+		send(w, map[string]string{"status": "cancelled"})
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/accounts/agy/{account}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"status": "removed"}, m.RemoveAgyAccount(r.PathValue("account")))
+	})
 	mux.HandleFunc("POST "+Prefix+"/alert-answer", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Agent  string `json:"agent"`

@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
@@ -306,7 +307,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
         'Extra sign-ins that run side by side: an agent started through a wrapper '
         '(Claude through `ch run --`) or with its own configuration folder '
         '(CLAUDE_CONFIG_DIR, CODEX_HOME; sign in there once from a terminal). '
-        'Antigravity accounts from aisw each get a private keyring, so they run at once too.',
+        'Antigravity accounts from aisw each get a private keyring, so they run at once too; '
+        'you can also sign an Antigravity account in here, without aisw (on Android this needs '
+        'pkg install dbus in the Terminal).',
         style: TextStyle(fontSize: 12, color: p.muted),
       ),
     ),
@@ -353,7 +356,64 @@ class _AccountsScreenState extends State<AccountsScreen> {
         ),
       ),
     ),
+    if (_accounts.any((a) => a['provider'] == 'agy'))
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('agy-login'),
+            onPressed: () => unawaited(_agyLogin()),
+            icon: const Icon(Icons.login),
+            label: const Text('Sign in an Antigravity account'),
+          ),
+        ),
+      ),
   ];
+
+  Future<void> _agyLogin() async {
+    final added = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) =>
+          _AgyLoginDialog(client: widget.client, host: widget.host),
+    );
+    if (added == null || !mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text('Antigravity · $added signed in')));
+    await _load(refresh: true);
+  }
+
+  Future<void> _removeAgy(Map a) async {
+    final name = '${a['account']}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Sign out Antigravity · $name?'),
+        content: const Text(
+          'Covey forgets this sign-in. Chats on it stop working until you sign in again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await widget.client.removeAgyAccount(widget.host, name);
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
 
   Future<void> _addLogin() async {
     final name = TextEditingController();
@@ -557,6 +617,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   ),
                   if ('${q['plan'] ?? ''}'.isNotEmpty)
                     AgentsPill(label: '${q['plan']}', color: p.muted),
+                  if (a['covey'] == true)
+                    IconButton(
+                      key: ValueKey('agy-remove-${a['account']}'),
+                      tooltip: 'Sign out of this account',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.logout, size: 18),
+                      onPressed: () => unawaited(_removeAgy(a)),
+                    ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -685,4 +753,180 @@ String _hm(int unixSeconds) {
   final t = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000).toUtc();
   String two(int n) => n.toString().padLeft(2, '0');
   return '${two(t.hour)}:${two(t.minute)}Z';
+}
+
+/// Signs an Antigravity account in through Covey: a name, then the Google page and its code.
+class _AgyLoginDialog extends StatefulWidget {
+  const _AgyLoginDialog({required this.client, required this.host});
+
+  final ChatClient client;
+  final String? host;
+
+  @override
+  State<_AgyLoginDialog> createState() => _AgyLoginDialogState();
+}
+
+class _AgyLoginDialogState extends State<_AgyLoginDialog> {
+  final name = TextEditingController();
+  final code = TextEditingController();
+  Map<String, dynamic>? login;
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    name.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final l = await widget.client.startAgyLogin(
+        widget.host,
+        name.text.trim(),
+      );
+      if (mounted) setState(() => login = l);
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _finish() async {
+    final l = login!;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.client.finishAgyLogin(
+        widget.host,
+        '${l['id']}',
+        code.text.trim(),
+      );
+      if (mounted) Navigator.pop(context, '${l['account']}');
+    } catch (e) {
+      // agy exits after a wrong code: start again from the name.
+      if (mounted) {
+        setState(() {
+          error = agentsErrorText(e);
+          login = null;
+          code.clear();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _cancel() {
+    final l = login;
+    if (l != null) {
+      unawaited(
+        widget.client
+            .cancelAgyLogin(widget.host, '${l['id']}')
+            .catchError((_) {}),
+      );
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final l = login;
+    final url = '${l?['url'] ?? ''}';
+    return AlertDialog(
+      title: const Text('Sign in an Antigravity account'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (l == null) ...[
+              Text(
+                'Covey keeps this sign-in in the account\'s own keyring, so it runs beside '
+                'your other Antigravity accounts.',
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+              TextField(
+                key: const ValueKey('agy-login-name'),
+                controller: name,
+                autofocus: true,
+                enabled: !busy,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  hintText: 'work',
+                ),
+                onSubmitted: (_) => busy ? null : unawaited(_start()),
+              ),
+            ] else ...[
+              Text(
+                '1. Open this page in a browser and sign in with the Google account:',
+                style: TextStyle(fontSize: 13, color: p.foreground),
+              ),
+              const SizedBox(height: 6),
+              SelectableText(
+                url,
+                key: const ValueKey('agy-login-url'),
+                maxLines: 3,
+                style: TextStyle(fontSize: 12, color: p.primary),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () {
+                    unawaited(Clipboard.setData(ClipboardData(text: url)));
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(content: Text('Sign-in page copied')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copy'),
+                ),
+              ),
+              Text(
+                '2. Paste the code Google shows (or the whole address it ends on):',
+                style: TextStyle(fontSize: 13, color: p.foreground),
+              ),
+              TextField(
+                key: const ValueKey('agy-login-code'),
+                controller: code,
+                autofocus: true,
+                enabled: !busy,
+                decoration: const InputDecoration(labelText: 'Code'),
+                onSubmitted: (_) => busy ? null : unawaited(_finish()),
+              ),
+            ],
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(error!, style: TextStyle(color: p.danger)),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: _cancel, child: const Text('Cancel')),
+        FilledButton(
+          key: const ValueKey('agy-login-next'),
+          onPressed: busy
+              ? null
+              : () => unawaited(l == null ? _start() : _finish()),
+          child: busy
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(l == null ? 'Next' : 'Sign in'),
+        ),
+      ],
+    );
+  }
 }

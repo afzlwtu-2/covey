@@ -80,6 +80,8 @@ type Manager struct {
 	smokeRunning map[string]bool
 	keyringMu    sync.Mutex
 	keyrings     map[string]*agyKeyring // Antigravity account → its private keyring
+	agyLoginMu   sync.Mutex
+	agyLogins    map[string]*agyLoginRun // Antigravity sign-ins waiting for their code
 	keepMu       sync.Mutex
 	keep         map[string]*keepState
 	keepWake     chan struct{}

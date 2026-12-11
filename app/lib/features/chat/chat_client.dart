@@ -238,6 +238,36 @@ class ChatClient {
     timeout: const Duration(minutes: 7),
   );
 
+  /// Starts signing an Antigravity account in through Covey; returns `{id, account, url}`.
+  Future<Map<String, dynamic>> startAgyLogin(
+    String? host,
+    String account,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/accounts/agy-login',
+      body: {'account': account},
+      timeout: const Duration(seconds: 50),
+    ) as Map,
+  );
+
+  /// Sends the code Google showed for a sign-in started with [startAgyLogin].
+  Future<void> finishAgyLogin(String? host, String id, String code) => request(
+    'POST',
+    host,
+    '/accounts/agy-login/$id',
+    body: {'code': code},
+    timeout: const Duration(seconds: 80),
+  );
+
+  Future<void> cancelAgyLogin(String? host, String id) =>
+      request('DELETE', host, '/accounts/agy-login/$id');
+
+  /// Forgets an Antigravity account signed in through Covey.
+  Future<void> removeAgyAccount(String? host, String account) =>
+      request('DELETE', host, '/accounts/agy/${Uri.encodeComponent(account)}');
+
   /// Starts a protocol check of one agent (a two-turn chat on its cheapest model).
   Future<void> smoke(String? host, String provider) =>
       request('POST', host, '/smoke', body: {'provider': provider});

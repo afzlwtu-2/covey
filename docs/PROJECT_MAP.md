@@ -380,6 +380,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `accounts.go` — Agent accounts: aisw profiles per agent (Codex through its own CODEX_HOME, Antigravity through a guarded global aisw switch), their usage limits, and the device's agent-… · Account, AccountPrefs, Target, Settings
 - `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +3
 - `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (seeded from its aisw profile), so agy chats on different acco… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
+- `agylogin.go` — Antigravity sign-ins held by Covey: `agy login --no-browser` runs against a new account's private keyring, Covey shows its Google URL and passes back the pasted code, so… · AgyLogin
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeContent, claudeTool, diffOf, toolResultText +8
@@ -400,7 +401,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
-- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `permit_test.go`, `smoke_live_test.go`
+- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `permit_test.go`, `smoke_live_test.go`
 
 ### `internal/agentwatch/`
 
@@ -875,4 +876,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_646 files indexed, 100 without a descriptive header._
+_648 files indexed, 100 without a descriptive header._

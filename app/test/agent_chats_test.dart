@@ -154,6 +154,13 @@ class _FakeClient extends ChatClient {
           },
           'accounts': [
             {
+              'provider': 'agy',
+              'account': 'work',
+              'name': 'Antigravity · work',
+              'covey': true,
+              'alerts': true,
+            },
+            {
               'provider': 'codex',
               'account': 'gem',
               'name': 'Codex · gem',
@@ -228,6 +235,12 @@ class _FakeClient extends ChatClient {
           return {'seq': 5, 'reset': true, 'info': info, 'items': items};
         }
         return Completer<dynamic>().future; // long poll that never returns
+      case ('POST', '/accounts/agy-login'):
+        return {
+          'id': 'L1',
+          'account': (body as Map)['account'],
+          'url': 'https://accounts.google.com/o/oauth2/auth?x=1',
+        };
       case ('POST', '/sessions'):
         creates.add(body);
         return {...info, 'id': 'c1'};
@@ -575,6 +588,61 @@ void main() {
     await tester.tap(find.text('Unattended'));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /mode'], {'mode': 'unattended'});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('accounts: sign an Antigravity account in and out', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('agy-login')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('agy-login')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agy-login')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('agy-login-name')),
+      'second',
+    );
+    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login'], {'account': 'second'});
+    expect(
+      find.text('https://accounts.google.com/o/oauth2/auth?x=1'),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('agy-login-code')),
+      ' 4/abc ',
+    );
+    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login/L1'], {'code': '4/abc'});
+    expect(find.text('Antigravity · second signed in'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('agy-remove-work')),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('agy-remove-work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agy-remove-work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('DELETE /accounts/agy/work'));
     await tester.pumpWidget(const SizedBox());
   });
 

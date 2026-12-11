@@ -1102,6 +1102,19 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Vivo V2427 hardware.** With the screen off, USB ADB attached, battery power simulated and Android forced into deep Doze (`IDLE`), the laptop waited past Covey's two-minute relay idle window and requested peer capabilities over the relay at 03:35:55Z. The phone logged a high-priority Firebase push, answered in 7.43 seconds, and remained in Android `IDLE`. Android logged the partial wake lock's acquisition and release 6.28 seconds apart. The forced-idle and battery overrides were reset. Natural long standby and the accompanying LAN TCP failure still need separate evidence.
 - **Release deployment.** The locally built arm64 APK `covey-vivo-wake-arm64-v8a.apk` passed the release verifier. It was updated in place on the Vivo V2427 over USB and POCO 2311DRK48G over Wi-Fi ADB, with matching installed XXH64 `e0b38bf9c1b243a2`. The POCO started Covey and its foreground service. Its hotspot and the laptop's relay connectivity remained available. The Waydroid debug launch, MCP hot reload, and runtime error check passed. The physical push-wake test covered the Vivo.
 
+## 2026-12-11 agent chats: Antigravity sign-ins held by Covey (Android has no keyring)
+
+- **Why.** The owner asked for several agy accounts at once and noted Termux has no keyring. The private keyring (`agykeyring.go`) could only be seeded from an aisw profile, and aisw cannot capture agy logins without a keyring, so Android had no second account.
+- **What** (`agylogin.go`, `agykeyring.go`, `accounts.go`, `api.go`; Flutter `accounts_screen.dart`, `chat_client.dart`):
+  - `POST /v1/chat/accounts/agy-login {account}` starts `agy login --no-browser` against a new account's private keyring (DISPLAY, WAYLAND_DISPLAY and BROWSER removed) and returns the Google URL; `POST …/agy-login/{id} {code}` sends the pasted code and waits for agy to store the token through the keyring's Secret Service; `DELETE …/agy-login/{id}` cancels; `DELETE /v1/chat/accounts/agy/{name}` signs out.
+  - Such accounts (a keyring file with a sign-in, no aisw profile) are listed with `covey: true`, run chats, limit reads and warm-ups on their own keyring, and never fall back to an aisw switch (the error says why, with `pkg install dbus` on Android).
+  - Accounts & limits: "Sign in an Antigravity account" (name → URL with Copy → code) and a sign-out button on Covey-held accounts.
+  - Fixed a data race in the keyring (`dead()` read the bus process state while `Wait` wrote it).
+- **Checked.** `agy` 1.5.28 (laptop) has `login --no-browser`; the POCO's 1.5.27 (Android arm64) has the same keyring/file-fallback code and `dbus-daemon` is installed there, but no `login` command (it signs in from the interactive screen), so Covey says to run `agy update` first. agy is not signed in on the POCO, and the phone was not changed.
+- **Tests.** `TestAgyLoginIntoPrivateKeyring` (fake agy storing its token with `secret-tool` through the private keyring: wrong code, right code, lookup from a chat's keyring, old agy, bad name, sign-out); `flutter test test/agent_chats_test.dart` (10, with the new dialog test); `go test -race ./internal/agentchat`.
+- **Laptop live.** The deployed agent started a real `agy login --no-browser`, returned the Google URL, passed a fake code that Google rejected ("Malformed auth code"), and left no process or keyring file behind. A full sign-in needs the owner's browser.
+- **Not exercised.** A real sign-in; anything on the phone (agy 1.5.27 must be updated first, about 250 MB, deferred while on metered data).
+
 ## 2026-12-11 agent chats: sign-in errors, new message types, `covey chat post` bodies
 
 - **What:**
