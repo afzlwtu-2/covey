@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-11T18:54Z — Release 0.1.36 (`8768195`, `7efe9cd`): every sign-in's limits in the sidebar, Sign in for expired sign-ins, compact chat usage figures and card, chats from devices.**
+
+- **What.** Go: `Quota.signin` (`accounts.go` `canSignInAgain`: Covey-held sign-ins and the device's own Claude Code/Codex, not borrowed or lent), `agylogin.go` signs the own sign-in again (`codex login --device-auth` / `claude auth login` in the CLI's own folder; `signedIn`, `forgetQuota`). App: `chat_limits_panel.dart` (`AccountLimitsPanel`, wide sidebar, usage card), `accounts_screen.dart` `SigninNeeded`/`SigninDialog`/`showSigninDialog` (used by the sidebar, phone limits rows, New chat tiles, Accounts), chat header figures and usage card in `chat_thread.dart` (no Ready/Working/Starting pill; phone subtitle keeps the folder), `device_alerts.dart` Chats from devices (Chats and alerts / Chats only / Started here / Hidden; `STATE/chat-hidden-devices`), applied in `chat_list.dart` and `quick_chats.dart`.
+- **Checks.** `signin_again_test.go`; flutter `chat_limits_panel_test.dart`, `device_alerts_test.dart`, updated `agent_chats_test.dart`; full suite 251 pass; `scripts/check.sh` pass.
+- **Waydroid (disposable `claude-limits`, debug, custom providers: a "codex" whose usage fails with 401, two stand-ins whose usage prints JSON windows).** Wide (density 110): sidebar Limits lists the three sign-ins, Codex "Signed out · Sign in", windows in 5h/week/month order with resets; Sign in opened "Sign in again: Codex" for the device's own sign-in and showed the CLI's failure (stand-in). Fixed during the check: "Week Gemini" label clipped, New chat tile showed the 401 text. Portrait 640 dp and 393 dp (density 293): header figures "5h 62 · wk 28 · mo 88" with the folder kept, usage card with every sign-in; fixed: Starting pill duplicated the working line, the phone subtitle lost the folder.
+- **Live.** Laptop agent after install: `codex/` and `codex/gem` report `signin` (401), the others their windows.
+- **Installs.** Laptop (rollback `.release-0.1.36.rollback.EteY`; agent restarted with no chat working), POCO and Vivo (power settings unchanged). APK XXH64 `c0389994f1a4c1db`, signer `RELEASE_SIGNER`.
+- **Not exercised.** A real Codex/Claude sign-in through the new button; Chats from devices with a real paired device on screen (widget test only; Waydroid had no peer); hiding the ProBook on the Vivo.
+
 **2026-12-11T18:12Z — Release 0.1.35 (`bb2ac6f`, `fb0806a`, `8040f8a`, `de7df80`): queued chat messages, running shells, cached tokens and context, compaction, folder search, sidebar usage panel, Linux window opacity, one device warms up a shared account.**
 
 - **What.**
