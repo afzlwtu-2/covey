@@ -161,7 +161,22 @@ var versionRE = regexp.MustCompile(`\d+\.\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?`)
 
 // parseVersion finds a version in a program's --version output ("2.1.345 (Claude Code)",
 // "codex-cli 0.172.0").
-func parseVersion(out string) string { return versionRE.FindString(out) }
+func parseVersion(out string) string {
+	// A line that is only a version wins over log lines printed before it (agy on Android logs a
+	// timestamp first), then a version with three parts, then any.
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "v")
+		if line != "" && versionRE.FindString(line) == line {
+			return line
+		}
+	}
+	if m := fullVersionRE.FindStringSubmatch(out); m != nil {
+		return m[1]
+	}
+	return versionRE.FindString(out)
+}
+
+var fullVersionRE = regexp.MustCompile(`(?:^|[^\d.:])(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)`)
 
 // newer reports whether version a is newer than b. Numbers compare numerically, a release is
 // newer than its pre-releases, and anything beats an unknown version.

@@ -21,6 +21,9 @@ func TestVersions(t *testing.T) {
 		{"1.5.28", "1.5.28"},
 		{"qwen 0.29.0-beta.1\n", "0.29.0-beta.1"},
 		{"no version", ""},
+		// agy on Android logs a timestamp before its version.
+		{"ERROR: logging before google.Init: I1211 09:01:02.340863       1 server_zerog.go:66] Initialized\n1.5.28\n", "1.5.28"},
+		{"I1211 09:01:02.340863 started; agy version 1.5.28 ready", "1.5.28"},
 	} {
 		if got := parseVersion(c.out); got != c.want {
 			t.Errorf("parseVersion(%q) = %q", c.out, got)
