@@ -66,6 +66,9 @@ class _FakeClient extends ChatClient {
 
   String status = 'waiting';
 
+  /// Answers c2's events too (the tmux keys test opens it).
+  bool keysTest = false;
+
   /// Answers the POCO's usage limits when completed (null: answer at once).
   Completer<dynamic>? phoneQuota;
   Map<String, dynamic> extra = {};
@@ -338,6 +341,26 @@ class _FakeClient extends ChatClient {
             },
           ],
         };
+      case ('GET', '/sessions/c2/events') when keysTest:
+        if (query?['after'] == '0') {
+          return {
+            'seq': 1,
+            'reset': true,
+            'info': {
+              'id': 'c2',
+              'provider': 'codex',
+              'provider_name': 'Codex',
+              'title': 'Old chat',
+              'cwd': '/home/u/other',
+              'status': 'idle',
+              'updated': 1000,
+            },
+            'items': [
+              {'id': 'u9', 'kind': 'user', 'text': 'old hello'},
+            ],
+          };
+        }
+        return Completer<dynamic>().future;
       case ('GET', '/sessions/c1/events'):
         if (query?['after'] == '0') {
           return {'seq': 5, 'reset': true, 'info': info, 'items': items};
@@ -603,6 +626,126 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final wide in [false, true]) {
+    testWidgets(
+      '${wide ? 'wide' : 'narrow'}: tmux keys switch, pick and close chats',
+      (tester) async {
+        tester.view.physicalSize = wide
+            ? const Size(1400, 900)
+            : const Size(420, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final client = _FakeClient();
+        client.items = [
+          {'id': 'u1', 'kind': 'user', 'text': 'hello'},
+        ];
+        client.status = 'idle';
+        client.keysTest = true;
+        Future<void> settle() async {
+          for (var i = 0; i < 12; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await tester.pumpWidget(_app(client));
+        await settle();
+
+        Future<void> prefix(LogicalKeyboardKey key) async {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pump();
+          expect(
+            find.byKey(const ValueKey('chat-prefix-hint')),
+            findsOneWidget,
+          );
+          await tester.sendKeyEvent(key);
+          await settle();
+          expect(find.byKey(const ValueKey('chat-prefix-hint')), findsNothing);
+        }
+
+        final c1 = find.byKey(const ValueKey('null|c1'));
+        final c2 = find.byKey(const ValueKey('null|c2'));
+
+        // No chat open: n opens the first chat by start order (c2 started before c1).
+        await prefix(LogicalKeyboardKey.keyN);
+        expect(c2, findsOneWidget);
+        await prefix(LogicalKeyboardKey.keyN);
+        expect(c1, findsOneWidget);
+        expect(c2, findsNothing);
+        // Wraps around, both ways.
+        await prefix(LogicalKeyboardKey.keyN);
+        expect(c2, findsOneWidget);
+        await prefix(LogicalKeyboardKey.keyP);
+        expect(c1, findsOneWidget);
+        // l goes back to the chat open before.
+        await prefix(LogicalKeyboardKey.keyL);
+        expect(c2, findsOneWidget);
+        await prefix(LogicalKeyboardKey.digit1);
+        expect(c1, findsOneWidget);
+
+        // w: the picker, filtered by typing, opened with Enter.
+        await prefix(LogicalKeyboardKey.keyW);
+        expect(find.byKey(const ValueKey('chat-picker')), findsOneWidget);
+        expect(find.byKey(const ValueKey('chat-picker-0')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('chat-picker-filter')),
+          'old',
+        );
+        await tester.pump();
+        expect(find.byKey(const ValueKey('chat-picker-1')), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await settle();
+        expect(find.byKey(const ValueKey('chat-picker')), findsNothing);
+        expect(c2, findsOneWidget);
+
+        // Keys after the prefix never reach the message box.
+        await prefix(LogicalKeyboardKey.keyP);
+        expect(c1, findsOneWidget);
+        final input = find.byKey(const ValueKey('chat-input'));
+        await tester.tap(input);
+        await tester.pump();
+        await tester.enterText(input, 'draft');
+        // Ctrl+D with text in the box leaves the chat open.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await settle();
+        expect(c1, findsOneWidget);
+        // Switching away and back keeps the unsent message.
+        await prefix(LogicalKeyboardKey.keyN);
+        expect(c2, findsOneWidget);
+        expect(find.text('draft'), findsNothing);
+        await prefix(LogicalKeyboardKey.keyL);
+        expect(c1, findsOneWidget);
+        expect(find.text('draft'), findsOneWidget);
+        await tester.enterText(input, '');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await settle();
+        expect(c1, findsNothing);
+        expect(find.byKey(const ValueKey('chat-row-c2')), findsOneWidget);
+
+        // c: New chat (the pane on wide screens, the sheet on phones).
+        await prefix(LogicalKeyboardKey.keyC);
+        expect(
+          find.byKey(const ValueKey('new-chat-agent-claude')),
+          findsWidgets,
+        );
+        if (wide) {
+          expect(find.byKey(const ValueKey('new-chat-close')), findsOneWidget);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await settle();
+          expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('narrow: send a message after the agent is idle', (tester) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -643,7 +786,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('/home/u/proj'), findsOneWidget);
     // YOLO, loop, failover, answers and parallel agents are set in the chat itself.
-    for (final gone in ['YOLO', 'Loop mode', 'Questions', 'Agents in parallel']) {
+    for (final gone in [
+      'YOLO',
+      'Loop mode',
+      'Questions',
+      'Agents in parallel',
+    ]) {
       expect(find.text(gone), findsNothing);
     }
     expect(find.byKey(const ValueKey('new-chat-more')), findsNothing);

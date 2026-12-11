@@ -14,6 +14,7 @@ import '../device_alerts.dart';
 import 'accounts_screen.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_keys.dart';
 import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'provider_mark.dart';
@@ -141,6 +142,30 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// A chat fills the screen (phones): only it is followed, the list waits.
   bool _routeOpen = false;
+
+  /// The full-screen chat's route and the chat it shows, which Ctrl+B n/p/w swap in place.
+  Route<void>? _chatRoute;
+  ValueNotifier<ChatThread>? _routeThread;
+
+  /// Chats opened from the keyboard, whose message box takes the cursor when shown.
+  final _focusOnOpen = <ChatThread>{};
+
+  /// True while a key command opens a chat.
+  bool _fromKeys = false;
+
+  /// The chat open before the current one (Ctrl+B l), as host|id.
+  String? _lastChat;
+
+  /// tmux's keys on a hardware keyboard (Ctrl+B prefix, Ctrl+D).
+  late final _keys = ChatPrefixKeys(
+    active: _keysActive,
+    chatOpen: () =>
+        _routeThread != null || _thread != null || _composing != null,
+    onCommand: _onKey,
+  );
+
+  /// This tab's own route, read in build.
+  ModalRoute<Object?>? _ownRoute;
   Timer? _poll;
   Timer? _clock;
   bool _recentOpen = true;
@@ -170,6 +195,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     }
     unawaited(_start());
     unawaited(_loadLayout());
+    _keys.attach();
     chatOpenRequests.addListener(_takeOpenRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
@@ -238,6 +264,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _poll?.cancel();
     _clock?.cancel();
     _thread?.dispose();
+    _keys.dispose();
     if (widget.client == null) _client?.close();
     super.dispose();
   }
@@ -610,41 +637,259 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   void _open(String? host, Map<String, dynamic> info, {required bool wide}) {
     final client = _client!;
     final id = '${info['id']}';
+    final was = _currentKey;
+    if (was != null && was != '$host|$id') _lastChat = was;
     if (wide) {
       if (_thread?.id == id && _thread?.host == host) {
         if (_composing != null) setState(() => _composing = null);
         return;
       }
       _thread?.dispose();
+      final next = ChatThread(client, host, id);
+      if (_fromKeys) _focusOnOpen.add(next);
       setState(() {
         _composing = null;
-        _thread = ChatThread(client, host, id);
+        _thread = next;
       });
       return;
     }
-    final thread = ChatThread(client, host, id);
-    _routeOpen = true;
-    unawaited(
-      Navigator.of(context)
-          .push(
-            MaterialPageRoute<void>(
-              builder: (c) => ChatThreadView(
-                core: widget.core,
-                thread: thread,
-                hostName: _hostName,
-                deviceMode: _deviceMode,
-                onClose: () => Navigator.pop(c),
-                onDeleted: () => Navigator.pop(c),
+    // A chat already fills the screen: show the other one in its place, without a new page.
+    final shown = _routeThread;
+    if (shown != null) {
+      if (shown.value.id == id && shown.value.host == host) return;
+      final old = shown.value;
+      final next = ChatThread(client, host, id);
+      if (_fromKeys) _focusOnOpen.add(next);
+      shown.value = next;
+      old.dispose();
+      return;
+    }
+    final current = ValueNotifier(ChatThread(client, host, id));
+    if (_fromKeys) _focusOnOpen.add(current.value);
+    final route = MaterialPageRoute<void>(
+      builder: (c) => ValueListenableBuilder<ChatThread>(
+        valueListenable: current,
+        builder: (c, thread, _) => Stack(
+          children: [
+            ChatThreadView(
+              key: ValueKey('${thread.host}|${thread.id}'),
+              core: widget.core,
+              thread: thread,
+              hostName: _hostName,
+              deviceMode: _deviceMode,
+              focusComposer: _focusOnOpen.remove(thread),
+              onClose: () => Navigator.pop(c),
+              onDeleted: () => Navigator.pop(c),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: SafeArea(
+                  // Above the message box and its option row.
+                  child: ChatPrefixHint(armed: _keys.armed, bottom: 112),
+                ),
               ),
             ),
-          )
-          .whenComplete(() {
-            thread.dispose();
-            _routeOpen = false;
-            unawaited(_refresh());
-          }),
+          ],
+        ),
+      ),
+    );
+    _routeOpen = true;
+    _routeThread = current;
+    _chatRoute = route;
+    unawaited(
+      Navigator.of(context).push(route).whenComplete(() {
+        _lastChat = '${current.value.host}|${current.value.id}';
+        current.value.dispose();
+        current.dispose();
+        if (identical(_routeThread, current)) {
+          _routeThread = null;
+          _chatRoute = null;
+        }
+        _routeOpen = false;
+        unawaited(_refresh());
+      }),
     );
   }
+
+  /// The open chat as host|id, on either layout.
+  String? get _currentKey {
+    final t = _routeThread?.value ?? _thread;
+    return t == null ? null : '${t.host}|${t.id}';
+  }
+
+  /// Chats in the order they were started, like tmux's window numbers: steady while their
+  /// activity reorders the list.
+  List<_Chat> get _chatsByStart {
+    final out = _chats
+      ..sort((a, b) {
+        final ca = (a.info['created'] as num?)?.toInt() ?? a.updated;
+        final cb = (b.info['created'] as num?)?.toInt() ?? b.updated;
+        final c = ca.compareTo(cb);
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+    return out;
+  }
+
+  /// Keys count only while this tab or the chat it opened is in front.
+  bool _keysActive() {
+    if (!mounted || _client == null) return false;
+    if (_chatRoute?.isCurrent ?? false) return true;
+    return _routeThread == null && (_ownRoute?.isCurrent ?? true);
+  }
+
+  void _onKey(ChatKeyCommand cmd) {
+    if (!mounted || _client == null) return;
+    _fromKeys = true;
+    try {
+      _runKey(cmd);
+    } finally {
+      _fromKeys = false;
+    }
+  }
+
+  void _runKey(ChatKeyCommand cmd) {
+    final wide = _lastWide;
+    switch (cmd.key) {
+      case ChatKey.next || ChatKey.previous:
+        final chats = _chatsByStart;
+        if (chats.isEmpty) return;
+        final at = chats.indexWhere(
+          (c) => '${c.host.id}|${c.id}' == _currentKey,
+        );
+        final step = cmd.key == ChatKey.next ? 1 : -1;
+        final i = at < 0
+            ? (step > 0 ? 0 : chats.length - 1)
+            : (at + step + chats.length) % chats.length;
+        _open(chats[i].host.id, chats[i].info, wide: wide);
+      case ChatKey.jump:
+        final chats = _chatsByStart;
+        final i = cmd.index ?? 0;
+        if (i < chats.length) {
+          _open(chats[i].host.id, chats[i].info, wide: wide);
+        }
+      case ChatKey.last:
+        final last = _lastChat;
+        if (last == null) return;
+        for (final c in _chats) {
+          if ('${c.host.id}|${c.id}' == last) {
+            _open(c.host.id, c.info, wide: wide);
+            return;
+          }
+        }
+      case ChatKey.create:
+        unawaited(_newChat(wide: wide));
+      case ChatKey.pick:
+        unawaited(_pickChat(wide: wide));
+      case ChatKey.close:
+        _closeChat();
+      case ChatKey.help:
+        unawaited(_keysHelp());
+    }
+  }
+
+  /// Ctrl+D or Ctrl+B d: closes the open chat (or New chat) and goes back to the list.
+  void _closeChat() {
+    final route = _chatRoute;
+    if (route != null && route.isActive) {
+      if (route.isCurrent) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).removeRoute(route);
+      }
+      return;
+    }
+    if (_composing != null) {
+      setState(() => _composing = null);
+      return;
+    }
+    final t = _thread;
+    if (t != null) {
+      _lastChat = '${t.host}|${t.id}';
+      t.dispose();
+      setState(() => _thread = null);
+    }
+  }
+
+  /// Ctrl+B w: every chat in start order, to find one and open it.
+  Future<void> _pickChat({required bool wide}) async {
+    final chats = _chatsByStart;
+    final current = _currentKey;
+    final multi = _hosts.length > 1;
+    final pick = await showChatPicker(context, [
+      for (final c in chats)
+        ChatPickEntry(
+          title: '${c.info['title'] ?? ''}'.isEmpty
+              ? 'New chat'
+              : '${c.info['title']}',
+          detail: [
+            '${c.info['provider_name'] ?? c.info['provider']}',
+            if (multi) c.host.name,
+            _tail('${c.info['cwd'] ?? ''}'),
+          ].where((s) => s.isNotEmpty).join(' · '),
+          status: switch (c.status) {
+            'waiting' => 'needs you',
+            'working' || 'starting' => 'working',
+            'error' => 'error',
+            _ => '',
+          },
+          current: '${c.host.id}|${c.id}' == current,
+        ),
+    ]);
+    if (pick == null || !mounted || pick >= chats.length) return;
+    _fromKeys = true;
+    try {
+      _open(chats[pick].host.id, chats[pick].info, wide: _lastWide);
+    } finally {
+      _fromKeys = false;
+    }
+  }
+
+  Future<void> _keysHelp() => showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      key: const ValueKey('chat-keys-help'),
+      title: const Text('Keyboard'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Press Ctrl+B, let go, then:'),
+          const SizedBox(height: 8),
+          for (final (k, what) in [
+            ('n / p', 'next or previous chat'),
+            ('l', 'the chat you had open before'),
+            ('0–9', 'chat by number, as Ctrl+B w numbers them'),
+            ('c', 'new chat'),
+            ('w', 'find a chat'),
+            ('d', 'close the chat'),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 64,
+                    child: Text(
+                      k,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Text(what)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          const Text('Ctrl+D in an empty message box closes the chat.'),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
+      ],
+    ),
+  );
 
   /// The agent noted the chat started on [host]; list it at once.
   void _noteStarted(String? host) {
@@ -831,6 +1076,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    _ownRoute = ModalRoute.of(context);
+    return Stack(
+      children: [
+        Positioned.fill(child: _layout(p)),
+        Positioned.fill(
+          child: IgnorePointer(
+            // Above the New chat button.
+            child: ChatPrefixHint(armed: _keys.armed, bottom: 84),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _layout(AgentsPalette p) {
     return LayoutBuilder(
       builder: (context, c) {
         final wide = _wide(c);
@@ -912,6 +1172,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         thread: t,
         hostName: _hostName,
         deviceMode: _deviceMode,
+        focusComposer: _focusOnOpen.remove(t),
         stepWidth: _stepWidth,
         onStepWidth: (w) {
           _stepWidth = w;

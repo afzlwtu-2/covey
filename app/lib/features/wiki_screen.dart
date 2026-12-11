@@ -1762,6 +1762,40 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'tmux keys in Agents',
+                    badges: const [
+                      ('Hardware keyboard', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'On a laptop, or a phone with a keyboard attached, the Agents tab takes tmux\'s keys. '
+                        'Press Ctrl+B, let go, then a key; a strip shows the choices meanwhile, and the key never '
+                        'lands in the message box. Chats keep the order they were started in, like tmux windows, '
+                        'so n and p do not jump when a chat gets busy.',
+                    rows: const [
+                      ('n / p', 'Next or previous chat, wrapping around.'),
+                      ('l', 'The chat you had open before.'),
+                      ('0–9', 'Chat by number, as Ctrl+B w numbers them.'),
+                      ('c', 'New chat.'),
+                      (
+                        'w',
+                        'Find a chat: type to filter, arrows and Enter to open, or a number while the filter '
+                            'is empty.',
+                      ),
+                      (
+                        'd, or Ctrl+D',
+                        'Close the chat and go back to the list. Ctrl+D does this only when the message box is '
+                            'empty, as it ends a shell only on an empty line.',
+                      ),
+                      ('?', 'This list.'),
+                      (
+                        'Drafts',
+                        'An unsent message stays with its chat while Covey runs, however you switch away.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Prompt box and alerts from devices',
                     badges: const [
                       ('Standard · Shizuku · Root', false),

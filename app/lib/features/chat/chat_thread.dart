@@ -24,6 +24,10 @@ import 'working_line.dart';
 /// Display name of a Covey host (null is this device).
 typedef HostName = String Function(String? host);
 
+/// Unsent messages per chat (host|id), kept while the app runs so switching chats, by tap or
+/// by Ctrl+B n/p, never loses what was typed.
+final _chatDrafts = <String, String>{};
+
 /// Shows a chat. [onClose] is set when it fills a route; a split view leaves it null.
 class ChatThreadView extends StatefulWidget {
   const ChatThreadView({
@@ -36,9 +40,13 @@ class ChatThreadView extends StatefulWidget {
     this.deviceMode,
     this.stepWidth,
     this.onStepWidth,
+    this.focusComposer = false,
   });
 
   final ChatThread thread;
+
+  /// Puts the cursor in the message box at once (a chat opened from the keyboard).
+  final bool focusComposer;
   final HostName hostName;
 
   /// This device's Covey (the browser pane keeps its address and choices in its settings).
@@ -105,6 +113,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   @override
   void initState() {
     super.initState();
+    final draft = _chatDrafts['${t.host}|${t.id}'];
+    if (draft != null) {
+      _input.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+    }
+    if (widget.focusComposer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    }
     t.addListener(_changed);
     t.start();
     _focus.addListener(_focusChanged);
@@ -265,6 +285,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     _focus.removeListener(_focusChanged);
     t.removeListener(_changed);
     _tick?.cancel();
+    final key = '${t.host}|${t.id}';
+    if (_input.text.trim().isEmpty) {
+      _chatDrafts.remove(key);
+    } else {
+      _chatDrafts[key] = _input.text;
+    }
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
