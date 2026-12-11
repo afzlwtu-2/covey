@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.21
+
+- Codex updates work again on a device whose terminals use a Covey sign-in: Covey's updater no longer runs `codex update` inside that sign-in's folder, where Codex could not tell how it was installed.
+
 ## 0.1.20
 
 - Antigravity's usage limits say "not signed in to Antigravity here" when that device has no Antigravity sign-in, instead of a line of Antigravity's own log output.

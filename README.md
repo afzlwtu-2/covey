@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.21
+
+- Codex updates from Covey work again after picking a sign-in for terminals.
+
 ## What's new in 0.1.20
 
 - Antigravity limits explain a missing sign-in plainly.
