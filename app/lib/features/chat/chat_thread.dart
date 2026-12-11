@@ -356,14 +356,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final chat = Column(
       children: [
         _header(p),
-        if (t.working)
-          LinearProgressIndicator(
-            minHeight: 2,
-            color: p.working,
-            backgroundColor: Colors.transparent,
-          )
-        else
-          Container(height: 1, color: p.border),
+        // The working line above the composer shows the turn; no bar under the header.
+        Container(height: 1, color: p.border),
         if (t.error != null)
           _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
         ..._stateBanners(p),
@@ -519,11 +513,62 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
               ),
               TextButton(
+                key: const ValueKey('chat-retry-now'),
+                onPressed: () => unawaited(
+                  _run(() => client.action(t.host, t.id, 'retry-now')),
+                ),
+                child: const Text('Retry now'),
+              ),
+              TextButton(
                 key: const ValueKey('chat-stop-retry'),
                 onPressed: () => unawaited(
                   _run(() => client.action(t.host, t.id, 'stop-retry')),
                 ),
                 child: const Text('Stop retrying'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    // The agent's own retries of a failed request during the turn (Claude's api_retry).
+    final agentRetry = (info['agent_retry'] as num?)?.toInt() ?? 0;
+    if (agentRetry > 0 && t.working) {
+      final at = (info['agent_retry_at'] as num?)?.toInt() ?? 0;
+      final left = at > 0
+          ? DateTime.fromMillisecondsSinceEpoch(at).difference(DateTime.now())
+          : Duration.zero;
+      final of = (info['agent_retry_max'] as num?)?.toInt() ?? 0;
+      final why = '${info['agent_retry_why'] ?? ''}';
+      out.add(
+        Container(
+          key: const ValueKey('chat-agent-retry'),
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.wifi_off, size: 16, color: p.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${why.isEmpty ? 'Request failed' : why[0].toUpperCase() + why.substring(1)}'
+                  ' · retry $agentRetry${of > 0 ? ' of $of' : ''}'
+                  '${left.inSeconds > 0 ? ' in ${agentsElapsed(left)}' : ''}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: p.warning),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('chat-agent-retry-stop'),
+                onPressed: () => unawaited(
+                  _run(() => client.action(t.host, t.id, 'cancel')),
+                ),
+                child: const Text('Stop'),
               ),
             ],
           ),
@@ -556,20 +601,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final provider = '${info['provider'] ?? ''}';
     final cwd = '${info['cwd'] ?? ''}';
     final status = t.status;
-    final started = (info['turn_started'] as num?)?.toInt() ?? 0;
-    final elapsed = started > 0
-        ? agentsElapsed(
-            DateTime.now().difference(
-              DateTime.fromMillisecondsSinceEpoch(started),
-            ),
-          )
-        : '';
-    final activity = '${info['activity'] ?? ''}';
     final statusLabel = switch (status) {
-      'working' => [
-        if (activity.isNotEmpty) activity else 'Working',
-        if (elapsed.isNotEmpty) elapsed,
-      ].join(' · '),
+      // What it does and for how long is on the working line; the header only says so.
+      'working' => 'Working',
       'waiting' => 'Needs you',
       'starting' => 'Starting',
       'sleeping' => 'Asleep',
@@ -2669,7 +2703,9 @@ class _ModelSheetState extends State<ModelSheet> {
       orElse: () => const {},
     );
     final efforts = [
-      for (final e in (current['efforts'] as List?) ?? const []) '$e',
+      for (final e in (current['efforts'] as List?) ?? const [])
+        // "default" (Claude over ACP) is the Default chip already.
+        if ('$e' != 'default') '$e',
     ];
     final defaultName = widget.models.firstWhere(
       (m) => m['id'] == widget.defaultModel,

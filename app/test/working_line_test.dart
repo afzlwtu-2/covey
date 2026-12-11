@@ -27,6 +27,14 @@ void main() {
       workingText({'provider': 'agy', 'activity': 'Reading…'}, now),
       'Reading…',
     );
+    // Claude shows its terminal's verbs, not its generic activity.
+    final claude = workingText({
+      'provider': 'claude',
+      'activity': 'Thinking',
+      'turn_started': now.millisecondsSinceEpoch - 3000,
+    }, now);
+    expect(claudeVerbs.any((v) => claude.startsWith('$v… (3s)')), isTrue);
+    expect(claudeVerbs, containsAll(['Befuddling', 'Kneading']));
     expect(tokenCount(999), '999');
     expect(tokenCount(1250000), '1.3M');
     expect(framesFor('claude-acp'), framesFor('claude'));

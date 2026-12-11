@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -439,5 +440,100 @@ func TestTurnTokensWhileWorking(t *testing.T) {
 	s.update(func(i *Info) { i.Usage.OutputTokens = 190 + 12 })
 	if got := s.Info().TurnTokens; got != 12 {
 		t.Fatalf("running total: %d", got)
+	}
+}
+
+// A long thought counts up while it streams (about four characters a token), and the message's
+// reported tokens take over once it is complete.
+func TestClaudeTokensCountWhileStreaming(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x", Usage: &Usage{}})
+	d := &claudeDriver{m: m, s: s, p: Provider{ID: "claude"}, blocks: map[int]string{}, streamed: map[string]bool{}}
+	feed := func(line string) {
+		var l claudeLine
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatal(err)
+		}
+		d.handle(l)
+	}
+	s.setStatus(StatusWorking, "")
+	feed(`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"m1"}}}`)
+	feed(`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}}`)
+	chunk := strings.Repeat("x", 400)
+	for range 5 {
+		feed(`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"` + chunk + `"}}}`)
+	}
+	if got := s.Info().TurnTokens; got != 500 {
+		t.Fatalf("tokens while thinking: %d", got)
+	}
+	feed(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"text","text":"a"}],"usage":{"output_tokens":620}}}`)
+	if got := s.Info().TurnTokens; got != 620 {
+		t.Fatalf("tokens once the message is complete: %d", got)
+	}
+}
+
+// sentLines records what a driver writes to the agent.
+type sentLines struct{ ch chan string }
+
+func (w sentLines) Write(b []byte) (int, error) { w.ch <- string(b); return len(b), nil }
+func (w sentLines) Close() error                { return nil }
+
+// Claude's retries of a failed API request show in the chat; with no connection at all Covey
+// ends the turn after a few, with an error its automatic retry and Retry now act on.
+func TestClaudeRetriesWithoutConnectionEndTheTurn(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x", Usage: &Usage{}})
+	sent := sentLines{ch: make(chan string, 4)}
+	d := &claudeDriver{m: m, s: s, p: Provider{ID: "claude"}, stdin: sent, closed: make(chan struct{}),
+		waiting: map[string]chan claudeControl{}, blocks: map[int]string{}, streamed: map[string]bool{}}
+	feed := func(line string) {
+		var l claudeLine
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatal(err)
+		}
+		d.handle(l)
+	}
+	s.setStatus(StatusWorking, "")
+	feed(`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":600,"error_status":529,"error":"server_error"}`)
+	if i := s.Info(); i.AgentRetry != 1 || i.AgentRetryMax != 10 || i.AgentRetryWhy != "overloaded (529)" || i.AgentRetryAt == 0 {
+		t.Fatalf("overloaded retry: %+v", i)
+	}
+	feed(`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"m1"}}}`)
+	if s.Info().AgentRetry != 0 {
+		t.Fatal("the retry stayed after the reply streamed again")
+	}
+	for n := 1; n <= 3; n++ {
+		feed(`{"type":"system","subtype":"api_retry","attempt":` + fmt.Sprint(n) + `,"max_retries":10,"retry_delay_ms":1000,"error_status":null,"error":"unknown"}`)
+		if n < 3 && len(sent.ch) > 0 {
+			t.Fatalf("interrupted after %d tries", n)
+		}
+	}
+	if i := s.Info(); i.AgentRetryWhy != "no connection" || i.AgentRetry != 3 {
+		t.Fatalf("offline retry: %+v", i)
+	}
+	select {
+	case line := <-sent.ch:
+		if !strings.Contains(line, `"interrupt"`) {
+			t.Fatalf("sent %s", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the turn was not interrupted")
+	}
+	feed(`{"type":"result","subtype":"error_during_execution","is_error":true}`)
+	i := s.Info()
+	if i.AgentRetry != 0 || i.Status != StatusIdle {
+		t.Fatalf("after the turn: %+v", i)
+	}
+	if !isTransientError("Connection lost: Claude's API could not be reached (3 tries)") {
+		t.Fatal("the connection error is not retried automatically")
+	}
+	found := false
+	for _, it := range s.Events(context.Background(), 0, 0).Items {
+		if it.Kind == KindError && strings.Contains(it.Text, "Connection lost") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no connection error in the chat")
 	}
 }

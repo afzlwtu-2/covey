@@ -1161,6 +1161,10 @@ void main() {
     client.extra = {
       'background': 1,
       'loop': true,
+      'activity': 'Thinking',
+      'agent_retry': 2,
+      'agent_retry_max': 10,
+      'agent_retry_why': 'no connection',
       'commands': [
         {'name': 'compact', 'description': 'Free context'},
         {'name': 'review', 'description': 'Review changes'},
@@ -1192,6 +1196,13 @@ void main() {
     expect(find.textContaining('Explore · background'), findsOneWidget);
     expect(find.textContaining('1 background task running'), findsOneWidget);
     expect(find.text('Loop on'), findsOneWidget);
+    // The header says Working; what and how long is the working line's, and no bar runs under it.
+    expect(find.text('Working'), findsWidgets);
+    expect(find.textContaining('Thinking ·'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    // The agent's own retries show, with Stop.
+    expect(find.textContaining('No connection · retry 2 of 10'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-agent-retry-stop')), findsOneWidget);
     await tester.tap(find.text('Agent: dig'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('sub says hi'), findsOneWidget);

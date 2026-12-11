@@ -90,6 +90,25 @@ func (m *Manager) StopRetry(id string) (Info, error) {
 	return s.Info(), nil
 }
 
+// RetryNow sends the pending automatic retry ("continue") at once.
+func (m *Manager) RetryNow(id string) (Info, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return Info{}, err
+	}
+	if s.Info().Retrying == 0 {
+		return s.Info(), fmt.Errorf("%w: no retry is waiting", ErrBadRequest)
+	}
+	s.mu.Lock()
+	s.retryGen++ // the timer's retry is this one
+	s.mu.Unlock()
+	s.update(func(i *Info) { i.Retrying, i.RetryAt = 0, 0 })
+	if err := m.Prompt(id, "continue"); err != nil {
+		return s.Info(), err
+	}
+	return s.Info(), nil
+}
+
 // retriesDone ends a run of retries after a turn that went through.
 func (s *Session) retriesDone() {
 	s.mu.Lock()

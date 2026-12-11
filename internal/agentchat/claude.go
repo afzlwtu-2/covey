@@ -36,6 +36,9 @@ type claudeDriver struct {
 	curMsg   string
 	streamed map[string]bool  // message IDs whose text arrived as partial messages
 	turnOut  map[string]int64 // output tokens per message of the running turn
+	turnEst  map[string]int   // characters streamed per message, until its usage arrives
+	netFail  string           // why Covey ended the turn: Claude's API could not be reached
+	shownOut int64            // the turn's tokens last shown
 }
 
 type claudeRequest struct {
@@ -336,6 +339,12 @@ type claudeLine struct {
 	Usage     json.RawMessage `json:"usage"`
 	RateLimit json.RawMessage `json:"rate_limit_info"`
 	Errors    []string        `json:"errors"`
+	// api_retry: Claude retries a failed API request.
+	Attempt     int             `json:"attempt"`
+	MaxRetries  int             `json:"max_retries"`
+	RetryDelay  float64         `json:"retry_delay_ms"`
+	ErrorStatus *int            `json:"error_status"`
+	ErrorKind   json.RawMessage `json:"error"`
 	// Background tasks and subagents (system task_* and background_tasks_changed).
 	Tasks []struct {
 		ID string `json:"task_id"`
@@ -408,6 +417,9 @@ func (d *claudeDriver) handle(l claudeLine) {
 		case "background_tasks_changed", "task_started", "task_updated", "task_notification":
 			d.task(l)
 			return
+		case "api_retry":
+			d.apiRetry(l)
+			return
 		}
 		if l.Subtype == "init" {
 			// Claude starts a turn by itself when background work it waited for ends.
@@ -454,8 +466,11 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.mu.Lock()
 		d.blocks = map[int]string{}
 		d.streamed = map[string]bool{}
-		d.turnOut = nil
+		d.turnOut, d.turnEst, d.shownOut = nil, nil, 0
+		netFail := d.netFail
+		d.netFail = ""
 		d.mu.Unlock()
+		d.clearAgentRetry()
 		var u struct {
 			In    int64 `json:"input_tokens"`
 			Out   int64 `json:"output_tokens"`
@@ -483,6 +498,9 @@ func (d *claudeDriver) handle(l claudeLine) {
 			if strings.Contains(errText, "Not logged in") {
 				errText += ". Sign in once with claude on this device, or set the command Covey runs (a login wrapper) in agentchat/providers.json."
 			}
+		}
+		if netFail != "" {
+			errText = netFail // Covey stopped the turn: no connection
 		}
 		d.m.turnDone(d.s, errText)
 	}
@@ -530,6 +548,7 @@ func (d *claudeDriver) streamEvent(raw json.RawMessage) {
 			Type     string `json:"type"`
 			Text     string `json:"text"`
 			Thinking string `json:"thinking"`
+			JSON     string `json:"partial_json"`
 		} `json:"delta"`
 	}
 	if json.Unmarshal(raw, &ev) != nil {
@@ -537,6 +556,7 @@ func (d *claudeDriver) streamEvent(raw json.RawMessage) {
 	}
 	switch ev.Type {
 	case "message_start":
+		d.clearAgentRetry()
 		d.mu.Lock()
 		d.msgSeq++
 		d.blocks = map[int]string{}
@@ -562,6 +582,7 @@ func (d *claudeDriver) streamEvent(raw json.RawMessage) {
 			d.s.setStatus(StatusWorking, "Thinking")
 		}
 	case "content_block_delta":
+		d.countStreamed(len(ev.Delta.Text) + len(ev.Delta.Thinking) + len(ev.Delta.JSON))
 		d.mu.Lock()
 		id := d.blocks[ev.Index]
 		d.mu.Unlock()
@@ -582,6 +603,99 @@ func (d *claudeDriver) streamEvent(raw json.RawMessage) {
 			d.s.finishStreaming(id)
 		}
 	}
+}
+
+// agentRetryOffline is how many of Claude's retries without any answer from its API (no
+// connection) Covey waits before it ends the turn, so the chat says so and offers Retry now
+// instead of spinning through Claude's ten retries for minutes.
+const agentRetryOffline = 3
+
+// apiRetry shows Claude's retry of a failed API request, and ends the turn when the API cannot
+// be reached at all.
+func (d *claudeDriver) apiRetry(l claudeLine) {
+	why := claudeRetryWhy(l)
+	at := time.Now().Add(time.Duration(l.RetryDelay) * time.Millisecond).UnixMilli()
+	d.s.update(func(i *Info) {
+		i.AgentRetry, i.AgentRetryMax, i.AgentRetryAt, i.AgentRetryWhy = l.Attempt, l.MaxRetries, at, why
+	})
+	offline := l.ErrorStatus == nil || *l.ErrorStatus == 0
+	if !offline || l.Attempt < agentRetryOffline {
+		return
+	}
+	d.mu.Lock()
+	first := d.netFail == ""
+	if first {
+		d.netFail = fmt.Sprintf("Connection lost: Claude's API could not be reached (%d tries)", l.Attempt)
+	}
+	d.mu.Unlock()
+	if first {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = d.interrupt(ctx)
+		}()
+	}
+}
+
+// claudeRetryWhy says in a few words why a request failed: the HTTP status, or no connection.
+func claudeRetryWhy(l claudeLine) string {
+	var kind string
+	_ = json.Unmarshal(l.ErrorKind, &kind)
+	kind = strings.ReplaceAll(kind, "_", " ")
+	switch {
+	case l.ErrorStatus == nil || *l.ErrorStatus == 0:
+		return "no connection"
+	case *l.ErrorStatus == 529:
+		return "overloaded (529)"
+	case kind != "" && kind != "unknown":
+		return fmt.Sprintf("%s (%d)", kind, *l.ErrorStatus)
+	}
+	return fmt.Sprintf("HTTP %d", *l.ErrorStatus)
+}
+
+func (d *claudeDriver) clearAgentRetry() {
+	if d.s.Info().AgentRetry == 0 {
+		return
+	}
+	d.s.update(func(i *Info) { i.AgentRetry, i.AgentRetryMax, i.AgentRetryAt, i.AgentRetryWhy = 0, 0, 0, "" })
+}
+
+// countStreamed adds streamed characters to the running message, so the turn's tokens count up
+// while Claude thinks and writes, as its terminal does, instead of only when a message is
+// complete (a long thought showed a few hundred tokens for minutes).
+func (d *claudeDriver) countStreamed(chars int) {
+	if chars == 0 || d.s == nil {
+		return
+	}
+	d.mu.Lock()
+	if d.turnEst == nil {
+		d.turnEst = map[string]int{}
+	}
+	d.turnEst[d.curMsg] += chars
+	total := d.turnTokensLocked()
+	show := total >= d.shownOut+10
+	if show {
+		d.shownOut = total
+	}
+	d.mu.Unlock()
+	if show {
+		d.s.update(func(i *Info) { i.TurnTokens = max(i.TurnTokens, total) })
+	}
+}
+
+// turnTokensLocked is the turn's output: each message's reported tokens, or about four
+// characters a token for one still streaming.
+func (d *claudeDriver) turnTokensLocked() int64 {
+	var total int64
+	for id, n := range d.turnOut {
+		total += max(n, int64(d.turnEst[id]/4))
+	}
+	for id, c := range d.turnEst {
+		if _, ok := d.turnOut[id]; !ok {
+			total += int64(c / 4)
+		}
+	}
+	return total
 }
 
 type claudeContent struct {
@@ -616,10 +730,8 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			d.turnOut = map[string]int64{}
 		}
 		d.turnOut[msg.ID] = max(d.turnOut[msg.ID], msg.Usage.Out)
-		var total int64
-		for _, n := range d.turnOut {
-			total += n
-		}
+		total := d.turnTokensLocked()
+		d.shownOut = max(d.shownOut, total)
 		d.mu.Unlock()
 		d.s.update(func(i *Info) { i.TurnTokens = max(i.TurnTokens, total) })
 	}

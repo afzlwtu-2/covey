@@ -32,7 +32,7 @@ func TestSnapshotKeepsReadsAndServesThem(t *testing.T) {
 	}
 	get("", "/v1/chat?active=1")
 	get("peer1", "/v1/chat/quota?accounts=1&since=2&wait=60")
-	get("", "/v1/chat/sessions/a")  // not a read the app opens with
+	get("", "/v1/chat/sessions/a")   // not a read the app opens with
 	get("peer2", "/v1/chat/updates") // failed: not kept
 	if calls != 4 {
 		t.Fatalf("calls = %d", calls)

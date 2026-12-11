@@ -203,6 +203,13 @@ type Info struct {
 	// Retrying is the retry waiting to be sent (1-based; 0: none), sent at RetryAt (Unix ms).
 	Retrying int   `json:"retrying,omitempty"`
 	RetryAt  int64 `json:"retry_at,omitempty"`
+	// AgentRetry is the agent's own retry of a failed API request within the running turn
+	// (Claude's api_retry: attempt of AgentRetryMax, the next at AgentRetryAt, Unix ms), and
+	// AgentRetryWhy what failed. Cleared when the agent's reply streams again.
+	AgentRetry    int    `json:"agent_retry,omitempty"`
+	AgentRetryMax int    `json:"agent_retry_max,omitempty"`
+	AgentRetryAt  int64  `json:"agent_retry_at,omitempty"`
+	AgentRetryWhy string `json:"agent_retry_why,omitempty"`
 	// Interaction is attended, unattended or empty (follow the device's mode).
 	Interaction string `json:"interaction,omitempty"`
 	// Failover moves the work to the next account or agent when a usage limit is hit.
