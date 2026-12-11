@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -384,5 +385,29 @@ func TestYOLOForOtherAgent(t *testing.T) {
 	}
 	if got := m.yoloFor(codex, "plan"); got != "plan" {
 		t.Fatalf("other modes stay: %q", got)
+	}
+}
+
+func TestSmokeCheck(t *testing.T) {
+	m, _ := newTestManager(t)
+	if r := m.RunSmoke(context.Background(), "fake-acp"); !r.OK || r.Skipped {
+		t.Fatalf("the fake agent passes: %#v", r)
+	}
+	// An agent out of quota is not a broken protocol: the check is skipped, not failed, and
+	// ends at once instead of waiting out its four minutes.
+	exe, _ := os.Executable()
+	b, _ := os.ReadFile(CustomProvidersFile(m.State))
+	var prov []Provider
+	_ = json.Unmarshal(b, &prov)
+	prov = append(prov, Provider{ID: "fake-out", Name: "Fake out", Protocol: ProtoACP, Command: []string{exe},
+		Env: map[string]string{"AGENTCHAT_FAKE": "acp", "AGENTCHAT_FAKE_OUT": "1"}})
+	b, _ = json.Marshal(prov)
+	if err := os.WriteFile(CustomProvidersFile(m.State), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	r := m.RunSmoke(context.Background(), "fake-out")
+	if r.OK || !r.Skipped || time.Since(start) > time.Minute {
+		t.Fatalf("out of quota: %#v after %s", r, time.Since(start))
 	}
 }

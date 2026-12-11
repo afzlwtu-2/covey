@@ -1555,7 +1555,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Agent CLIs update often. Covey records message types an agent sends that it does not '
                             'handle, and when a CLI\'s version changes it runs a two-turn chat on the cheapest model '
                             '(trying the agent\'s other logins if one is signed out) and notifies you if it fails, '
-                            'and again when it passes. Accounts & limits shows each result and a Check now button; '
+                            'and again when it passes. A check no login can run (out of quota, signed out, service down) '
+                            'is marked Not checked, without an alert, and runs again six hours later. Accounts & limits shows each result and a Check now button; '
                             'on by default on Linux, opt-in on Android. Claude Code (ACP adapter) is a second way to '
                             'run Claude through Zed\'s adapter (npm @agentclientprotocol/claude-agent-acp), kept up to '
                             'date by Anthropic\'s Agent SDK, for when the stream-json protocol changes.',

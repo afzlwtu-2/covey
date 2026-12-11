@@ -464,6 +464,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final unknown = [for (final u in (r['unknown'] as List?) ?? const []) '$u'];
     final running = r['running'] == true || checking.contains(id);
     final ok = r['ok'] == true;
+    // Skipped: no login could run a turn (out of quota, signed out, service down).
+    final skipped = r['skipped'] == true;
     return ListTile(
       key: ValueKey('check-$id'),
       leading: ProviderMark(providerId: id, size: 20),
@@ -475,13 +477,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
           if (at == 0)
             'Not checked yet'
           else
-            '${ok ? 'Passed' : 'Failed'} ${agentsElapsed(now.difference(DateTime.fromMillisecondsSinceEpoch(at * 1000)))} ago'
+            '${ok ? 'Passed' : (skipped ? 'Not checked (no login could run it)' : 'Failed')} ${agentsElapsed(now.difference(DateTime.fromMillisecondsSinceEpoch(at * 1000)))} ago'
                 '${'${r['account'] ?? ''}'.isEmpty ? '' : ' with ${r['account']}'}',
           if (!ok && '${r['error'] ?? ''}'.isNotEmpty) '${r['error']}',
           if (unknown.isNotEmpty) 'Not handled yet: ${unknown.join(', ')}',
         ].join('\n'),
         style: TextStyle(
-          color: at > 0 && !ok ? p.danger : p.muted,
+          color: at > 0 && !ok && !skipped ? p.danger : p.muted,
           fontSize: 12,
         ),
       ),

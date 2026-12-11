@@ -117,6 +117,15 @@ func fakeACP() {
 				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": "You've hit your usage limit. Resets at 5pm."}})
 				continue
 			}
+			if os.Getenv("AGENTCHAT_FAKE_OUT") != "" {
+				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": "Quota exhausted: your 1-month quota has been exhausted (429)."}})
+				continue
+			}
+			if _, word, ok := strings.Cut(text, "Reply with exactly: "); ok {
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": strings.TrimSpace(word)}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			if strings.Contains(text, "overload") {
 				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment."}})
 				continue

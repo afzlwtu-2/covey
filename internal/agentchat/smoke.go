@@ -18,17 +18,20 @@ const NoticeSmoke = "smoke"
 
 // SmokeResult is the last protocol check of one agent.
 type SmokeResult struct {
-	Provider string   `json:"provider"`
-	Name     string   `json:"name"`
-	Account  string   `json:"account,omitempty"`
-	Version  string   `json:"version,omitempty"`
-	At       int64    `json:"at"`
-	OK       bool     `json:"ok"`
-	Error    string   `json:"error,omitempty"`
-	Seconds  float64  `json:"seconds,omitempty"`
-	Passed   []string `json:"passed,omitempty"`
-	Unknown  []string `json:"unknown,omitempty"` // message types the CLI sent that Covey does not handle
-	Running  bool     `json:"running,omitempty"`
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Account  string `json:"account,omitempty"`
+	Version  string `json:"version,omitempty"`
+	At       int64  `json:"at"`
+	OK       bool   `json:"ok"`
+	// Skipped: no login could run a turn (out of quota or signed out), so the protocol was not
+	// tested. It is not a failure, and the check runs again later.
+	Skipped bool     `json:"skipped,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Seconds float64  `json:"seconds,omitempty"`
+	Passed  []string `json:"passed,omitempty"`
+	Unknown []string `json:"unknown,omitempty"` // message types the CLI sent that Covey does not handle
+	Running bool     `json:"running,omitempty"`
 }
 
 type smokeState struct {
@@ -195,13 +198,15 @@ func (m *Manager) smokeTick(ctx context.Context) {
 		if !ps.Available || ps.Custom {
 			continue
 		}
+		last := st.Results[ps.ID]
+		again := last.Skipped && time.Since(time.Unix(last.At, 0)) > smokeSkipWait
 		stamp := m.binaryStamp(ps.Provider)
-		if stamp == "" || stamp == st.Binaries[ps.ID] {
+		if !again && (stamp == "" || stamp == st.Binaries[ps.ID]) {
 			continue
 		}
 		v := m.cliVersion(ctx, ps.Provider)
 		m.editSmoke(func(s *smokeState) { s.Binaries[ps.ID] = stamp })
-		if v == "" || v == st.Versions[ps.ID] {
+		if !again && (v == "" || v == st.Versions[ps.ID]) {
 			continue
 		}
 		m.RunSmoke(ctx, ps.ID)
@@ -245,7 +250,8 @@ func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
 		if r.OK {
 			break
 		}
-		if i == 0 {
+		// A real failure outranks a login that could not run a turn.
+		if first.At == 0 || (first.Skipped && !r.Skipped) {
 			first = r
 		}
 		others = append(others, firstNonEmpty(a, "default")+": "+clipN(r.Error, 120))
@@ -259,24 +265,28 @@ func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
 	r.Unknown = m.unknownTypes(provider)
 	m.editSmoke(func(s *smokeState) {
 		s.Results[provider] = r
-		if r.Version != "" {
+		if r.Version != "" && !r.Skipped {
 			s.Versions[provider] = r.Version
 		}
 	})
 	switch {
+	case r.Skipped:
 	case !r.OK:
 		body := r.Error
 		if r.Version != "" {
 			body = p.Name + " " + r.Version + ": " + body
 		}
 		m.notify(Notice{Kind: NoticeSmoke, Title: p.Name + ": Covey's chat check failed", Body: body})
-	case prev.At > 0 && !prev.OK:
+	case prev.At > 0 && !prev.OK && !prev.Skipped:
 		m.notify(Notice{Kind: NoticeSmoke, Title: p.Name + ": Covey's chat check passes again", Body: r.Version})
 	}
 	return r
 }
 
 const smokeMarker = "covey-smoke-ok"
+
+// smokeSkipWait is how long a check that no login could run waits before it runs again.
+var smokeSkipWait = 6 * time.Hour
 
 var signInRE = regexp.MustCompile(`(?i)not logged in|log ?in|sign ?in|unauthori[sz]ed|\b401\b|not eligible|credentials`)
 
@@ -287,6 +297,7 @@ func (m *Manager) smoke(ctx context.Context, p Provider, account string) SmokeRe
 	r := SmokeResult{Provider: p.ID, Name: p.Name, Account: account, At: start.Unix(), Version: m.cliVersion(ctx, p)}
 	fail := func(format string, a ...any) SmokeResult {
 		r.Error = fmt.Sprintf(format, a...)
+		r.Skipped = isLimitError(r.Error) || signInError(r.Error) || isTransientError(r.Error)
 		r.Seconds = time.Since(start).Seconds()
 		return r
 	}
@@ -325,6 +336,11 @@ func (m *Manager) smoke(ctx context.Context, p Provider, account string) SmokeRe
 			if ev.Info.Status == StatusError {
 				return fmt.Errorf("the chat failed: %s", firstNonEmpty(ev.Info.Activity, lastError(ev.Items)))
 			}
+			if ev.Info.Status == StatusIdle {
+				if e := turnError(ev.Items); e != "" {
+					return fmt.Errorf("the turn ended with an error: %s", clipN(e, 300))
+				}
+			}
 			got := false
 			for _, it := range ev.Items {
 				if it.Kind == KindText && strings.Contains(it.Text, marker) {
@@ -358,6 +374,20 @@ func (m *Manager) smoke(ctx context.Context, p Provider, account string) SmokeRe
 	r.OK = true
 	r.Seconds = time.Since(start).Seconds()
 	return r
+}
+
+// turnError is the error the last turn ended with, if any: an error item after the last
+// message sent.
+func turnError(items []Item) string {
+	for i := len(items) - 1; i >= 0; i-- {
+		switch items[i].Kind {
+		case KindUser:
+			return ""
+		case KindError:
+			return items[i].Text
+		}
+	}
+	return ""
 }
 
 func lastError(items []Item) string {
