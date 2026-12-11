@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.36
+
+- On a laptop, the chat list shows every agent's 5-hour, weekly and monthly limits with what is left and when each resets, not only the open chat's.
+- A sign-in that expired shows "Signed out" and a Sign in button instead of the error, in the limits lists, New chat and Accounts. This device's own Codex or Claude Code sign-in can be signed in again too.
+- The chat header shows its context (used / window) and what is left of the agent's 5-hour, weekly and monthly windows as small figures instead of a ring; tap them for every agent's limits and resets. The Ready and Working words are gone (the working line says it).
+- The message box says just "Message" or "Queue a message" on phones.
+- Chats from devices (the devices icon in Agents) chooses per paired device: chats and alerts, chats only, only chats started here, or hidden from the Agents tab and Home.
+
 ## 0.1.35
 
 - Agent chats show cached tokens, the model's context window and a steady cost.

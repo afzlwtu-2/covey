@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.36
+
+- Every agent's limits and resets beside the chat list on laptops; Sign in buttons for expired sign-ins.
+- Compact usage figures in the chat header; choose which devices' chats show here.
+
 ## What's new in 0.1.35
 
 - Agent chats: queued messages you can edit or send now, running shells, cached tokens and context, compaction, folder search by name, and a usage panel beside the chat list on laptops.
