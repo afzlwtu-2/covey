@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.12
 
 - Agents tab: chat with Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI or OpenCode on this device or a paired one, without a terminal. Replies are formatted and show thoughts, tool steps with diffs and plans. Allow or deny permissions and answer questions (pick options or type your own). Switch the model, effort and permission mode up to YOLO from the message box. Usage limits show each agent's 5-hour and weekly windows with reset times. History resumes any session an agent saved, including ones started in a terminal. On a wide Linux window the chat list and the chat sit side by side. A chat that needs you notifies you when no Covey window shows it. Terminal agent alerts moved to the bell at the top of the tab.
 - Agent chats: send messages while the agent works (into the running turn, or queued for its end); type `/` for the agent's slash commands; see subagents and background tasks inside their tool card; list a chat's MCP servers and turn them on or off. Questions follow `~/.agent-mode` (attended waits two minutes, unattended answers at once with the recommended option); permissions always wait unless YOLO is on, and notifications carry answer buttons. Loop mode sends "continue" until the agent has nothing left and then notifies you. Start up to five agents in parallel, each in its own git worktree. Accounts & limits shows every sign-in including aisw profiles, starts free 5-hour windows with a tiny prompt, notifies you when a window is full again, and chats with failover continue with the next account or agent when a limit is reached.

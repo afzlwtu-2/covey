@@ -84,6 +84,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.12
+
+- **Agents tab: chat with coding agents without a terminal.** Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI and OpenCode on this device or a paired one, with permissions and questions, slash commands, MCP servers, history and resume.
+- **Work plans and failover.** Pick several sign-ins in order with a fallback from compact tiles that show each one's 5-hour and weekly limits; a chat moves on when a limit or a sign-in error stops it, and retries temporary service errors by itself.
+- **Continue a laptop chat on the phone.** Questions and finished turns notify the phone while you are away from the laptop; answer, reply or continue from the notification.
+- **Agent CLIs update only through Covey:** a compact "N updates" line, installs only on unmetered Wi-Fi, and copies from a paired device on the same LAN instead of downloading.
+- Copy any prompt or reply, or the whole conversation.
+
 ## What's new in 0.1.11
 
 - tmux tabs keep the prompt you typed instead of showing `<task-notification>` when a coding agent's background task reports back; the green check on the tab already says it finished.
