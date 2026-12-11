@@ -33,6 +33,7 @@ chat post PATH [JSON|-]          POST a JSON body (an argument, - for stdin, {} 
 chat delete PATH
 chat use AGENT [NAME]            the sign-in new terminals use for claude, codex or agy (none: the default)
 chat import-aisw                 copy aisw's profiles into Covey's sign-ins
+chat loop-done [REASON]          from an agent in a looping chat: nothing is left, stop and call the owner
 PATH may start with /peer/<device>/ to reach a paired device`
 
 // chatSocket is the app's private socket to the agent's chats.
@@ -139,6 +140,9 @@ func chatNotice(state string, n agentchat.Notice) {
 	case agentchat.NoticeWarmup:
 		// Quiet: the keeper's bookkeeping, visible in Accounts & limits.
 		return
+	}
+	if n.Urgent {
+		kind = alerts.KindAttention
 	}
 	host, _ := os.Hostname()
 	alert := alerts.Alert{ID: alerts.NewID(), Title: n.Title, Body: n.Body, Kind: kind, Source: chatAlertSource, Host: host, At: time.Now().UnixMilli()}
@@ -389,6 +393,14 @@ func chatCommand(state string, args []string, stdin io.Reader) error {
 		args = []string{args[0], "post", agentchat.Prefix + "/signins/use", string(b)}
 	case "import-aisw":
 		args = []string{args[0], "post", agentchat.Prefix + "/signins/import-aisw"}
+	case "loop-done":
+		// Run by the agent itself: Covey started it with its chat's ID.
+		id := os.Getenv("COVEY_CHAT_ID")
+		if id == "" {
+			return errors.New("loop-done runs inside a Covey agent chat (COVEY_CHAT_ID is not set)")
+		}
+		b, _ := json.Marshal(map[string]string{"reason": strings.Join(args[2:], " ")})
+		args = []string{args[0], "post", agentchat.Prefix + "/sessions/" + id + "/loop-done", string(b)}
 	}
 	method, path := http.MethodGet, args[1]
 	rest := args[2:]

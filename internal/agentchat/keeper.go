@@ -20,6 +20,8 @@ type Notice struct {
 	Title string
 	Body  string
 	Chat  *Info // the chat it is about, if any
+	// Urgent asks for the owner at once: the alert tone repeats until the notification is seen.
+	Urgent bool
 }
 
 // Notice kinds.

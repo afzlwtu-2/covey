@@ -1450,6 +1450,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Limits',
                         'Usage limits shows each agent\'s 5-hour, weekly or monthly windows with the time to reset, '
+                            'and a chat shows every window of its sign-in under the message box (5h, wk, mo; green, '
+                            'yellow under 30% left, red under 10%; tap one for its reset time), '
                             'from the agent itself (Claude\'s usage request, Codex rate limits, agy usage). A sign-in '
                             'that does not report limits says so. Only the device that runs the agents reads them: '
                             'while any device shows its limits (asked in the last 10 minutes) it reads every sign-in '
@@ -1508,7 +1510,13 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'MCP servers',
-                        'A chat\'s menu lists the agent\'s MCP servers with their state and tool count. Claude Code '
+                        'The book button in a chat\'s header (or its menu) opens Context. Instructions lists the '
+                            'files the agent reads for that folder, by its own rules, with their text: Claude Code\'s '
+                            '~/.claude/CLAUDE.md, CLAUDE.md and AGENTS.md in the folder and every folder above it, and '
+                            'files those name with @path; Codex\'s ~/.codex/AGENTS.md and AGENTS.md (or '
+                            'AGENTS.override.md) from the repository root down; GEMINI.md or QWEN.md the same way. '
+                            'MCP & tools lists the agent\'s MCP servers with their state; tap a server\'s tool count '
+                            'for its tools. Claude Code '
                             'and Codex turn servers on or off through the running agent (Claude per folder, Codex in '
                             'its config.toml); Antigravity through agy mcp enable/disable; Qwen and Gemini only list '
                             'them. Server URLs and headers are never sent to the app.',
@@ -1527,10 +1535,20 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Loop mode',
-                        'Sends "continue" after each turn once the agent\'s background shells and subagents have '
-                            'finished. It stops, and notifies you, when the agent writes .covey-loop-done in the folder, '
-                            'says nothing is left, does no work for three turns in a row, fails, is stopped by you, or '
-                            'loops more than 30 times in 10 minutes.',
+                        'The Loop pill opens its settings. Loop sends your message ("continue" unless you write '
+                            'another, such as "continue with the next task in PROGRESS.md") after each turn once the '
+                            'agent\'s background shells and subagents have finished. The agent is told to say when '
+                            'nothing is left or it cannot go on: a reply line LOOP-DONE: why, the file .covey-loop-done '
+                            'in its folder, or the command covey chat loop-done "why" (Covey starts it with '
+                            'COVEY_CHAT_ID). Then, and when a turn fails, errors outlast the retries, a usage limit '
+                            'has nowhere to move, three turns in a row do no work or it loops more than 30 times in '
+                            '10 minutes, the loop stops and calls you instead of sending the message again: Ring until '
+                            'I look repeats the alert tone until you open or dismiss the notification (Android\'s '
+                            '"Agent loop needs you" channel; pick its tone with Choose the tone; a sticky urgent '
+                            'notification with a repeated sound on Linux), Notify once is an ordinary alert. Stopping '
+                            'the loop yourself calls no one. "Use these settings for new chats" keeps them for the '
+                            'next chats on that device. The same in Root, Shizuku and Standard: an ordinary '
+                            'notification channel, no privileged sound control.',
                       ),
                       (
                         'Parallel agents',
@@ -1594,8 +1612,10 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Automatic retry',
                         'A turn that ends on a temporary service error (overloaded or 529, other 5xx, 424 "model '
                             'connection was interrupted", a dropped stream or connection) is retried with "continue" '
-                            'after 20 s, 1, 2, 5, 10 and 15 minutes, without an alert. A message from you or stopping '
-                            'the chat cancels the pending retry, and a turn that goes through resets the count. When '
+                            'after 20 s, 1, 2, 5, 10 and 15 minutes (then every 15), without an alert; set how many '
+                            'times (off to 20) in the Loop sheet. A banner shows the pending retry with Stop retrying. '
+                            'A message from you, Stop retrying or stopping the chat cancels it, and a turn that goes '
+                            'through resets the count. When '
                             'the tries run out, a chat with failover or a plan moves to the next agent; otherwise you '
                             'are notified. Usage limits are not retried: they go to failover.',
                       ),

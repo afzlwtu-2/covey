@@ -976,6 +976,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "updateTerminalRefreshNeeded" -> result.success(terminalRefreshNeeded())
+                "openAttentionTone" -> {
+                    openAttentionToneSettings(this)
+                    result.success(true)
+                }
                 "appVersion" -> result.success(appUpdates.version())
                 "appPackage" -> result.success(appUpdates.packageFile())
                 "updateCacheDir" -> result.success(appUpdates.updateCacheDir())

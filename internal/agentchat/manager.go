@@ -298,6 +298,9 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		}
 		m.mu.Unlock()
 	}
+	if err := checkLoopSettings(&req.LoopPrompt, &req.LoopAlert, req.RetryLimit); err != nil {
+		return Info{}, err
+	}
 	switch req.Interaction {
 	case "", ModeAttended, ModeUnattended:
 	default:
@@ -325,7 +328,13 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
-		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin}
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin,
+		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit}
+	if req.LoopPrompt == "" && req.LoopAlert == "" && req.RetryLimit == nil {
+		// The settings the owner last kept for new chats.
+		d := m.Settings().Loop
+		info.LoopPrompt, info.LoopAlert, info.RetryLimit = d.Prompt, d.Alert, d.RetryLimit
+	}
 	s := newSession(m, info)
 	s.quiet = req.quiet
 	m.mu.Lock()
@@ -388,6 +397,8 @@ func (m *Manager) ensureLive(s *Session) error {
 		s.fail(err)
 		return err
 	}
+	// The agent can reach its own chat: `covey chat loop-done` reads this.
+	ap.Env = withEnv(ap.Env, map[string]string{"COVEY_CHAT_ID": info.ID})
 	var d driver
 	switch p.Protocol {
 	case ProtoClaude:
@@ -766,6 +777,31 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		s.update(func(i *Info) { i.Title = strings.TrimSpace(*req.Title) })
+	}
+	if err := checkLoopSettings(req.LoopPrompt, req.LoopAlert, req.RetryLimit); err != nil {
+		return Info{}, err
+	}
+	if req.LoopPrompt != nil || req.LoopAlert != nil || req.RetryLimit != nil {
+		s.update(func(i *Info) {
+			if req.LoopPrompt != nil {
+				i.LoopPrompt = strings.TrimSpace(*req.LoopPrompt)
+			}
+			if req.LoopAlert != nil {
+				i.LoopAlert = *req.LoopAlert
+			}
+			if req.RetryLimit != nil {
+				n := *req.RetryLimit
+				i.RetryLimit = &n
+			}
+		})
+		if req.Remember {
+			info := s.Info()
+			set := m.Settings()
+			set.Loop = LoopDefaults{Prompt: info.LoopPrompt, Alert: info.LoopAlert, RetryLimit: info.RetryLimit}
+			if err := m.SaveSettings(set); err != nil {
+				return Info{}, err
+			}
+		}
 	}
 	if req.Loop != nil {
 		s.mu.Lock()

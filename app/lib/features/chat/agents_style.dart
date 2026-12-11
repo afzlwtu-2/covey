@@ -30,6 +30,8 @@ class AgentsPalette {
     required this.onPrimary,
     required this.userBubble,
     required this.onUserBubble,
+    required this.userBorder,
+    required this.backdrop,
     required this.codeBg,
     required this.subtle,
     required this.warning,
@@ -56,6 +58,12 @@ class AgentsPalette {
   final Color onPrimary;
   final Color userBubble;
   final Color onUserBubble;
+
+  /// Outline of your own messages, so they stand apart from the agent's on any theme.
+  final Color userBorder;
+
+  /// The theme draws its own backdrop (Circuit): replies sit on a card to stay readable.
+  final bool backdrop;
   final Color codeBg;
   final Color subtle;
   final Color warning;
@@ -87,8 +95,14 @@ class AgentsPalette {
       tertiary: cs.onSurfaceVariant.withValues(alpha: 0.85),
       primary: cs.primary,
       onPrimary: cs.onPrimary,
-      userBubble: cs.surfaceContainerHighest,
+      // Your messages carry the accent: tinted, outlined and opaque, never the backdrop's grey.
+      userBubble: Color.alphaBlend(
+        cs.primary.withValues(alpha: dark ? 0.20 : 0.11),
+        cs.surfaceContainerHigh,
+      ),
       onUserBubble: cs.onSurface,
+      userBorder: cs.primary.withValues(alpha: dark ? 0.55 : 0.40),
+      backdrop: theme.scaffoldBackgroundColor.a == 0,
       codeBg: dark ? cs.surfaceContainerLowest : cs.surfaceContainerLow,
       subtle: cs.surfaceContainerHigh,
       // T3 default palette, semantic roles.

@@ -33,6 +33,10 @@ const (
 	KindDone     = "done"
 	KindFailed   = "failed"
 	KindInfo     = "info"
+	// KindAttention calls the owner at once: a looping chat stopped by itself. Its tone repeats
+	// until the notification is seen (Android's "Agent loop needs you" channel; a sticky
+	// urgent notification with a repeating sound on Linux).
+	KindAttention = "attention"
 	// KindClear takes an earlier alert about the same chat down (it was answered or moved on);
 	// it is not shown or kept in the history.
 	KindClear = "clear"
@@ -100,7 +104,7 @@ func clip(s string, n int, multiline bool) string {
 	return s[:n] + "…"
 }
 
-var kinds = []string{KindApproval, KindQuestion, KindDone, KindFailed, KindInfo, KindClear}
+var kinds = []string{KindApproval, KindQuestion, KindDone, KindFailed, KindInfo, KindAttention, KindClear}
 
 // Sanitize bounds and cleans every field an alert carries over the network.
 func (a Alert) Sanitize() Alert {

@@ -278,6 +278,24 @@ func (m *Manager) Handler() http.Handler {
 			reply(w, map[string]string{"status": "ok"}, fn(r.PathValue("id")))
 		})
 	}
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/instructions", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.Instructions(r.PathValue("id"))
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/loop-done", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if r.ContentLength != 0 && !decode(w, r, &req) {
+			return
+		}
+		info, err := m.LoopDone(r.PathValue("id"), req.Reason)
+		reply(w, info, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/stop-retry", func(w http.ResponseWriter, r *http.Request) {
+		info, err := m.StopRetry(r.PathValue("id"))
+		reply(w, info, err)
+	})
 	action("cancel", m.Cancel)
 	action("stop", m.Stop)
 	action("start", m.Start)

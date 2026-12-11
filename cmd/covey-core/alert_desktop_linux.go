@@ -4,7 +4,10 @@
 package main
 
 import (
+	"context"
+	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -41,12 +44,18 @@ func desktopAlert(a alerts.Alert) {
 	}
 	title, body := alertText(a)
 	urgency := byte(1)
+	timeout := int32(15000)
 	if a.Kind == alerts.KindApproval || a.Kind == alerts.KindQuestion {
 		urgency = 2
 	}
+	if a.Kind == alerts.KindAttention {
+		// A looping chat stopped by itself: stays up until dismissed, and the tone repeats.
+		urgency, timeout = 2, 0
+		go desktopAttentionSound()
+	}
 	var id uint32
 	if err := obj.Call("org.freedesktop.Notifications.Notify", 0, "Covey", prev, "covey", title, body,
-		[]string{}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}, int32(15000)).Store(&id); err == nil && key != "" {
+		[]string{}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}, timeout).Store(&id); err == nil && key != "" {
 		desktopMu.Lock()
 		desktopIDs[key] = id
 		if len(desktopIDs) > 200 {
@@ -55,3 +64,22 @@ func desktopAlert(a alerts.Alert) {
 		desktopMu.Unlock()
 	}
 }
+
+// desktopAttentionSound plays the alert tone a few times (a stopped loop), unless another
+// attention tone is playing.
+func desktopAttentionSound() {
+	if !desktopAttention.TryLock() {
+		return
+	}
+	defer desktopAttention.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for i := 0; i < 5 && ctx.Err() == nil; i++ {
+		if exec.CommandContext(ctx, "canberra-gtk-play", "--id", "dialog-warning", "--description", "Covey").Run() != nil {
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+var desktopAttention sync.Mutex

@@ -188,6 +188,18 @@ type Info struct {
 	Loop bool `json:"loop,omitempty"`
 	// LoopNote says why the loop paused, when it did.
 	LoopNote string `json:"loop_note,omitempty"`
+	// LoopPrompt is the message loop mode sends after each turn (empty: "continue").
+	LoopPrompt string `json:"loop_prompt,omitempty"`
+	// LoopAlert is how the owner hears that the loop stopped by itself (the agent has nothing
+	// left, or errors outlasted the retries): "ring" repeats the alert tone until the
+	// notification is seen, "notify" alerts once (empty: ring).
+	LoopAlert string `json:"loop_alert,omitempty"`
+	// RetryLimit caps the automatic retries after a temporary service error (nil: the default,
+	// 0: none).
+	RetryLimit *int `json:"retry_limit,omitempty"`
+	// Retrying is the retry waiting to be sent (1-based; 0: none), sent at RetryAt (Unix ms).
+	Retrying int   `json:"retrying,omitempty"`
+	RetryAt  int64 `json:"retry_at,omitempty"`
 	// Interaction is attended, unattended or empty (follow the device's mode).
 	Interaction string `json:"interaction,omitempty"`
 	// Failover moves the work to the next account or agent when a usage limit is hit.
@@ -251,9 +263,13 @@ type CreateRequest struct {
 	Interaction string `json:"interaction,omitempty"`
 	Failover    bool   `json:"failover,omitempty"`
 	Plan        *Plan  `json:"plan,omitempty"`
-	from        string
-	origin      string // the paired device asking (PeerHeader)
-	quiet       bool   // Covey's own check: not listed, saved or alerted
+	// Loop settings; empty ones come from the device's defaults (Settings.Loop).
+	LoopPrompt string `json:"loop_prompt,omitempty"`
+	LoopAlert  string `json:"loop_alert,omitempty"`
+	RetryLimit *int   `json:"retry_limit,omitempty"`
+	from       string
+	origin     string // the paired device asking (PeerHeader)
+	quiet      bool   // Covey's own check: not listed, saved or alerted
 }
 
 // ConfigRequest changes a chat's model, mode or effort.
@@ -265,6 +281,11 @@ type ConfigRequest struct {
 	Interaction *string `json:"interaction,omitempty"`
 	Failover    *bool   `json:"failover,omitempty"`
 	Title       *string `json:"title,omitempty"`
+	LoopPrompt  *string `json:"loop_prompt,omitempty"`
+	LoopAlert   *string `json:"loop_alert,omitempty"`
+	RetryLimit  *int    `json:"retry_limit,omitempty"`
+	// Remember makes the loop settings the device's defaults for new chats.
+	Remember bool `json:"remember,omitempty"`
 }
 
 // HistoryEntry is a session saved by an agent itself (started in a terminal or in Covey).

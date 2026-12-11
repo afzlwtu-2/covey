@@ -23,6 +23,8 @@ import java.io.File
  */
 internal object AgentAlerts {
     const val CHANNEL = "agent-input"
+    /** A looping chat stopped by itself: its tone repeats until the notification is seen. */
+    const val CHANNEL_ATTENTION = "agent-attention"
     const val ACTION_OPEN = "com.afzaltahir.covey.OPEN_ALERT"
     const val EXTRA_ALERT = "alert"
     private var observer: FileObserver? = null
@@ -42,6 +44,7 @@ internal object AgentAlerts {
                 description = "A program on a paired device needs your input or finished its work"
             },
         )
+        ensureAttentionChannel(app)
         @Suppress("DEPRECATION") // FileObserver(File) needs API 29; minSdk is 28.
         val watcher = object : FileObserver(dir.path, CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {
@@ -87,7 +90,8 @@ internal object AgentAlerts {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val builder = Notification.Builder(context, CHANNEL)
+        val attention = alert.optString("kind") == "attention"
+        val builder = Notification.Builder(context, if (attention) CHANNEL_ATTENTION else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_covey)
             .setContentTitle(title)
             .setStyle(Notification.BigTextStyle().bigText(body))
@@ -117,12 +121,49 @@ internal object AgentAlerts {
                 builder.addAction(AgentAnswerReceiver.action(context, id, index, peer, agent, alertId, title, action))
             }
         }
+        if (attention) builder.setCategory(Notification.CATEGORY_REMINDER)
         try {
-            context.getSystemService(NotificationManager::class.java).notify(key.hashCode(), builder.build())
+            val n = builder.build()
+            // The tone repeats until the notification is opened or dismissed.
+            if (attention) n.flags = n.flags or Notification.FLAG_INSISTENT
+            context.getSystemService(NotificationManager::class.java).notify(key.hashCode(), n)
         } catch (_: SecurityException) {
             // Notifications not permitted; the alert stays in the Home inbox.
         }
     }
+}
+
+/**
+ * The "Agent loop needs you" channel: the alarm tone (the owner picks another in the channel's
+ * settings, opened from a chat's Loop sheet), following the ringer and Do Not Disturb.
+ */
+internal fun ensureAttentionChannel(context: Context) {
+    val nm = context.getSystemService(NotificationManager::class.java)
+    if (nm.getNotificationChannel(AgentAlerts.CHANNEL_ATTENTION) != null) return
+    nm.createNotificationChannel(
+        NotificationChannel(AgentAlerts.CHANNEL_ATTENTION, "Agent loop needs you", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "A looping agent chat stopped by itself (nothing left to do, or errors kept coming). The tone repeats until you look."
+            setSound(
+                android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            enableVibration(true)
+        },
+    )
+}
+
+/** Opens the "Agent loop needs you" channel's settings, where the owner picks its tone. */
+internal fun openAttentionToneSettings(context: Context) {
+    ensureAttentionChannel(context)
+    context.startActivity(
+        Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, AgentAlerts.CHANNEL_ATTENTION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 /** One button on an agent alert: a numbered choice, or the inline reply when [option] is empty. */

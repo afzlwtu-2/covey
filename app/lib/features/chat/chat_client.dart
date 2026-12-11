@@ -321,6 +321,12 @@ class ChatClient {
         ) as Map,
       );
 
+  /// The instruction files the chat's agent reads for its folder (AGENTS.md, CLAUDE.md, …).
+  Future<Map<String, dynamic>> instructions(String? host, String id) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/sessions/$id/instructions') as Map,
+      );
+
   Future<Map<String, dynamic>> setMcp(
     String? host,
     String id,

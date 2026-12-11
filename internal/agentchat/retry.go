@@ -19,31 +19,46 @@ func isTransientError(text string) bool {
 	return text != "" && !isLimitError(text) && transientRE.MatchString(text)
 }
 
+// retryLimit is how many automatic retries a chat allows.
+func retryLimit(info Info) int {
+	if info.RetryLimit != nil {
+		return *info.RetryLimit
+	}
+	return len(retryDelays)
+}
+
 // retryTurn schedules a "continue" after a temporary service error. It reports false when the
 // retries are used up (the caller then fails over or tells the owner).
 func (m *Manager) retryTurn(s *Session, errText string) bool {
+	limit := retryLimit(s.Info())
 	s.mu.Lock()
 	n := s.retries
-	if n >= len(retryDelays) {
+	if n >= limit {
 		s.retries = 0
 		s.mu.Unlock()
 		return false
 	}
 	s.retries++
-	gen := s.promptGen
+	gen, rgen := s.promptGen, s.retryGen
 	s.mu.Unlock()
-	wait := retryDelays[n]
+	wait := retryDelays[min(n, len(retryDelays)-1)]
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: fmt.Sprintf(
-		"The agent's service failed for now (%s). Covey sends \"continue\" in %s (try %d of %d); a message from you cancels this.",
-		clipN(firstLine(errText), 160), wait.Round(time.Second), n+1, len(retryDelays))})
-	s.update(func(i *Info) { i.Activity = "Retrying after a service error" })
+		"The agent's service failed for now (%s). Covey sends \"continue\" in %s (try %d of %d); a message from you or Stop retrying cancels this.",
+		clipN(firstLine(errText), 160), wait.Round(time.Second), n+1, limit)})
+	s.update(func(i *Info) {
+		i.Activity, i.Retrying, i.RetryAt = "Retrying after a service error", n+1, time.Now().Add(wait).UnixMilli()
+	})
 	go func() {
 		time.Sleep(wait)
 		info := s.Info()
 		s.mu.Lock()
-		stale := s.promptGen != gen
+		stale := s.promptGen != gen || s.retryGen != rgen
 		s.mu.Unlock()
-		if _, err := m.Get(info.ID); err != nil || stale || info.Next != "" || info.Status != StatusIdle {
+		if stale {
+			return
+		}
+		s.update(func(i *Info) { i.Retrying, i.RetryAt = 0, 0 })
+		if _, err := m.Get(info.ID); err != nil || info.Next != "" || info.Status != StatusIdle {
 			return
 		}
 		_ = m.Prompt(info.ID, "continue")
@@ -51,11 +66,38 @@ func (m *Manager) retryTurn(s *Session, errText string) bool {
 	return true
 }
 
+// StopRetry calls off a pending automatic retry; a loop stops too, without calling the owner
+// (they are here).
+func (m *Manager) StopRetry(id string) (Info, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return Info{}, err
+	}
+	s.mu.Lock()
+	pending := s.retries > 0
+	s.retryGen++
+	s.retries = 0
+	s.mu.Unlock()
+	if !pending && s.Info().Retrying == 0 {
+		return s.Info(), nil
+	}
+	s.update(func(i *Info) { i.Retrying, i.RetryAt, i.Activity = 0, 0, "" })
+	if s.Info().Loop {
+		m.pauseLoop(s, "You stopped the retries.", false)
+	} else {
+		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "You stopped the retries. Send a message to try again."})
+	}
+	return s.Info(), nil
+}
+
 // retriesDone ends a run of retries after a turn that went through.
 func (s *Session) retriesDone() {
 	s.mu.Lock()
 	s.retries = 0
 	s.mu.Unlock()
+	if s.Info().Retrying != 0 {
+		s.update(func(i *Info) { i.Retrying, i.RetryAt = 0, 0 })
+	}
 }
 
 // willRetry reports whether a turn that ended with errText will be retried automatically.
@@ -63,9 +105,10 @@ func (s *Session) willRetry(errText string) bool {
 	if !isTransientError(errText) {
 		return false
 	}
+	limit := retryLimit(s.Info())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.cancelled && s.retries < len(retryDelays)
+	return !s.cancelled && s.retries < limit
 }
 
 // serviceFailed handles a service error that outlasted the retries: failover when the chat
@@ -80,7 +123,10 @@ func (m *Manager) serviceFailed(s *Session, errText string) {
 			return
 		}
 	}
-	msg := fmt.Sprintf("The service still failed after %d tries: %s", len(retryDelays), why)
+	msg := fmt.Sprintf("The service still failed after %d tries: %s", retryLimit(info), why)
+	if retryLimit(info) == 0 {
+		msg = "The service failed and automatic retries are off: " + why
+	}
 	if info.Loop {
 		m.pauseLoop(s, msg, true)
 		return

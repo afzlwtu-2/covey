@@ -99,6 +99,8 @@ class _FakeClient extends ChatClient {
     ],
     'terminal': ['claude', '--resume', 'n1'],
     'updated': DateTime.now().millisecondsSinceEpoch,
+    // A test's own fields win over these defaults.
+    if (extra.containsKey('limits')) 'limits': extra['limits'],
   };
 
   @override
@@ -128,6 +130,24 @@ class _FakeClient extends ChatClient {
               'tools': ['search'],
             },
             {'name': 'off', 'status': 'disabled', 'enabled': false},
+          ],
+        };
+      case ('GET', '/sessions/c1/instructions'):
+        return {
+          'note': 'Claude Code reads CLAUDE.md and AGENTS.md in this folder and every folder above it.',
+          'files': [
+            {
+              'path': '/home/u/.claude/CLAUDE.md',
+              'scope': 'user',
+              'size': 40,
+              'text': 'Your rules are in ~/AGENTS.md',
+            },
+            {
+              'path': '/home/u/proj/AGENTS.md',
+              'scope': 'project',
+              'size': 2048,
+              'text': '# Project rules\nRun the tests.',
+            },
           ],
         };
       case ('POST', '/sessions/c1/mcp'):
@@ -708,10 +728,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('MCP servers'));
+    await tester.tap(find.text('MCP servers and tools'));
     await tester.pumpAndSettle();
     expect(find.text('docs'), findsOneWidget);
-    expect(find.textContaining('1 tools'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('mcp-summary'))).data,
+      startsWith('1 of 2 servers on · 1 tools.'),
+    );
+    // A server's tools open under it.
+    expect(find.text('search'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('mcp-tools-docs')));
+    await tester.pumpAndSettle();
+    expect(find.text('search'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('mcp-docs')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /sessions/c1/mcp'], {
@@ -720,6 +748,111 @@ void main() {
     });
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'chat controls: limit windows, answers, loop settings, retries, instructions',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.items = [
+        {'id': 'u1', 'kind': 'user', 'text': 'hello'},
+      ];
+      client.status = 'idle';
+      client.extra = {
+        'limits': [
+          {'window': '5h', 'used_percent': 40},
+          {'window': 'week', 'used_percent': 75},
+          {'window': 'month', 'used_percent': 95},
+        ],
+        'retrying': 2,
+        'retry_limit': 4,
+        'retry_at': DateTime.now()
+            .add(const Duration(seconds: 50))
+            .millisecondsSinceEpoch,
+      };
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      // Every limit window shows, not only the first.
+      String pill(String key) => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      expect(pill('pill-limit-5h'), '5h 60%');
+      expect(pill('pill-limit-week'), 'wk 25%');
+      expect(pill('pill-limit-month'), 'mo 5%');
+      // The answer mode says what it is, even when it follows the device.
+      expect(pill('pill-answers'), 'Unattended · device');
+      expect(pill('pill-loop'), 'Loop off');
+      // Your messages are outlined in the accent colour.
+      final bubble = tester.widget<Container>(
+        find.byKey(const ValueKey('user-u1')),
+      );
+      expect((bubble.decoration! as BoxDecoration).border, isNotNull);
+
+      // A pending retry can be stopped.
+      expect(
+        find.textContaining('Service error: retry 2 of 4'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('chat-stop-retry')));
+      await tester.pumpAndSettle();
+      expect(client.calls, contains('POST /sessions/c1/stop-retry'));
+
+      // Loop settings: message, how Covey calls you, retries, kept for new chats.
+      await tester.tap(find.byKey(const ValueKey('pill-loop')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('LOOP-DONE'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('loop-on')));
+      await tester.enterText(
+        find.byKey(const ValueKey('loop-message')),
+        'continue with the next task',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('loop-alert-notify')),
+      );
+      await tester.tap(find.byKey(const ValueKey('loop-alert-notify')));
+      await tester.ensureVisible(find.byKey(const ValueKey('retry-less')));
+      await tester.tap(find.byKey(const ValueKey('retry-less')));
+      await tester.pump();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('retry-count'))).data,
+        '3×', // the chat's 4, one fewer
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('loop-save')));
+      await tester.tap(find.byKey(const ValueKey('loop-save')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/config'], {
+        'loop': true,
+        'loop_prompt': 'continue with the next task',
+        'loop_alert': 'notify',
+        'retry_limit': 3,
+        'remember': true,
+      });
+
+      // Instruction files the agent reads, with their text.
+      await tester.tap(find.byKey(const ValueKey('chat-context')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('CLAUDE.md'), findsWidgets);
+      expect(find.textContaining('your file for every folder'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('instruction-/home/u/proj/AGENTS.md')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Run the tests.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('context-mcp')));
+      await tester.pumpAndSettle();
+      expect(find.text('docs'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('working: send into the turn, slash commands, subagents', (
     tester,

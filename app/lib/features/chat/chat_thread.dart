@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_controls.dart';
 import 'diff_view.dart';
 import 'markdown.dart';
 import 'provider_mark.dart';
@@ -25,10 +26,14 @@ class ChatThreadView extends StatefulWidget {
     required this.hostName,
     this.onClose,
     this.onDeleted,
+    this.deviceMode,
   });
 
   final ChatThread thread;
   final HostName hostName;
+
+  /// The answer mode a device's chats follow by default (attended or unattended), when known.
+  final String? Function(String? host)? deviceMode;
   final VoidCallback? onClose;
   final VoidCallback? onDeleted;
 
@@ -50,11 +55,35 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   ChatThread get t => widget.thread;
   ChatClient get client => t.client;
 
+  /// The sign-in's limits from its device's shared readout, for agents whose chats do not
+  /// report them as they go.
+  List<Map> _signinLimits = const [];
+
+  Future<void> _loadSigninLimits() async {
+    try {
+      final quotas = await client.quota(t.host);
+      final provider = '${t.info['provider'] ?? ''}';
+      final account = '${t.info['account'] ?? ''}';
+      for (final q in quotas) {
+        if ('${q['provider']}' == provider &&
+            '${q['account'] ?? ''}' == account) {
+          final limits = [
+            for (final l in (q['limits'] as List?) ?? const [])
+              if (l is Map) l,
+          ];
+          if (mounted) setState(() => _signinLimits = limits);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     t.addListener(_changed);
     t.start();
+    unawaited(_loadSigninLimits());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && t.working) setState(() {});
     });
@@ -233,6 +262,45 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (info['loop'] != true && note.isNotEmpty) {
       out.add(_banner(p, note, p.muted, p.subtle, Icons.all_inclusive));
     }
+    final retrying = (info['retrying'] as num?)?.toInt() ?? 0;
+    if (retrying > 0) {
+      final at = (info['retry_at'] as num?)?.toInt() ?? 0;
+      final left = at > 0
+          ? DateTime.fromMillisecondsSinceEpoch(at).difference(DateTime.now())
+          : Duration.zero;
+      final limit = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
+      out.add(
+        Container(
+          key: const ValueKey('chat-retrying'),
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.autorenew, size: 16, color: p.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Service error: retry $retrying of $limit'
+                  '${left.inSeconds > 0 ? ' in ${agentsElapsed(left)}' : ''}',
+                  style: TextStyle(fontSize: 13, color: p.warning),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('chat-stop-retry'),
+                onPressed: () => unawaited(
+                  _run(() => client.action(t.host, t.id, 'stop-retry')),
+                ),
+                child: const Text('Stop retrying'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (background > 0 || queued > 0) {
       out.add(
         _banner(
@@ -329,6 +397,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ),
           if (status.isNotEmpty)
             AgentsPill(label: statusLabel, color: statusColor),
+          IconButton(
+            key: const ValueKey('chat-context'),
+            tooltip: 'Instructions, MCP servers and tools',
+            icon: const Icon(Icons.menu_book_outlined, size: 20),
+            onPressed: () => unawaited(_openContext(0)),
+          ),
           PopupMenuButton<String>(
             tooltip: 'More',
             onSelected: (v) => unawaited(_menu(v)),
@@ -347,7 +421,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 value: 'copy',
                 child: Text('Copy conversation'),
               ),
-              const PopupMenuItem(value: 'mcp', child: Text('MCP servers')),
+              const PopupMenuItem(
+                value: 'instructions',
+                child: Text('Instruction files'),
+              ),
+              const PopupMenuItem(
+                value: 'mcp',
+                child: Text('MCP servers and tools'),
+              ),
               CheckedPopupMenuItem(
                 value: 'failover',
                 checked: info['failover'] == true,
@@ -364,6 +445,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ),
     );
   }
+
+  Future<void> _openContext(int tab) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => ChatContextSheet(
+      client: client,
+      host: t.host,
+      id: t.id,
+      initialTab: tab,
+    ),
+  );
 
   Future<void> _menu(String v) async {
     switch (v) {
@@ -382,13 +475,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             context,
           )?.showSnackBar(const SnackBar(content: Text('Conversation copied')));
         }
+      case 'instructions':
+        await _openContext(0);
       case 'mcp':
-        await showModalBottomSheet<void>(
-          context: context,
-          showDragHandle: true,
-          isScrollControlled: true,
-          builder: (_) => McpSheet(client: client, host: t.host, id: t.id),
-        );
+        await _openContext(1);
       case 'failover':
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':
@@ -522,10 +612,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: Container(
+              key: ValueKey('user-${it['id']}'),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: p.userBubble,
-                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: p.userBorder),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(18),
+                  bottomRight: Radius.circular(6),
+                ),
               ),
               child: Text(
                 text,
@@ -539,10 +636,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ).copyable(text, end: true, key: ValueKey('copy-${it['id']}')),
         );
       case 'text':
-        return MarkdownView(
-          data: text,
-          selectable: false,
-        ).copyable(text, key: ValueKey('copy-${it['id']}'));
+        final reply = MarkdownView(data: text, selectable: false);
+        // On a theme with its own backdrop (Circuit) the reply sits on a card, so it never
+        // runs into the backdrop's lines or your messages.
+        return (p.backdrop
+                ? Container(
+                    key: ValueKey('reply-card-${it['id']}'),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    decoration: BoxDecoration(
+                      color: p.card.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: reply,
+                  )
+                : reply)
+            .copyable(text, key: ValueKey('copy-${it['id']}'));
       case 'thought':
         return _thought(p, it);
       case 'plan':
@@ -1290,10 +1399,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 34,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              runSpacing: 6,
               children: [
                 _pill(
                   p,
@@ -1317,24 +1426,22 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ),
                 _pill(
                   p,
-                  icon: Icons.all_inclusive,
-                  label: info['loop'] == true ? 'Loop on' : 'Loop',
-                  color: info['loop'] == true ? p.primary : null,
-                  onTap: () =>
-                      unawaited(_configure({'loop': info['loop'] != true})),
+                  key: const ValueKey('pill-answers'),
+                  icon: _answerMode() == 'unattended'
+                      ? Icons.smart_toy_outlined
+                      : Icons.person_outline,
+                  label: _answerLabel(),
+                  onTap: () => unawaited(_pickInteraction()),
                 ),
                 _pill(
                   p,
-                  icon: Icons.question_answer_outlined,
-                  label: switch ('${info['interaction'] ?? ''}') {
-                    'attended' => 'Attended',
-                    'unattended' => 'Unattended',
-                    _ => 'Answers: device',
-                  },
-                  onTap: () => unawaited(_pickInteraction()),
+                  key: const ValueKey('pill-loop'),
+                  icon: Icons.all_inclusive,
+                  label: info['loop'] == true ? 'Loop on' : 'Loop off',
+                  color: info['loop'] == true ? p.primary : null,
+                  onTap: () => unawaited(_pickLoop()),
                 ),
-                if (_limitLabel(info).isNotEmpty)
-                  _pill(p, icon: Icons.speed, label: _limitLabel(info)),
+                for (final l in _limits(info)) _limitPill(p, l),
                 if (info['usage'] is Map &&
                     ((info['usage'] as Map)['context_size'] as num? ?? 0) > 0)
                   _pill(
@@ -1469,8 +1576,76 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
+  /// The mode questions follow now: the chat's own, or its device's.
+  String _answerMode() {
+    final own = '${t.info['interaction'] ?? ''}';
+    if (own == 'attended' || own == 'unattended') return own;
+    return widget.deviceMode?.call(t.host) ?? '';
+  }
+
+  String _answerLabel() {
+    final own = '${t.info['interaction'] ?? ''}';
+    final mode = _answerMode();
+    final name = switch (mode) {
+      'attended' => 'Attended',
+      'unattended' => 'Unattended',
+      _ => 'Answers',
+    };
+    return own.isEmpty ? '$name · device' : name;
+  }
+
+  Future<void> _pickLoop() async {
+    final change = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => LoopSheet(info: t.info),
+    );
+    if (change != null) await _configure(change);
+  }
+
+  /// The sign-in's limit windows: what the chat reported, else its device's readout.
+  List<Map> _limits(Map info) {
+    final own = [
+      for (final l in (info['limits'] as List?) ?? const [])
+        if (l is Map) l,
+    ];
+    return own.isNotEmpty ? own : _signinLimits;
+  }
+
+  Widget _limitPill(AgentsPalette p, Map l) {
+    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
+    final left = (100 - used).round();
+    final color = left <= 10
+        ? p.danger
+        : left <= 30
+        ? p.warning
+        : p.success;
+    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
+    final window = _windowName('${l['window'] ?? ''}');
+    return Tooltip(
+      message: [
+        '$window: $left% left',
+        if (resets > 0)
+          agentsResetLabel(
+            DateTime.fromMillisecondsSinceEpoch(resets * 1000),
+            DateTime.now(),
+          ),
+      ].join(', '),
+      triggerMode: TooltipTriggerMode.tap,
+      child: _pill(
+        p,
+        key: ValueKey('pill-limit-${l['window']}'),
+        icon: Icons.speed,
+        label: '$window $left%',
+        color: color,
+      ),
+    );
+  }
+
   Future<void> _pickInteraction() async {
     final cur = '${t.info['interaction'] ?? ''}';
+    final device = widget.deviceMode?.call(t.host) ?? '';
     final picked = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -1482,7 +1657,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               (
                 '',
                 'Follow the device',
-                'Use ~/.agent-mode, like terminal agents.',
+                'Use the device\'s mode (~/.agent-mode), like terminal agents.',
               ),
               (
                 'attended',
@@ -1501,7 +1676,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ? Icons.radio_button_checked
                       : Icons.radio_button_off,
                 ),
-                title: Text(title),
+                title: Text(
+                  v.isEmpty && device.isNotEmpty
+                      ? '$title (now ${device == 'unattended' ? 'unattended' : 'attended'})'
+                      : title,
+                ),
                 subtitle: Text(sub),
                 onTap: () => Navigator.pop(c, v),
               ),
@@ -1520,13 +1699,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Widget _pill(
     AgentsPalette p, {
+    Key? key,
     required IconData icon,
     required String label,
     Color? color,
     VoidCallback? onTap,
+    bool menu = true,
   }) {
     final c = color ?? p.muted;
     return Padding(
+      key: key,
       padding: const EdgeInsets.only(right: 6),
       child: Material(
         color: color == null
@@ -1541,6 +1723,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const SizedBox(height: 30),
                 Icon(icon, size: 14, color: c),
                 const SizedBox(width: 5),
                 ConstrainedBox(
@@ -1556,7 +1739,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     ),
                   ),
                 ),
-                if (onTap != null)
+                if (onTap != null && menu)
                   Icon(Icons.arrow_drop_down, size: 16, color: c),
               ],
             ),
@@ -1597,17 +1780,15 @@ bool _isYolo(String id, String name) =>
     id == 'bypassPermissions' ||
     name.toLowerCase().contains('yolo');
 
-String _limitLabel(Map info) {
-  final limits = [
-    for (final l in (info['limits'] as List?) ?? const [])
-      if (l is Map) l,
-  ];
-  if (limits.isEmpty) return '';
-  final l = limits.first;
-  final left = (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
-      .clamp(0, 100)
-      .round();
-  return '${l['window']} $left% left';
+/// Short names for limit windows: 5h, wk, mo, and the model group when there is one.
+String _windowName(String w) {
+  final lower = w.toLowerCase();
+  final group = w.contains('·') ? ' ${w.split('·').last.trim()}' : '';
+  if (lower.startsWith('5h') || lower.startsWith('5-hour')) return '5h$group';
+  if (lower.startsWith('week')) return 'wk$group';
+  if (lower.startsWith('month')) return 'mo$group';
+  if (lower.startsWith('day')) return 'day$group';
+  return w;
 }
 
 String _contextLabel(Map usage) {
@@ -1875,11 +2056,15 @@ class McpSheet extends StatefulWidget {
     required this.client,
     required this.host,
     required this.id,
+    this.embedded = false,
   });
 
   final ChatClient client;
   final String? host;
   final String id;
+
+  /// Shown inside the Context sheet's tab: no title, the tab's height.
+  final bool embedded;
 
   @override
   State<McpSheet> createState() => _McpSheetState();
@@ -1889,6 +2074,9 @@ class _McpSheetState extends State<McpSheet> {
   Map<String, dynamic>? list;
   String? error;
   final busy = <String>{};
+
+  /// Servers whose tool list is open.
+  final open = <String>{};
 
   @override
   void initState() {
@@ -1926,94 +2114,180 @@ class _McpSheetState extends State<McpSheet> {
         if (s is Map) s,
     ];
     final canToggle = l?['can_toggle'] == true;
+    final active = servers.where((s) => s['enabled'] == true).toList();
+    final toolCount = active.fold<int>(
+      0,
+      (n, s) => n + ((s['tools'] as List?)?.length ?? 0),
+    );
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.embedded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              'MCP servers',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+        if (servers.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+            child: Text(
+              '${active.length} of ${servers.length} servers on'
+              '${toolCount > 0 ? ' · $toolCount tools' : ''}. Tap a server\'s tool count to list them.',
+              key: const ValueKey('mcp-summary'),
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
+          ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Text(error!, style: TextStyle(color: p.danger)),
+          ),
+        if (l == null && error == null)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+        if (l != null && servers.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'No MCP servers configured.',
+              style: TextStyle(color: p.muted),
+            ),
+          ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final s in servers) ...[
+                SwitchListTile(
+                  key: ValueKey('mcp-${s['name']}'),
+                  value: s['enabled'] == true,
+                  onChanged: !canToggle || busy.contains('${s['name']}')
+                      ? null
+                      : (v) => unawaited(_set('${s['name']}', v)),
+                  secondary: Icon(
+                    switch ('${s['status']}') {
+                      'connected' => Icons.check_circle,
+                      'failed' => Icons.error_outline,
+                      'needs-auth' => Icons.key,
+                      'disabled' => Icons.pause_circle_outline,
+                      _ => Icons.circle_outlined,
+                    },
+                    color: switch ('${s['status']}') {
+                      'connected' => p.success,
+                      'failed' => p.danger,
+                      'needs-auth' => p.warning,
+                      _ => p.muted,
+                    },
+                  ),
+                  title: Text('${s['name']}'),
+                  subtitle: Text(
+                    [
+                      '${s['status']}',
+                      if ('${s['transport'] ?? ''}'.isNotEmpty)
+                        '${s['transport']}',
+                      if ('${s['scope'] ?? ''}'.isNotEmpty) '${s['scope']}',
+                      if ((s['tools'] as List?)?.isNotEmpty == true)
+                        '${(s['tools'] as List).length} tools',
+                      if ('${s['error'] ?? ''}'.isNotEmpty) '${s['error']}',
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if ((s['tools'] as List?)?.isNotEmpty == true)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(64, 0, 16, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        InkWell(
+                          key: ValueKey('mcp-tools-${s['name']}'),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() {
+                            final n = '${s['name']}';
+                            if (!open.remove(n)) open.add(n);
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  open.contains('${s['name']}')
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  size: 16,
+                                  color: p.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${(s['tools'] as List).length} tools',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (open.contains('${s['name']}'))
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final tool in s['tools'] as List)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.subtle,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '$tool',
+                                    style: TextStyle(
+                                      fontFamily: kAgentsMono,
+                                      fontSize: 11,
+                                      color: p.foreground,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        if ('${l?['note'] ?? ''}'.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: Text(
+              '${l!['note']}',
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
+          ),
+      ],
+    );
+    if (widget.embedded) return body;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.8,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                'MCP servers',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(error!, style: TextStyle(color: p.danger)),
-              ),
-            if (l == null && error == null)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-              ),
-            if (l != null && servers.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'No MCP servers configured.',
-                  style: TextStyle(color: p.muted),
-                ),
-              ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final s in servers)
-                    SwitchListTile(
-                      key: ValueKey('mcp-${s['name']}'),
-                      value: s['enabled'] == true,
-                      onChanged: !canToggle || busy.contains('${s['name']}')
-                          ? null
-                          : (v) => unawaited(_set('${s['name']}', v)),
-                      secondary: Icon(
-                        switch ('${s['status']}') {
-                          'connected' => Icons.check_circle,
-                          'failed' => Icons.error_outline,
-                          'needs-auth' => Icons.key,
-                          'disabled' => Icons.pause_circle_outline,
-                          _ => Icons.circle_outlined,
-                        },
-                        color: switch ('${s['status']}') {
-                          'connected' => p.success,
-                          'failed' => p.danger,
-                          'needs-auth' => p.warning,
-                          _ => p.muted,
-                        },
-                      ),
-                      title: Text('${s['name']}'),
-                      subtitle: Text(
-                        [
-                          '${s['status']}',
-                          if ('${s['transport'] ?? ''}'.isNotEmpty)
-                            '${s['transport']}',
-                          if ('${s['scope'] ?? ''}'.isNotEmpty) '${s['scope']}',
-                          if ((s['tools'] as List?)?.isNotEmpty == true)
-                            '${(s['tools'] as List).length} tools',
-                          if ('${s['error'] ?? ''}'.isNotEmpty) '${s['error']}',
-                        ].join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if ('${l?['note'] ?? ''}'.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  '${l!['note']}',
-                  style: TextStyle(fontSize: 12, color: p.muted),
-                ),
-              ),
-          ],
-        ),
+        child: body,
       ),
     );
   }

@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-
 // Updates run against the shared install even when new terminals use one of Covey's sign-ins:
 // Codex refuses `codex update` with CODEX_HOME at a sign-in folder.
 func TestUpdatesIgnoreCoveySigninHomes(t *testing.T) {

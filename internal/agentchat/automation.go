@@ -22,6 +22,35 @@ const (
 // LoopDoneFile is the file an agent creates in its folder when loop mode has nothing left to do.
 const LoopDoneFile = ".covey-loop-done"
 
+// LoopDoneWord starts a reply line ("LOOP-DONE: why") with which an agent says loop mode has
+// nothing left to do.
+const LoopDoneWord = "LOOP-DONE"
+
+// How the owner hears that a loop stopped by itself.
+const (
+	LoopAlertRing   = "ring"   // the alert tone repeats until the notification is seen
+	LoopAlertNotify = "notify" // one ordinary alert
+)
+
+// maxRetryLimit bounds a chat's automatic retries.
+const maxRetryLimit = 20
+
+var loopWordRE = regexp.MustCompile(`(?m)^[\s*_>` + "`" + `]*` + LoopDoneWord + `\b[\s*_` + "`" + `:.-]*(.*)$`)
+
+// checkLoopSettings validates loop settings (nil: unchanged).
+func checkLoopSettings(prompt, alert *string, retry *int) error {
+	if prompt != nil && len(*prompt) > 2000 {
+		return fmt.Errorf("%w: the loop message is at most 2000 characters", ErrBadRequest)
+	}
+	if alert != nil && *alert != "" && *alert != LoopAlertRing && *alert != LoopAlertNotify {
+		return fmt.Errorf("%w: loop_alert is ring, notify or empty", ErrBadRequest)
+	}
+	if retry != nil && (*retry < 0 || *retry > maxRetryLimit) {
+		return fmt.Errorf("%w: retry_limit is 0 to %d", ErrBadRequest, maxRetryLimit)
+	}
+	return nil
+}
+
 // Loop limits.
 var (
 	loopDelay     = 3 * time.Second
@@ -353,6 +382,13 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 // left to do" reply, or several turns in a row without a tool call.
 func (m *Manager) loopDone(s *Session) (string, bool) {
 	info := s.Info()
+	s.mu.Lock()
+	signal := s.loopSignal
+	s.loopSignal = ""
+	s.mu.Unlock()
+	if signal != "" {
+		return "Nothing left to continue: " + clipN(signal, 300), true
+	}
 	marker := filepath.Join(info.Cwd, LoopDoneFile)
 	if b, err := os.ReadFile(marker); err == nil {
 		_ = os.Remove(marker)
@@ -371,6 +407,13 @@ func (m *Manager) loopDone(s *Session) (string, bool) {
 	}
 	quiet := s.loopQuiet
 	s.mu.Unlock()
+	if mm := loopWordRE.FindStringSubmatch(last); mm != nil {
+		why := strings.TrimSpace(strings.Trim(mm[1], "*_`"))
+		if why == "" {
+			why = "The agent reported nothing left to do."
+		}
+		return "Nothing left to continue: " + clipN(why, 300), true
+	}
 	if tools == 0 && doneRE.MatchString(last) {
 		return "Nothing left to continue: " + clipN(firstLine(last), 200), true
 	}
@@ -448,22 +491,52 @@ func (m *Manager) loopContinue(s *Session) {
 		m.pauseLoop(s, fmt.Sprintf("Loop paused: %d continues in %s.", burst-1, loopBurstSpan), true)
 		return
 	}
-	text := "continue"
+	text := firstNonEmpty(info.LoopPrompt, "continue")
 	if first {
-		text += "\n\n(Covey loop mode: you get \"continue\" after each turn once background work ends. When nothing is left to do, create the file " +
-			LoopDoneFile + " in the working folder with a one-line reason and stop.)"
+		text += "\n\n(Covey loop mode: you get this message after each turn once background work ends. When nothing is left to do " +
+			"or you cannot go on without the owner, say so in a line starting with " + LoopDoneWord + ": and the reason " +
+			"(or create the file " + LoopDoneFile + " in the working folder with the reason, or run `covey chat loop-done \"reason\"`), and stop. " +
+			"Covey then stops the loop and calls the owner instead of sending this again.)"
 	}
 	_ = m.Prompt(info.ID, text)
 }
 
-// pauseLoop turns loop mode off and tells the owner why.
+// pauseLoop turns loop mode off and tells the owner why. A loop that stopped by itself (alert)
+// calls the owner the way the chat's LoopAlert says: by default the alert tone repeats until
+// the notification is seen, instead of the loop sending its message again.
 func (m *Manager) pauseLoop(s *Session, reason string, alert bool) {
 	s.update(func(i *Info) { i.Loop, i.LoopNote = false, reason })
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Loop stopped. " + reason})
 	if alert {
 		info := s.Info()
-		m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": " + info.Title, Body: reason, Chat: &info})
+		m.notify(Notice{Kind: NoticeLoop, Title: "Loop stopped · " + info.ProviderName + ": " + info.Title, Body: reason, Chat: &info,
+			Urgent: info.LoopAlert != LoopAlertNotify})
 	}
+}
+
+// LoopDone records that the chat's agent has nothing left to do (it ran `covey chat loop-done`):
+// the loop stops at the end of the running turn, or now when no turn runs.
+func (m *Manager) LoopDone(id, reason string) (Info, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return Info{}, err
+	}
+	reason = clipN(strings.TrimSpace(reason), 300)
+	if reason == "" {
+		reason = "The agent reported nothing left to do."
+	}
+	info := s.Info()
+	if !info.Loop {
+		return info, nil
+	}
+	if info.busy() {
+		s.mu.Lock()
+		s.loopSignal = reason
+		s.mu.Unlock()
+		return info, nil
+	}
+	m.pauseLoop(s, "Nothing left to continue: "+reason, true)
+	return s.Info(), nil
 }
 
 // limitReached handles a usage limit: failover when the chat allows it, otherwise stop the loop.
@@ -670,6 +743,7 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	s.stopDriver()
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
 		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
+		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit,
 		Plan: cur.Plan, Group: cur.Group, from: cur.ID, origin: cur.Origin})
 	if err != nil {
 		return Info{}, err

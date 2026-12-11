@@ -422,6 +422,7 @@ class _HomeDashboardState extends State<HomeDashboard>
                 'question' => Icons.help_outline,
                 'done' => Icons.check_circle_outline,
                 'failed' => Icons.error_outline,
+                'attention' => Icons.notifications_active_outlined,
                 _ => Icons.notifications_none,
               }),
               title: Text('${alert['title'] ?? 'Agent alert'}'),

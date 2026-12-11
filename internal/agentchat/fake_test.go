@@ -136,6 +136,11 @@ func fakeACP() {
 				f.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment."}})
 				continue
 			}
+			if strings.Contains(text, "wrap up") {
+				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "Did the last step.\n\n**LOOP-DONE:** the release is out"}})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			if strings.Contains(text, "finish") {
 				update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "All tasks are complete. Nothing left to do."}})
 				reply(map[string]string{"stopReason": "end_turn"})

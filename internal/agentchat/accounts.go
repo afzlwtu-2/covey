@@ -80,6 +80,15 @@ type Settings struct {
 	Lend []string `json:"lend,omitempty"`
 	// Borrow are sign-ins this device borrows from paired devices.
 	Borrow []Borrow `json:"borrow,omitempty"`
+	// Loop holds the loop settings new chats start with.
+	Loop LoopDefaults `json:"loop,omitempty"`
+}
+
+// LoopDefaults are the loop and retry settings new chats start with.
+type LoopDefaults struct {
+	Prompt     string `json:"prompt,omitempty"`
+	Alert      string `json:"alert,omitempty"`
+	RetryLimit *int   `json:"retry_limit,omitempty"`
 }
 
 // WarmupsEnabled reports the global warm-up switch (default on, except on Android).

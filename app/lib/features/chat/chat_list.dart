@@ -179,6 +179,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   ChatHost _host(String? id) => ChatHost(id, _hostName(id));
 
+  /// The answer mode [host]'s chats follow by default, from its overview.
+  String? _deviceMode(String? host) {
+    final m = '${_overviews[host]?['mode'] ?? ''}';
+    return m.isEmpty ? null : m;
+  }
+
   Future<void> _refresh({bool force = false}) async {
     final client = _client;
     if (client == null || !mounted) return;
@@ -545,6 +551,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               builder: (c) => ChatThreadView(
                 thread: thread,
                 hostName: _hostName,
+                deviceMode: _deviceMode,
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => Navigator.pop(c),
               ),
@@ -805,6 +812,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         key: ValueKey('${t.host}|${t.id}'),
         thread: t,
         hostName: _hostName,
+        deviceMode: _deviceMode,
         onDeleted: () {
           _thread?.dispose();
           setState(() => _thread = null);
