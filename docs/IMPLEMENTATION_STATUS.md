@@ -1102,6 +1102,26 @@ The physical CLI folder command transferred 4,194,335 bytes in 4.098625 seconds 
 - **Vivo V2427 hardware.** With the screen off, USB ADB attached, battery power simulated and Android forced into deep Doze (`IDLE`), the laptop waited past Covey's two-minute relay idle window and requested peer capabilities over the relay at 03:35:55Z. The phone logged a high-priority Firebase push, answered in 7.43 seconds, and remained in Android `IDLE`. Android logged the partial wake lock's acquisition and release 6.28 seconds apart. The forced-idle and battery overrides were reset. Natural long standby and the accompanying LAN TCP failure still need separate evidence.
 - **Release deployment.** The locally built arm64 APK `covey-vivo-wake-arm64-v8a.apk` passed the release verifier. It was updated in place on the Vivo V2427 over USB and POCO 2311DRK48G over Wi-Fi ADB, with matching installed XXH64 `e0b38bf9c1b243a2`. The POCO started Covey and its foreground service. Its hotspot and the laptop's relay connectivity remained available. The Waydroid debug launch, MCP hot reload, and runtime error check passed. The physical push-wake test covered the Vivo.
 
+## 2026-12-11 agent chats: work plans, parallel logins, YOLO safety prompts, protocol checks, automatic retry
+
+- **What** (commits `e72f6c0`, `73564ca`, `d838def`):
+  - Work plans: N metered agents plus an unmetered fallback (`automation.go`). The move back from the fallback runs when the next message is delivered (the owner's, or loop mode's "continue"). Limits are re-read side by side, and a full window whose reset has passed counts as free.
+  - Parallel logins: each Antigravity account gets a private Secret Service keyring on its own `dbus-daemon` (`agykeyring.go`); a pending aisw restore is written to disk and recovered at start. Extra logins such as `ch run` or a config folder (`logins.go`); Claude (ACP adapter) offers Claude's logins.
+  - YOLO: Claude's safety prompts are answered through the PermissionRequest hook or `can_use_tool`, except removing `/`, the home folder or a top-level folder (`permit.go`, `cmd/covey-core/permit_hook.go`). Another agent's YOLO value maps to the started agent's own.
+  - Protocol checks after CLI updates (`smoke.go`): turn errors end the wait; out-of-quota, signed-out and service errors count as skipped.
+  - Automatic retry of temporary service errors (`retry.go`): 529/overloaded, 5xx, 424 "model connection was interrupted", dropped streams. Six tries over about 33 minutes, then failover or an alert.
+- **Tests.** `go test -race ./internal/agentchat` passed. New tests cover the plan fallback and return (loop, and on the owner's message), a passed reset, duplicate plan targets, YOLO mapping, retry and give-up, smoke pass and skip, and the removal deny-list. `go test ./cmd/covey-core ./internal/server` and `flutter test test/agent_chats_test.dart` (9) passed; analyze is clean.
+- **Laptop live.**
+  - Laptop agent: rollback `.core.rollback.chat5-20261211T0102Z`.
+  - Protocol checks passed on claude 2.1.345 (ch), claude-acp 0.117.0 (ch), codex 0.172.0 and agy 1.5.28 (gemsharing). Qwen 0.29.0 is out of its monthly quota until 2026-12-20 16:00Z (it was recorded as a failure before the skip fix).
+  - Two agy accounts read limits at the same time with aisw unchanged. The PermissionRequest hook denied `rm -rf /<path>` under `ch run -p`.
+- **Waydroid evidence** (claude-agents1, relay-paired to the laptop with the Terminal grant):
+  - The laptop's Accounts & limits screen rendered at 720 px: logins, protocol checks, warm-up switch.
+  - The plan editor worked, and a plan chat (Codex osama → agy gemsharing, fallback Claude ch, unattended, YOLO) started on Codex osama and wrote its file.
+  - That chat exposed the YOLO bug: Claude's `bypassPermissions` was sent to Codex. Fixed in `73564ca`.
+  - Claude (ACP adapter) with the ch login replied. Afterwards the peer was revoked and removed, the relay policy pushed, and the profile released.
+- **Not exercised.** A real limit-triggered move between live agents (only the fake agents in tests); a real 529/424 retry (classification tested with the quoted messages); a second Waydroid instance; phone hardware; agy hanging on an ineligible account (it hangs instead of erroring).
+
 ## 2026-12-10 agent chats: MCP, attended/unattended, loop, failover, accounts warm-up, parallel agents, steering
 
 - **What.** `internal/agentchat`:
