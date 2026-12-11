@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.20
+
+- Antigravity's usage limits say "not signed in to Antigravity here" when that device has no Antigravity sign-in, instead of a line of Antigravity's own log output.
+
 ## 0.1.19
 
 - Usage limits are read only by the device that runs the agents: every two minutes while any device shows them, and every device gets that one readout, so watching from several devices no longer runs the agents' usage checks several times. A device showing another's limits updates by itself as soon as that device reads them again, and shows when they were read.

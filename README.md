@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.20
+
+- Antigravity limits explain a missing sign-in plainly.
+
 ## What's new in 0.1.19
 
 - Agent usage limits are read once, by the device that runs the agents, and update live on every device showing them. Chats you start on another device alert the device you started them from.
