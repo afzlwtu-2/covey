@@ -1,6 +1,8 @@
 // Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen Code and any ACP agent) inside the Covey agent, in each CLI's own structured protocol, so the apps can show and steer them without a terminal.
 package agentchat
 
+import "encoding/json"
+
 // Item kinds in a chat timeline.
 const (
 	KindUser    = "user"
@@ -89,6 +91,9 @@ type Request struct {
 	State     string     `json:"state"` // open, answered, cancelled
 	Answer    string     `json:"answer,omitempty"`
 	Diffs     []Diff     `json:"diffs,omitempty"`
+
+	tool  string          // the tool a permission is for (Bash, exec, …), for automatic answers
+	input json.RawMessage // its input
 }
 
 // Choice is one permission button.
@@ -185,6 +190,8 @@ type Info struct {
 	Interaction string `json:"interaction,omitempty"`
 	// Failover moves the work to the next account or agent when a usage limit is hit.
 	Failover bool `json:"failover,omitempty"`
+	// Plan is the chat's own rotation: metered agents in order and an unmetered fallback.
+	Plan *Plan `json:"plan,omitempty"`
 	// Background counts the agent's background tasks (shells, subagents) still running.
 	Background int `json:"background,omitempty"`
 	// Commands are the agent's slash commands (typed as "/name args").
@@ -236,7 +243,9 @@ type CreateRequest struct {
 	Loop        bool   `json:"loop,omitempty"`
 	Interaction string `json:"interaction,omitempty"`
 	Failover    bool   `json:"failover,omitempty"`
+	Plan        *Plan  `json:"plan,omitempty"`
 	from        string
+	quiet       bool // Covey's own check: not listed, saved or alerted
 }
 
 // ConfigRequest changes a chat's model, mode or effort.
@@ -290,4 +299,12 @@ type MCPList struct {
 	Servers   []MCPServer `json:"servers"`
 	CanToggle bool        `json:"can_toggle"`
 	Note      string      `json:"note,omitempty"`
+}
+
+// Plan is a work plan: up to a few metered agents (5-hour or weekly limits) that take turns as
+// each one's limit runs out, and an unmetered fallback used only while all of them are out.
+// Work moves back from the fallback as soon as one of them has quota again.
+type Plan struct {
+	Targets  []Target `json:"targets"`
+	Fallback *Target  `json:"fallback,omitempty"`
 }

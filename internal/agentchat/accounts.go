@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,7 +62,21 @@ type Settings struct {
 	AnswerAfter int `json:"answer_after,omitempty"`
 	// WarmupModels names the cheapest model per agent (and per Antigravity group: agy/gemini, agy/3p).
 	WarmupModels map[string]string `json:"warmup_models,omitempty"`
+	// Logins are extra sign-ins: an agent run through a wrapper (`ch run --`) or with its own
+	// configuration folder (CLAUDE_CONFIG_DIR, CODEX_HOME), so several run side by side.
+	Logins []Login `json:"logins,omitempty"`
+	// SmokeChecks runs a two-turn check chat when an agent CLI's version changes (default on,
+	// except on Android where it is opt-in to save battery).
+	SmokeChecks *bool `json:"smoke_checks,omitempty"`
+	// Warmups switches every warm-up ping off at once (each account also has its own switch).
+	Warmups *bool `json:"warmups,omitempty"`
 }
+
+// WarmupsEnabled reports the global warm-up switch (default on, except on Android).
+func (s Settings) WarmupsEnabled() bool { return boolOr(s.Warmups, runtime.GOOS != "android") }
+
+// SmokeEnabled reports whether protocol checks run after CLI updates.
+func (s Settings) SmokeEnabled() bool { return boolOr(s.SmokeChecks, runtime.GOOS != "android") }
 
 func accountKey(provider, account string) string { return provider + "/" + account }
 
@@ -88,6 +103,17 @@ func (m *Manager) SaveSettings(s Settings) error {
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)
 	}
+	saved := s.Logins[:0:0]
+	for _, l := range s.Logins {
+		if l.Detected {
+			continue // found on the device each time, not stored
+		}
+		if err := m.checkLogin(l); err != nil {
+			return err
+		}
+		saved = append(saved, l)
+	}
+	s.Logins = saved
 	for _, t := range s.Failover {
 		if _, err := m.provider(t.Provider); err != nil {
 			return fmt.Errorf("%w: unknown agent %q in the failover order", ErrBadRequest, t.Provider)
@@ -213,13 +239,18 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				active = *e.Active
 			}
 		}
+		for _, l := range m.logins(set) {
+			if l.Provider == p.ID && !slices.Contains(names, l.Name) {
+				names = append(names, l.Name)
+			}
+		}
 		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) == 1 {
 			// An agent without usage limits or accounts: nothing to show.
 			continue
 		}
 		for _, n := range names {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Active: n != "" && n == active,
-				CanWarmup: p.ID == "codex" || p.ID == "agy", GlobalSwitch: n != "" && p.ID == "agy"}
+				CanWarmup: p.ID == "codex" || p.ID == "agy", GlobalSwitch: n != "" && p.ID == "agy" && m.Launcher.lookPath("dbus-daemon") == ""}
 			if n != "" {
 				a.Name += " · " + n
 			}
@@ -282,17 +313,34 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 	home := envValue(m.Launcher.environ(), "HOME")
 	var err error
 	switch {
+	case account == "":
+		if p.ID == "agy" {
+			q.Limits, q.Text, err = m.agyQuota(ctx, p, account)
+			break
+		}
+		return m.readQuota(ctx, p)
+	case m.login(p.ID, account) != nil && len(m.login(p.ID, account).Usage) > 0:
+		q.Limits, err = m.loginUsage(ctx, *m.login(p.ID, account))
+	case m.login(p.ID, account) != nil:
+		var ap Provider
+		var done func()
+		if ap, done, err = m.prepareAccount(ctx, p, account); err == nil {
+			done()
+			r := m.readQuota(ctx, ap)
+			ap.finish()
+			r.Account, r.Name = account, q.Name
+			return r
+		}
 	case p.ID == "agy":
 		q.Limits, q.Text, err = m.agyQuota(ctx, p, account)
-	case account == "":
-		return m.readQuota(ctx, p)
 	case p.Protocol == ProtoCodex:
 		var ap Provider
 		var done func()
 		ap, done, err = m.prepareAccount(ctx, p, account)
 		if err == nil {
-			q.Limits, q.Plan, err = m.codexQuota(ctx, ap, home)
 			done()
+			q.Limits, q.Plan, err = m.codexQuota(ctx, ap, home)
+			ap.finish()
 		}
 	default:
 		err = fmt.Errorf("Covey cannot read %s limits for aisw profiles", p.Name)
@@ -321,6 +369,9 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 	if account == "" {
 		return p, noop, nil
 	}
+	if l := m.login(p.ID, account); l != nil {
+		return m.applyLogin(p, *l), noop, nil
+	}
 	home := envValue(m.Launcher.environ(), "HOME")
 	switch p.ID {
 	case "codex":
@@ -328,14 +379,21 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 		if st, err := os.Stat(filepath.Join(dir, "auth.json")); err != nil || st.IsDir() {
 			return p, noop, fmt.Errorf("%w: aisw has no signed-in Codex profile %q", ErrBadRequest, account)
 		}
-		env := map[string]string{}
-		for k, v := range p.Env {
-			env[k] = v
-		}
-		env["CODEX_HOME"] = dir
-		p.Env = env
+		p.Env = withEnv(p.Env, map[string]string{"CODEX_HOME": dir})
 		return p, noop, nil
 	case "agy":
+		if m.agyActive(ctx) == account {
+			return p, noop, nil // the device keyring already holds it
+		}
+		// Its own keyring lets it run beside other accounts; without dbus-daemon, fall back to
+		// a guarded aisw switch.
+		if env, hold, err := m.agyAccountEnv(ctx, account); err == nil {
+			p.Env = withEnv(p.Env, env)
+			p.hold = hold
+			return p, noop, nil
+		} else if errors.Is(err, ErrBadRequest) {
+			return p, noop, err
+		}
 		m.agyMu.Lock()
 		if err := m.useAgy(ctx, account); err != nil {
 			m.agyMu.Unlock()
@@ -480,6 +538,16 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	if account == "" {
 		return run()
 	}
+	if m.agyActive(ctx) == account {
+		return run()
+	}
+	if env, hold, err := m.agyAccountEnv(ctx, account); err == nil {
+		defer hold()
+		p.Env = withEnv(p.Env, env)
+		return run()
+	} else if errors.Is(err, ErrBadRequest) {
+		return nil, "", err
+	}
 	m.agyMu.Lock()
 	defer m.agyMu.Unlock()
 	orig := m.agyActive(ctx)
@@ -581,4 +649,16 @@ func agyWindow(label string, x map[string]any) string {
 		return period
 	}
 	return period + " · " + group
+}
+
+// withEnv returns base with extra added, without changing base.
+func withEnv(base, extra map[string]string) map[string]string {
+	env := map[string]string{}
+	for k, v := range base {
+		env[k] = v
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
+	return env
 }

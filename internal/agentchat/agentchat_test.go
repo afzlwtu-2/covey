@@ -43,7 +43,12 @@ func newTestManager(t *testing.T) (*Manager, string) {
 
 func waitFor(t *testing.T, m *Manager, id string, what string, cond func(Info, []Item) bool) (Info, []Item) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	return waitForIn(t, m, id, what, 10*time.Second, cond)
+}
+
+func waitForIn(t *testing.T, m *Manager, id string, what string, limit time.Duration, cond func(Info, []Item) bool) (Info, []Item) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
 		s, err := m.Get(id)
 		if err != nil {

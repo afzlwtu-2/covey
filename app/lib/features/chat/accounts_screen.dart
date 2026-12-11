@@ -1,4 +1,4 @@
-/// Accounts & limits: each agent sign-in (aisw profiles included) with its 5-hour and weekly windows, warm-up and refill-alert switches, the device's answer mode and the failover order.
+/// Accounts & limits: each agent sign-in (aisw profiles and extra logins such as `ch run`) with its 5-hour and weekly windows, warm-up (global and per account) and refill-alert switches, the device's answer mode, the failover order and the protocol checks that run after CLI updates.
 library;
 
 import 'dart:async';
@@ -172,11 +172,24 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   child: Text(
                     'Written to ~/.agent-mode, which terminal agents read too. Attended: a question waits '
                     '${(_settings['answer_after'] as num?)?.toInt() ?? 120} s for you, then gets the recommended '
-                    'answer. Unattended: answered at once. Permissions always wait for you unless YOLO is on.',
+                    'answer. Unattended: answered at once. Permissions wait for you unless YOLO is on; in YOLO, '
+                    'the safety prompts an agent still raises are approved for you when unattended (after the same wait '
+                    'when attended), except removing /, the home folder or a top-level folder.',
                     style: TextStyle(fontSize: 12, color: p.muted),
                   ),
                 ),
                 const AgentsSectionHeader(label: 'Accounts'),
+                SwitchListTile(
+                  key: const ValueKey('warmups-all'),
+                  value: d?['warmups_enabled'] == true,
+                  onChanged: (v) =>
+                      unawaited(_save(_settings..['warmups'] = v)),
+                  title: const Text('Warm-up pings'),
+                  subtitle: const Text(
+                    'Starts a free 5-hour window with one tiny prompt so its reset clock runs. '
+                    'Off stops every account\'s pings; each account below has its own switch too.',
+                  ),
+                ),
                 for (final a in _accounts) _account(p, a, now),
                 if (_accounts.isEmpty)
                   Padding(
@@ -272,9 +285,236 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ],
                   ),
                 ),
+                const AgentsSectionHeader(label: 'Logins'),
+                ..._logins(p),
+                const AgentsSectionHeader(label: 'Protocol checks'),
+                ..._checks(p, now),
               ],
             ),
     );
+  }
+
+  List<Map> get _loginList => [
+    for (final l in (_settings['logins'] as List?) ?? const [])
+      if (l is Map) l,
+  ];
+
+  List<Widget> _logins(AgentsPalette p) => [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Text(
+        'Extra sign-ins that run side by side: an agent started through a wrapper '
+        '(Claude through `ch run --`) or with its own configuration folder '
+        '(CLAUDE_CONFIG_DIR, CODEX_HOME; sign in there once from a terminal). '
+        'Antigravity accounts from aisw each get a private keyring, so they run at once too.',
+        style: TextStyle(fontSize: 12, color: p.muted),
+      ),
+    ),
+    for (final l in _loginList)
+      ListTile(
+        key: ValueKey('login-${l['provider']}-${l['name']}'),
+        dense: true,
+        leading: ProviderMark(providerId: '${l['provider']}', size: 20),
+        title: Text('${l['provider']} · ${l['name']}'),
+        subtitle: Text(
+          [
+            if ((l['command'] as List?)?.isNotEmpty ?? false)
+              'runs ${(l['command'] as List).join(' ')}',
+            if ('${l['config_dir'] ?? ''}'.isNotEmpty)
+              'folder ${l['config_dir']}',
+            if (l['detected'] == true) 'found on this device',
+          ].join(' · '),
+        ),
+        trailing: l['detected'] == true
+            ? null
+            : IconButton(
+                tooltip: 'Remove this login',
+                icon: const Icon(Icons.close),
+                onPressed: () => unawaited(
+                  _save(
+                    _settings
+                      ..['logins'] = [
+                        for (final x in _loginList)
+                          if (x['detected'] != true && !identical(x, l)) x,
+                      ],
+                  ),
+                ),
+              ),
+      ),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('add-login'),
+          onPressed: () => unawaited(_addLogin()),
+          icon: const Icon(Icons.person_add_alt),
+          label: const Text('Add a login'),
+        ),
+      ),
+    ),
+  ];
+
+  Future<void> _addLogin() async {
+    final name = TextEditingController();
+    final command = TextEditingController();
+    final folder = TextEditingController();
+    var provider = 'claude';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Add a login'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'claude', label: Text('Claude Code')),
+                    ButtonSegment(value: 'codex', label: Text('Codex')),
+                  ],
+                  selected: {provider},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setLocal(() => provider = v.first),
+                ),
+                TextField(
+                  key: const ValueKey('login-name'),
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
+                TextField(
+                  key: const ValueKey('login-command'),
+                  controller: command,
+                  decoration: const InputDecoration(
+                    labelText: 'Command (optional)',
+                    hintText: 'ch run --',
+                  ),
+                ),
+                TextField(
+                  key: const ValueKey('login-folder'),
+                  controller: folder,
+                  decoration: InputDecoration(
+                    labelText: 'Configuration folder (optional)',
+                    hintText: provider == 'claude'
+                        ? '~/.claude-work'
+                        : '~/.codex-work',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('login-save'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final login = <String, dynamic>{
+      'provider': provider,
+      'name': name.text.trim(),
+      if (command.text.trim().isNotEmpty)
+        'command': command.text.trim().split(RegExp(r'\s+')),
+      if (folder.text.trim().isNotEmpty) 'config_dir': folder.text.trim(),
+    };
+    await _save(
+      _settings
+        ..['logins'] = [
+          for (final x in _loginList)
+            if (x['detected'] != true) x,
+          login,
+        ],
+    );
+  }
+
+  final checking = <String>{};
+
+  List<Widget> _checks(AgentsPalette p, DateTime now) {
+    final results = [
+      for (final r in (data?['smoke'] as List?) ?? const [])
+        if (r is Map) r,
+    ];
+    return [
+      SwitchListTile(
+        key: const ValueKey('smoke-checks'),
+        value: data?['smoke_enabled'] == true,
+        onChanged: (v) => unawaited(_save(_settings..['smoke_checks'] = v)),
+        title: const Text('Check each agent after it updates'),
+        subtitle: const Text(
+          'When a CLI\'s version changes, Covey runs a two-turn chat on its cheapest model '
+          'and notifies you if the chat protocol broke.',
+        ),
+      ),
+      for (final r in results) _check(p, r, now),
+    ];
+  }
+
+  Widget _check(AgentsPalette p, Map r, DateTime now) {
+    final id = '${r['provider']}';
+    final at = (r['at'] as num?)?.toInt() ?? 0;
+    final unknown = [for (final u in (r['unknown'] as List?) ?? const []) '$u'];
+    final running = r['running'] == true || checking.contains(id);
+    final ok = r['ok'] == true;
+    return ListTile(
+      key: ValueKey('check-$id'),
+      leading: ProviderMark(providerId: id, size: 20),
+      title: Text(
+        '${r['name'] ?? id}${'${r['version'] ?? ''}'.isEmpty ? '' : ' ${r['version']}'}',
+      ),
+      subtitle: Text(
+        [
+          if (at == 0)
+            'Not checked yet'
+          else
+            '${ok ? 'Passed' : 'Failed'} ${agentsElapsed(now.difference(DateTime.fromMillisecondsSinceEpoch(at * 1000)))} ago'
+                '${'${r['account'] ?? ''}'.isEmpty ? '' : ' with ${r['account']}'}',
+          if (!ok && '${r['error'] ?? ''}'.isNotEmpty) '${r['error']}',
+          if (unknown.isNotEmpty) 'Not handled yet: ${unknown.join(', ')}',
+        ].join('\n'),
+        style: TextStyle(
+          color: at > 0 && !ok ? p.danger : p.muted,
+          fontSize: 12,
+        ),
+      ),
+      trailing: running
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : TextButton(
+              onPressed: () => unawaited(_runCheck(id)),
+              child: const Text('Check now'),
+            ),
+    );
+  }
+
+  Future<void> _runCheck(String id) async {
+    setState(() => checking.add(id));
+    try {
+      await widget.client.smoke(widget.host, id);
+      // The check takes seconds to minutes; follow it until it ends.
+      for (var i = 0; i < 60 && mounted; i++) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        await _load();
+        final r = ((data?['smoke'] as List?) ?? const [])
+            .whereType<Map>()
+            .where((r) => r['provider'] == id);
+        if (r.isNotEmpty && r.first['running'] != true) break;
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    } finally {
+      if (mounted) setState(() => checking.remove(id));
+    }
   }
 
   Widget _account(AgentsPalette p, Map a, DateTime now) {
@@ -334,8 +574,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   key: ValueKey('warmup-$k'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  value: a['warmup'] == true,
-                  onChanged: (v) => unawaited(_setPref(a, 'warmup', v)),
+                  value:
+                      a['warmup'] == true && data?['warmups_enabled'] == true,
+                  onChanged: data?['warmups_enabled'] == true
+                      ? (v) => unawaited(_setPref(a, 'warmup', v))
+                      : null,
                   title: const Text('Start the 5-hour window when it is free'),
                   subtitle: Text(
                     [

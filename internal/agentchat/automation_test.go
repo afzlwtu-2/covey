@@ -2,6 +2,7 @@
 package agentchat
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -233,4 +234,46 @@ func TestSlashCommand(t *testing.T) {
 			t.Errorf("%q: %q %v", in, name, ok)
 		}
 	}
+}
+
+func TestPlanFallbackAndReturn(t *testing.T) {
+	m, _ := newTestManager(t)
+	now := time.Now().Unix()
+	m.quotaMu.Lock()
+	m.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: now, Limits: []Limit{{Window: "5h", UsedPercent: 100}}}
+	m.quotaMu.Unlock()
+	plan := &Plan{Targets: []Target{{Provider: "fake-acp"}, {Provider: "codex"}}, Fallback: &Target{Provider: "claude"}}
+	info, err := m.Create(CreateRequest{Cwd: t.TempDir(), Prompt: "hit the limit", Loop: true, Plan: plan,
+		Interaction: ModeUnattended, Mode: CoveyYOLO})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Provider != "fake-acp" || info.Plan == nil || !info.Failover {
+		t.Fatalf("start: %#v", info)
+	}
+	old, _ := waitFor(t, m, info.ID, "failover", func(i Info, _ []Item) bool { return i.Next != "" })
+	fb, items := waitFor(t, m, old.Next, "fallback chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "Covey failover") && i.Status != StatusStarting
+	})
+	if fb.Provider != "claude" || fb.Plan == nil {
+		t.Fatalf("expected the fallback, got %s (%v)", fb.Provider, items)
+	}
+	os, _ := m.Get(old.ID)
+	if !findText(os.Events(context.Background(), 0, 0).Items, KindNotice, "unmetered fallback") {
+		t.Fatal("no fallback notice")
+	}
+	// Codex has quota again: the next turn boundary moves the work back to it.
+	m.quotaMu.Lock()
+	m.quotas[accountKey("codex", "")] = Quota{Provider: "codex", Updated: time.Now().Unix(), Limits: []Limit{{Window: "5h", UsedPercent: 3}}}
+	m.quotaMu.Unlock()
+	back, _ := waitForIn(t, m, fb.ID, "return", 20*time.Second, func(i Info, _ []Item) bool { return i.Next != "" })
+	next, _ := waitFor(t, m, back.Next, "codex chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "has quota again")
+	})
+	if next.Provider != "codex" {
+		t.Fatalf("moved back to %s", next.Provider)
+	}
+	stop := false
+	_, _ = m.Configure(next.ID, ConfigRequest{Loop: &stop})
+	_ = m.Stop(next.ID)
 }

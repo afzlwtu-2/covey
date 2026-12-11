@@ -260,7 +260,7 @@ func fakeClaude() {
 			f.send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l.RequestID, "response": body}})
 		case "user":
 			text := l.Message.Content[0].Text
-			f.send(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-sess-1", "model": "claude-sonnet", "permissionMode": "default"})
+			f.send(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-sess-1", "model": "claude-sonnet", "permissionMode": fakeArg("--permission-mode", "default")})
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "message_start", "message": map[string]string{"id": "msg1"}}})
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]string{"type": "text"}}})
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]string{"type": "text_delta", "text": "On it"}}})
@@ -281,7 +281,7 @@ func fakeClaude() {
 					time.Sleep(400 * time.Millisecond)
 					f.send(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": "tu9", "status": "completed", "summary": "found it"})
 					f.send(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []map[string]string{}})
-					f.send(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-sess-1", "model": "claude-sonnet", "permissionMode": "default"})
+					f.send(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-sess-1", "model": "claude-sonnet", "permissionMode": fakeArg("--permission-mode", "default")})
 					f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg8", "content": []map[string]any{{"type": "text", "text": "Background done"}}}})
 					f.send(map[string]any{"type": "result", "subtype": "success", "result": "Background done", "usage": map[string]int{}})
 				}()
@@ -323,4 +323,14 @@ func fakeClaude() {
 		}
 	}
 	fmt.Fprint(os.Stderr, "bye")
+}
+
+// fakeArg is a flag's value from the fake agent's command line.
+func fakeArg(name, def string) string {
+	for i, a := range os.Args {
+		if a == name && i+1 < len(os.Args) {
+			return os.Args[i+1]
+		}
+	}
+	return def
 }

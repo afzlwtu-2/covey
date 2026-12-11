@@ -20,7 +20,8 @@ import (
 )
 
 const notifyUsage = `notify [--title T] [--body B] [--kind approval|question|done|failed|info] [--source S] [--always]
-notify --hook claude            read a Claude Code Notification/Stop hook event from stdin
+notify --hook claude            read a Claude Code hook event from stdin (PermissionRequest:
+                                approve in unattended YOLO, else ring and alert)
 notify --codex EVENT_JSON       a Codex notify event (Codex passes it as the last argument)
 notify --bell                   accepted and ignored (terminal bells are not forwarded)
 notify install claude|codex     add the hooks by hand (subscribing from a paired device's
@@ -118,6 +119,9 @@ func notifyCommand(state string, a []string) error {
 			hook = true
 			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 			if err != nil {
+				return err
+			}
+			if handled, err := claudePermissionHook(state, raw); handled {
 				return err
 			}
 			prompt, submitted := alerts.ClaudePrompt(raw)

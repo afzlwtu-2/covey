@@ -289,7 +289,8 @@ func (m *Manager) runCLI(ctx context.Context, p Provider, info Info, args ...str
 	if err != nil {
 		return "", err
 	}
-	defer release()
+	release()
+	defer cp.finish()
 	cmd, err := m.Launcher.command(ctx, cp, info.Cwd, args...)
 	if err != nil {
 		return "", err

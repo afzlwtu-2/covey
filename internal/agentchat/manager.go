@@ -68,17 +68,24 @@ type Manager struct {
 	histMu sync.Mutex
 	hist   map[string]histCache
 
-	setMu     sync.Mutex // settings.json
-	acctMu    sync.Mutex
-	aiswCache aiswList
-	aiswAt    time.Time
-	agyMu     sync.Mutex // held while Antigravity's aisw account may change
-	keepMu    sync.Mutex
-	keep      map[string]*keepState
-	keepWake  chan struct{}
-	modeMu    sync.Mutex
-	modeAt    time.Time
-	modeVal   string
+	setMu        sync.Mutex // settings.json
+	acctMu       sync.Mutex
+	aiswCache    aiswList
+	aiswAt       time.Time
+	agyMu        sync.Mutex       // held while Antigravity's aisw account may change
+	limitHits    map[string]int64 // provider/account → when it last stopped at a usage limit (quotaMu)
+	unknownMu    sync.Mutex
+	unknown      map[string]map[string]int // provider → unhandled message type → count
+	smokeMu      sync.Mutex
+	smokeRunning map[string]bool
+	keyringMu    sync.Mutex
+	keyrings     map[string]*agyKeyring // Antigravity account → its private keyring
+	keepMu       sync.Mutex
+	keep         map[string]*keepState
+	keepWake     chan struct{}
+	modeMu       sync.Mutex
+	modeAt       time.Time
+	modeVal      string
 }
 
 // NewManager loads saved chats; Run must be started for saving and idle stops.
@@ -121,6 +128,7 @@ func (m *Manager) Run(ctx context.Context) {
 			for _, s := range list {
 				s.stopDriver()
 			}
+			m.stopKeyrings()
 			m.flush()
 			return
 		case <-m.saveWake:
@@ -202,6 +210,9 @@ func (m *Manager) List() []Info {
 	m.mu.Lock()
 	out := make([]Info, 0, len(m.sessions))
 	for _, s := range m.sessions {
+		if s.quiet {
+			continue
+		}
 		info := s.Info()
 		info.Models, info.Modes = nil, nil
 		out = append(out, info)
@@ -229,6 +240,11 @@ func newID() string {
 
 // Create starts a chat (or resumes an agent's saved session) and sends its first prompt.
 func (m *Manager) Create(req CreateRequest) (Info, error) {
+	if req.Plan != nil {
+		if err := m.checkPlan(&req); err != nil {
+			return Info{}, err
+		}
+	}
 	p, err := m.provider(req.Provider)
 	if err != nil {
 		return Info{}, err
@@ -263,7 +279,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
 	}
 	if req.Account != "" {
-		if _, ok := aiswTool[p.ID]; !ok || (p.ID != "codex" && p.ID != "agy") {
+		if _, ok := aiswTool[p.ID]; m.login(p.ID, req.Account) == nil && (!ok || (p.ID != "codex" && p.ID != "agy")) {
 			return Info{}, fmt.Errorf("%w: %s has no aisw accounts Covey can use", ErrBadRequest, p.Name)
 		}
 	}
@@ -284,8 +300,9 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
-		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover, From: req.from}
+		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from}
 	s := newSession(m, info)
+	s.quiet = req.quiet
 	m.mu.Lock()
 	m.sessions[info.ID] = s
 	m.mu.Unlock()
@@ -359,15 +376,20 @@ func (m *Manager) ensureLive(s *Session) error {
 	release()
 	if err != nil {
 		d.stop()
+		ap.finish()
 		s.fail(err)
 		return err
 	}
+	go func() {
+		<-d.done()
+		ap.finish()
+	}()
 	s.mu.Lock()
 	s.drv = d
 	s.mu.Unlock()
 	s.update(func(i *Info) {
 		i.Live = true
-		i.Terminal = terminalCommand(p, i.NativeID)
+		i.Terminal = terminalCommand(ap, i.NativeID)
 		if i.Status == StatusStarting {
 			i.Status, i.Activity = StatusIdle, ""
 		}
@@ -565,20 +587,20 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	it.Kind = KindRequest
 	it.Request.State = "open"
 	s.upsert(it)
-	s.mu.Lock()
-	auto := s.info.Mode == CoveyYOLO && it.Request.Kind == "permission"
-	s.mu.Unlock()
-	if auto {
-		for _, c := range it.Request.Choices {
-			if c.Kind == "allow" || c.Kind == "allow_always" {
-				go func() { _ = m.Answer(s.info.ID, Answer{Request: it.ID, Choice: c.ID}) }()
-				return
-			}
+	info := s.Info()
+	mode := m.interaction(info)
+	// Covey's YOLO always approves; the agent's own YOLO (bypassPermissions, …) still lets some
+	// safety checks ask, and those are approved at once when the owner is unattended.
+	yolo := it.Request.Kind == RequestPermission &&
+		(info.Mode == CoveyYOLO || info.Mode != "" && info.Mode == providerYOLO(info.Provider, m))
+	if yolo && (info.Mode == CoveyYOLO || mode == ModeUnattended) {
+		if m.permitNow(s, it, "YOLO mode") {
+			return
 		}
 	}
 	s.setStatus(StatusWaiting, "Waiting for you")
-	unattended := it.Request.Kind == RequestQuestion && m.interaction(s.Info()) == ModeUnattended
-	if m.OnAttention != nil && !unattended {
+	unattended := (it.Request.Kind == RequestQuestion || yolo) && mode == ModeUnattended
+	if m.OnAttention != nil && !unattended && !s.quiet {
 		m.OnAttention(Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
 			Watched: s.watched(), RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions})
 	}
@@ -598,7 +620,7 @@ func (m *Manager) turnDone(s *Session, errText string) {
 	queued := len(s.queue) > 0
 	s.mu.Unlock()
 	// A loop that goes on, a queued message or a failover is not the end of the work.
-	quiet := queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText))
+	quiet := s.quiet || queued || (info.Loop && errText == "") || (info.Failover && isLimitError(errText))
 	if m.OnAttention != nil && !quiet {
 		body := "Finished"
 		if errText != "" {

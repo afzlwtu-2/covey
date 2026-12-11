@@ -31,8 +31,11 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
 	mux.HandleFunc("GET "+Prefix+"/accounts", func(w http.ResponseWriter, r *http.Request) {
 		mode, source := m.DeviceMode()
-		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1"), "settings": m.Settings(),
-			"mode": mode, "mode_source": source})
+		set := m.Settings()
+		set.Logins = m.logins(set)
+		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1"), "settings": set,
+			"mode": mode, "mode_source": source, "smoke": m.SmokeResults(),
+			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled()})
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/warmup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -55,7 +58,26 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "sent"}, m.AlertAnswer(req.Agent, req.Option, req.Text))
 	})
-	mux.HandleFunc("GET "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) { send(w, m.Settings()) })
+	mux.HandleFunc("GET "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
+		set := m.Settings()
+		set.Logins = m.logins(set) // with the ones found on this device (detected: true)
+		send(w, set)
+	})
+	mux.HandleFunc("GET "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) { send(w, m.SmokeResults()) })
+	mux.HandleFunc("POST "+Prefix+"/smoke", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if _, err := m.provider(req.Provider); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		go m.RunSmoke(context.Background(), req.Provider)
+		send(w, map[string]string{"status": "started"})
+	})
 	mux.HandleFunc("POST "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
 		var req Settings
 		if !decode(w, r, &req) {

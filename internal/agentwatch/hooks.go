@@ -12,8 +12,9 @@ import (
 )
 
 // ClaudeEvents are the Claude Code hooks Covey adds: prompts and tool results mark the agent
-// working, Notification marks it waiting (and alerts), Stop marks it done (and alerts).
-var ClaudeEvents = []string{"UserPromptSubmit", "PostToolUse", "Notification", "Stop"}
+// working, Notification marks it waiting (and alerts), Stop marks it done (and alerts), and
+// PermissionRequest answers the prompts YOLO still raises when the owner is unattended.
+var ClaudeEvents = []string{"UserPromptSubmit", "PostToolUse", "Notification", "Stop", "PermissionRequest"}
 
 // HookResult says what installing one agent's hook did.
 type HookResult struct {
@@ -112,7 +113,7 @@ func AddClaudeHooks(path, command string) (bool, error) {
 		group := map[string]any{
 			"hooks": []any{map[string]any{"type": "command", "command": command, "timeout": 10}},
 		}
-		if event == "PostToolUse" {
+		if event == "PostToolUse" || event == "PermissionRequest" {
 			group["matcher"] = "*"
 		}
 		hooks[event] = append(groups, group)

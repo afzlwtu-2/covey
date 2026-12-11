@@ -1493,8 +1493,12 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Questions follow ~/.agent-mode, like terminal agents (missing means unattended), or the '
                             'chat\'s own choice. Unattended answers a question at once with the recommended option and '
                             'tells the agent to record the decision; attended waits two minutes for you first. '
-                            'Permissions always wait for you unless YOLO is on. Notifications for permissions and '
-                            'single questions carry answer buttons and a reply.',
+                            'Permissions wait for you unless YOLO is on. YOLO still lets some safety checks ask (Claude '
+                            'Code: removals of top-level paths and similar); Covey approves those at once when '
+                            'unattended and after the same wait when attended, but refuses removing /, the home folder '
+                            'or a top-level folder other than /tmp. Terminal Claude gets the same answer through '
+                            'Covey\'s PermissionRequest hook, which otherwise rings the tmux pane and alerts you at '
+                            'once. Notifications for permissions and single questions carry answer buttons and a reply.',
                       ),
                       (
                         'Loop mode',
@@ -1511,15 +1515,39 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Accounts, warm-up and failover',
                         'Accounts & limits (the fuel pump) lists each sign-in, including aisw profiles: Codex '
-                            'profiles run with their own CODEX_HOME; Antigravity profiles need a device-wide aisw '
-                            'switch, which Covey makes only while no agy process runs and switches back after a '
-                            'limit read or warm-up. The keeper starts a free 5-hour window with one tiny prompt '
+                            'profiles run with their own CODEX_HOME. Each Antigravity profile that is not aisw\'s '
+                            'active one runs with a private keyring (a small D-Bus bus serving only that account\'s '
+                            'sign-in, copied from its aisw profile), so several agy accounts run at once without '
+                            'switching aisw; without dbus-daemon Covey falls back to a guarded aisw switch. Logins '
+                            'add more sign-ins: a wrapper command (Claude through ch run --, found automatically) or '
+                            'a configuration folder (CLAUDE_CONFIG_DIR, CODEX_HOME). The keeper starts a free 5-hour window with one tiny prompt '
                             '(cheapest model, lowest effort, read-only, throwaway folder) so its reset clock runs, '
                             'never twice per window, and notifies you when a 5-hour or weekly window is full again, '
                             'early resets included. Chats with failover on move to the next account or agent when a '
                             'limit is reached: the old agent stops, and the new chat gets "continue" in the same '
                             'folder to take over from the project\'s lock file, PROGRESS.md or handoff. Warm-up and '
-                            'refill alerts are on by default on Linux and off on Android.',
+                            'refill alerts are on by default on Linux and off on Android; a global switch turns every '
+                            'warm-up off, and only Codex and Antigravity are warmed (Claude has no 5-hour window to '
+                            'start on these plans).',
+                      ),
+                      (
+                        'Work plans',
+                        'New chat → Work plan lists any number of metered agents (5-hour or weekly limits) in '
+                            'order and an optional unmetered fallback. The chat starts on the first one with quota; '
+                            'at a limit the work moves down the list, and to the fallback only when all are out. '
+                            'Between turns on the fallback, Covey re-reads the plan\'s limits and moves the work back '
+                            'to the first agent with quota again. An agent that stopped at a limit and reports no '
+                            'limits is skipped for 30 minutes.',
+                      ),
+                      (
+                        'Protocol checks',
+                        'Agent CLIs update often. Covey records message types an agent sends that it does not '
+                            'handle, and when a CLI\'s version changes it runs a two-turn chat on the cheapest model '
+                            '(trying the agent\'s other logins if one is signed out) and notifies you if it fails, '
+                            'and again when it passes. Accounts & limits shows each result and a Check now button; '
+                            'on by default on Linux, opt-in on Android. Claude Code (ACP adapter) is a second way to '
+                            'run Claude through Zed\'s adapter (npm @agentclientprotocol/claude-agent-acp), kept up to '
+                            'date by Anthropic\'s Agent SDK, for when the stream-json protocol changes.',
                       ),
                       (
                         'Adding agents',

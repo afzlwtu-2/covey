@@ -263,7 +263,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/lib/features/chat/`
 
-- `accounts_screen.dart` — Accounts & limits: each agent sign-in (aisw profiles included) with its 5-hour and weekly windows, warm-up and refill-alert switches, the device's answer mode and the fa… · AccountsScreen
+- `accounts_screen.dart` — Accounts & limits: each agent sign-in (aisw profiles and extra logins such as `ch run`) with its 5-hour and weekly windows, warm-up (global and per account) and refill-a… · AccountsScreen
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatError, ChatClient, ChatThread, ChatHost
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; a split view on wide screens, a… · AgentChatsTab
@@ -315,6 +315,9 @@ first comment does not describe it yet; adding one improves this map.
 - `notify_cmd.go` — `covey notify`: queues "an agent needs you" alerts for paired devices, installs the Claude Code and Codex hooks, and lists received alerts. · notifyCommand, recordWorking, tmuxContext, notifyHookCommand, wrapperRunsState, installNotifyHook
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
+- `permit_hook.go` — Claude Code's PermissionRequest hook: approves the safety-check prompts bypassPermissions still raises when the owner is unattended, and otherwise rings the tmux pane an… · claudePermission, claudePermissionHook, permissionSummary, logPermit, ringPane, queuePermissionAlert
+- `permit_tty_other.go` — Where there is no O_NOCTTY, the PermissionRequest hook's bell opens the terminal plainly.
+- `permit_tty_unix.go` — O_NOCTTY for the PermissionRequest hook's bell: writing to a pane's terminal must not make it the hook's controlling terminal.
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
 - `pull.go` — (no header) · pullRoutes
@@ -376,6 +379,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 
 - `accounts.go` — Agent accounts: aisw profiles per agent (Codex through its own CODEX_HOME, Antigravity through a guarded global aisw switch), their usage limits, and the device's agent-… · Account, AccountPrefs, Target, Settings
 - `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +2
+- `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (seeded from its aisw profile), so agy chats on different acco… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeContent, claudeTool, diffOf, toolResultText, modelAlias +7
@@ -383,16 +387,19 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
+- `logins.go` — Extra agent sign-ins: a wrapper command (Claude through the owner's `ch run --`) or a separate configuration folder per login (CLAUDE_CONFIG_DIR, CODEX_HOME), so several… · Login
 - `manager.go` — Manager owns this device's agent chats: it starts and resumes agent processes, routes prompts, answers and settings to them, stops idle ones and keeps their journals. · Attention, Manager, NewManager
 - `mcp.go` — MCP servers per chat: list an agent's MCP servers with their state and turn them on or off, through Claude's mcp_status/mcp_toggle, Codex's mcpServerStatus/list and conf… · mcpDriver, toolNames, parseMCPText, mcpStatus, sortMCP
-- `model.go` — Item is one entry of a chat: a message, a thought, a tool call, a plan or a request. · Item, SubAgent, Tool, Diff, PlanStep, Request, Choice, Question, QOption, Answer +13
+- `model.go` — Item is one entry of a chat: a message, a thought, a tool call, a plan or a request. · Item, SubAgent, Tool, Diff, PlanStep, Request, Choice, Question, QOption, Answer +14
+- `permit.go` — Automatic answers to an agent's permission prompts in YOLO + unattended mode (Covey chats and terminal Claude's PermissionRequest hook), refusing only removals of /, the… · ReadInteractionMode, AutoPermit, DangerousRemoval
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
 - `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
-- tests: `agentchat_test.go`, `automation_test.go`, `fake_test.go`
+- `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
+- tests: `agentchat_test.go`, `agykeyring_live_test.go`, `automation_test.go`, `fake_test.go`, `logins_live_test.go`, `permit_test.go`, `smoke_live_test.go`
 
 ### `internal/agentwatch/`
 
@@ -867,4 +874,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_633 files indexed, 100 without a descriptive header._
+_644 files indexed, 100 without a descriptive header._

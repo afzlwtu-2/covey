@@ -109,6 +109,7 @@ func (m *Manager) runKeeper(ctx context.Context) {
 		return
 	}
 	for {
+		m.smokeTick(ctx)
 		wait := m.keepTick(ctx)
 		t := time.NewTimer(wait)
 		select {
@@ -130,6 +131,7 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 	now := time.Now().Unix()
 	next := int64(0)
 	watched := 0
+	warmups := m.Settings().WarmupsEnabled()
 	for _, a := range m.accountList(ctx) {
 		if !a.Warmup && !a.Alerts {
 			continue
@@ -145,7 +147,7 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 			m.refillAlerts(a, prev, q.Limits, now)
 		}
 		m.editKeeper(key, func(ks *keepState) { ks.Limits = q.Limits })
-		if a.Warmup && a.CanWarmup && !m.accountWorking(a.Provider, a.Account) {
+		if a.Warmup && a.CanWarmup && warmups && !m.accountWorking(a.Provider, a.Account) {
 			for _, l := range q.Limits {
 				if !strings.HasPrefix(l.Window, "5h") || l.UsedPercent >= 1 {
 					continue
@@ -272,7 +274,20 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	ap := p
-	if p.ID == "agy" && account != "" {
+	var keyringErr error
+	if p.ID == "agy" && account != "" && m.agyActive(ctx) != account {
+		var env map[string]string
+		var hold func()
+		if env, hold, keyringErr = m.agyAccountEnv(ctx, account); keyringErr == nil {
+			defer hold()
+			ap.Env = withEnv(ap.Env, env)
+		} else if errors.Is(keyringErr, ErrBadRequest) {
+			return keyringErr
+		}
+	}
+	if p.ID == "agy" && account != "" && keyringErr == nil && ap.Env["DBUS_SESSION_BUS_ADDRESS"] != "" {
+		// Runs with the account's own keyring.
+	} else if p.ID == "agy" && account != "" {
 		// Switch aisw for the ping only, then back to what the terminal had.
 		m.agyMu.Lock()
 		defer m.agyMu.Unlock()
@@ -293,6 +308,7 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 			return err
 		}
 		release()
+		defer ap.finish()
 	}
 	run := func(args ...string) error {
 		cmd, err := m.Launcher.command(ctx, Provider{ID: ap.ID, Name: ap.Name, Command: ap.Command[:1], Env: ap.Env}, dir, args...)

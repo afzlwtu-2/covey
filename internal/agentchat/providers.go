@@ -32,6 +32,15 @@ type Provider struct {
 	YOLO string `json:"yolo,omitempty"`
 	// Env adds environment variables.
 	Env map[string]string `json:"env,omitempty"`
+
+	hold func() // releases what the account needs while the agent runs (a private keyring)
+}
+
+// finish releases what prepareAccount set up for the agent's lifetime.
+func (p Provider) finish() {
+	if p.hold != nil {
+		p.hold()
+	}
 }
 
 // ProviderStatus is a provider and whether this device can run it.
@@ -45,6 +54,10 @@ type ProviderStatus struct {
 // Builtin providers. Their commands are the CLIs' own structured modes; nothing is installed.
 var Builtin = []Provider{
 	{ID: "claude", Name: "Claude Code", Protocol: ProtoClaude, Command: []string{"claude"},
+		Terminal: []string{"claude", "--resume", "{id}"}, YOLO: "bypassPermissions"},
+	// Claude Code through Zed's ACP adapter (built on Anthropic's Agent SDK, updated with each
+	// Claude Code release): a fallback when the stream-json protocol changes under Covey.
+	{ID: "claude-acp", Name: "Claude Code (ACP adapter)", Protocol: ProtoACP, Command: []string{"claude-agent-acp"},
 		Terminal: []string{"claude", "--resume", "{id}"}, YOLO: "bypassPermissions"},
 	{ID: "codex", Name: "Codex", Protocol: ProtoCodex, Command: []string{"codex", "app-server"},
 		Terminal: []string{"codex", "resume", "{id}"}, YOLO: "yolo"},

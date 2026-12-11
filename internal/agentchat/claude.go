@@ -363,6 +363,10 @@ func (d *claudeDriver) read(r io.Reader) {
 }
 
 func (d *claudeDriver) handle(l claudeLine) {
+	d.m.noteType(d.p.ID, "claude", l.Type)
+	if l.Type == "system" {
+		d.m.noteType(d.p.ID, "claude/system", l.Subtype)
+	}
 	switch l.Type {
 	case "control_response":
 		var r claudeControl
@@ -759,6 +763,7 @@ func (d *claudeDriver) controlRequest(l claudeLine) {
 	if req.Reason != "" {
 		r.Detail = strings.TrimSpace(r.Detail + "\n" + req.Reason)
 	}
+	r.tool, r.input = req.Tool, req.Input
 	d.m.openRequest(d.s, Item{ID: id, Request: r})
 }
 

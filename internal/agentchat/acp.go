@@ -566,6 +566,7 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 	if json.Unmarshal(n.Update, &u) != nil {
 		return
 	}
+	d.m.noteType(d.p.ID, "acp", u.Kind)
 	if u.Kind == "available_commands_update" {
 		cmds := make([]Command, 0, len(u.Commands))
 		for _, c := range u.Commands {

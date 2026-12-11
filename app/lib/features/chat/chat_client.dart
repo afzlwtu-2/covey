@@ -238,6 +238,10 @@ class ChatClient {
     timeout: const Duration(minutes: 7),
   );
 
+  /// Starts a protocol check of one agent (a two-turn chat on its cheapest model).
+  Future<void> smoke(String? host, String provider) =>
+      request('POST', host, '/smoke', body: {'provider': provider});
+
   void close() => _http.close(force: true);
 }
 

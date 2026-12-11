@@ -129,7 +129,29 @@ class _FakeClient extends ChatClient {
       case ('GET', '/accounts'):
         return {
           'mode': 'attended',
-          'settings': {},
+          'warmups_enabled': true,
+          'smoke_enabled': true,
+          'smoke': [
+            {
+              'provider': 'codex',
+              'name': 'Codex',
+              'version': '0.172.0',
+              'at': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 60,
+              'ok': false,
+              'error': 'first turn: no reply',
+              'unknown': ['codex:remoteControl/status/changed ×1'],
+            },
+          ],
+          'settings': {
+            'logins': [
+              {
+                'provider': 'claude',
+                'name': 'ch',
+                'command': ['ch', 'run', '--'],
+                'detected': true,
+              },
+            ],
+          },
           'accounts': [
             {
               'provider': 'codex',
@@ -518,13 +540,89 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('warmup-codex/gem')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /settings'], {
+      'logins': [
+        {
+          'provider': 'claude',
+          'name': 'ch',
+          'command': ['ch', 'run', '--'],
+          'detected': true,
+        },
+      ],
       'accounts': {
         'codex/gem': {'warmup': false},
       },
     });
+    await tester.tap(find.byKey(const ValueKey('warmups-all')));
+    await tester.pumpAndSettle();
+    expect((client.bodies['POST /settings'] as Map)['warmups'], false);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('check-codex')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.textContaining('Failed'), findsOneWidget);
+    expect(find.textContaining('remoteControl/status/changed'), findsOneWidget);
+    expect(find.text('runs ch run -- · found on this device'), findsOneWidget);
+    await tester.tap(find.text('Check now'));
+    await tester.pump();
+    expect(client.bodies['POST /smoke'], {'provider': 'codex'});
+    await tester.pump(const Duration(seconds: 6));
+    await tester.scrollUntilVisible(
+      find.text('Unattended'),
+      -300,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('Unattended'));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /mode'], {'mode': 'unattended'});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new chat: a work plan with metered agents and a fallback', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-more')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-plan')));
+    await tester.tap(find.byKey(const ValueKey('new-chat-plan')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('plan-add-codex-gem')),
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-add-codex-gem')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-add-claude-')));
+    await tester.pumpAndSettle();
+    // Move Claude first, then make it the fallback instead.
+    await tester.tap(find.byTooltip('Earlier'));
+    await tester.pumpAndSettle();
+    expect(find.text('1. Claude Code'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('plan-fallback-claude-')),
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-fallback-claude-')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
+    await tester.tap(find.byKey(const ValueKey('new-chat-start')));
+    await tester.pumpAndSettle();
+    final body = client.creates.single as Map;
+    expect(body.containsKey('provider'), false);
+    expect(body['plan'], {
+      'targets': [
+        {'provider': 'codex', 'account': 'gem'},
+      ],
+      'fallback': {'provider': 'claude'},
+    });
     await tester.pumpWidget(const SizedBox());
   });
 }

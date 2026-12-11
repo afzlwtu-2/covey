@@ -386,6 +386,7 @@ func (d *codexDriver) onRequest(id json.RawMessage, method string, params json.R
 		if p.Reason != "" && p.Command != "" {
 			r.Detail = p.Command + "\n" + p.Reason
 		}
+		r.tool, r.input = "exec", mustJSON(map[string]any{"command": p.Command})
 	case "item/fileChange/requestApproval":
 		r = &Request{Kind: "permission", Title: "Apply these changes?", Detail: firstNonEmpty(p.Reason, p.GrantRoot), Choices: codexChoices}
 		if it, ok := d.s.item("t-" + p.ItemID); ok && it.Tool != nil {
@@ -448,6 +449,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			Window int64 `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
+	d.m.noteType(d.p.ID, "codex", method)
 	if json.Unmarshal(params, &p) != nil {
 		return
 	}
@@ -552,6 +554,7 @@ func (d *codexDriver) item(raw json.RawMessage, completed, history bool) {
 	if json.Unmarshal(raw, &it) != nil || it.ID == "" {
 		return
 	}
+	d.m.noteType(d.p.ID, "codex/item", it.Type)
 	id := "t-" + it.ID
 	status := map[string]string{"inProgress": "running", "completed": "done", "failed": "failed", "declined": "declined"}[it.Status]
 	switch it.Type {

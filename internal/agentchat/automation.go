@@ -87,11 +87,25 @@ func (m *Manager) answerAfter() time.Duration {
 // recommended option, attended waits answerAfter for the owner first. Permissions are never
 // answered by a timeout; only YOLO approves them.
 func (m *Manager) autoAnswer(s *Session, it Item) {
-	if it.Request == nil || it.Request.Kind != RequestQuestion || len(it.Request.Questions) == 0 {
+	if it.Request == nil {
 		return
 	}
 	info := s.Info()
 	mode := m.interaction(info)
+	if it.Request.Kind == RequestPermission && info.Mode != "" && info.Mode == providerYOLO(info.Provider, m) {
+		// The agent's YOLO asked anyway (a safety check) while the owner is attended: answer
+		// like the unattended case once the owner has had answerAfter to decide.
+		go func() {
+			time.Sleep(m.answerAfter())
+			if cur, ok := s.item(it.ID); ok && cur.Request != nil && cur.Request.State == "open" {
+				m.permitNow(s, cur, fmt.Sprintf("no answer within %s", m.answerAfter().Round(time.Second)))
+			}
+		}()
+		return
+	}
+	if it.Request.Kind != RequestQuestion || len(it.Request.Questions) == 0 {
+		return
+	}
 	delay := time.Duration(0)
 	if mode == ModeAttended {
 		delay = m.answerAfter()
@@ -238,6 +252,9 @@ func slashCommand(text string) (name, args string, ok bool) {
 
 // --- loop mode and failover ---
 
+// limitRest is how long an agent without readable limits is skipped after a limit error.
+var limitRest = 30 * time.Minute
+
 var limitRE = regexp.MustCompile(`(?i)(usage limit|rate[ _-]?limit|quota|limit (reached|exceeded|hit)|hit your limit|exhausted|too many requests|\b429\b|out of credits|weekly limit|5-hour limit|resets? (at|in) )`)
 
 // isLimitError reports whether an error says the account ran out of usage.
@@ -304,7 +321,12 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 		m.pauseLoop(s, reason, true)
 		return
 	}
-	go m.loopContinue(s)
+	go func() {
+		if m.planReturn(s) {
+			return
+		}
+		m.loopContinue(s)
+	}()
 }
 
 // loopDone checks whether the agent said there is nothing left: the marker file, a "nothing
@@ -427,6 +449,12 @@ func (m *Manager) pauseLoop(s *Session, reason string, alert bool) {
 // limitReached handles a usage limit: failover when the chat allows it, otherwise stop the loop.
 func (m *Manager) limitReached(s *Session, why string) {
 	info := s.Info()
+	m.quotaMu.Lock()
+	if m.limitHits == nil {
+		m.limitHits = map[string]int64{}
+	}
+	m.limitHits[accountKey(info.Provider, info.Account)] = time.Now().Unix()
+	m.quotaMu.Unlock()
 	if !info.Failover {
 		if info.Loop {
 			m.pauseLoop(s, "Usage limit reached: "+clipN(why, 200), true)
@@ -451,9 +479,17 @@ func accountSuffix(a string) string {
 	return " (" + a + ")"
 }
 
-// failoverOrder is where work goes after the current account: the settings' order, else the
-// same agent's other accounts and then the other agents.
+// failoverOrder is where work goes after the current account: the chat's plan (its metered
+// agents, then the fallback), else the settings' order, else the same agent's other accounts
+// and then the other agents.
 func (m *Manager) failoverOrder(cur Info) []Target {
+	if cur.Plan != nil {
+		out := append([]Target(nil), cur.Plan.Targets...)
+		if cur.Plan.Fallback != nil {
+			out = append(out, *cur.Plan.Fallback)
+		}
+		return out
+	}
 	if list := m.Settings().Failover; len(list) > 0 {
 		return list
 	}
@@ -488,62 +524,134 @@ func (m *Manager) failoverOrder(cur Info) []Target {
 	return out
 }
 
-// failover stops this chat and continues its work in a new chat on the next free target.
-func (m *Manager) failover(s *Session, why string) (Info, error) {
-	cur := s.Info()
-	var reasons []string
-	for _, t := range m.failoverOrder(cur) {
-		if t.Provider == cur.Provider && t.Account == cur.Account {
-			continue
-		}
-		p, err := m.provider(t.Provider)
-		if err != nil || len(p.Command) == 0 || m.Launcher.lookPath(p.Command[0]) == "" {
-			continue
-		}
+func sameTarget(a, b Target) bool { return a.Provider == b.Provider && a.Account == b.Account }
+
+func isFallback(plan *Plan, t Target) bool {
+	return plan != nil && plan.Fallback != nil && sameTarget(*plan.Fallback, t)
+}
+
+// targetFree reports whether a target can take work now: installed, and (unless it is the
+// plan's unmetered fallback) no 5-hour or weekly window full. fresh re-reads limits older than
+// five minutes.
+func (m *Manager) targetFree(plan *Plan, t Target, fresh bool) (Provider, string) {
+	p, err := m.provider(t.Provider)
+	if err != nil || len(p.Command) == 0 || m.Launcher.lookPath(p.Command[0]) == "" {
+		return p, t.Provider + " is not installed"
+	}
+	if !isFallback(plan, t) {
 		m.quotaMu.Lock()
 		q, ok := m.quotas[accountKey(t.Provider, t.Account)]
 		if !ok && t.Account == "" {
 			q, ok = m.quotas[t.Provider]
 		}
 		m.quotaMu.Unlock()
+		if fresh && (!ok || time.Since(time.Unix(q.Updated, 0)) > 5*time.Minute) {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			q, ok = m.accountQuota(ctx, t.Provider, t.Account, true), true
+			cancel()
+		}
 		if ok {
 			if l, full := limitFull(q.Limits); full {
-				reasons = append(reasons, p.Name+accountSuffix(t.Account)+" "+l.Window+" full")
-				continue
+				return p, p.Name + accountSuffix(t.Account) + " " + l.Window + " full"
 			}
 		}
-		if p.ID == "agy" && t.Account != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			active := m.agyActive(ctx)
-			cancel()
-			if active != t.Account && m.agyBusy() != "" {
-				reasons = append(reasons, "Antigravity is busy on another account")
-				continue
-			}
+		m.quotaMu.Lock()
+		hit := m.limitHits[accountKey(t.Provider, t.Account)]
+		m.quotaMu.Unlock()
+		// An agent that stopped at its limit and reports no readable limits is given a rest,
+		// so work does not bounce back to it at once.
+		if hit > 0 && (!ok || len(q.Limits) == 0 || q.Updated < hit) && time.Since(time.Unix(hit, 0)) < limitRest {
+			return p, p.Name + accountSuffix(t.Account) + " stopped at its limit " + time.Since(time.Unix(hit, 0)).Round(time.Minute).String() + " ago"
 		}
-		mode := ""
-		if cur.Mode == CoveyYOLO || (cur.Mode != "" && cur.Mode == providerYOLO(cur.Provider, m)) {
-			mode = firstNonEmpty(p.YOLO, CoveyYOLO)
+	}
+	if p.ID == "agy" && t.Account != "" && m.Launcher.lookPath("dbus-daemon") == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		active := m.agyActive(ctx)
+		cancel()
+		if active != t.Account && m.agyBusy() != "" {
+			return p, "Antigravity is busy on another account"
 		}
-		// The old agent must be gone before the new one takes over its lock.
-		s.stopDriver()
+	}
+	return p, ""
+}
+
+// failover stops this chat and continues its work in a new chat on the next free target.
+func (m *Manager) failover(s *Session, why string) (Info, error) {
+	cur := s.Info()
+	here := Target{Provider: cur.Provider, Account: cur.Account}
+	var reasons []string
+	for _, t := range m.failoverOrder(cur) {
+		if sameTarget(t, here) {
+			continue
+		}
+		p, busy := m.targetFree(cur.Plan, t, cur.Plan != nil)
+		if busy != "" {
+			reasons = append(reasons, busy)
+			continue
+		}
+		note := "Usage limit reached. The work continues with " + p.Name + accountSuffix(t.Account) + " in a new chat."
+		if isFallback(cur.Plan, t) {
+			note = "Every agent in the plan is at its limit. The work continues on the unmetered fallback, " +
+				p.Name + accountSuffix(t.Account) + ", until one of them has quota again."
+		}
 		prompt := "continue\n\n(Covey failover: the previous agent, " + cur.ProviderName + accountSuffix(cur.Account) +
 			", stopped at its usage limit (" + clipN(why, 160) + "). Its work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
-		next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
-			Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
-			Group: cur.Group, from: cur.ID})
+		next, err := m.moveTo(s, p, t, prompt, note)
 		if err != nil {
 			reasons = append(reasons, p.Name+": "+err.Error())
 			continue
 		}
-		s.update(func(i *Info) { i.Next, i.Loop = next.ID, false })
-		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Usage limit reached. The work continues with " + next.ProviderName + accountSuffix(t.Account) + " in a new chat."})
 		return next, nil
 	}
 	if len(reasons) == 0 {
 		return Info{}, fmt.Errorf("no other agent is installed")
 	}
 	return Info{}, fmt.Errorf("%s", strings.Join(reasons, "; "))
+}
+
+// moveTo stops this chat and continues its work in a new chat on target t.
+func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) (Info, error) {
+	cur := s.Info()
+	mode := ""
+	if cur.Mode == CoveyYOLO || (cur.Mode != "" && cur.Mode == providerYOLO(cur.Provider, m)) {
+		mode = firstNonEmpty(p.YOLO, CoveyYOLO)
+	}
+	// The old agent must be gone before the new one takes over its lock.
+	s.stopDriver()
+	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
+		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
+		Plan: cur.Plan, Group: cur.Group, from: cur.ID})
+	if err != nil {
+		return Info{}, err
+	}
+	s.update(func(i *Info) { i.Next, i.Loop = next.ID, false })
+	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: note})
+	return next, nil
+}
+
+// planReturn moves a chat that runs on its plan's fallback back to the first metered agent
+// with quota again. It runs between turns and reports whether it moved the work.
+func (m *Manager) planReturn(s *Session) bool {
+	cur := s.Info()
+	if cur.Plan == nil || !isFallback(cur.Plan, Target{Provider: cur.Provider, Account: cur.Account}) {
+		return false
+	}
+	for _, t := range cur.Plan.Targets {
+		p, busy := m.targetFree(cur.Plan, t, true)
+		if busy != "" {
+			continue
+		}
+		prompt := "continue\n\n(Covey plan: " + p.Name + accountSuffix(t.Account) + " has quota again, so the work moves back to it from the fallback, " +
+			cur.ProviderName + accountSuffix(cur.Account) + ". The work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
+		next, err := m.moveTo(s, p, t, prompt, p.Name+accountSuffix(t.Account)+" has quota again. The work moves back to it in a new chat.")
+		if err != nil {
+			continue
+		}
+		m.notify(Notice{Kind: NoticeFailover, Title: p.Name + accountSuffix(t.Account) + " has quota again",
+			Body: "Moving back from " + cur.ProviderName + ": " + cur.Title, Chat: &next})
+		return true
+	}
+	return false
 }
 
 func providerYOLO(id string, m *Manager) string {
@@ -653,4 +761,66 @@ func (m *Manager) AlertAnswer(agent, option, text string) error {
 		return fmt.Errorf("%w: no such answer", ErrBadRequest)
 	}
 	return m.Answer(chat, a)
+}
+
+// permitNow answers a permission request by AutoPermit: allow, or deny with the reason when it
+// would remove a top-level path. It reports whether a choice was sent.
+func (m *Manager) permitNow(s *Session, it Item, why string) bool {
+	home := envValue(m.Launcher.environ(), "HOME")
+	allow, refused := AutoPermit(it.Request.tool, it.Request.input, home)
+	want := "deny"
+	if allow {
+		want = "allow"
+	}
+	for _, c := range it.Request.Choices {
+		if c.Kind != want {
+			continue
+		}
+		go func() {
+			if err := m.Answer(s.Info().ID, Answer{Request: it.ID, Choice: c.ID, Text: refused}); err != nil {
+				return
+			}
+			if allow {
+				s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Covey approved \"" + it.Request.Title + "\" (" + why + ")"})
+			} else {
+				s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: refused})
+			}
+		}()
+		return true
+	}
+	return false
+}
+
+// checkPlan validates a work plan and, without an agent named, starts on its first metered
+// agent with quota (else the fallback).
+func (m *Manager) checkPlan(req *CreateRequest) error {
+	pl := req.Plan
+	if len(pl.Targets) == 0 && pl.Fallback == nil {
+		return fmt.Errorf("%w: a plan needs at least one agent", ErrBadRequest)
+	}
+	if len(pl.Targets) > 12 {
+		return fmt.Errorf("%w: a plan has at most 12 metered agents", ErrBadRequest)
+	}
+	all := append([]Target(nil), pl.Targets...)
+	if pl.Fallback != nil {
+		all = append(all, *pl.Fallback)
+	}
+	for _, t := range all {
+		if _, err := m.provider(t.Provider); err != nil {
+			return fmt.Errorf("%w: unknown agent %q in the plan", ErrBadRequest, t.Provider)
+		}
+	}
+	if req.Provider != "" {
+		return nil
+	}
+	pick := all[0]
+	for _, t := range all {
+		if _, busy := m.targetFree(pl, t, true); busy == "" {
+			pick = t
+			break
+		}
+	}
+	req.Provider, req.Account = pick.Provider, pick.Account
+	req.Model, req.Effort = firstNonEmpty(req.Model, pick.Model), firstNonEmpty(req.Effort, pick.Effort)
+	return nil
 }

@@ -49,6 +49,8 @@ type Session struct {
 	m   *Manager
 	dir string
 
+	quiet bool // Covey's own check chat (see CreateRequest.quiet)
+
 	mu      sync.Mutex
 	info    Info
 	items   []*Item
