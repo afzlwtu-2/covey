@@ -144,7 +144,7 @@ class ChangelogScreen extends StatelessWidget {
   );
 }
 
-/// Shows the notes for versions added since the app last opened. A fresh
+/// Shows the notes for versions added since the owner last read them. A fresh
 /// install records the current notes silently.
 class WhatsNew {
   static const _marker = 'whats-new-seen';
@@ -161,21 +161,35 @@ class WhatsNew {
     if (installedVersion != null) {
       releases = Changelog.between(releases, upTo: installedVersion);
     }
+    if (!context.mounted) return;
+    await showFor(context, _file(core), releases);
+  }
+
+  /// Shows [releases] newer than the version in [marker] and records the newest
+  /// once the dialog is closed, so notes nobody read (the app opened by a script
+  /// after an install, several updates in a row) add up until the owner sees them.
+  static Future<void> showFor(
+    BuildContext context,
+    File marker,
+    List<ChangelogRelease> releases,
+  ) async {
     if (releases.isEmpty) return;
     final newest = releases.first.version;
-    final file = _file(core);
     String? seen;
     try {
-      seen = (await file.readAsString()).trim();
+      seen = (await marker.readAsString()).trim();
     } on FileSystemException {
       seen = null;
     }
     if (seen == newest) return;
-    try {
-      await file.writeAsString(newest, flush: true);
-    } on FileSystemException {
-      return;
+    Future<void> record() async {
+      try {
+        await marker.writeAsString(newest, flush: true);
+      } on FileSystemException {
+        // Shown again next time.
+      }
     }
+
     // A seen version above the newest one means the numbering restarted
     // (1.0.x before the 0.x beta): show the newest notes.
     final restarted =
@@ -185,14 +199,20 @@ class WhatsNew {
     final fresh = restarted
         ? [releases.first]
         : Changelog.between(releases, after: seen);
-    if (seen == null || seen.isEmpty || fresh.isEmpty || !context.mounted) {
+    if (seen == null || seen.isEmpty || fresh.isEmpty) {
+      await record();
       return;
     }
+    if (!context.mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('whats-new-dialog'),
-        title: Text('What’s new in Covey $newest'),
+        title: Text(
+          fresh.length == 1
+              ? 'What’s new in Covey $newest'
+              : 'What’s new in Covey ${fresh.last.version}–$newest',
+        ),
         content: SizedBox(
           width: 420,
           child: ChangelogView(releases: fresh, shrink: true),
@@ -205,5 +225,6 @@ class WhatsNew {
         ],
       ),
     );
+    await record();
   }
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:covey/features/changelog.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('parses sections and filters versions between installs', () {
@@ -54,4 +55,59 @@ void main() {
       reason: 'CHANGELOG.md needs a section for the app version $version',
     );
   });
+
+  testWidgets(
+    'what is new lists every release since the owner last read them',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('whats-new');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final marker = File('${dir.path}/whats-new-seen')
+        ..writeAsStringSync('0.1.28');
+      final releases = Changelog.parse('''
+## 0.1.31
+
+- Third.
+
+## 0.1.30
+
+- Second.
+
+## 0.1.29
+
+- First.
+
+## 0.1.28
+
+- Old.
+''');
+      late BuildContext ctx;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      late Future<void> shown;
+      await tester.runAsync(() async {
+        shown = WhatsNew.showFor(ctx, marker, releases);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('What’s new in Covey 0.1.29–0.1.31'), findsOneWidget);
+      for (final v in ['0.1.31', '0.1.30', '0.1.29']) {
+        expect(find.text('Version $v'), findsOneWidget);
+      }
+      expect(find.text('Version 0.1.28'), findsNothing);
+      // Not read yet: an app closed now shows all three again.
+      expect(marker.readAsStringSync(), '0.1.28');
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => shown);
+      expect(marker.readAsStringSync(), '0.1.31');
+    },
+  );
 }
