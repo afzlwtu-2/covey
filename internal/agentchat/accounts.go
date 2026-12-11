@@ -1,4 +1,4 @@
-// Agent accounts: aisw profiles per agent (Codex through its own CODEX_HOME, Antigravity through a guarded global aisw switch), their usage limits, and the device's agent-chat settings (warm-up, refill alerts, failover order).
+// Agent accounts: each agent's default sign-in plus the ones Covey holds (signins.go), extra logins (logins.go) and sign-ins borrowed from paired devices (lend.go), their usage limits, and the device's agent-chat settings (warm-up, refill alerts, failover order).
 package agentchat
 
 import (
@@ -17,24 +17,28 @@ import (
 	"time"
 )
 
-// Account is one sign-in of an agent: an aisw profile, or the agent's own default sign-in.
+// Account is one sign-in of an agent: one Covey holds, an extra login, a borrowed one, or the
+// agent's own default sign-in.
 type Account struct {
 	Provider string `json:"provider"`
-	Account  string `json:"account"` // aisw profile name; empty is the default sign-in
+	Account  string `json:"account"` // the sign-in's name; empty is the default sign-in
 	Name     string `json:"name"`    // for display: "Codex · gem"
-	Active   bool   `json:"active"`  // aisw's active profile (what a terminal uses)
+	Active   bool   `json:"active"`  // the sign-in new terminals use
 	// Warmup is whether Covey starts this account's 5-hour window as soon as it is free.
-	Warmup        bool   `json:"warmup"`
-	CanWarmup     bool   `json:"can_warmup"`
-	Alerts        bool   `json:"alerts"` // notify when a 5-hour or weekly window is full again
-	Quota         *Quota `json:"quota,omitempty"`
-	LastWarmup    int64  `json:"last_warmup,omitempty"`    // unix seconds
-	WarmupUntil   int64  `json:"warmup_until,omitempty"`   // the window Covey started ends then
-	NextCheck     int64  `json:"next_check,omitempty"`     // unix seconds
-	WarmupError   string `json:"warmup_error,omitempty"`   // the last warm-up's failure
-	GlobalSwitch  bool   `json:"global_switch,omitempty"`  // using it switches aisw for the whole device
-	SwitchBlocked string `json:"switch_blocked,omitempty"` // why it cannot be switched to now
-	Covey         bool   `json:"covey,omitempty"`          // signed in through Covey (Antigravity), not aisw
+	Warmup       bool   `json:"warmup"`
+	CanWarmup    bool   `json:"can_warmup"`
+	Alerts       bool   `json:"alerts"` // notify when a 5-hour or weekly window is full again
+	Quota        *Quota `json:"quota,omitempty"`
+	LastWarmup   int64  `json:"last_warmup,omitempty"`   // unix seconds
+	WarmupUntil  int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
+	NextCheck    int64  `json:"next_check,omitempty"`    // unix seconds
+	WarmupError  string `json:"warmup_error,omitempty"`  // the last warm-up's failure
+	Covey        bool   `json:"covey,omitempty"`         // a sign-in Covey holds (it can sign it out)
+	CanTerminal  bool   `json:"can_terminal,omitempty"`  // it can be made the terminal's sign-in
+	Lendable     bool   `json:"lendable,omitempty"`      // it can be lent to paired devices
+	Lent         bool   `json:"lent,omitempty"`          // the owner lends it
+	LentTo       string `json:"lent_to,omitempty"`       // the device holding it now
+	BorrowedFrom string `json:"borrowed_from,omitempty"` // the device it is borrowed from
 }
 
 // AccountPrefs are the owner's choices for one account.
@@ -71,6 +75,10 @@ type Settings struct {
 	SmokeChecks *bool `json:"smoke_checks,omitempty"`
 	// Warmups switches every warm-up ping off at once (each account also has its own switch).
 	Warmups *bool `json:"warmups,omitempty"`
+	// Lend are the sign-ins (agent/name) this device lends to its paired devices, one at a time.
+	Lend []string `json:"lend,omitempty"`
+	// Borrow are sign-ins this device borrows from paired devices.
+	Borrow []Borrow `json:"borrow,omitempty"`
 }
 
 // WarmupsEnabled reports the global warm-up switch (default on, except on Android).
@@ -131,53 +139,6 @@ func (m *Manager) SaveSettings(s Settings) error {
 	return err
 }
 
-// aiswTool maps Covey provider IDs to aisw tool names (`aisw use <tool>`) and back (aisw list --json keys).
-var aiswTool = map[string]struct{ use, list string }{
-	"codex":  {"codex", "codex"},
-	"agy":    {"antigravity", "agy"},
-	"claude": {"claude", "claude"},
-	"gemini": {"gemini", "gemini"},
-}
-
-type aiswList map[string]struct {
-	Active   *string `json:"active"`
-	Profiles []struct {
-		Name string `json:"name"`
-	} `json:"profiles"`
-}
-
-// aisw returns aisw's profiles (cached briefly); nil when aisw is not installed.
-func (m *Manager) aisw(ctx context.Context) aiswList {
-	m.acctMu.Lock()
-	if m.aiswCache != nil && time.Since(m.aiswAt) < time.Minute {
-		l := m.aiswCache
-		m.acctMu.Unlock()
-		return l
-	}
-	m.acctMu.Unlock()
-	if m.Launcher.lookPath("aisw") == "" {
-		return nil
-	}
-	out, err := m.runTool(ctx, "aisw", "list", "--json", "--non-interactive")
-	if err != nil {
-		return nil
-	}
-	var l aiswList
-	if json.Unmarshal([]byte(out), &l) != nil {
-		return nil
-	}
-	m.acctMu.Lock()
-	m.aiswCache, m.aiswAt = l, time.Now()
-	m.acctMu.Unlock()
-	return l
-}
-
-func (m *Manager) forgetAisw() {
-	m.acctMu.Lock()
-	m.aiswCache = nil
-	m.acctMu.Unlock()
-}
-
 // runTool runs a program from the agents' PATH in HOME.
 func (m *Manager) runTool(ctx context.Context, name string, args ...string) (string, error) {
 	home := envValue(m.Launcher.environ(), "HOME")
@@ -217,41 +178,30 @@ func (m *Manager) Accounts(refresh bool) []Account {
 // accountList lists the accounts with the owner's settings, without reading limits.
 func (m *Manager) accountList(ctx context.Context) []Account {
 	set := m.Settings()
-	list := m.aisw(ctx)
 	st := m.keeperState()
+	term := m.terminalChoice()
 	var out []Account
 	for _, ps := range m.Providers() {
 		if !ps.Available {
 			continue
 		}
 		p := ps.Provider
-		names := []string{""}
-		active := ""
-		if t, ok := aiswTool[p.ID]; ok && list != nil {
-			e := list[t.list]
-			if len(e.Profiles) > 0 {
-				names = names[:0]
-				for _, pr := range e.Profiles {
-					names = append(names, pr.Name)
-				}
-				sort.Strings(names)
-			}
-			if e.Active != nil {
-				active = *e.Active
-			}
+		if p.ID == "claude-acp" {
+			continue // runs Claude Code's sign-ins, listed under Claude
 		}
+		names := []string{""}
+		covey := m.coveySignins(p.ID)
+		names = append(names, covey...)
 		for _, l := range m.logins(set) {
 			if l.Provider == p.ID && !slices.Contains(names, l.Name) {
 				names = append(names, l.Name)
 			}
 		}
-		var covey []string
-		if p.ID == "agy" {
-			covey = m.coveyAgyAccounts()
-			for _, n := range covey {
-				if !slices.Contains(names, n) {
-					names = append(names, n)
-				}
+		borrowedFrom := map[string]string{}
+		for _, b := range set.Borrow {
+			if b.Provider == p.ID && !slices.Contains(names, b.Local) {
+				names = append(names, b.Local)
+				borrowedFrom[b.Local] = firstNonEmpty(b.PeerName, b.Peer)
 			}
 		}
 		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) == 1 {
@@ -259,9 +209,15 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			continue
 		}
 		for _, n := range names {
-			a := Account{Provider: p.ID, Account: n, Name: p.Name, Active: n != "" && n == active,
-				CanWarmup: p.ID == "codex" || p.ID == "agy", Covey: slices.Contains(covey, n)}
-			a.GlobalSwitch = n != "" && p.ID == "agy" && !a.Covey && m.Launcher.lookPath("dbus-daemon") == ""
+			a := Account{Provider: p.ID, Account: n, Name: p.Name, Covey: slices.Contains(covey, n),
+				CanWarmup: (p.ID == "codex" || p.ID == "agy") && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
+			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
+			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
+			if a.Covey && p.ID != "agy" {
+				a.Lendable = true
+				a.Lent = slices.Contains(set.Lend, leaseKey(p.ID, n))
+				a.LentTo = m.lentTo(p.ID, n)
+			}
 			if n != "" {
 				a.Name += " · " + n
 			}
@@ -272,11 +228,6 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, ks.WarmupError, ks.NextCheck
 				for _, until := range ks.Receipts {
 					a.WarmupUntil = max(a.WarmupUntil, until)
-				}
-			}
-			if a.GlobalSwitch && !a.Active {
-				if busy := m.agyBusy(); busy != "" {
-					a.SwitchBlocked = busy
 				}
 			}
 			out = append(out, a)
@@ -330,9 +281,13 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 			break
 		}
 		return m.readQuota(ctx, p)
+	case m.borrowed(p.ID, account) != nil:
+		err = errors.New("borrowed: its limits show on the device that lends it")
 	case m.login(p.ID, account) != nil && len(m.login(p.ID, account).Usage) > 0:
 		q.Limits, err = m.loginUsage(ctx, *m.login(p.ID, account))
-	case m.login(p.ID, account) != nil:
+	case m.lentTo(p.ID, account) != "":
+		err = fmt.Errorf("lent to %s", m.lentTo(p.ID, account))
+	case m.login(p.ID, account) != nil || (m.isCoveySignin(p.ID, account) && p.ID != "agy" && p.Protocol != ProtoCodex):
 		var ap Provider
 		var done func()
 		if ap, done, err = m.prepareAccount(ctx, p, account); err == nil {
@@ -354,7 +309,7 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 			ap.finish()
 		}
 	default:
-		err = fmt.Errorf("Covey cannot read %s limits for aisw profiles", p.Name)
+		err = fmt.Errorf("Covey cannot read %s limits for sign-in %q", p.Name, account)
 	}
 	if err != nil {
 		q.Error = shortError(err)
@@ -372,9 +327,8 @@ func shortError(err error) string {
 }
 
 // prepareAccount returns the provider set up to run as account, and a release function to
-// call once the agent has started. Codex profiles run with their own CODEX_HOME; Antigravity
-// profiles need a device-wide aisw switch, which Covey makes only when no Antigravity process
-// is running, so a live session never changes account under it.
+// call once the agent has started. Covey's sign-ins run with their own credentials folder (or,
+// for Antigravity, a private keyring) beside the device's shared configuration.
 func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string) (Provider, func(), error) {
 	noop := func() {}
 	if account == "" {
@@ -383,128 +337,52 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 	if l := m.login(p.ID, account); l != nil {
 		return m.applyLogin(p, *l), noop, nil
 	}
-	home := envValue(m.Launcher.environ(), "HOME")
-	switch p.ID {
-	case "codex":
-		dir := filepath.Join(home, ".aisw", "profiles", "codex", account)
-		if st, err := os.Stat(filepath.Join(dir, "auth.json")); err != nil || st.IsDir() {
-			return p, noop, fmt.Errorf("%w: aisw has no signed-in Codex profile %q", ErrBadRequest, account)
+	if b := m.borrowed(p.ID, account); b != nil {
+		env, err := m.borrowEnv(ctx, *b)
+		if err != nil {
+			return p, noop, err
 		}
-		p.Env = withEnv(p.Env, map[string]string{"CODEX_HOME": dir})
+		return m.withSigninEnv(p, env), noop, nil
+	}
+	if !m.isCoveySignin(p.ID, account) {
+		return p, noop, fmt.Errorf("%w: %s has no sign-in %q on this device", ErrBadRequest, p.Name, account)
+	}
+	if err := m.checkNotLent(p.ID, account); err != nil {
+		return p, noop, err
+	}
+	if p.ID == "agy" {
+		env, hold, err := m.agyAccountEnv(ctx, account)
+		if err != nil {
+			return p, noop, err
+		}
+		p.Env = withEnv(p.Env, env)
+		p.hold = hold
 		return p, noop, nil
-	case "agy":
-		if m.agyActive(ctx) == account {
-			return p, noop, nil // the device keyring already holds it
-		}
-		// Its own keyring lets it run beside other accounts; without dbus-daemon, fall back to
-		// a guarded aisw switch.
-		if env, hold, err := m.agyAccountEnv(ctx, account); err == nil {
-			p.Env = withEnv(p.Env, env)
-			p.hold = hold
-			return p, noop, nil
-		} else if errors.Is(err, ErrBadRequest) {
-			return p, noop, err
-		}
-		m.agyMu.Lock()
-		if err := m.useAgy(ctx, account); err != nil {
-			m.agyMu.Unlock()
-			return p, noop, err
-		}
-		return p, m.agyMu.Unlock, nil
 	}
-	return p, noop, fmt.Errorf("%w: Covey cannot run %s with aisw profile %q", ErrBadRequest, p.Name, account)
-}
-
-// agyActive is aisw's active Antigravity profile.
-func (m *Manager) agyActive(ctx context.Context) string {
-	m.forgetAisw()
-	l := m.aisw(ctx)
-	if l == nil {
-		return ""
-	}
-	if a := l["agy"].Active; a != nil {
-		return *a
-	}
-	return ""
-}
-
-// useAgy makes account aisw's active Antigravity profile. m.agyMu must be held.
-func (m *Manager) useAgy(ctx context.Context, account string) error {
-	if m.agyActive(ctx) == account {
-		return nil
-	}
-	if busy := m.agyBusy(); busy != "" {
-		return fmt.Errorf("%w: %s, so Covey will not switch Antigravity to %s now", ErrBadRequest, busy, account)
-	}
-	return m.switchAgy(ctx, account)
-}
-
-// switchAgy runs `aisw use antigravity` and checks the result. m.agyMu must be held.
-func (m *Manager) switchAgy(ctx context.Context, account string) error {
-	_, err := m.runTool(ctx, "aisw", "use", "antigravity", account, "--non-interactive", "--quiet")
-	m.forgetAisw()
-	got := m.agyActive(ctx)
-	line, _ := json.Marshal(map[string]string{"aisw_switch": "antigravity", "to": account, "now": got})
-	fmt.Fprintln(os.Stderr, string(line))
+	env, err := m.signinEnv(p.ID, account)
 	if err != nil {
-		return fmt.Errorf("aisw could not switch Antigravity to %s: %w", account, err)
+		return p, noop, err
 	}
-	if got != account {
-		return fmt.Errorf("aisw did not switch Antigravity to %s", account)
-	}
-	return nil
+	return m.withSigninEnv(p, env), noop, nil
 }
 
-// restoreAgy switches Antigravity back to the profile the device had before Covey switched it
-// for a limit read or a warm-up. It does not wait for agy processes: Covey's own short agy
-// command may leave helpers behind, and leaving the owner on another account is worse.
-// m.agyMu must be held.
-func (m *Manager) restoreAgy(orig string) {
-	if orig == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if m.agyActive(ctx) == orig {
-		return
-	}
-	for range 3 {
-		if m.switchAgy(ctx, orig) == nil {
-			_ = os.Remove(m.agyRestoreFile())
-			return
+// withSigninEnv adds a sign-in's environment to p, including the command that continues the
+// chat in a terminal.
+func (m *Manager) withSigninEnv(p Provider, env map[string]string) Provider {
+	p.Env = withEnv(p.Env, env)
+	if len(p.Terminal) > 0 {
+		term := []string{"env"}
+		keys := make([]string, 0, len(env))
+		for k := range env {
+			keys = append(keys, k)
 		}
-		time.Sleep(2 * time.Second)
+		sort.Strings(keys)
+		for _, k := range keys {
+			term = append(term, k+"="+env[k])
+		}
+		p.Terminal = append(term, p.Terminal...)
 	}
-}
-
-func (m *Manager) agyRestoreFile() string {
-	return filepath.Join(m.State, "agentchat", "aisw-restore.json")
-}
-
-// markAgyRestore writes down the profile to return to before a temporary switch, so a Covey
-// agent killed in between (a restart, a crash) restores it when it starts again.
-func (m *Manager) markAgyRestore(orig string) {
-	writeJSON(m.agyRestoreFile(), map[string]string{"antigravity": orig})
-}
-
-// recoverAgy finishes a temporary aisw switch that an earlier run did not undo.
-func (m *Manager) recoverAgy() {
-	var r map[string]string
-	readJSON(m.agyRestoreFile(), &r)
-	orig := r["antigravity"]
-	if orig == "" {
-		_ = os.Remove(m.agyRestoreFile())
-		return
-	}
-	m.agyMu.Lock()
-	defer m.agyMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if m.agyActive(ctx) == orig {
-		_ = os.Remove(m.agyRestoreFile())
-		return
-	}
-	m.restoreAgy(orig)
+	return p
 }
 
 // agyBusy says why the Antigravity account cannot change now: an agy process is running.
@@ -551,7 +429,7 @@ func countProcs(name string) int {
 	return n
 }
 
-// agyQuota reads `agy usage --json` for an account (switching aisw briefly when it is not active).
+// agyQuota reads `agy usage --json` for an account (through its private keyring).
 func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]Limit, string, error) {
 	run := func() ([]Limit, string, error) {
 		cmd, err := m.Launcher.command(ctx, Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: p.Env},
@@ -580,31 +458,12 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	if account == "" {
 		return run()
 	}
-	if m.agyActive(ctx) == account {
-		return run()
-	}
-	if env, hold, err := m.agyAccountEnv(ctx, account); err == nil {
-		defer hold()
-		p.Env = withEnv(p.Env, env)
-		return run()
-	} else if errors.Is(err, ErrBadRequest) {
+	env, hold, err := m.agyAccountEnv(ctx, account)
+	if err != nil {
 		return nil, "", err
 	}
-	m.agyMu.Lock()
-	defer m.agyMu.Unlock()
-	orig := m.agyActive(ctx)
-	if orig == account {
-		return run()
-	}
-	if orig == "" {
-		return nil, "", errors.New("aisw did not report the active Antigravity profile, so Covey will not switch it")
-	}
-	m.markAgyRestore(orig)
-	if err := m.useAgy(ctx, account); err != nil {
-		_ = os.Remove(m.agyRestoreFile())
-		return nil, "", err
-	}
-	defer m.restoreAgy(orig)
+	defer hold()
+	p.Env = withEnv(p.Env, env)
 	return run()
 }
 

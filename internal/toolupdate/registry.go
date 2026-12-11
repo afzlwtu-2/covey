@@ -62,7 +62,7 @@ var Tools = []Tool{
 		ID: "codex", Name: "Codex", Bin: "codex", NPM: "@openai/codex", Termux: "codex",
 		Settings: []Setting{
 			{File: ".codex/config.toml", Key: []string{"check_for_update_on_startup"}, Value: false},
-			// Each aisw sign-in is its own CODEX_HOME.
+			// aisw profiles on devices that still have aisw (Covey's own sign-ins link ~/.codex/config.toml).
 			{File: ".aisw/profiles/codex/*/config.toml", Key: []string{"check_for_update_on_startup"}, Value: false},
 		},
 	},

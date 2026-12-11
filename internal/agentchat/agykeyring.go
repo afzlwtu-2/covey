@@ -1,4 +1,4 @@
-// A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (seeded from its aisw profile), so agy chats on different accounts run at once without switching aisw.
+// A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sign-in or an imported aisw profile), so agy chats on different accounts run at once.
 package agentchat
 
 import (
@@ -74,7 +74,7 @@ type agyKeyring struct {
 }
 
 // agyAccountEnv returns the environment that runs agy as account with its own keyring, and a
-// release function. Without dbus-daemon it reports an error, and callers fall back to aisw.
+// release function. It needs dbus-daemon (on Android: pkg install dbus).
 func (m *Manager) agyAccountEnv(ctx context.Context, account string) (map[string]string, func(), error) {
 	return m.agyEnv(ctx, account, false)
 }
@@ -90,15 +90,9 @@ func (m *Manager) agyEnv(ctx context.Context, account string, empty bool) (map[s
 	if k == nil || k.dead() {
 		var err error
 		if k, err = m.startKeyring(ctx, account, empty); err != nil {
-			if empty || m.isCoveyAgy(account) {
-				// No aisw profile to switch to instead.
-				return nil, nil, fmt.Errorf("%w: Antigravity account %q needs its own keyring: %w", ErrBadRequest, account, err)
-			}
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("%w: Antigravity account %q needs its own keyring: %w", ErrBadRequest, account, err)
 		}
 		m.keyrings[account] = k
-	} else if err := k.reseed(m.aiswAgyDir(account), empty); err != nil {
-		return nil, nil, err
 	}
 	k.mu.Lock()
 	k.refs++
@@ -129,10 +123,6 @@ func (m *Manager) agyEnv(ctx context.Context, account string, empty bool) (map[s
 		})
 	}
 	return map[string]string{"DBUS_SESSION_BUS_ADDRESS": k.addr}, release, nil
-}
-
-func (m *Manager) aiswAgyDir(account string) string {
-	return filepath.Join(envValue(m.Launcher.environ(), "HOME"), ".aisw", "profiles", "antigravity", account)
 }
 
 // stopKeyrings ends every private keyring (when the manager stops).
@@ -215,7 +205,7 @@ func (m *Manager) startKeyring(ctx context.Context, account string, empty bool) 
 		k.close()
 		return nil, errors.New("the private keyring bus did not start")
 	}
-	if err := k.load(m.aiswAgyDir(account), empty); err != nil {
+	if err := k.load("", empty); err != nil {
 		k.close()
 		return nil, err
 	}
@@ -254,8 +244,8 @@ func (k *agyKeyring) close() {
 	}
 }
 
-// load reads the stored items, then (re)seeds the account's item from aisw when its profile is
-// newer than the last seed (the owner signed in again with aisw).
+// load reads the stored items, then (re)seeds the account's item from an aisw profile folder
+// (aiswDir, when importing) that is newer than the last seed.
 func (k *agyKeyring) load(aiswDir string, empty bool) error {
 	var f ssFile
 	if raw, err := os.ReadFile(k.file); err == nil {
@@ -271,25 +261,17 @@ func (k *agyKeyring) load(aiswDir string, empty bool) error {
 	return k.reseedFrom(aiswDir, f.SeededFrom, empty)
 }
 
-func (k *agyKeyring) reseed(aiswDir string, empty bool) error {
-	var f ssFile
-	if raw, err := os.ReadFile(k.file); err == nil {
-		_ = json.Unmarshal(raw, &f)
-	}
-	return k.reseedFrom(aiswDir, f.SeededFrom, empty)
-}
-
 // reseedFrom copies the account's aisw profile into the keyring when aisw's copy is newer.
 // An account Covey signed in itself has no aisw profile and keeps what agy stored.
 func (k *agyKeyring) reseedFrom(aiswDir string, seeded int64, empty bool) error {
 	secretPath := filepath.Join(aiswDir, "keyring-secret.json")
 	st, err := os.Stat(secretPath)
-	if err != nil {
+	if aiswDir == "" || err != nil {
 		k.mu.Lock()
 		n := len(k.items)
 		k.mu.Unlock()
 		if n == 0 && !empty {
-			return fmt.Errorf("%w: Antigravity account %q is not signed in (no aisw profile, and Covey holds no sign-in for it)", ErrBadRequest, k.account)
+			return fmt.Errorf("%w: Antigravity account %q is not signed in; sign it in under Agents → Accounts", ErrBadRequest, k.account)
 		}
 		return nil
 	}
@@ -616,8 +598,8 @@ func (s ssSessionObj) Close() *dbus.Error {
 	return nil
 }
 
-// coveyAgyAccounts are the Antigravity accounts signed in through Covey (agy login against the
-// account's private keyring): a keyring file holding a sign-in, and no aisw profile.
+// coveyAgyAccounts are the Antigravity accounts Covey holds: a private keyring file with a
+// sign-in in it (from agy login in Covey, or imported from aisw).
 func (m *Manager) coveyAgyAccounts() []string {
 	dir := filepath.Join(m.State, "agentchat", "agy-keyrings")
 	entries, _ := os.ReadDir(dir)
@@ -638,9 +620,6 @@ func (m *Manager) coveyAgyAccounts() []string {
 // isCoveyAgy reports whether account is an Antigravity sign-in Covey holds itself.
 func (m *Manager) isCoveyAgy(account string) bool {
 	if account == "" {
-		return false
-	}
-	if _, err := os.Stat(filepath.Join(m.aiswAgyDir(account), "keyring-secret.json")); err == nil {
 		return false
 	}
 	raw, err := os.ReadFile(filepath.Join(m.State, "agentchat", "agy-keyrings", account+".json"))

@@ -34,7 +34,8 @@ type claudeDriver struct {
 	blocks   map[int]string                // content block index → item ID while streaming
 	msgSeq   int
 	curMsg   string
-	streamed map[string]bool // message IDs whose text arrived as partial messages
+	streamed map[string]bool  // message IDs whose text arrived as partial messages
+	turnOut  map[string]int64 // output tokens per message of the running turn
 }
 
 type claudeRequest struct {
@@ -447,6 +448,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.mu.Lock()
 		d.blocks = map[int]string{}
 		d.streamed = map[string]bool{}
+		d.turnOut = nil
 		d.mu.Unlock()
 		var u struct {
 			In    int64 `json:"input_tokens"`
@@ -593,11 +595,28 @@ func (d *claudeDriver) assistant(l claudeLine) {
 	var msg struct {
 		ID      string          `json:"id"`
 		Content []claudeContent `json:"content"`
+		Usage   struct {
+			Out int64 `json:"output_tokens"`
+		} `json:"usage"`
 	}
 	if json.Unmarshal(l.Message, &msg) != nil {
 		return
 	}
 	sub := l.Parent != nil && *l.Parent != ""
+	if msg.ID != "" && msg.Usage.Out > 0 && !sub {
+		// The turn's output so far (the totals come with the result).
+		d.mu.Lock()
+		if d.turnOut == nil {
+			d.turnOut = map[string]int64{}
+		}
+		d.turnOut[msg.ID] = max(d.turnOut[msg.ID], msg.Usage.Out)
+		var total int64
+		for _, n := range d.turnOut {
+			total += n
+		}
+		d.mu.Unlock()
+		d.s.update(func(i *Info) { i.TurnTokens = max(i.TurnTokens, total) })
+	}
 	d.mu.Lock()
 	streamed := msg.ID != "" && d.streamed[msg.ID]
 	d.mu.Unlock()

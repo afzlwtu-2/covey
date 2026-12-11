@@ -545,7 +545,17 @@ func runAgent() error {
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
 	if chatMgr != nil {
-		go runChatSocket(ctx, *state, chatHandler, s, newAlertDialer(s, id, *state, agentRoute))
+		chatDial := newAlertDialer(s, id, *state, agentRoute)
+		chatMgr.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
+			return peerJSON(ctx, chatDial, peer, method, path, in, out)
+		}
+		chatMgr.PeerName = func(peer string) string {
+			if p, err := s.Peer(peer); err == nil {
+				return p.Name
+			}
+			return ""
+		}
+		go runChatSocket(ctx, *state, chatHandler, s, chatDial)
 		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
 		go tools.Run(ctx)
 	}

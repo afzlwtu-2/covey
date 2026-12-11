@@ -374,16 +374,18 @@ class ChatClient {
     timeout: const Duration(minutes: 7),
   );
 
-  /// Starts signing an Antigravity account in through Covey; returns `{id, account, url}`.
+  /// Starts signing an account in through Covey (provider `agy`, `claude` or `codex`);
+  /// returns `{id, provider, account, url, code?, needs_code}`.
   Future<Map<String, dynamic>> startAgyLogin(
     String? host,
-    String account,
-  ) async => Map<String, dynamic>.from(
+    String account, {
+    String provider = 'agy',
+  }) async => Map<String, dynamic>.from(
     await request(
       'POST',
       host,
       '/accounts/agy-login',
-      body: {'account': account},
+      body: {'provider': provider, 'account': account},
       timeout: const Duration(seconds: 50),
     ) as Map,
   );
@@ -402,7 +404,40 @@ class ChatClient {
 
   /// Forgets an Antigravity account signed in through Covey.
   Future<void> removeAgyAccount(String? host, String account) =>
-      request('DELETE', host, '/accounts/agy/${Uri.encodeComponent(account)}');
+      removeSignin(host, 'agy', account);
+
+  /// Signs out of a sign-in Covey holds.
+  Future<void> removeSignin(String? host, String provider, String account) =>
+      request(
+        'DELETE',
+        host,
+        '/accounts/$provider/${Uri.encodeComponent(account)}',
+      );
+
+  /// Makes [name] the sign-in new terminals use for [provider] (empty: the default).
+  Future<void> useInTerminal(String? host, String provider, String name) =>
+      request(
+        'POST',
+        host,
+        '/signins/use',
+        body: {'provider': provider, 'name': name},
+      );
+
+  /// The sign-ins a device lends: `[{provider, name, lent_to?}]`.
+  Future<List<Map>> lendable(String? host) async {
+    final r = await request('GET', host, '/signins/lendable');
+    return [
+      for (final l in ((r as Map?)?['lendable'] as List?) ?? const [])
+        if (l is Map) l,
+    ];
+  }
+
+  /// Ends another device's lease on one of this device's sign-ins.
+  Future<void> takeBack(String? host, String provider, String name) => request(
+    'DELETE',
+    host,
+    '/signins/$provider/${Uri.encodeComponent(name)}/lease',
+  );
 
   /// Starts a protocol check of one agent (a two-turn chat on its cheapest model).
   Future<void> smoke(String? host, String provider) =>

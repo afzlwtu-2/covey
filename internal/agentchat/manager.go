@@ -27,6 +27,8 @@ var (
 	ErrNoSession  = errors.New("no such chat")
 	ErrNoProvider = errors.New("unknown agent")
 	ErrBadRequest = errors.New("bad request")
+	ErrBusy       = errors.New("in use")      // a lent sign-in is held elsewhere or used here
+	ErrConflict   = errors.New("lease ended") // a borrower's lease is no longer valid
 )
 
 // Attention is a chat that wants the owner: it waits for an answer or finished a turn.
@@ -61,6 +63,10 @@ type Manager struct {
 	OnResolved func(Info)
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
+	// PeerJSON makes a request to a paired device's chat API (borrowing sign-ins).
+	PeerJSON func(ctx context.Context, peer, method, path string, in, out any) error
+	// PeerName names a paired device.
+	PeerName func(peer string) string
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -75,10 +81,8 @@ type Manager struct {
 	hist   map[string]histCache
 
 	setMu        sync.Mutex // settings.json
-	acctMu       sync.Mutex
-	aiswCache    aiswList
-	aiswAt       time.Time
-	agyMu        sync.Mutex       // held while Antigravity's aisw account may change
+	lendMu       sync.Mutex // leases.json and borrows
+	borrows      map[string]*borrowRun
 	limitHits    map[string]int64 // provider/account → when it last stopped at a usage limit (quotaMu)
 	unknownMu    sync.Mutex
 	unknown      map[string]map[string]int // provider → unhandled message type → count
@@ -125,8 +129,9 @@ func (m *Manager) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	if !m.NoKeeper {
-		go m.recoverAgy()
+		go m.importAiswOnce()
 	}
+	go m.runBorrows(ctx)
 	go m.runKeeper(ctx)
 	for {
 		select {
@@ -293,8 +298,8 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		return Info{}, fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
 	}
 	if req.Account != "" {
-		if _, ok := aiswTool[p.ID]; m.login(p.ID, req.Account) == nil && (!ok || (p.ID != "codex" && p.ID != "agy")) {
-			return Info{}, fmt.Errorf("%w: %s has no aisw accounts Covey can use", ErrBadRequest, p.Name)
+		if m.login(p.ID, req.Account) == nil && m.borrowed(p.ID, req.Account) == nil && !m.isCoveySignin(p.ID, req.Account) {
+			return Info{}, fmt.Errorf("%w: %s has no sign-in %q on this device", ErrBadRequest, p.Name, req.Account)
 		}
 	}
 	title := strings.TrimSpace(req.Title)

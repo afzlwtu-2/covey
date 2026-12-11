@@ -1,4 +1,4 @@
-/// Accounts & limits: each agent sign-in (aisw profiles and extra logins such as `ch run`) with its 5-hour and weekly windows, warm-up (global and per account) and refill-alert switches, the device's answer mode, the failover order and the protocol checks that run after CLI updates.
+/// Accounts & limits: each agent sign-in (Covey's own, borrowed from another device, or an advanced command/folder login such as `ch run`) with its 5-hour and weekly windows, warm-up and refill-alert switches, the terminal's sign-in, lending, the device's answer mode, the failover order and the protocol checks that run after CLI updates.
 library;
 
 import 'dart:async';
@@ -17,11 +17,15 @@ class AccountsScreen extends StatefulWidget {
     required this.client,
     required this.host,
     required this.hostName,
+    this.peers = const [],
   });
 
   final ChatClient client;
   final String? host;
   final String hostName;
+
+  /// The paired devices this one can borrow sign-ins from (when [host] is this device).
+  final List<ChatHost> peers;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -286,8 +290,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ],
                   ),
                 ),
-                const AgentsSectionHeader(label: 'Logins'),
-                ..._logins(p),
+                const AgentsSectionHeader(label: 'Sign-ins'),
+                ..._signins(p),
                 const AgentsSectionHeader(label: 'Protocol checks'),
                 ..._checks(p, now),
               ],
@@ -300,97 +304,279 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if (l is Map) l,
   ];
 
-  List<Widget> _logins(AgentsPalette p) => [
-    Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: Text(
-        'Extra sign-ins that run side by side: an agent started through a wrapper '
-        '(Claude through `ch run --`) or with its own configuration folder '
-        '(CLAUDE_CONFIG_DIR, CODEX_HOME; sign in there once from a terminal). '
-        'Antigravity accounts from aisw each get a private keyring, so they run at once too; '
-        'you can also sign an Antigravity account in here, without aisw (on Android this needs '
-        'pkg install dbus in the Terminal).',
-        style: TextStyle(fontSize: 12, color: p.muted),
-      ),
-    ),
-    for (final l in _loginList)
-      ListTile(
-        key: ValueKey('login-${l['provider']}-${l['name']}'),
-        dense: true,
-        leading: ProviderMark(providerId: '${l['provider']}', size: 20),
-        title: Text('${l['provider']} · ${l['name']}'),
-        subtitle: Text(
-          [
-            if ((l['command'] as List?)?.isNotEmpty ?? false)
-              'runs ${(l['command'] as List).join(' ')}',
-            if ('${l['config_dir'] ?? ''}'.isNotEmpty)
-              'folder ${l['config_dir']}',
-            if (l['detected'] == true) 'found on this device',
-          ].join(' · '),
-        ),
-        trailing: l['detected'] == true
-            ? null
-            : IconButton(
-                tooltip: 'Remove this login',
-                icon: const Icon(Icons.close),
-                onPressed: () => unawaited(
-                  _save(
-                    _settings
-                      ..['logins'] = [
-                        for (final x in _loginList)
-                          if (x['detected'] != true && !identical(x, l)) x,
-                      ],
-                  ),
-                ),
-              ),
-      ),
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const ValueKey('add-login'),
-          onPressed: () => unawaited(_addLogin()),
-          icon: const Icon(Icons.person_add_alt),
-          label: const Text('Add a login'),
+  static const _agentNames = {
+    'claude': 'Claude Code',
+    'codex': 'Codex',
+    'agy': 'Antigravity',
+  };
+
+  List<Widget> _signins(AgentsPalette p) {
+    final installed = {for (final a in _accounts) '${a['provider']}'};
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Text(
+          'Each sign-in keeps only its credentials apart. AGENTS.md and CLAUDE.md, MCP '
+          'servers, skills, settings, memories, history, CLI tools and agent credentials '
+          'stay shared by every sign-in on this device, and chats on different sign-ins '
+          'run at once.',
+          style: TextStyle(fontSize: 12, color: p.muted),
         ),
       ),
-    ),
-    if (_accounts.any((a) => a['provider'] == 'agy'))
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: const ValueKey('agy-login'),
-            onPressed: () => unawaited(_agyLogin()),
-            icon: const Icon(Icons.login),
-            label: const Text('Sign in an Antigravity account'),
-          ),
+        child: Wrap(
+          spacing: 4,
+          children: [
+            for (final id in const ['claude', 'codex', 'agy'])
+              if (installed.contains(id))
+                TextButton.icon(
+                  key: ValueKey(id == 'agy' ? 'agy-login' : 'signin-$id'),
+                  onPressed: () => unawaited(_agyLogin(provider: id)),
+                  icon: ProviderMark(providerId: id, size: 16),
+                  label: Text('Sign in to ${_agentNames[id]}'),
+                ),
+            if (widget.host == null && widget.peers.isNotEmpty)
+              TextButton.icon(
+                key: const ValueKey('borrow-signin'),
+                onPressed: () => unawaited(_borrow()),
+                icon: const Icon(Icons.devices_other, size: 18),
+                label: const Text('Borrow from another device'),
+              ),
+          ],
         ),
       ),
-  ];
+      Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const ValueKey('advanced-logins'),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          title: Text(
+            'Advanced: run through a command or folder',
+            style: TextStyle(fontSize: 13, color: p.foreground),
+          ),
+          subtitle: Text(
+            'For setups that cannot sign in here, such as `ch run --`',
+            style: TextStyle(fontSize: 11, color: p.muted),
+          ),
+          children: [
+            for (final l in _loginList)
+              ListTile(
+                key: ValueKey('login-${l['provider']}-${l['name']}'),
+                dense: true,
+                leading: ProviderMark(providerId: '${l['provider']}', size: 20),
+                title: Text('${l['provider']} · ${l['name']}'),
+                subtitle: Text(
+                  [
+                    if ((l['command'] as List?)?.isNotEmpty ?? false)
+                      'runs ${(l['command'] as List).join(' ')}',
+                    if ('${l['config_dir'] ?? ''}'.isNotEmpty)
+                      'folder ${l['config_dir']}',
+                    if (l['detected'] == true) 'found on this device',
+                  ].join(' · '),
+                ),
+                trailing: l['detected'] == true
+                    ? null
+                    : IconButton(
+                        tooltip: 'Remove this login',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => unawaited(
+                          _save(
+                            _settings
+                              ..['logins'] = [
+                                for (final x in _loginList)
+                                  if (x['detected'] != true && !identical(x, l))
+                                    x,
+                              ],
+                          ),
+                        ),
+                      ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('add-login'),
+                  onPressed: () => unawaited(_addLogin()),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: const Text('Add a login'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
 
-  Future<void> _agyLogin() async {
+  /// Picks a sign-in another device lends and saves it as a borrowed account here.
+  Future<void> _borrow() async {
+    final offers = <(ChatHost, Map)>[];
+    final problems = <String>[];
+    await Future.wait([
+      for (final h in widget.peers)
+        if (h.id != null)
+          widget.client
+              .lendable(h.id)
+              .then((l) => offers.addAll([for (final x in l) (h, x)]))
+              .catchError((Object e) {
+                problems.add('${h.name}: ${agentsErrorText(e)}');
+              }),
+    ]);
+    if (!mounted) return;
+    final borrowed = [
+      for (final b in (_settings['borrow'] as List?) ?? const [])
+        if (b is Map) b,
+    ];
+    final pick = await showDialog<(ChatHost, Map)>(
+      context: context,
+      builder: (context) {
+        final p = AgentsPalette.of(context);
+        return AlertDialog(
+          title: const Text('Borrow a sign-in'),
+          content: SizedBox(
+            width: 420,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Text(
+                  'Another device lends one of its sign-ins (Accounts → ⋮ → Lend to my '
+                  'devices). Only one device uses it at a time: it is borrowed while a chat '
+                  'here runs and goes back a few minutes after, with its refreshed token.',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+                if (offers.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('No paired device lends a sign-in yet.'),
+                  ),
+                for (final (h, l) in offers)
+                  ListTile(
+                    key: ValueKey(
+                      'borrow-${h.id}-${l['provider']}-${l['name']}',
+                    ),
+                    leading: ProviderMark(
+                      providerId: '${l['provider']}',
+                      size: 20,
+                    ),
+                    title: Text(
+                      '${_agentNames[l['provider']] ?? l['provider']} · ${l['name']}',
+                    ),
+                    subtitle: Text(
+                      [
+                        'on ${h.name}',
+                        if ('${l['lent_to'] ?? ''}'.isNotEmpty)
+                          'with ${l['lent_to']} now',
+                        if (borrowed.any(
+                          (b) =>
+                              b['peer'] == h.id &&
+                              b['name'] == l['name'] &&
+                              b['provider'] == l['provider'],
+                        ))
+                          'already here',
+                      ].join(' · '),
+                    ),
+                    onTap: () => Navigator.pop(context, (h, l)),
+                  ),
+                for (final e in problems)
+                  Text(e, style: TextStyle(fontSize: 12, color: p.warning)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
+    );
+    if (pick == null) return;
+    final (h, l) = pick;
+    final short = h.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+    final local = '${l['name']}-$short'.replaceAll(RegExp(r'-+$'), '');
+    await _save(
+      _settings
+        ..['borrow'] = [
+          ...borrowed,
+          {
+            'provider': l['provider'],
+            'name': l['name'],
+            'peer': h.id,
+            'peer_name': h.name,
+            'local': local.length > 48 ? local.substring(0, 48) : local,
+          },
+        ],
+    );
+  }
+
+  Future<void> _accountAction(Map a, String action) async {
+    final provider = '${a['provider']}';
+    final name = '${a['account']}';
+    try {
+      switch (action) {
+        case 'terminal':
+          await widget.client.useInTerminal(widget.host, provider, name);
+        case 'lend':
+        case 'unlend':
+          final key = '$provider/$name';
+          final lend = [
+            for (final k in (_settings['lend'] as List?) ?? const [])
+              if ('$k' != key) '$k',
+            if (action == 'lend') key,
+          ];
+          await _save(_settings..['lend'] = lend);
+          return;
+        case 'takeback':
+          await widget.client.takeBack(widget.host, provider, name);
+        case 'unborrow':
+          await _save(
+            _settings
+              ..['borrow'] = [
+                for (final b in (_settings['borrow'] as List?) ?? const [])
+                  if (b is Map &&
+                      !(b['provider'] == provider && b['local'] == name))
+                    b,
+              ],
+          );
+          return;
+        case 'signout':
+          await _removeSignin(a);
+          return;
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
+
+  Future<void> _agyLogin({String provider = 'agy'}) async {
     final added = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (context) =>
-          _AgyLoginDialog(client: widget.client, host: widget.host),
+      builder: (context) => _AgyLoginDialog(
+        client: widget.client,
+        host: widget.host,
+        provider: provider,
+        agentName: _agentNames[provider] ?? provider,
+      ),
     );
     if (added == null || !mounted) return;
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text('Antigravity · $added signed in')));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('${_agentNames[provider]} · $added signed in')),
+    );
     await _load(refresh: true);
   }
 
-  Future<void> _removeAgy(Map a) async {
+  Future<void> _removeSignin(Map a) async {
     final name = '${a['account']}';
+    final agent = _agentNames['${a['provider']}'] ?? '${a['provider']}';
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Sign out Antigravity · $name?'),
+        title: Text('Sign out $agent · $name?'),
         content: const Text(
           'Covey forgets this sign-in. Chats on it stop working until you sign in again.',
         ),
@@ -408,7 +594,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
     if (ok != true) return;
     try {
-      await widget.client.removeAgyAccount(widget.host, name);
+      await widget.client.removeSignin(widget.host, '${a['provider']}', name);
       await _load();
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
@@ -579,6 +765,34 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
+  Widget _accountMenu(Map a) {
+    final items = <PopupMenuEntry<String>>[
+      if (a['can_terminal'] == true && a['active'] != true)
+        const PopupMenuItem(
+          value: 'terminal',
+          child: Text('Use in new terminals'),
+        ),
+      if (a['lendable'] == true && a['lent'] != true)
+        const PopupMenuItem(value: 'lend', child: Text('Lend to my devices')),
+      if (a['lent'] == true)
+        const PopupMenuItem(value: 'unlend', child: Text('Stop lending')),
+      if ('${a['lent_to'] ?? ''}'.isNotEmpty)
+        const PopupMenuItem(value: 'takeback', child: Text('Take back now')),
+      if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
+        const PopupMenuItem(value: 'unborrow', child: Text('Stop borrowing')),
+      if (a['covey'] == true)
+        const PopupMenuItem(value: 'signout', child: Text('Sign out')),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return PopupMenuButton<String>(
+      key: ValueKey('account-menu-${a['provider']}-${a['account']}'),
+      tooltip: 'Sign-in actions',
+      icon: const Icon(Icons.more_vert, size: 18),
+      onSelected: (v) => unawaited(_accountAction(a, v)),
+      itemBuilder: (_) => items,
+    );
+  }
+
   Widget _account(AgentsPalette p, Map a, DateTime now) {
     final q = a['quota'] is Map ? a['quota'] as Map : const {};
     final limits = [
@@ -608,7 +822,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${a['name']}${a['active'] == true ? ' (active)' : ''}',
+                      '${a['name']}',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: p.foreground,
@@ -617,14 +831,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   ),
                   if ('${q['plan'] ?? ''}'.isNotEmpty)
                     AgentsPill(label: '${q['plan']}', color: p.muted),
-                  if (a['covey'] == true)
-                    IconButton(
-                      key: ValueKey('agy-remove-${a['account']}'),
-                      tooltip: 'Sign out of this account',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.logout, size: 18),
-                      onPressed: () => unawaited(_removeAgy(a)),
+                  if (a['active'] == true)
+                    Tooltip(
+                      message: 'New terminals on this device use this sign-in',
+                      child: AgentsPill(label: 'terminal', color: p.primary),
                     ),
+                  _accountMenu(a),
                 ],
               ),
               const SizedBox(height: 8),
@@ -634,9 +846,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   '${q['error']}',
                   style: TextStyle(fontSize: 12, color: p.warning),
                 ),
-              if ('${a['switch_blocked'] ?? ''}'.isNotEmpty)
+              if ('${a['lent_to'] ?? ''}${a['borrowed_from'] ?? ''}'.isNotEmpty)
                 Text(
-                  'aisw switch waits: ${a['switch_blocked']}',
+                  '${a['lent_to'] ?? ''}'.isNotEmpty
+                      ? 'Lent to ${a['lent_to']}: it comes back when that device is done'
+                      : 'Borrowed from ${a['borrowed_from']} while a chat here uses it',
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
               if (canWarm)
@@ -755,12 +969,20 @@ String _hm(int unixSeconds) {
   return '${two(t.hour)}:${two(t.minute)}Z';
 }
 
-/// Signs an Antigravity account in through Covey: a name, then the Google page and its code.
+/// Signs an account in through Covey: a name, then the sign-in page and its code (Antigravity,
+/// Claude Code), or the page and a one-time code to enter there (Codex).
 class _AgyLoginDialog extends StatefulWidget {
-  const _AgyLoginDialog({required this.client, required this.host});
+  const _AgyLoginDialog({
+    required this.client,
+    required this.host,
+    this.provider = 'agy',
+    this.agentName = 'Antigravity',
+  });
 
   final ChatClient client;
   final String? host;
+  final String provider;
+  final String agentName;
 
   @override
   State<_AgyLoginDialog> createState() => _AgyLoginDialogState();
@@ -789,6 +1011,7 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
       final l = await widget.client.startAgyLogin(
         widget.host,
         name.text.trim(),
+        provider: widget.provider,
       );
       if (mounted) setState(() => login = l);
     } catch (e) {
@@ -812,7 +1035,7 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
       );
       if (mounted) Navigator.pop(context, '${l['account']}');
     } catch (e) {
-      // agy exits after a wrong code: start again from the name.
+      // The CLI exits after a wrong code: start again from the name.
       if (mounted) {
         setState(() {
           error = agentsErrorText(e);
@@ -842,8 +1065,10 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
     final p = AgentsPalette.of(context);
     final l = login;
     final url = '${l?['url'] ?? ''}';
+    final deviceCode = '${l?['code'] ?? ''}';
+    final needsCode = l?['needs_code'] != false;
     return AlertDialog(
-      title: const Text('Sign in an Antigravity account'),
+      title: Text('Sign in to ${widget.agentName}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -851,8 +1076,11 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
           children: [
             if (l == null) ...[
               Text(
-                'Covey keeps this sign-in in the account\'s own keyring, so it runs beside '
-                'your other Antigravity accounts.',
+                widget.provider == 'agy'
+                    ? 'Covey keeps this sign-in in the account\'s own keyring, so it runs beside '
+                          'your other Antigravity accounts.'
+                    : 'Covey keeps only this account\'s credentials apart; it shares this '
+                          'device\'s instructions, MCP servers, skills and memories.',
                 style: TextStyle(fontSize: 12, color: p.muted),
               ),
               TextField(
@@ -868,7 +1096,9 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
               ),
             ] else ...[
               Text(
-                '1. Open this page in a browser and sign in with the Google account:',
+                widget.provider == 'agy'
+                    ? '1. Open this page in a browser and sign in with the Google account:'
+                    : '1. Open this page in a browser and sign in:',
                 style: TextStyle(fontSize: 13, color: p.foreground),
               ),
               const SizedBox(height: 6),
@@ -891,18 +1121,36 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
                   label: const Text('Copy'),
                 ),
               ),
-              Text(
-                '2. Paste the code Google shows (or the whole address it ends on):',
-                style: TextStyle(fontSize: 13, color: p.foreground),
-              ),
-              TextField(
-                key: const ValueKey('agy-login-code'),
-                controller: code,
-                autofocus: true,
-                enabled: !busy,
-                decoration: const InputDecoration(labelText: 'Code'),
-                onSubmitted: (_) => busy ? null : unawaited(_finish()),
-              ),
+              if (needsCode) ...[
+                Text(
+                  '2. Paste the code the page shows (or the whole address it ends on):',
+                  style: TextStyle(fontSize: 13, color: p.foreground),
+                ),
+                TextField(
+                  key: const ValueKey('agy-login-code'),
+                  controller: code,
+                  autofocus: true,
+                  enabled: !busy,
+                  decoration: const InputDecoration(labelText: 'Code'),
+                  onSubmitted: (_) => busy ? null : unawaited(_finish()),
+                ),
+              ] else ...[
+                Text(
+                  '2. Enter this one-time code there, then come back:',
+                  style: TextStyle(fontSize: 13, color: p.foreground),
+                ),
+                const SizedBox(height: 6),
+                SelectableText(
+                  deviceCode,
+                  key: const ValueKey('signin-device-code'),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 2,
+                    color: p.foreground,
+                  ),
+                ),
+              ],
             ],
             if (error != null)
               Padding(
@@ -924,7 +1172,13 @@ class _AgyLoginDialogState extends State<_AgyLoginDialog> {
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(l == null ? 'Next' : 'Sign in'),
+              : Text(
+                  l == null
+                      ? 'Next'
+                      : needsCode
+                      ? 'Sign in'
+                      : 'I have signed in',
+                ),
         ),
       ],
     );

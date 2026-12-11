@@ -116,6 +116,9 @@ func (s *Session) Info() Info {
 func (s *Session) update(fn func(*Info)) {
 	s.mu.Lock()
 	fn(&s.info)
+	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
+		i.TurnTokens = max(i.TurnTokens, i.Usage.OutputTokens-i.turnBase)
+	}
 	s.infoDirty = true
 	s.bumpLocked(op{info: true})
 	s.mu.Unlock()
@@ -125,7 +128,10 @@ func (s *Session) update(fn func(*Info)) {
 func (s *Session) setStatus(status, activity string) {
 	s.update(func(i *Info) {
 		if status == StatusWorking && i.Status != StatusWorking && i.Status != StatusWaiting {
-			i.TurnStarted = nowMS()
+			i.TurnStarted, i.TurnTokens, i.turnBase = nowMS(), 0, 0
+			if i.Usage != nil {
+				i.turnBase = i.Usage.OutputTokens
+			}
 		}
 		if status == StatusIdle || status == StatusSleeping || status == StatusError {
 			i.TurnStarted = 0

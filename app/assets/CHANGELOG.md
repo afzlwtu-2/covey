@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Agent sign-ins without aisw: sign in to Claude Code, Codex or Antigravity from Accounts & limits. Each sign-in keeps only its credentials apart; instructions (AGENTS.md, CLAUDE.md), MCP servers, skills, settings, memories, history and CLI tools stay shared on the device, and chats on different sign-ins run at once. aisw profiles are copied in once at start, so aisw can be uninstalled.
+- ⋮ on a sign-in: Use in new terminals (also `covey-core chat use <agent> [name]`), Lend to my devices, Take back, Sign out.
+- Borrow a sign-in from another of your devices when that device cannot sign in itself: one device holds it at a time, the refreshed token goes back after use. Wrapper commands such as `ch run --` moved under Advanced.
+- A working chat shows a live line under the conversation, like the terminal: the agent's own animated glyph, what it is doing, the turn's time and output tokens so far.
+
 ## 0.1.16
 
 - Claude Code updates on Android finish: Covey points Termux's wrapper at the version Claude's updater downloaded (keeps the old one if the new one does not start, and frees older versions of about 300 MB each), and compares against Claude's own release channel instead of npm, which lags behind it.

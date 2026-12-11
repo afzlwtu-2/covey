@@ -176,7 +176,9 @@ type Info struct {
 	Terminal     []string `json:"terminal,omitempty"` // command that continues this chat in a terminal
 	Unread       bool     `json:"unread,omitempty"`
 	TurnStarted  int64    `json:"turn_started,omitempty"` // unix ms of the running turn
-	// Account is the agent sign-in the chat runs with (an aisw profile); empty is the default.
+	TurnTokens   int64    `json:"turn_tokens,omitempty"`  // output tokens of the running turn so far
+	turnBase     int64    // Usage.OutputTokens when the turn started
+	// Account is the agent sign-in the chat runs with (a Covey sign-in, login or borrowed one); empty is the default.
 	Account string `json:"account,omitempty"`
 	// Group ties chats started together (parallel agents).
 	Group string `json:"group,omitempty"`
@@ -272,7 +274,7 @@ type HistoryEntry struct {
 // Quota is an agent account's usage limits.
 type Quota struct {
 	Provider string  `json:"provider"`
-	Account  string  `json:"account,omitempty"` // aisw profile; empty is the default sign-in
+	Account  string  `json:"account,omitempty"` // the sign-in; empty is the default one
 	Name     string  `json:"name"`
 	Plan     string  `json:"plan,omitempty"`
 	Limits   []Limit `json:"limits,omitempty"`
@@ -281,7 +283,7 @@ type Quota struct {
 	Updated  int64   `json:"updated"` // unix seconds
 	// Warmed is when Covey last started this account's 5-hour window (unix seconds).
 	Warmed int64 `json:"warmed,omitempty"`
-	// Active marks the account aisw has switched to (AccountQuotas only).
+	// Active marks the sign-in new terminals use (AccountQuotas only).
 	Active bool `json:"active,omitempty"`
 }
 

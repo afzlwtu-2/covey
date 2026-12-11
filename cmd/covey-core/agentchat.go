@@ -30,6 +30,8 @@ import (
 const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
 chat post PATH [JSON|-]          POST a JSON body (an argument, - for stdin, {} if none)
 chat delete PATH
+chat use AGENT [NAME]            the sign-in new terminals use for claude, codex or agy (none: the default)
+chat import-aisw                 copy aisw's profiles into Covey's sign-ins
 PATH may start with /peer/<device>/ to reach a paired device`
 
 // chatSocket is the app's private socket to the agent's chats.
@@ -365,6 +367,20 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 func chatCommand(state string, args []string, stdin io.Reader) error {
 	if len(args) < 2 {
 		return errors.New(chatUsage)
+	}
+	switch args[1] {
+	case "use":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New(chatUsage)
+		}
+		req := map[string]string{"provider": args[2]}
+		if len(args) == 4 {
+			req["name"] = args[3]
+		}
+		b, _ := json.Marshal(req)
+		args = []string{args[0], "post", agentchat.Prefix + "/signins/use", string(b)}
+	case "import-aisw":
+		args = []string{args[0], "post", agentchat.Prefix + "/signins/import-aisw"}
 	}
 	method, path := http.MethodGet, args[1]
 	rest := args[2:]

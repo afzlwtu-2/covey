@@ -69,7 +69,7 @@ echo "Signed in as a@example.com"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.Covey || a.Account != "work" || a.GlobalSwitch {
+	if !a.Covey || a.Account != "work" || a.Provider != "agy" {
 		t.Fatalf("account: %+v", a)
 	}
 	if got := m.coveyAgyAccounts(); len(got) != 1 || got[0] != "work" {

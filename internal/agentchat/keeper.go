@@ -273,47 +273,12 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	ap := p
-	var keyringErr error
-	if p.ID == "agy" && account != "" && m.agyActive(ctx) != account {
-		var env map[string]string
-		var hold func()
-		if env, hold, keyringErr = m.agyAccountEnv(ctx, account); keyringErr == nil {
-			defer hold()
-			ap.Env = withEnv(ap.Env, env)
-		} else if errors.Is(keyringErr, ErrBadRequest) {
-			return keyringErr
-		}
+	ap, release, err := m.prepareAccount(ctx, p, account)
+	if err != nil {
+		return err
 	}
-	if p.ID == "agy" && account != "" && keyringErr == nil && ap.Env["DBUS_SESSION_BUS_ADDRESS"] != "" {
-		// Runs with the account's own keyring.
-	} else if p.ID == "agy" && account != "" {
-		// Switch aisw for the ping only, then back to what the terminal had.
-		m.agyMu.Lock()
-		defer m.agyMu.Unlock()
-		orig := m.agyActive(ctx)
-		if orig == "" {
-			return errors.New("aisw did not report the active Antigravity profile, so Covey will not switch it")
-		}
-		if orig != account {
-			m.markAgyRestore(orig)
-		}
-		if err := m.useAgy(ctx, account); err != nil {
-			_ = os.Remove(m.agyRestoreFile())
-			return err
-		}
-		if orig != account {
-			defer m.restoreAgy(orig)
-		}
-	} else {
-		var release func()
-		ap, release, err = m.prepareAccount(ctx, p, account)
-		if err != nil {
-			return err
-		}
-		release()
-		defer ap.finish()
-	}
+	release()
+	defer ap.finish()
 	run := func(args ...string) error {
 		cmd, err := m.Launcher.command(ctx, Provider{ID: ap.ID, Name: ap.Name, Command: ap.Command[:1], Env: ap.Env}, dir, args...)
 		if err != nil {

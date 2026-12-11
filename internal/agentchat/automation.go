@@ -598,12 +598,9 @@ func (m *Manager) targetFree(plan *Plan, t Target) (Provider, string) {
 			return p, p.Name + accountSuffix(t.Account) + " stopped at its limit " + time.Since(time.Unix(hit, 0)).Round(time.Minute).String() + " ago"
 		}
 	}
-	if p.ID == "agy" && t.Account != "" && m.Launcher.lookPath("dbus-daemon") == "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		active := m.agyActive(ctx)
-		cancel()
-		if active != t.Account && m.agyBusy() != "" {
-			return p, "Antigravity is busy on another account"
+	if t.Account != "" {
+		if to := m.lentTo(p.ID, t.Account); to != "" {
+			return p, p.Name + accountSuffix(t.Account) + " is lent to " + to
 		}
 	}
 	return p, ""

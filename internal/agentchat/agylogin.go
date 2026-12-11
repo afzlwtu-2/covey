@@ -1,4 +1,4 @@
-// Antigravity sign-ins held by Covey: `agy login --no-browser` runs against a new account's private keyring, Covey shows its Google URL and passes back the pasted code, so several agy accounts work without aisw or a system keyring (Termux has none).
+// Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign-in folder; Covey shows the URL (and Codex's one-time code) and passes back a pasted code, so it works from another device and without a browser or system keyring here.
 package agentchat
 
 import (
@@ -10,15 +10,21 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 // AgyLogin is a sign-in in progress.
 type AgyLogin struct {
-	ID      string `json:"id"`
-	Account string `json:"account"`
-	URL     string `json:"url"` // open it, sign in, and send back the code Google shows
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Account  string `json:"account"`
+	URL      string `json:"url"`            // open it and sign in
+	Code     string `json:"code,omitempty"` // Codex: the one-time code to enter on that page
+	// NeedsCode: send back the code the page shows (Antigravity, Claude); otherwise just
+	// finish once the page says the sign-in worked (Codex).
+	NeedsCode bool `json:"needs_code"`
 }
 
 type agyLoginRun struct {
@@ -34,20 +40,36 @@ type agyLoginRun struct {
 // agyLoginTimeout is how long a sign-in waits for its code.
 var agyLoginTimeout = 10 * time.Minute
 
-var agyURLRE = regexp.MustCompile(`https://accounts\.google\.com/\S+`)
+var (
+	agyURLRE   = regexp.MustCompile(`https://accounts\.google\.com/\S+`)
+	loginURLRE = regexp.MustCompile(`https://(claude\.ai|console\.anthropic\.com|platform\.claude\.com|auth\.openai\.com)/\S+`)
+	oscRE      = regexp.MustCompile("\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)")
+	deviceRE   = regexp.MustCompile(`\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b`)
+)
 
-// StartAgyLogin starts signing account in to Antigravity in its own keyring and returns the
-// URL to open.
+// StartAgyLogin starts signing account in to Antigravity in its own keyring.
 func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, error) {
+	return m.StartSignin(ctx, "agy", account)
+}
+
+// StartSignin starts signing account in to provider (agy, claude or codex) and returns the URL
+// to open.
+func (m *Manager) StartSignin(ctx context.Context, provider, account string) (AgyLogin, error) {
+	if provider == "" {
+		provider = "agy"
+	}
+	if provider != "agy" && !slices.Contains(signinAgents, provider) {
+		return AgyLogin{}, fmt.Errorf("%w: Covey signs in Antigravity, Claude Code and Codex accounts", ErrBadRequest)
+	}
 	if !loginNameRE.MatchString(account) {
 		return AgyLogin{}, fmt.Errorf("%w: an account name is up to 48 letters, digits and . _ @ -", ErrBadRequest)
 	}
-	p, err := m.provider("agy")
+	p, err := m.provider(provider)
 	if err != nil {
 		return AgyLogin{}, err
 	}
-	if _, err := os.Stat(filepath.Join(m.aiswAgyDir(account), "keyring-secret.json")); err == nil {
-		return AgyLogin{}, fmt.Errorf("%w: aisw already has an Antigravity profile %q; pick another name", ErrBadRequest, account)
+	if m.isCoveySignin(provider, account) || m.login(provider, account) != nil || m.borrowed(provider, account) != nil {
+		return AgyLogin{}, fmt.Errorf("%w: %s already has a sign-in %q; pick another name", ErrBadRequest, p.Name, account)
 	}
 	m.agyLoginMu.Lock()
 	for _, r := range m.agyLogins {
@@ -57,13 +79,39 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 		}
 	}
 	m.agyLoginMu.Unlock()
-	env, hold, err := m.agyEnv(ctx, account, true)
-	if err != nil {
-		return AgyLogin{}, err
+	var env map[string]string
+	hold := func() {}
+	args := []string{"login", "--no-browser"}
+	switch provider {
+	case "agy":
+		if env, hold, err = m.agyEnv(ctx, account, true); err != nil {
+			return AgyLogin{}, err
+		}
+	case "claude":
+		args = []string{"auth", "login"}
+		env = map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": m.signinDir(provider, account)}
+	case "codex":
+		args = []string{"login", "--device-auth"}
+		dir := m.signinDir(provider, account)
+		if err := linkShared(m.sharedCodexHome(), dir); err != nil {
+			return AgyLogin{}, err
+		}
+		env = map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": m.sharedCodexHome()}
+	}
+	if provider != "agy" {
+		dir := m.signinDir(provider, account)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return AgyLogin{}, err
+		}
+		hold = func() {
+			if !m.isCoveySignin(provider, account) {
+				_ = os.RemoveAll(dir) // nothing signed in: leave no empty sign-in behind
+			}
+		}
 	}
 	runCtx, stop := context.WithTimeout(context.Background(), agyLoginTimeout)
 	home := envValue(m.Launcher.environ(), "HOME")
-	cmd, err := m.Launcher.command(runCtx, Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: withEnv(p.Env, env)}, home, "login", "--no-browser")
+	cmd, err := m.Launcher.command(runCtx, Provider{ID: p.ID, Name: p.Name, Command: p.Command[:1], Env: withEnv(p.Env, env)}, home, args...)
 	if err != nil {
 		stop()
 		hold()
@@ -84,19 +132,35 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 		hold()
 		return AgyLogin{}, err
 	}
-	r := &agyLoginRun{AgyLogin: AgyLogin{ID: newID(), Account: account}, stdin: stdin, out: &tailBuffer{max: 16 << 10},
-		done: make(chan struct{}), hold: hold, stop: stop}
-	urlCh := make(chan string, 1)
+	r := &agyLoginRun{AgyLogin: AgyLogin{ID: newID(), Provider: provider, Account: account, NeedsCode: provider != "codex"},
+		stdin: stdin, out: &tailBuffer{max: 16 << 10}, done: make(chan struct{}), hold: hold, stop: stop}
+	urlCh := make(chan [2]string, 1)
 	go func() {
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
 		sent := false
+		url := ""
 		for sc.Scan() {
 			line := sc.Text()
 			_, _ = r.out.Write([]byte(line + "\n"))
-			if u := agyURLRE.FindString(line); u != "" && !sent {
+			if sent {
+				continue
+			}
+			plain := ansiRE.ReplaceAllString(oscRE.ReplaceAllString(line, ""), "")
+			re := loginURLRE
+			if provider == "agy" {
+				re = agyURLRE
+			}
+			if u := re.FindString(plain); u != "" && url == "" {
+				url = u
+			}
+			switch {
+			case url != "" && provider != "codex":
 				sent = true
-				urlCh <- u
+				urlCh <- [2]string{url, ""}
+			case url != "" && deviceRE.MatchString(plain):
+				sent = true
+				urlCh <- [2]string{url, deviceRE.FindString(plain)}
 			}
 		}
 	}()
@@ -110,14 +174,15 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 		time.AfterFunc(time.Minute, func() { m.dropAgyLogin(r.ID) })
 	}()
 	select {
-	case r.URL = <-urlCh:
+	case u := <-urlCh:
+		r.URL, r.Code = u[0], u[1]
 	case <-r.done:
 	case <-time.After(30 * time.Second):
 	}
 	if r.URL == "" {
 		_ = killGroup(cmd, true)
 		<-r.done
-		return AgyLogin{}, agyLoginError(r.out.String(), r.err)
+		return AgyLogin{}, loginError(provider, r.out.String(), r.err)
 	}
 	m.agyLoginMu.Lock()
 	if m.agyLogins == nil {
@@ -131,23 +196,28 @@ func (m *Manager) StartAgyLogin(ctx context.Context, account string) (AgyLogin, 
 // FinishAgyLogin sends the code Google showed and waits for agy to store the sign-in.
 func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account, error) {
 	code = strings.TrimSpace(code)
-	if code == "" || strings.ContainsAny(code, "\r\n") {
-		return Account{}, fmt.Errorf("%w: paste the code (or the whole address) Google showed", ErrBadRequest)
-	}
 	m.agyLoginMu.Lock()
 	r := m.agyLogins[id]
 	m.agyLoginMu.Unlock()
 	if r == nil {
 		return Account{}, fmt.Errorf("%w: this sign-in has ended; start it again", ErrBadRequest)
 	}
+	if r.NeedsCode && (code == "" || strings.ContainsAny(code, "\r\n")) {
+		return Account{}, fmt.Errorf("%w: paste the code (or the whole address) the sign-in page showed", ErrBadRequest)
+	}
 	select {
 	case <-r.done:
 		m.dropAgyLogin(id)
-		return Account{}, agyLoginError(r.out.String(), r.err)
+		if r.err == nil && m.isCoveySignin(r.Provider, r.Account) {
+			break // Codex finished on its own
+		}
+		return Account{}, loginError(r.Provider, r.out.String(), r.err)
 	default:
-	}
-	if _, err := io.WriteString(r.stdin, code+"\n"); err != nil {
-		return Account{}, fmt.Errorf("agy stopped waiting for the code: %w", err)
+		if r.NeedsCode {
+			if _, err := io.WriteString(r.stdin, code+"\n"); err != nil {
+				return Account{}, fmt.Errorf("the sign-in stopped waiting for the code: %w", err)
+			}
+		}
 	}
 	select {
 	case <-r.done:
@@ -158,16 +228,15 @@ func (m *Manager) FinishAgyLogin(ctx context.Context, id, code string) (Account,
 		return Account{}, ctx.Err()
 	}
 	m.dropAgyLogin(id)
-	if r.err != nil || !m.isCoveyAgy(r.Account) {
-		return Account{}, agyLoginError(r.out.String(), r.err)
+	if r.err != nil || !m.isCoveySignin(r.Provider, r.Account) {
+		return Account{}, loginError(r.Provider, r.out.String(), r.err)
 	}
-	m.forgetAisw()
 	for _, a := range m.accountList(ctx) {
-		if a.Provider == "agy" && a.Account == r.Account {
+		if a.Provider == r.Provider && a.Account == r.Account {
 			return a, nil
 		}
 	}
-	return Account{Provider: "agy", Account: r.Account, Name: "Antigravity · " + r.Account, Covey: true}, nil
+	return Account{Provider: r.Provider, Account: r.Account, Name: r.Provider + " · " + r.Account, Covey: true}, nil
 }
 
 // CancelAgyLogin stops a sign-in.
@@ -206,6 +275,21 @@ func (m *Manager) RemoveAgyAccount(account string) error {
 		delete(m.keyrings, account)
 	}
 	return os.Remove(filepath.Join(m.State, "agentchat", "agy-keyrings", account+".json"))
+}
+
+// loginError explains why a sign-in did not finish.
+func loginError(provider, out string, err error) error {
+	if provider == "agy" {
+		return agyLoginError(out, err)
+	}
+	text := strings.TrimSpace(ansiRE.ReplaceAllString(oscRE.ReplaceAllString(out, ""), ""))
+	switch {
+	case text != "":
+		return fmt.Errorf("%s login: %s", provider, lastLines(text, 3))
+	case err != nil:
+		return fmt.Errorf("%s login: %w", provider, err)
+	}
+	return fmt.Errorf("%s login ended without storing a sign-in", provider)
 }
 
 // agyLoginError explains why agy login did not finish.

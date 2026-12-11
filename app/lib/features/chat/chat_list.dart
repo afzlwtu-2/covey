@@ -518,6 +518,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 client: _client!,
                 host: host,
                 hostName: _hostName(host),
+                peers: [
+                  for (final h in _hosts)
+                    if (h.id != null) h,
+                ],
               ),
             ),
           )

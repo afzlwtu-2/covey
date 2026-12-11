@@ -170,6 +170,9 @@ class _FakeClient extends ChatClient {
               'account': 'gem',
               'name': 'Codex · gem',
               'active': true,
+              'covey': true,
+              'lendable': true,
+              'can_terminal': true,
               'warmup': true,
               'can_warmup': true,
               'alerts': true,
@@ -272,10 +275,27 @@ class _FakeClient extends ChatClient {
         }
         return Completer<dynamic>().future; // long poll that never returns
       case ('POST', '/accounts/agy-login'):
+        if ((body as Map)['provider'] == 'codex') {
+          return {
+            'id': 'L2',
+            'provider': 'codex',
+            'account': body['account'],
+            'url': 'https://auth.openai.com/codex/device',
+            'code': 'ABCD-12345',
+            'needs_code': false,
+          };
+        }
         return {
           'id': 'L1',
-          'account': (body as Map)['account'],
+          'account': body['account'],
           'url': 'https://accounts.google.com/o/oauth2/auth?x=1',
+          'needs_code': true,
+        };
+      case ('GET', '/signins/lendable'):
+        return {
+          'lendable': [
+            {'provider': 'claude', 'name': 'max'},
+          ],
         };
       case ('POST', '/sessions'):
         creates.add(body);
@@ -705,7 +725,8 @@ void main() {
     expect(find.byTooltip(RegExp('^Unattended')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('agent-accounts')));
     await tester.pumpAndSettle();
-    expect(find.text('Codex · gem (active)'), findsOneWidget);
+    expect(find.text('Codex · gem'), findsOneWidget);
+    expect(find.text('terminal'), findsOneWidget);
     expect(find.textContaining('not started'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('warmup-codex/gem')));
     await tester.pumpAndSettle();
@@ -732,7 +753,13 @@ void main() {
     );
     expect(find.textContaining('Failed'), findsOneWidget);
     expect(find.textContaining('remoteControl/status/changed'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('advanced-logins')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('advanced-logins')));
+    await tester.pumpAndSettle();
     expect(find.text('runs ch run -- · found on this device'), findsOneWidget);
+    await tester.ensureVisible(find.text('Check now'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check now'));
     await tester.pump();
     expect(client.bodies['POST /smoke'], {'provider': 'codex'});
@@ -774,7 +801,10 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('agy-login-next')));
     await tester.pumpAndSettle();
-    expect(client.bodies['POST /accounts/agy-login'], {'account': 'second'});
+    expect(client.bodies['POST /accounts/agy-login'], {
+      'provider': 'agy',
+      'account': 'second',
+    });
     expect(
       find.text('https://accounts.google.com/o/oauth2/auth?x=1'),
       findsOneWidget,
@@ -788,18 +818,109 @@ void main() {
     expect(client.bodies['POST /accounts/agy-login/L1'], {'code': '4/abc'});
     expect(find.text('Antigravity · second signed in'), findsOneWidget);
 
+    final menu = find.byKey(const ValueKey('account-menu-agy-work'));
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('agy-remove-work')),
+      menu,
       -200,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('agy-remove-work')));
+    await tester.ensureVisible(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agy-remove-work')));
+    await tester.tap(menu);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+    await tester.pumpAndSettle();
     expect(client.calls, contains('DELETE /accounts/agy/work'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('accounts: Codex sign-in, terminal, lending and borrowing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agent-accounts')));
+    await tester.pumpAndSettle();
+    Future<void> show(Finder f) async {
+      await tester.scrollUntilVisible(
+        f,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+    }
+
+    // Codex: the page and a one-time code; nothing to paste back.
+    await show(find.byKey(const ValueKey('signin-codex')));
+    await tester.tap(find.byKey(const ValueKey('signin-codex')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Sign in to Codex'),
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const ValueKey('agy-login-name')), 'w2');
+    await tester.tap(find.byKey(const ValueKey('agy-login-next')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login'], {
+      'provider': 'codex',
+      'account': 'w2',
+    });
+    expect(find.text('ABCD-12345'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agy-login-code')), findsNothing);
+    await tester.tap(find.text('I have signed in'));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /accounts/agy-login/L2'], {'code': ''});
+    expect(find.text('Codex · w2 signed in'), findsOneWidget);
+
+    // Lend the Codex sign-in to the owner's devices.
+    final menu = find.byKey(const ValueKey('account-menu-codex-gem'));
+    await tester.scrollUntilVisible(
+      menu,
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Use in new terminals'), findsNothing); // already the terminal's
+    await tester.tap(find.text('Lend to my devices'));
+    await tester.pumpAndSettle();
+    expect((client.bodies['POST /settings'] as Map)['lend'], ['codex/gem']);
+
+    // Borrow the POCO's Claude sign-in.
+    await show(find.byKey(const ValueKey('borrow-signin')));
+    await tester.tap(find.byKey(const ValueKey('borrow-signin')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('GET phone/signins/lendable'));
+    await tester.tap(find.byKey(const ValueKey('borrow-phone-claude-max')));
+    await tester.pumpAndSettle();
+    expect((client.bodies['POST /settings'] as Map)['borrow'], [
+      {
+        'provider': 'claude',
+        'name': 'max',
+        'peer': 'phone',
+        'peer_name': 'POCO',
+        'local': 'max-poco',
+      },
+    ]);
+
+    // The command and folder logins sit under Advanced.
+    await show(find.byKey(const ValueKey('advanced-logins')));
+    expect(find.byKey(const ValueKey('add-login')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('advanced-logins')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('add-login')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

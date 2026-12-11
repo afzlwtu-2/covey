@@ -1,0 +1,385 @@
+// Lending a sign-in between the owner's devices (opt-in, for a device that cannot sign in itself): the lender hands a Claude Code or Codex sign-in to one paired device at a time under a lease, stops using it locally meanwhile, and gets the refreshed credentials back on every renewal and on return — what `ch run` does between two laptops, over Covey's own mTLS links.
+package agentchat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Lease timings: a borrower renews while it uses the sign-in and returns it once idle. A
+// lease that is not renewed lapses, and the lender may use the sign-in again with the last
+// credentials the borrower sent.
+var (
+	leaseTTL     = 10 * time.Minute
+	leaseRenew   = time.Minute
+	borrowIdle   = 3 * time.Minute
+	lendTakeWait = 20 * time.Second
+)
+
+// Borrow is a sign-in this device borrows from a paired device.
+type Borrow struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`      // the sign-in's name on the lender
+	Peer     string `json:"peer"`      // the lender's device ID
+	PeerName string `json:"peer_name"` // for display
+	Local    string `json:"local"`     // the account name here ("work-laptop")
+}
+
+// Lease is a lender's record of who holds a sign-in.
+type Lease struct {
+	ID         string `json:"id"`
+	Holder     string `json:"holder"`
+	HolderName string `json:"holder_name,omitempty"`
+	Since      int64  `json:"since"`
+	Expires    int64  `json:"expires"`
+}
+
+// LendRequest is what a borrower sends to the lender.
+type LendRequest struct {
+	Action      string `json:"action"` // take, renew, return
+	Lease       string `json:"lease,omitempty"`
+	Credentials []byte `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
+}
+
+// LendReply is the lender's answer.
+type LendReply struct {
+	Lease       string `json:"lease,omitempty"`
+	Expires     int64  `json:"expires,omitempty"`
+	Credentials []byte `json:"credentials,omitempty"` // take only
+}
+
+// Lendable is one sign-in a device offers to lend.
+type Lendable struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	LentTo   string `json:"lent_to,omitempty"`
+}
+
+func leaseKey(provider, name string) string { return loginFamily(provider) + "/" + name }
+
+func (m *Manager) leasesFile() string {
+	return filepath.Join(m.State, "agentchat", "signins", "leases.json")
+}
+
+func (m *Manager) leases() map[string]Lease {
+	l := map[string]Lease{}
+	readJSON(m.leasesFile(), &l)
+	return l
+}
+
+// lentTo names the device holding a sign-in now ("" when it is here).
+func (m *Manager) lentTo(provider, name string) string {
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	l, ok := m.leases()[leaseKey(provider, name)]
+	if !ok || time.Now().Unix() > l.Expires {
+		return ""
+	}
+	return firstNonEmpty(l.HolderName, l.Holder)
+}
+
+// Lendables lists the sign-ins this device lends and who holds each.
+func (m *Manager) Lendables() []Lendable {
+	set := m.Settings()
+	out := []Lendable{}
+	for _, k := range set.Lend {
+		provider, name, _ := strings.Cut(k, "/")
+		if m.isCoveySignin(provider, name) {
+			out = append(out, Lendable{Provider: provider, Name: name, LentTo: m.lentTo(provider, name)})
+		}
+	}
+	return out
+}
+
+// Lend answers a borrower. peer is the calling device (never empty: only paired devices borrow).
+func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (LendReply, error) {
+	key := leaseKey(provider, name)
+	if peer == "" {
+		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
+	}
+	if !slices.Contains(m.Settings().Lend, key) || !m.isCoveySignin(provider, name) {
+		return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
+	}
+	cred := filepath.Join(m.signinDir(provider, name), signinCredential(provider))
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	leases := m.leases()
+	cur, held := leases[key]
+	now := time.Now()
+	if held && now.Unix() > cur.Expires {
+		held = false
+	}
+	switch req.Action {
+	case "take":
+		if held && cur.Holder != peer {
+			return LendReply{}, fmt.Errorf("%w: %s is lent to %s", ErrBusy, key, firstNonEmpty(cur.HolderName, cur.Holder))
+		}
+		if busy := m.localUse(provider, name); busy != "" {
+			return LendReply{}, fmt.Errorf("%w: %s", ErrBusy, busy)
+		}
+		b, err := os.ReadFile(cred)
+		if err != nil {
+			return LendReply{}, err
+		}
+		if !held {
+			cur = Lease{ID: newID(), Holder: peer, HolderName: peerName, Since: now.Unix()}
+		}
+		cur.Expires = now.Add(leaseTTL).Unix()
+		leases[key] = cur
+		writeJSON(m.leasesFile(), leases)
+		return LendReply{Lease: cur.ID, Expires: cur.Expires, Credentials: b}, nil
+	case "renew", "return":
+		if !held || cur.ID != req.Lease || cur.Holder != peer {
+			return LendReply{}, fmt.Errorf("%w: the lease on %s has ended", ErrConflict, key)
+		}
+		if len(req.Credentials) > 0 {
+			if !json.Valid(req.Credentials) {
+				return LendReply{}, fmt.Errorf("%w: the credentials are not JSON", ErrBadRequest)
+			}
+			if err := writeAtomic(cred, req.Credentials); err != nil {
+				return LendReply{}, err
+			}
+		}
+		if req.Action == "return" {
+			delete(leases, key)
+			writeJSON(m.leasesFile(), leases)
+			return LendReply{}, nil
+		}
+		cur.Expires = now.Add(leaseTTL).Unix()
+		leases[key] = cur
+		writeJSON(m.leasesFile(), leases)
+		return LendReply{Lease: cur.ID, Expires: cur.Expires}, nil
+	}
+	return LendReply{}, fmt.Errorf("%w: action is take, renew or return", ErrBadRequest)
+}
+
+// TakeBack ends a lease on this device's sign-in at once. The borrower's newer credentials, if
+// it refreshed them since its last renewal, are lost, and the sign-in may need signing in again.
+func (m *Manager) TakeBack(provider, name string) error {
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	leases := m.leases()
+	delete(leases, leaseKey(provider, name))
+	writeJSON(m.leasesFile(), leases)
+	return nil
+}
+
+// localUse says why this device is using a sign-in now ("" when it is not).
+func (m *Manager) localUse(provider, name string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		info := s.Info()
+		if info.Live && loginFamily(info.Provider) == loginFamily(provider) && info.Account == name {
+			return "a chat here is using it (" + clipN(info.Title, 40) + ")"
+		}
+	}
+	return ""
+}
+
+// checkNotLent refuses to run a sign-in that another device holds.
+func (m *Manager) checkNotLent(provider, name string) error {
+	if to := m.lentTo(provider, name); to != "" {
+		return fmt.Errorf("%w: %s · %s is lent to %s; it comes back when that device is done, or take it back in Accounts",
+			ErrBadRequest, loginFamily(provider), name, to)
+	}
+	return nil
+}
+
+// ---- borrowing ----
+
+type borrowRun struct {
+	lease   string
+	expires time.Time
+	pushed  []byte    // the credentials the lender has
+	used    time.Time // the last time a chat here used it
+}
+
+func (m *Manager) borrowed(provider, local string) *Borrow {
+	for _, b := range m.Settings().Borrow {
+		if loginFamily(b.Provider) == loginFamily(provider) && b.Local == local {
+			return &b
+		}
+	}
+	return nil
+}
+
+func (m *Manager) borrowDir(b Borrow) string {
+	return filepath.Join(m.State, "agentchat", "borrowed", loginFamily(b.Provider), b.Local)
+}
+
+// borrowEnv takes (or keeps) the lease on a borrowed sign-in and returns the environment that
+// runs the agent with it.
+func (m *Manager) borrowEnv(ctx context.Context, b Borrow) (map[string]string, error) {
+	if m.PeerJSON == nil {
+		return nil, fmt.Errorf("%w: this Covey cannot reach paired devices", ErrBadRequest)
+	}
+	key := leaseKey(b.Provider, b.Local)
+	dir := m.borrowDir(b)
+	cred := filepath.Join(dir, signinCredential(b.Provider))
+	m.lendMu.Lock()
+	r := m.borrows[key]
+	m.lendMu.Unlock()
+	if r == nil || time.Now().After(r.expires) {
+		tctx, cancel := context.WithTimeout(ctx, lendTakeWait)
+		defer cancel()
+		var rep LendReply
+		path := Prefix + "/signins/" + loginFamily(b.Provider) + "/" + b.Name + "/lend"
+		if err := m.PeerJSON(tctx, b.Peer, "POST", path, LendRequest{Action: "take"}, &rep); err != nil {
+			return nil, fmt.Errorf("could not borrow %s · %s from %s: %w", loginFamily(b.Provider), b.Name, b.PeerName, err)
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		if err := writeAtomic(cred, rep.Credentials); err != nil {
+			return nil, err
+		}
+		r = &borrowRun{lease: rep.Lease, expires: time.Unix(rep.Expires, 0), pushed: rep.Credentials}
+	}
+	r.used = time.Now()
+	m.lendMu.Lock()
+	if m.borrows == nil {
+		m.borrows = map[string]*borrowRun{}
+	}
+	m.borrows[key] = r
+	m.lendMu.Unlock()
+	m.saveBorrows()
+	switch loginFamily(b.Provider) {
+	case "claude":
+		return map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": dir}, nil
+	case "codex":
+		if err := linkShared(m.sharedCodexHome(), dir); err != nil {
+			return nil, err
+		}
+		return map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": m.sharedCodexHome()}, nil
+	}
+	return nil, fmt.Errorf("%w: %s sign-ins cannot be borrowed", ErrBadRequest, b.Provider)
+}
+
+func (m *Manager) borrowsFile() string {
+	return filepath.Join(m.State, "agentchat", "borrowed", "leases.json")
+}
+
+type savedBorrow struct {
+	Lease   string `json:"lease"`
+	Expires int64  `json:"expires"`
+}
+
+func (m *Manager) saveBorrows() {
+	m.lendMu.Lock()
+	out := map[string]savedBorrow{}
+	for k, r := range m.borrows {
+		out[k] = savedBorrow{Lease: r.lease, Expires: r.expires.Unix()}
+	}
+	m.lendMu.Unlock()
+	writeJSON(m.borrowsFile(), out)
+}
+
+// loadBorrows picks up leases an earlier run held, so they are renewed or returned.
+func (m *Manager) loadBorrows() {
+	saved := map[string]savedBorrow{}
+	readJSON(m.borrowsFile(), &saved)
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	if m.borrows == nil {
+		m.borrows = map[string]*borrowRun{}
+	}
+	for k, s := range saved {
+		m.borrows[k] = &borrowRun{lease: s.Lease, expires: time.Unix(s.Expires, 0), used: time.Now()}
+	}
+}
+
+// tendBorrows renews the borrowed sign-ins chats use, sending the lender the current
+// credentials, and returns the ones idle for borrowIdle.
+func (m *Manager) tendBorrows(ctx context.Context) {
+	m.lendMu.Lock()
+	keys := make([]string, 0, len(m.borrows))
+	for k := range m.borrows {
+		keys = append(keys, k)
+	}
+	m.lendMu.Unlock()
+	for _, key := range keys {
+		provider, local, _ := strings.Cut(key, "/")
+		b := m.borrowed(provider, local)
+		m.lendMu.Lock()
+		r := m.borrows[key]
+		m.lendMu.Unlock()
+		if r == nil {
+			continue
+		}
+		if b == nil {
+			m.dropBorrow(key, "")
+			continue
+		}
+		cred := filepath.Join(m.borrowDir(*b), signinCredential(provider))
+		cur, _ := os.ReadFile(cred)
+		inUse := m.localUse(provider, local) != ""
+		if inUse {
+			r.used = time.Now()
+		}
+		action := "renew"
+		if !inUse && time.Since(r.used) > borrowIdle {
+			action = "return"
+		} else if time.Until(r.expires) > leaseTTL-leaseRenew && bytes.Equal(cur, r.pushed) {
+			continue // renewed recently and nothing new to send
+		}
+		req := LendRequest{Action: action, Lease: r.lease}
+		if len(cur) > 0 && !bytes.Equal(cur, r.pushed) || action == "return" {
+			req.Credentials = cur
+		}
+		var rep LendReply
+		path := Prefix + "/signins/" + loginFamily(b.Provider) + "/" + b.Name + "/lend"
+		cctx, cancel := context.WithTimeout(ctx, lendTakeWait)
+		err := m.PeerJSON(cctx, b.Peer, "POST", path, req, &rep)
+		cancel()
+		switch {
+		case err != nil && errors.Is(err, ErrConflict) || err != nil && strings.Contains(err.Error(), "has ended"):
+			m.dropBorrow(key, cred) // the lender took it back
+		case err != nil:
+			line, _ := json.Marshal(map[string]string{"borrow": key, "action": action, "error": err.Error()})
+			fmt.Fprintln(os.Stderr, string(line))
+		case action == "return":
+			m.dropBorrow(key, cred)
+		default:
+			m.lendMu.Lock()
+			r.expires, r.pushed = time.Unix(rep.Expires, 0), cur
+			m.lendMu.Unlock()
+		}
+	}
+	m.saveBorrows()
+}
+
+// dropBorrow forgets a lease and removes the borrowed credentials.
+func (m *Manager) dropBorrow(key, cred string) {
+	m.lendMu.Lock()
+	delete(m.borrows, key)
+	m.lendMu.Unlock()
+	if cred != "" {
+		_ = os.Remove(cred)
+	}
+}
+
+// runBorrows tends borrowed sign-ins until ctx ends, then returns the idle ones it can.
+func (m *Manager) runBorrows(ctx context.Context) {
+	m.loadBorrows()
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if m.PeerJSON != nil {
+				m.tendBorrows(ctx)
+			}
+		}
+	}
+}

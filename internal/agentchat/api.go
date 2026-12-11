@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -63,17 +64,19 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "started"}, m.WarmupNow(req.Provider, req.Account))
 	})
-	// Antigravity sign-ins held by Covey: start returns the Google URL, the code finishes it.
+	// Sign-ins held by Covey (provider agy, claude or codex; agy when missing): start returns
+	// the URL (and Codex's one-time code), the pasted code (or, for Codex, nothing) finishes it.
 	mux.HandleFunc("POST "+Prefix+"/accounts/agy-login", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Account string `json:"account"`
+			Provider string `json:"provider"`
+			Account  string `json:"account"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
-		l, err := m.StartAgyLogin(ctx, strings.TrimSpace(req.Account))
+		l, err := m.StartSignin(ctx, req.Provider, strings.TrimSpace(req.Account))
 		reply(w, l, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/agy-login/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -90,8 +93,47 @@ func (m *Manager) Handler() http.Handler {
 		m.CancelAgyLogin(r.PathValue("id"))
 		send(w, map[string]string{"status": "cancelled"})
 	})
-	mux.HandleFunc("DELETE "+Prefix+"/accounts/agy/{account}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]string{"status": "removed"}, m.RemoveAgyAccount(r.PathValue("account")))
+	mux.HandleFunc("DELETE "+Prefix+"/accounts/{provider}/{account}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"status": "removed"}, m.RemoveSignin(r.PathValue("provider"), r.PathValue("account")))
+	})
+	// The sign-in new terminals on this device use ("" is the agent's default).
+	mux.HandleFunc("POST "+Prefix+"/signins/use", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Provider string `json:"provider"`
+			Name     string `json:"name"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, map[string]any{"terminal": m.terminalChoice()}, m.UseInTerminal(req.Provider, req.Name))
+	})
+	mux.HandleFunc("POST "+Prefix+"/signins/import-aisw", func(w http.ResponseWriter, r *http.Request) {
+		res, err := m.ImportAisw()
+		reply(w, res, err)
+	})
+	// Lending sign-ins to the owner's other devices (lend.go).
+	mux.HandleFunc("GET "+Prefix+"/signins/lendable", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"lendable": m.Lendables()})
+	})
+	mux.HandleFunc("POST "+Prefix+"/signins/{provider}/{name}/lend", func(w http.ResponseWriter, r *http.Request) {
+		var req LendRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		peer := r.Header.Get(PeerHeader)
+		name := peer
+		if m.PeerName != nil && peer != "" {
+			name = firstNonEmpty(m.PeerName(peer), peer)
+		}
+		rep, err := m.Lend(r.PathValue("provider"), r.PathValue("name"), peer, name, req)
+		reply(w, rep, err)
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/signins/{provider}/{name}/lease", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, fmt.Errorf("%w: only this device takes its sign-in back", ErrBadRequest))
+			return
+		}
+		reply(w, map[string]string{"status": "taken back"}, m.TakeBack(r.PathValue("provider"), r.PathValue("name")))
 	})
 	mux.HandleFunc("POST "+Prefix+"/alert-answer", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -358,10 +400,16 @@ func fail(w http.ResponseWriter, err error) {
 		code, status = "agent_not_installed", http.StatusNotFound
 	case errors.Is(err, ErrBadRequest):
 		code, status = "bad_request", http.StatusBadRequest
+	case errors.Is(err, ErrBusy):
+		code, status = "signin_busy", http.StatusConflict
+	case errors.Is(err, ErrConflict):
+		code, status = "lease_ended", http.StatusConflict
 	}
 	msg := err.Error()
 	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+": ")
 	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+"\n")
+	msg = strings.TrimPrefix(msg, ErrBusy.Error()+": ")
+	msg = strings.TrimPrefix(msg, ErrConflict.Error()+": ")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})

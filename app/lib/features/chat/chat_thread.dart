@@ -12,6 +12,7 @@ import 'chat_client.dart';
 import 'diff_view.dart';
 import 'markdown.dart';
 import 'provider_mark.dart';
+import 'working_line.dart';
 
 /// Display name of a Covey host (null is this device).
 typedef HostName = String Function(String? host);
@@ -167,6 +168,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     p.dangerBg,
                     Icons.error_outline,
                   ),
+                if (t.working && req == null) WorkingLine(info: t.info),
                 if (req != null) _dock(p, req),
                 _composer(p, blocked: req != null),
               ],
