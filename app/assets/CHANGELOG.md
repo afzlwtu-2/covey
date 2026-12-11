@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.25
+
+- Quick agent chats appear on Home right after the app opens; before, they showed only after a visit to the Agents tab.
+- Home's top bar is calmer on a phone: Networks, Settings and one More menu (⋮) with Find a device, Vaults and Stay reachable offline (a switch that says what it is doing). The Workspace is the first row of Quick terminals.
+
 ## 0.1.24
 
 - Opens instantly: the Covey agent keeps what the app last showed (this device, paired devices and their routes, status, agent chats, usage limits and tool updates), so the app shows it the moment it opens and refreshes it behind, however often it is reopened.

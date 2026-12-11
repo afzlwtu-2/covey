@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.25
+
+- Quick agent chats show on Home as soon as the app opens. Home's top bar keeps to Networks, Settings and a More menu (Find a device, Vaults, Stay reachable offline); the Workspace leads Quick terminals.
+
 ## What's new in 0.1.24
 
 - The app opens instantly with what it showed last (devices, status, agent chats, limits). Home is compact on a phone with its actions in the top bar and Quick agent chats; replies read as one with a single copy button; effort levels follow the model; New chat is shorter; terminal agent alerts are gone; Files opens the folder of the remote tmux tab.
