@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.27
+
+- The Agents tab takes tmux's keys on a hardware keyboard: Ctrl+B n/p/l/0–9 to switch chats, c for a new one, w to find one, d or Ctrl+D (empty box) to close it. Unsent messages stay with their chat.
+
 ## What's new in 0.1.26
 
 - Agent chats on Android get the Workspace browser: watch the web app the agent builds, point at an element or send the page, and the address, element, console errors and a screenshot go into your message. The browser now opens plain-HTTP dev servers.

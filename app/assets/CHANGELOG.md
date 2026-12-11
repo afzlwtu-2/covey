@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.27
+
+- tmux keys in Agents on a hardware keyboard (laptop, or a phone with a keyboard): Ctrl+B then n or p for the next or previous chat, l for the last one, 0–9 by number, c for a new chat, w to find a chat, d to close it, ? for the list. A strip shows the choices after Ctrl+B, and the key never lands in the message box.
+- Ctrl+D in an empty message box closes the chat, as it ends a shell.
+- Ctrl+B w finds a chat: type to filter, arrows and Enter, or its number.
+- An unsent message stays with its chat when you switch to another one and back.
+
 ## 0.1.26
 
 - Browser in agent chats (Android): chat menu → Browser opens the Workspace browser above the chat, and links in replies open there. Point at an element on the page, or Send the page, and its address, the element, console errors and a screenshot go into your message for the agent.
