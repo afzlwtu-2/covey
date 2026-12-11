@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.31
+
+- Agent CLIs copied from another device install on Android (the swap failed before and kept the old version).
+
 ## What's new in 0.1.30
 
 - Update copies also reach a device whose Covey restarted, and work when this phone is the hotspot.

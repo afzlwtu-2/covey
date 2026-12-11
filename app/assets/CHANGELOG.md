@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.31
+
+- A copied Claude Code (or Codex, Qwen Code, Antigravity) installs on Android: the swap failed with "invalid cross-device link" and put the old version back.
+
 ## 0.1.30
 
 - Update copies reach a device on the same network after its Covey restarted or when this phone is the hotspot: Covey asks it for its current address and copies over the network as before.
