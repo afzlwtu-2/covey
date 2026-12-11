@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.30
+
+- Update copies reach a device on the same network after its Covey restarted or when this phone is the hotspot: Covey asks it for its current address and copies over the network as before.
+
 ## 0.1.29
 
 - Agent CLI and Termux updates copy from a paired device on the same network again. Covey never found the other device's newer copy before (its requests lacked Covey's protocol version), so Update now downloaded from the internet, also on mobile data.
