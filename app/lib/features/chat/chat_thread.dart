@@ -1,4 +1,4 @@
-/// One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a dock for the agent's permissions and questions, and the composer with model, mode and effort pills.
+/// One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent's permissions and questions, the header with status, usage and menu, and the composer with its compact settings row.
 library;
 
 import 'dart:async';
@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_controls.dart';
@@ -27,6 +28,8 @@ class ChatThreadView extends StatefulWidget {
     this.onClose,
     this.onDeleted,
     this.deviceMode,
+    this.stepWidth,
+    this.onStepWidth,
   });
 
   final ChatThread thread;
@@ -36,6 +39,10 @@ class ChatThreadView extends StatefulWidget {
   final String? Function(String? host)? deviceMode;
   final VoidCallback? onClose;
   final VoidCallback? onDeleted;
+
+  /// The width of the step viewer beside the chat (wide screens), kept by the caller.
+  final double? stepWidth;
+  final ValueChanged<double>? onStepWidth;
 
   @override
   State<ChatThreadView> createState() => _ChatThreadViewState();
@@ -51,6 +58,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   Timer? _tick;
   bool _sending = false;
   String? _notice;
+
+  /// The tool steps open beside the chat (wide screens): the last is shown, the ones before
+  /// it are the subagents it was opened from.
+  final _steps = <String>[];
+  late double _stepWidth = widget.stepWidth ?? 520;
+
+  /// Whether the chat is wide enough to show a step beside it.
+  bool _sideBySide = false;
 
   ChatThread get t => widget.thread;
   ChatClient get client => t.client;
@@ -83,6 +98,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     super.initState();
     t.addListener(_changed);
     t.start();
+    _focus.addListener(_focusChanged);
     unawaited(_loadSigninLimits());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && t.working) setState(() {});
@@ -100,8 +116,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
   }
 
+  void _focusChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _focus.removeListener(_focusChanged);
     t.removeListener(_changed);
     _tick?.cancel();
     _input.dispose();
@@ -166,43 +187,76 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final req = t.openRequest;
+    final chat = Column(
+      children: [
+        _header(p),
+        if (t.working)
+          LinearProgressIndicator(
+            minHeight: 2,
+            color: p.working,
+            backgroundColor: Colors.transparent,
+          )
+        else
+          Container(height: 1, color: p.border),
+        if (t.error != null)
+          _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
+        ..._stateBanners(p),
+        Expanded(child: _timeline(p)),
+        if (_notice != null)
+          _banner(p, _notice!, p.danger, p.dangerBg, Icons.error_outline),
+        if (t.working && req == null) WorkingLine(info: t.info),
+        if (req != null) _dock(p, req),
+        _composer(p, blocked: req != null),
+      ],
+    );
     return Material(
       color: p.screen,
       child: SafeArea(
         top: widget.onClose != null,
-        // Wide desktop windows keep lines readable.
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 980),
-            child: Column(
+        child: LayoutBuilder(
+          builder: (context, c) {
+            _sideBySide = c.maxWidth >= 880;
+            final step = _steps.isEmpty ? null : t.byId(_steps.last);
+            if (!_sideBySide || step == null) {
+              // Wide windows use the room, up to a width that keeps lines readable.
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1280),
+                  child: chat,
+                ),
+              );
+            }
+            final max = c.maxWidth - 420;
+            final width = _stepWidth.clamp(340.0, max < 340 ? 340.0 : max);
+            return Row(
               children: [
-                _header(p),
-                if (t.working)
-                  LinearProgressIndicator(
-                    minHeight: 2,
-                    color: p.working,
-                    backgroundColor: Colors.transparent,
-                  )
-                else
-                  Container(height: 1, color: p.border),
-                if (t.error != null)
-                  _banner(p, t.error!, p.warning, p.warningBg, Icons.cloud_off),
-                ..._stateBanners(p),
-                Expanded(child: _timeline(p)),
-                if (_notice != null)
-                  _banner(
-                    p,
-                    _notice!,
-                    p.danger,
-                    p.dangerBg,
-                    Icons.error_outline,
+                Expanded(child: chat),
+                PaneResizeHandle(
+                  key: const ValueKey('step-resize'),
+                  color: p.border,
+                  onDrag: (dx) => setState(
+                    () => _stepWidth = (width - dx).clamp(
+                      340.0,
+                      max < 340 ? 340.0 : max,
+                    ),
                   ),
-                if (t.working && req == null) WorkingLine(info: t.info),
-                if (req != null) _dock(p, req),
-                _composer(p, blocked: req != null),
+                  onDragEnd: () => widget.onStepWidth?.call(_stepWidth),
+                ),
+                SizedBox(
+                  width: width,
+                  child: _stepPanel(
+                    p,
+                    step,
+                    onClose: () => setState(_steps.clear),
+                    onOpen: (id) => setState(() => _steps.add(id)),
+                    onBack: _steps.length > 1
+                        ? () => setState(_steps.removeLast)
+                        : null,
+                  ),
+                ),
               ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -354,6 +408,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       'error' => p.danger,
       _ => p.muted,
     };
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
       child: Row(
@@ -396,48 +451,89 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ),
           ),
           if (status.isNotEmpty)
-            AgentsPill(label: statusLabel, color: statusColor),
-          IconButton(
-            key: const ValueKey('chat-context'),
-            tooltip: 'Instructions, MCP servers and tools',
-            icon: const Icon(Icons.menu_book_outlined, size: 20),
-            onPressed: () => unawaited(_openContext(0)),
-          ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: narrow ? 104 : 260),
+              child: AgentsPill(label: statusLabel, color: statusColor),
+            ),
+          _usageGauge(p, wide: !narrow),
+          if (!narrow)
+            IconButton(
+              key: const ValueKey('chat-context'),
+              tooltip: 'Instruction files, MCP servers and tools',
+              icon: const Icon(Icons.menu_book_outlined, size: 20),
+              onPressed: () => unawaited(_openContext(0)),
+            ),
           PopupMenuButton<String>(
+            key: const ValueKey('chat-menu'),
             tooltip: 'More',
+            position: PopupMenuPosition.under,
+            constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
             onSelected: (v) => unawaited(_menu(v)),
             itemBuilder: (_) => [
-              if (info['live'] == true)
-                const PopupMenuItem(
-                  value: 'stop',
-                  child: Text('Stop the agent (resume later)'),
-                ),
+              _menuItem(
+                p,
+                'instructions',
+                Icons.menu_book_outlined,
+                'Instruction files',
+              ),
+              _menuItem(
+                p,
+                'mcp',
+                Icons.extension_outlined,
+                'MCP servers and tools',
+              ),
+              _menuItem(p, 'usage', Icons.speed, 'Usage and limits'),
+              const PopupMenuDivider(),
+              _menuItem(
+                p,
+                'loop',
+                Icons.all_inclusive,
+                'Loop…',
+                state: info['loop'] == true ? 'on' : 'off',
+              ),
+              _menuItem(
+                p,
+                'retry',
+                Icons.autorenew,
+                'On errors…',
+                state: _retryState(info),
+              ),
+              _menuItem(
+                p,
+                'failover',
+                Icons.swap_horiz,
+                'Fail over at usage limits',
+                state: info['failover'] == true ? 'on' : 'off',
+              ),
+              const PopupMenuDivider(),
+              _menuItem(
+                p,
+                'copy',
+                Icons.copy_all_outlined,
+                'Copy conversation',
+              ),
               if ((info['terminal'] as List?)?.isNotEmpty == true)
-                const PopupMenuItem(
-                  value: 'terminal',
-                  child: Text('Copy command to continue in a terminal'),
+                _menuItem(
+                  p,
+                  'terminal',
+                  Icons.terminal,
+                  'Copy command to continue in a terminal',
                 ),
-              const PopupMenuItem(
-                value: 'copy',
-                child: Text('Copy conversation'),
-              ),
-              const PopupMenuItem(
-                value: 'instructions',
-                child: Text('Instruction files'),
-              ),
-              const PopupMenuItem(
-                value: 'mcp',
-                child: Text('MCP servers and tools'),
-              ),
-              CheckedPopupMenuItem(
-                value: 'failover',
-                checked: info['failover'] == true,
-                child: const Text('Fail over at usage limits'),
-              ),
-              const PopupMenuItem(value: 'refresh', child: Text('Reload')),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Text('Remove from Covey'),
+              _menuItem(p, 'refresh', Icons.refresh, 'Reload'),
+              if (info['live'] == true)
+                _menuItem(
+                  p,
+                  'stop',
+                  Icons.power_settings_new,
+                  'Stop the agent (resume later)',
+                ),
+              const PopupMenuDivider(),
+              _menuItem(
+                p,
+                'delete',
+                Icons.delete_outline,
+                'Remove from Covey',
+                color: p.danger,
               ),
             ],
           ),
@@ -445,6 +541,140 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ),
     );
   }
+
+  PopupMenuItem<String> _menuItem(
+    AgentsPalette p,
+    String value,
+    IconData icon,
+    String label, {
+    String? state,
+    Color? color,
+  }) => PopupMenuItem<String>(
+    key: ValueKey('menu-$value'),
+    value: value,
+    height: 44,
+    child: Row(
+      children: [
+        Icon(icon, size: 20, color: color ?? p.muted),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 14, color: color ?? p.foreground),
+          ),
+        ),
+        if (state != null) ...[
+          const SizedBox(width: 10),
+          Text(
+            state,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: state == 'off' ? p.tertiary : p.primary,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
+  /// Retries in short: "6×", "off", or "retrying" while one waits.
+  String _retryState(Map info) {
+    if (((info['retrying'] as num?)?.toInt() ?? 0) > 0) return 'retrying';
+    final n = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
+    return n == 0 ? 'off' : '$n×';
+  }
+
+  /// The tightest limit window as a small ring (monitoring, apart from the chat's settings);
+  /// wide windows also name each window. Opens Usage.
+  Widget _usageGauge(AgentsPalette p, {required bool wide}) {
+    final limits = _limits(t.info);
+    final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
+    final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
+    if (limits.isEmpty && size <= 0) return const SizedBox.shrink();
+    double leftOf(Map l) =>
+        (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
+            .clamp(0.0, 100.0)
+            .toDouble();
+    final left = limits.isNotEmpty
+        ? limits.map(leftOf).reduce((a, b) => a < b ? a : b)
+        : (100 -
+                  ((usage?['context_used'] as num?)?.toDouble() ?? 0) *
+                      100 /
+                      size)
+              .clamp(0.0, 100.0);
+    final color = chatLeftColor(p, left);
+    final ring = SizedBox.square(
+      dimension: 26,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CircularProgressIndicator(
+            value: left / 100,
+            strokeWidth: 2.6,
+            color: color,
+            backgroundColor: p.subtle,
+          ),
+          Text(
+            '${left.round()}',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+    final tip = [
+      for (final l in limits)
+        '${chatWindowTitle('${l['window'] ?? ''}')}: ${leftOf(l).round()}% left',
+      if (size > 0) 'Context: ${_contextLabel(usage!)}',
+    ].join('\n');
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        key: const ValueKey('chat-usage'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => unawaited(_openUsage()),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ring,
+              if (wide)
+                for (final l in limits.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      '${_windowName('${l['window'] ?? ''}')} ${leftOf(l).round()}%',
+                      key: ValueKey('usage-label-${l['window']}'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: chatLeftColor(p, leftOf(l)),
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openUsage() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => UsageSheet(
+      limits: _limits(t.info),
+      usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
+      provider: '${t.info['provider_name'] ?? ''}',
+      account: '${t.info['account'] ?? ''}',
+    ),
+  );
 
   Future<void> _openContext(int tab) => showModalBottomSheet<void>(
     context: context,
@@ -479,6 +709,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openContext(0);
       case 'mcp':
         await _openContext(1);
+      case 'usage':
+        await _openUsage();
+      case 'loop':
+        await _pickLoop();
+      case 'retry':
+        await _pickRetry();
       case 'failover':
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':
@@ -694,6 +930,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         .lastWhere((l) => l.trim().isNotEmpty, orElse: () => '');
     return InkWell(
       borderRadius: BorderRadius.circular(10),
+      mouseCursor: SystemMouseCursors.click,
       onTap: () =>
           setState(() => open ? _expanded.remove(id) : _expanded.add(id)),
       child: Padding(
@@ -701,24 +938,26 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.psychology_outlined, size: 16, color: p.tertiary),
-                const SizedBox(width: 6),
-                Text(
-                  streaming ? 'Thinking…' : 'Thought',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: p.tertiary,
-                    fontWeight: FontWeight.w500,
+            SelectionContainer.disabled(
+              child: Row(
+                children: [
+                  Icon(Icons.psychology_outlined, size: 16, color: p.tertiary),
+                  const SizedBox(width: 6),
+                  Text(
+                    streaming ? 'Thinking…' : 'Thought',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: p.tertiary,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
-                Icon(
-                  open ? Icons.expand_less : Icons.expand_more,
-                  size: 16,
-                  color: p.tertiary,
-                ),
-              ],
+                  Icon(
+                    open ? Icons.expand_less : Icons.expand_more,
+                    size: 16,
+                    color: p.tertiary,
+                  ),
+                ],
+              ),
             ),
             if (open)
               Padding(
@@ -874,26 +1113,46 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
-  Widget _tool(AgentsPalette p, Map<String, dynamic> it) {
+  IconData _toolIcon(Map tool) => switch (tool['kind']) {
+    'exec' => Icons.terminal,
+    'edit' => Icons.edit_outlined,
+    'read' => Icons.description_outlined,
+    'search' => Icons.search,
+    'fetch' => Icons.public,
+    'agent' => Icons.account_tree_outlined,
+    _ => Icons.build_outlined,
+  };
+
+  Widget _toolStatus(AgentsPalette p, String status) => switch (status) {
+    'running' => SizedBox.square(
+      dimension: 14,
+      child: CircularProgressIndicator(strokeWidth: 1.6, color: p.working),
+    ),
+    'failed' => Icon(Icons.close, size: 16, color: p.danger),
+    'declined' => Icon(Icons.block, size: 16, color: p.warning),
+    _ => Icon(Icons.check, size: 16, color: p.success),
+  };
+
+  /// A subagent's own steps and notes.
+  List<Map<String, dynamic>> _childrenOf(String id) => [
+    for (final c in t.items)
+      if (c['parent'] == id) c,
+  ];
+
+  /// One tool step as a row; tapping it opens the step viewer.
+  Widget _tool(
+    AgentsPalette p,
+    Map<String, dynamic> it, {
+    ValueChanged<String>? onOpen,
+  }) {
     final id = '${it['id']}';
     final tool = Map<String, dynamic>.from(it['tool'] as Map? ?? const {});
     final status = '${tool['status'] ?? ''}';
-    final open = _expanded.contains(id);
     final input = '${tool['input'] ?? ''}';
-    final output = '${tool['output'] ?? ''}';
     final diffs = [
       for (final d in (tool['diffs'] as List?) ?? const [])
         if (d is Map) d,
     ];
-    final icon = switch (tool['kind']) {
-      'exec' => Icons.terminal,
-      'edit' => Icons.edit_outlined,
-      'read' => Icons.description_outlined,
-      'search' => Icons.search,
-      'fetch' => Icons.public,
-      'agent' => Icons.account_tree_outlined,
-      _ => Icons.build_outlined,
-    };
     final mono = TextStyle(
       fontFamily: kAgentsMono,
       fontSize: 12,
@@ -901,161 +1160,343 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       height: 1.35,
     );
     final agent = it['agent'] is Map ? it['agent'] as Map : null;
-    final children = agent == null
-        ? const <Map<String, dynamic>>[]
-        : [
-            for (final c in t.items)
-              if (c['parent'] == id) c,
-          ];
+    final children = agent == null ? const [] : _childrenOf(id);
     final agentStatus = '${agent?['status'] ?? ''}';
     final shownStatus = agentStatus.isNotEmpty ? agentStatus : status;
-    return InkWell(
-      onTap: () =>
-          setState(() => open ? _expanded.remove(id) : _expanded.add(id)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+    final selected = _sideBySide && _steps.isNotEmpty && _steps.last == id;
+    return Material(
+      color: selected ? p.primary.withValues(alpha: 0.10) : Colors.transparent,
+      child: InkWell(
+        key: ValueKey('tool-$id'),
+        mouseCursor: SystemMouseCursors.click,
+        onTap: () => onOpen != null ? onOpen(id) : _openStep(id),
+        // Not selectable, so the pointer shows a hand over the whole row.
+        child: SelectionContainer.disabled(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(icon, size: 16, color: p.muted),
-                const SizedBox(width: 8),
+                Row(
+                  children: [
+                    Icon(_toolIcon(tool), size: 16, color: p.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${tool['title'] ?? tool['name'] ?? 'Tool'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.foreground),
+                      ),
+                    ),
+                    if (diffs.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text:
+                                    '+${diffs.fold<int>(0, (a, d) => a + ((d['added'] as num?)?.toInt() ?? 0))} ',
+                                style: TextStyle(color: p.diffAddFg),
+                              ),
+                              TextSpan(
+                                text:
+                                    '−${diffs.fold<int>(0, (a, d) => a + ((d['removed'] as num?)?.toInt() ?? 0))}',
+                                style: TextStyle(color: p.diffDelFg),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontFamily: kAgentsMono,
+                          ),
+                        ),
+                      ),
+                    if (agent != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          [
+                            if ('${agent['type'] ?? ''}'.isNotEmpty)
+                              '${agent['type']}',
+                            if (agent['background'] == true) 'background',
+                            if (children.isNotEmpty) '${children.length} steps',
+                          ].join(' · '),
+                          style: TextStyle(fontSize: 11, color: p.tertiary),
+                        ),
+                      ),
+                    _toolStatus(p, shownStatus),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 16,
+                        color: p.tertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (input.isNotEmpty && tool['kind'] == 'exec')
+                  Padding(
+                    padding: const EdgeInsets.only(left: 24, top: 2),
+                    child: Text(
+                      input,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mono,
+                    ),
+                  ),
+                if (agent != null && '${agent['summary'] ?? ''}'.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 24, top: 2),
+                    child: Text(
+                      '${agent['summary']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Opens a tool step: beside the chat on wide screens, in a sheet on phones. The timeline
+  /// never grows or jumps, and the step closes with its own button (or Back).
+  void _openStep(String id) {
+    if (_sideBySide) {
+      setState(() {
+        if (_steps.length == 1 && _steps.first == id) {
+          _steps.clear();
+        } else {
+          _steps
+            ..clear()
+            ..add(id);
+        }
+      });
+      return;
+    }
+    final trail = [id];
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheet) => FractionallySizedBox(
+          heightFactor: 0.94,
+          child: StatefulBuilder(
+            builder: (context, setSheet) => ListenableBuilder(
+              listenable: t,
+              builder: (context, _) {
+                final it = t.byId(trail.last);
+                if (it == null) return const SizedBox.shrink();
+                return _stepPanel(
+                  AgentsPalette.of(context),
+                  it,
+                  onClose: () => Navigator.pop(sheet),
+                  onOpen: (c) => setSheet(() => trail.add(c)),
+                  onBack: trail.length > 1
+                      ? () => setSheet(trail.removeLast)
+                      : null,
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A tool step in full: what it ran, a subagent's steps, the changes and the output, in one
+  /// scroll with a fixed header.
+  Widget _stepPanel(
+    AgentsPalette p,
+    Map<String, dynamic> it, {
+    required VoidCallback onClose,
+    required ValueChanged<String> onOpen,
+    VoidCallback? onBack,
+  }) {
+    final id = '${it['id']}';
+    final tool = Map<String, dynamic>.from(it['tool'] as Map? ?? const {});
+    final input = '${tool['input'] ?? ''}';
+    final output = '${tool['output'] ?? ''}';
+    final diffs = [
+      for (final d in (tool['diffs'] as List?) ?? const [])
+        if (d is Map) d,
+    ];
+    final agent = it['agent'] is Map ? it['agent'] as Map : null;
+    final children = agent == null ? const [] : _childrenOf(id);
+    final status = '${agent?['status'] ?? ''}'.isNotEmpty
+        ? '${agent!['status']}'
+        : '${tool['status'] ?? ''}';
+    final mono = TextStyle(
+      fontFamily: kAgentsMono,
+      fontSize: 12,
+      color: p.foreground,
+      height: 1.4,
+    );
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+          color: p.tertiary,
+        ),
+      ),
+    );
+    Widget box(String text, {Color? color}) => Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.codeBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border),
+      ),
+      child: Text(text, style: mono.copyWith(color: color)),
+    );
+    return Material(
+      key: ValueKey('step-$id'),
+      color: p.card,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+            child: Row(
+              children: [
+                if (onBack != null)
+                  IconButton(
+                    key: const ValueKey('step-back'),
+                    tooltip: 'Back to the subagent',
+                    icon: const Icon(Icons.arrow_back, size: 20),
+                    onPressed: onBack,
+                  )
+                else
+                  const SizedBox(width: 12),
+                Icon(_toolIcon(tool), size: 18, color: p.muted),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     '${tool['title'] ?? tool['name'] ?? 'Tool'}',
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: p.foreground),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: p.foreground,
+                    ),
                   ),
                 ),
-                if (diffs.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text:
-                                '+${diffs.fold<int>(0, (a, d) => a + ((d['added'] as num?)?.toInt() ?? 0))} ',
-                            style: TextStyle(color: p.diffAddFg),
-                          ),
-                          TextSpan(
-                            text:
-                                '−${diffs.fold<int>(0, (a, d) => a + ((d['removed'] as num?)?.toInt() ?? 0))}',
-                            style: TextStyle(color: p.diffDelFg),
-                          ),
-                        ],
-                      ),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontFamily: kAgentsMono,
+                const SizedBox(width: 8),
+                _toolStatus(p, status),
+                IconButton(
+                  tooltip: 'Copy',
+                  icon: const Icon(Icons.copy, size: 18),
+                  onPressed: () => unawaited(
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: [
+                          if (input.isNotEmpty) input,
+                          for (final d in diffs) '${d['patch'] ?? ''}',
+                          if (output.trim().isNotEmpty) output.trimRight(),
+                        ].join('\n\n'),
                       ),
                     ),
                   ),
-                if (agent != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text(
-                      [
-                        if ('${agent['type'] ?? ''}'.isNotEmpty)
-                          '${agent['type']}',
-                        if (agent['background'] == true) 'background',
-                        if (children.isNotEmpty) '${children.length} steps',
-                      ].join(' · '),
-                      style: TextStyle(fontSize: 11, color: p.tertiary),
-                    ),
-                  ),
-                switch (shownStatus) {
-                  'running' => SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: p.working,
-                    ),
-                  ),
-                  'failed' => Icon(Icons.close, size: 16, color: p.danger),
-                  'declined' => Icon(Icons.block, size: 16, color: p.warning),
-                  _ => Icon(Icons.check, size: 16, color: p.success),
-                },
+                ),
+                IconButton(
+                  key: const ValueKey('step-close'),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: onClose,
+                ),
               ],
             ),
-            if (!open && input.isNotEmpty && tool['kind'] == 'exec')
-              Padding(
-                padding: const EdgeInsets.only(left: 24, top: 2),
-                child: Text(
-                  input,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mono,
-                ),
-              ),
-            if (agent != null &&
-                '${agent['summary'] ?? ''}'.isNotEmpty &&
-                !open)
-              Padding(
-                padding: const EdgeInsets.only(left: 24, top: 2),
-                child: Text(
-                  '${agent['summary']}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: p.muted),
-                ),
-              ),
-            if (open) ...[
-              if (input.isNotEmpty)
-                _codeBox(p, input, mono.copyWith(color: p.foreground)),
-              if (agent != null && '${agent['summary'] ?? ''}'.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: MarkdownView(
-                    data: '${agent['summary']}',
-                    selectable: false,
-                  ),
-                ),
-              if (children.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.only(top: 6, left: 8),
-                  padding: const EdgeInsets.only(left: 8),
-                  decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: p.border, width: 2)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final c
-                          in children.length > 40
-                              ? children.sublist(children.length - 40)
-                              : children)
-                        c['kind'] == 'tool'
-                            ? _tool(p, c)
-                            : Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
-                                ),
-                                child: Text(
-                                  '${c['text'] ?? ''}',
-                                  maxLines: 6,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: p.muted,
+          ),
+          Container(height: 1, color: p.border),
+          Expanded(
+            child: SelectionArea(
+              child: ListView(
+                key: ValueKey('step-scroll-$id'),
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                children: [
+                  if (input.isNotEmpty) ...[
+                    label(tool['kind'] == 'exec' ? 'COMMAND' : 'INPUT'),
+                    box(input),
+                  ],
+                  if (agent != null &&
+                      '${agent['summary'] ?? ''}'.isNotEmpty) ...[
+                    label('SUMMARY'),
+                    MarkdownView(
+                      data: '${agent['summary']}',
+                      selectable: false,
+                    ),
+                  ],
+                  if (children.isNotEmpty) ...[
+                    label('STEPS · ${children.length}'),
+                    AgentsCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final c in children)
+                            c['kind'] == 'tool'
+                                ? _tool(p, c, onOpen: onOpen)
+                                : Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 6,
+                                    ),
+                                    child: Text(
+                                      '${c['text'] ?? ''}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.muted,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                    ],
-                  ),
-                ),
-              for (final d in diffs)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: DiffView(diff: '${d['patch'] ?? ''}', maxLines: 300),
-                ),
-              if (output.trim().isNotEmpty)
-                _codeBox(p, output.trimRight(), mono),
-            ],
-          ],
-        ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (diffs.isNotEmpty) label('CHANGES'),
+                  for (final d in diffs)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: DiffView(
+                        diff: '${d['patch'] ?? ''}',
+                        maxLines: 5000,
+                      ),
+                    ),
+                  if (output.trim().isNotEmpty) ...[
+                    label('OUTPUT'),
+                    box(output.trimRight(), color: p.muted),
+                  ],
+                  if (input.isEmpty &&
+                      output.trim().isEmpty &&
+                      diffs.isEmpty &&
+                      children.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: Text(
+                        status == 'running'
+                            ? 'Running…'
+                            : 'This step reported no details.',
+                        style: TextStyle(color: p.muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1390,139 +1831,310 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     )['name'];
     final yolo = _isYolo(mode, '$modeName');
     final working = t.working;
-    return Container(
-      decoration: BoxDecoration(
-        color: p.card,
-        border: Border(top: BorderSide(color: p.border)),
-      ),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Wrap(
-              runSpacing: 6,
-              children: [
-                _pill(
-                  p,
-                  icon: Icons.auto_awesome,
-                  label: [
-                    '$modelName'.isEmpty ? 'Model' : '$modelName',
-                    if (effort.isNotEmpty) effort,
-                  ].join(' · '),
-                  onTap: models.isEmpty
-                      ? null
-                      : () => unawaited(_pickModel(models, model, effort)),
-                ),
-                _pill(
-                  p,
-                  icon: yolo ? Icons.bolt : Icons.shield_outlined,
-                  label: '$modeName'.isEmpty ? 'Mode' : '$modeName',
-                  color: yolo ? p.danger : null,
-                  onTap: modes.isEmpty
-                      ? null
-                      : () => unawaited(_pickMode(modes, mode)),
-                ),
-                _pill(
-                  p,
-                  key: const ValueKey('pill-answers'),
-                  icon: _answerMode() == 'unattended'
-                      ? Icons.smart_toy_outlined
-                      : Icons.person_outline,
-                  label: _answerLabel(),
-                  onTap: () => unawaited(_pickInteraction()),
-                ),
-                _pill(
-                  p,
-                  key: const ValueKey('pill-loop'),
-                  icon: Icons.all_inclusive,
-                  label: info['loop'] == true ? 'Loop on' : 'Loop off',
-                  color: info['loop'] == true ? p.primary : null,
-                  onTap: () => unawaited(_pickLoop()),
-                ),
-                for (final l in _limits(info)) _limitPill(p, l),
-                if (info['usage'] is Map &&
-                    ((info['usage'] as Map)['context_size'] as num? ?? 0) > 0)
-                  _pill(
-                    p,
-                    icon: Icons.data_usage,
-                    label: _contextLabel(info['usage'] as Map),
-                  ),
-              ],
-            ),
+    final focused = _focus.hasFocus;
+    final loopOn = info['loop'] == true;
+    final retrying = ((info['retrying'] as num?)?.toInt() ?? 0) > 0;
+    final retries = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
+    final unattended = _answerMode() == 'unattended';
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Phones show icons with a tooltip; wide panes name every setting.
+        final wide = c.maxWidth >= 640;
+        final settings = [
+          _chip(
+            p,
+            key: const ValueKey('pill-model'),
+            icon: Icons.auto_awesome,
+            label: [
+              '$modelName'.isEmpty ? 'Model' : '$modelName',
+              if (effort.isNotEmpty && wide) effort,
+            ].join(' · '),
+            tooltip: 'Model${effort.isEmpty ? '' : ' and effort'}',
+            maxWidth: wide ? 220 : 120,
+            onTap: models.isEmpty
+                ? null
+                : () => unawaited(_pickModel(models, model, effort)),
           ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _input,
-            builder: (context, v, _) => _slashSuggestions(p, v.text),
+          _chip(
+            p,
+            key: const ValueKey('pill-mode'),
+            icon: yolo ? Icons.bolt : Icons.shield_outlined,
+            label: yolo
+                ? 'YOLO'
+                : wide
+                ? ('$modeName'.isEmpty ? 'Mode' : '$modeName')
+                : null,
+            tooltip:
+                'Permissions: ${'$modeName'.isEmpty ? 'default' : modeName}',
+            color: yolo ? p.danger : null,
+            onTap: modes.isEmpty
+                ? null
+                : () => unawaited(_pickMode(modes, mode)),
           ),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          _chip(
+            p,
+            key: const ValueKey('pill-answers'),
+            icon: unattended ? Icons.smart_toy_outlined : Icons.person_outline,
+            label: wide ? _answerLabel() : null,
+            tooltip: 'Questions: ${_answerLabel()}',
+            onTap: () => unawaited(_pickInteraction()),
+          ),
+          _chip(
+            p,
+            key: const ValueKey('pill-loop'),
+            icon: Icons.all_inclusive,
+            label: wide ? (loopOn ? 'Loop on' : 'Loop off') : null,
+            tooltip: loopOn ? 'Loop is on' : 'Loop is off',
+            color: loopOn ? p.primary : null,
+            onTap: () => unawaited(_pickLoop()),
+          ),
+          _chip(
+            p,
+            key: const ValueKey('pill-retry'),
+            icon: Icons.autorenew,
+            label: wide
+                ? (retrying
+                      ? 'Retrying'
+                      : retries == 0
+                      ? 'No retries'
+                      : 'Retries $retries×')
+                : (retrying ? null : (retries == 0 ? 'off' : '$retries')),
+            tooltip: retrying
+                ? 'Retrying after a service error'
+                : 'On errors: ${retries == 0 ? 'no retries' : 'retry $retries×'}',
+            color: retrying ? p.warning : null,
+            onTap: () => unawaited(_pickRetry()),
+          ),
+        ];
+        final sendBg = Color.lerp(
+          p.primary,
+          Colors.black,
+          p.dark ? 0.42 : 0.18,
+        )!;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('chat-input'),
-                  controller: _input,
-                  focusNode: _focus,
-                  minLines: 1,
-                  maxLines: 6,
-                  textInputAction: TextInputAction.newline,
-                  enabled: !blocked,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: blocked
-                        ? 'Answer the agent above first'
-                        : working
-                        ? 'Add to the running turn…'
-                        : 'Message ${info['provider_name'] ?? 'the agent'}… (/ for commands)',
-                    filled: true,
-                    fillColor: p.subtle.withValues(alpha: 0.6),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                  ),
-                  onSubmitted: (_) => unawaited(_send()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (working)
-                IconButton.filled(
-                  key: const ValueKey('chat-stop'),
-                  tooltip: 'Stop',
-                  style: IconButton.styleFrom(backgroundColor: p.danger),
-                  icon: const Icon(Icons.stop),
-                  onPressed: () => unawaited(
-                    _run(() => client.action(t.host, t.id, 'cancel')),
-                  ),
-                ),
-              if (working) const SizedBox(width: 6),
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _input,
-                builder: (context, v, _) => working && v.text.trim().isEmpty
-                    ? const SizedBox.shrink()
-                    : IconButton.filled(
-                        key: const ValueKey('chat-send'),
-                        tooltip: 'Send',
-                        icon: _sending
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.arrow_upward),
-                        onPressed: blocked ? null : () => unawaited(_send()),
+                builder: (context, v, _) => _slashSuggestions(p, v.text),
+              ),
+              KeyboardLitBorder(
+                key: const ValueKey('chat-box'),
+                radius: 22,
+                active: focused,
+                borderColor: p.primary,
+                center: const Offset(0.45, -0.3),
+                builder: (context, plain) => Container(
+                  decoration: BoxDecoration(
+                    color: p.card,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      width: 1.5,
+                      color: !plain
+                          ? Colors.transparent
+                          : focused
+                          ? p.primary.withValues(alpha: 0.75)
+                          : p.border,
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(4, 2, 6, 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        key: const ValueKey('chat-input'),
+                        controller: _input,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 6,
+                        textInputAction: TextInputAction.newline,
+                        enabled: !blocked,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: blocked
+                              ? 'Answer the agent above first'
+                              : working
+                              ? 'Add to the running turn…'
+                              : 'Message ${info['provider_name'] ?? 'the agent'}… (/ for commands)',
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            12,
+                            12,
+                            12,
+                            6,
+                          ),
+                        ),
+                        onSubmitted: (_) => unawaited(_send()),
                       ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              key: const ValueKey('chat-settings'),
+                              scrollDirection: Axis.horizontal,
+                              child: Row(children: settings),
+                            ),
+                          ),
+                          if (working)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: _roundButton(
+                                p,
+                                key: const ValueKey('chat-stop'),
+                                tooltip: 'Stop',
+                                icon: Icons.stop,
+                                background: p.danger,
+                                onPressed: () => unawaited(
+                                  _run(
+                                    () => client.action(t.host, t.id, 'cancel'),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _input,
+                            builder: (context, v, _) =>
+                                working && v.text.trim().isEmpty
+                                ? const SizedBox.shrink()
+                                : Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: KeyboardLitBorder(
+                                      radius: 19,
+                                      active: focused,
+                                      borderColor: p.primary,
+                                      center: const Offset(0.92, -0.2),
+                                      builder: (context, plain) => _roundButton(
+                                        p,
+                                        key: const ValueKey('chat-send'),
+                                        tooltip: 'Send',
+                                        icon: Icons.arrow_upward,
+                                        busy: _sending,
+                                        background: sendBg,
+                                        border: plain
+                                            ? p.primary.withValues(alpha: 0.9)
+                                            : Colors.transparent,
+                                        onPressed: blocked
+                                            ? null
+                                            : () => unawaited(_send()),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  /// A round composer button (Send, Stop): a dark fill so it reads on every theme.
+  Widget _roundButton(
+    AgentsPalette p, {
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required Color background,
+    required VoidCallback? onPressed,
+    Color border = Colors.transparent,
+    bool busy = false,
+  }) => Tooltip(
+    message: tooltip,
+    child: Material(
+      key: key,
+      color: onPressed == null ? p.subtle : background,
+      shape: CircleBorder(side: BorderSide(color: border, width: 1.5)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: SizedBox.square(
+          dimension: 38,
+          child: Center(
+            child: busy
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(
+                    icon,
+                    size: 20,
+                    color: onPressed == null ? p.tertiary : Colors.white,
+                  ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// A compact setting in the composer: an icon, an optional short label, a tooltip.
+  Widget _chip(
+    AgentsPalette p, {
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    String? label,
+    Color? color,
+    double maxWidth = 200,
+    VoidCallback? onTap,
+  }) {
+    final c = color ?? p.muted;
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          key: key,
+          color: color == null ? Colors.transparent : c.withValues(alpha: 0.13),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: color == null ? p.border : c.withValues(alpha: 0.45),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: label == null ? 7 : 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 30),
+                  Icon(icon, size: 15, color: c),
+                  if (label != null) ...[
+                    const SizedBox(width: 5),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxWidth),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: color ?? p.foreground,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1604,6 +2216,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (change != null) await _configure(change);
   }
 
+  Future<void> _pickRetry() async {
+    final change = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => RetrySheet(info: t.info),
+    );
+    if (change == null) return;
+    if (change['stop'] == true) {
+      await _run(() => client.action(t.host, t.id, 'stop-retry'));
+      return;
+    }
+    await _configure(change);
+  }
+
   /// The sign-in's limit windows: what the chat reported, else its device's readout.
   List<Map> _limits(Map info) {
     final own = [
@@ -1611,36 +2238,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (l is Map) l,
     ];
     return own.isNotEmpty ? own : _signinLimits;
-  }
-
-  Widget _limitPill(AgentsPalette p, Map l) {
-    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
-    final left = (100 - used).round();
-    final color = left <= 10
-        ? p.danger
-        : left <= 30
-        ? p.warning
-        : p.success;
-    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
-    final window = _windowName('${l['window'] ?? ''}');
-    return Tooltip(
-      message: [
-        '$window: $left% left',
-        if (resets > 0)
-          agentsResetLabel(
-            DateTime.fromMillisecondsSinceEpoch(resets * 1000),
-            DateTime.now(),
-          ),
-      ].join(', '),
-      triggerMode: TooltipTriggerMode.tap,
-      child: _pill(
-        p,
-        key: ValueKey('pill-limit-${l['window']}'),
-        icon: Icons.speed,
-        label: '$window $left%',
-        color: color,
-      ),
-    );
   }
 
   Future<void> _pickInteraction() async {
@@ -1695,58 +2292,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (picked != null && picked != cur) {
       await _configure({'interaction': picked});
     }
-  }
-
-  Widget _pill(
-    AgentsPalette p, {
-    Key? key,
-    required IconData icon,
-    required String label,
-    Color? color,
-    VoidCallback? onTap,
-    bool menu = true,
-  }) {
-    final c = color ?? p.muted;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.only(right: 6),
-      child: Material(
-        color: color == null
-            ? p.subtle.withValues(alpha: 0.6)
-            : c.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 30),
-                Icon(icon, size: 14, color: c),
-                const SizedBox(width: 5),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 200),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: color ?? p.foreground,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (onTap != null && menu)
-                  Icon(Icons.arrow_drop_down, size: 16, color: c),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _pickModel(List<Map> models, String model, String effort) async {

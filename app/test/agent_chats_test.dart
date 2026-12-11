@@ -427,22 +427,10 @@ void main() {
     expect(find.text('Needs you · 1'), findsOneWidget);
     expect(find.text('Fruit chat'), findsOneWidget);
     expect(find.text('Old chat'), findsOneWidget);
-    expect(find.text('Usage limits'), findsOneWidget);
-    // One compact line per sign-in.
-    expect(find.text('88%'), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
-    expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
-    expect(find.text('60%'), findsOneWidget);
-    await tester.tap(find.text('Usage limits'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Usage limits · 2 sign-ins · lowest 25% left'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
-    await tester.tap(find.textContaining('2 sign-ins'));
-    await tester.pumpAndSettle();
-    expect(find.text('Pick a chat or start a new one'), findsOneWidget);
+    // Nothing open: the agents to start a chat with show at once, not behind a button.
+    expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('new-chat-agent-claude')), findsOneWidget);
+    expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
     await tester.pumpAndSettle();
@@ -485,8 +473,8 @@ void main() {
       final client = _FakeClient();
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
-      // A single New chat, in the sidebar; the tools sit in its footer.
-      expect(find.text('New chat'), findsOneWidget);
+      // A single New chat button, in the sidebar; the tools sit in its footer.
+      expect(find.byKey(const ValueKey('agent-new-chat')), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.byKey(const ValueKey('agent-accounts')), findsOneWidget);
       expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
@@ -514,7 +502,26 @@ void main() {
       expect(sheet.cwd, '/home/u/other');
       await tester.tap(find.byKey(const ValueKey('new-chat-close')));
       await tester.pumpAndSettle();
-      expect(find.byType(NewChatSheet), findsNothing);
+      // Back to the agents to start with, for any folder.
+      expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
+      expect(
+        tester.widget<NewChatSheet>(find.byType(NewChatSheet)).cwd,
+        isNull,
+      );
+
+      // The sidebar's width follows a drag.
+      final before = tester
+          .getSize(find.byKey(const ValueKey('agent-chats')))
+          .width;
+      await tester.drag(
+        find.byKey(const ValueKey('agents-sidebar-resize')),
+        const Offset(80, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('agent-chats'))).width,
+        greaterThan(before + 40),
+      );
 
       // Ctrl+N opens it too; starting a chat opens that chat in the pane.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -569,6 +576,30 @@ void main() {
       'request': 'r-2',
       'choice': 'always',
     });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('narrow: usage limits strip, one line per sign-in', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Usage limits'));
+    expect(find.text('88%'), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    await tester.tap(find.text('Usage limits'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Usage limits · 2 sign-ins · lowest 25% left'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -776,8 +807,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
       await tester.pumpAndSettle();
-      // Every limit window shows, not only the first.
-      String pill(String key) => tester
+      // Every limit window shows in the header, apart from the chat's settings.
+      String label(String key) => tester
           .widget<Text>(
             find.descendant(
               of: find.byKey(ValueKey(key)),
@@ -785,17 +816,30 @@ void main() {
             ),
           )
           .data!;
-      expect(pill('pill-limit-5h'), '5h 60%');
-      expect(pill('pill-limit-week'), 'wk 25%');
-      expect(pill('pill-limit-month'), 'mo 5%');
+      String text(String key) =>
+          tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+      expect(text('usage-label-5h'), '5h 60%');
+      expect(text('usage-label-week'), 'wk 25%');
+      expect(text('usage-label-month'), 'mo 5%');
+      expect(find.byKey(const ValueKey('pill-limit-5h')), findsNothing);
       // The answer mode says what it is, even when it follows the device.
-      expect(pill('pill-answers'), 'Unattended · device');
-      expect(pill('pill-loop'), 'Loop off');
+      expect(label('pill-answers'), 'Unattended · device');
+      expect(label('pill-loop'), 'Loop off');
+      expect(label('pill-retry'), 'Retrying');
       // Your messages are outlined in the accent colour.
       final bubble = tester.widget<Container>(
         find.byKey(const ValueKey('user-u1')),
       );
       expect((bubble.decoration! as BoxDecoration).border, isNotNull);
+
+      // Usage opens from the gauge: each window with its bar.
+      await tester.tap(find.byKey(const ValueKey('chat-usage')));
+      await tester.pumpAndSettle();
+      expect(find.text('5-hour'), findsOneWidget);
+      expect(find.text('Monthly'), findsOneWidget);
+      expect(find.text('5% left'), findsOneWidget);
+      await tester.tapAt(const Offset(700, 40));
+      await tester.pumpAndSettle();
 
       // A pending retry can be stopped.
       expect(
@@ -806,10 +850,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.calls, contains('POST /sessions/c1/stop-retry'));
 
-      // Loop settings: message, how Covey calls you, retries, kept for new chats.
+      // Loop settings: message, how Covey calls you, kept for new chats. No retries here.
       await tester.tap(find.byKey(const ValueKey('pill-loop')));
       await tester.pumpAndSettle();
       expect(find.textContaining('LOOP-DONE'), findsOneWidget);
+      expect(find.byKey(const ValueKey('retry-less')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('loop-on')));
       await tester.enterText(
         find.byKey(const ValueKey('loop-message')),
@@ -819,13 +864,6 @@ void main() {
         find.byKey(const ValueKey('loop-alert-notify')),
       );
       await tester.tap(find.byKey(const ValueKey('loop-alert-notify')));
-      await tester.ensureVisible(find.byKey(const ValueKey('retry-less')));
-      await tester.tap(find.byKey(const ValueKey('retry-less')));
-      await tester.pump();
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('retry-count'))).data,
-        '3×', // the chat's 4, one fewer
-      );
       await tester.ensureVisible(find.byKey(const ValueKey('loop-save')));
       await tester.tap(find.byKey(const ValueKey('loop-save')));
       await tester.pumpAndSettle();
@@ -833,9 +871,41 @@ void main() {
         'loop': true,
         'loop_prompt': 'continue with the next task',
         'loop_alert': 'notify',
-        'retry_limit': 3,
         'remember': true,
       });
+
+      // Errors on their own: retries, and how Covey calls you when they run out.
+      await tester.tap(find.byKey(const ValueKey('pill-retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('loop-message')), findsNothing);
+      expect(find.byKey(const ValueKey('retry-stop')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('retry-less')));
+      await tester.pump();
+      expect(text('retry-count'), '3×'); // the chat's 4, one fewer
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('retry-alert-ring')),
+      );
+      await tester.tap(find.byKey(const ValueKey('retry-alert-ring')));
+      await tester.ensureVisible(find.byKey(const ValueKey('retry-save')));
+      await tester.tap(find.byKey(const ValueKey('retry-save')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/config'], {
+        'retry_limit': 3,
+        'retry_alert': 'ring',
+        'remember': true,
+      });
+
+      // The menu reaches every setting, with its state.
+      await tester.tap(find.byKey(const ValueKey('chat-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('menu-loop')), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-retry')), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-failover')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('menu-usage')));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly'), findsOneWidget);
+      await tester.tapAt(const Offset(700, 40));
+      await tester.pumpAndSettle();
 
       // Instruction files the agent reads, with their text.
       await tester.tap(find.byKey(const ValueKey('chat-context')));
@@ -853,6 +923,81 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final wide in [true, false]) {
+    testWidgets(
+      'steps open ${wide ? 'beside the chat' : 'in a sheet'} and close with their button',
+      (tester) async {
+        tester.view.physicalSize = wide
+            ? const Size(1500, 900)
+            : const Size(400, 860);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final client = _FakeClient();
+        client.status = 'idle';
+        client.items = [
+          {'id': 'u1', 'kind': 'user', 'text': 'run it'},
+          {
+            'id': 't-1',
+            'kind': 'tool',
+            'tool': {
+              'name': 'Bash',
+              'title': 'Run the tests',
+              'kind': 'exec',
+              'status': 'done',
+              'input': 'go test ./...',
+              'output': 'ok  covey/internal 1.2s',
+            },
+          },
+          {'id': 'a1', 'kind': 'text', 'text': 'All green.'},
+        ];
+        await tester.pumpWidget(_app(client));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+        await tester.pumpAndSettle();
+        // The row never grows in the timeline: its output is not there.
+        expect(find.text('ok  covey/internal 1.2s'), findsNothing);
+        final reply = tester.getTopLeft(find.text('All green.'));
+        await tester.tap(find.byKey(const ValueKey('tool-t-1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('step-t-1')), findsOneWidget);
+        expect(find.text('ok  covey/internal 1.2s'), findsOneWidget);
+        expect(find.text('COMMAND'), findsOneWidget);
+        expect(find.byType(BottomSheet), wide ? findsNothing : findsOneWidget);
+        if (wide) {
+          // The chat stays where it was, beside the step.
+          expect(tester.getTopLeft(find.text('All green.')).dy, reply.dy);
+          expect(find.byKey(const ValueKey('step-resize')), findsOneWidget);
+        }
+        await tester.tap(find.byKey(const ValueKey('step-close')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('step-t-1')), findsNothing);
+        expect(find.text('All green.'), findsOneWidget);
+
+        if (!wide) {
+          // Phones: compact settings, icons with tooltips; the context button lives in the menu.
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('pill-answers')),
+              matching: find.byType(Text),
+            ),
+            findsNothing,
+          );
+          expect(find.byKey(const ValueKey('chat-context')), findsNothing);
+          final box = tester.getSize(find.byKey(const ValueKey('chat-box')));
+          expect(box.height, lessThan(125));
+          await tester.tap(find.byKey(const ValueKey('chat-menu')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('menu-instructions')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   testWidgets('working: send into the turn, slash commands, subagents', (
     tester,

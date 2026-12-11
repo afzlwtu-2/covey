@@ -388,6 +388,85 @@ void main() {
     },
   );
 
+  testWidgets(
+    'the agent chat box lights with the text-box keyboard and stops when it closes',
+    (tester) async {
+      bool? plain;
+      Widget app({required bool keyboard}) => MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              KeyboardLitBorder(
+                key: const ValueKey('box'),
+                radius: 20,
+                builder: (context, p) {
+                  plain = p;
+                  return const SizedBox(height: 60, width: 300);
+                },
+              ),
+              if (keyboard)
+                SizedBox(
+                  width: 420,
+                  child: UnexpectedTextKeyboard(
+                    config: const TerminalKeyboardConfig(
+                      rowHeight: 40,
+                      showKeyPopup: false,
+                    ),
+                    appearance: 'dark',
+                    amoled: AmoledStyleConfig.defaults(),
+                    layer: UnexpectedKeyboardLayer.qwerty,
+                    shift: false,
+                    capsLock: false,
+                    ctrl: false,
+                    fn: false,
+                    onKey: (_, {isRepeat = false}) {},
+                    onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      CustomPaint paint() => tester.widget<CustomPaint>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('box')),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+      );
+      service.decor.value = const KeyboardDecor(
+        enabled: true,
+        breathing: true,
+        rgbBorders: false,
+        shine: false,
+      );
+      await tester.pumpWidget(app(keyboard: true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(paint().foregroundPainter, isNotNull);
+      expect(plain, isFalse);
+
+      // The light stops with the keyboard.
+      await tester.pumpWidget(app(keyboard: false));
+      await tester.pump();
+      await tester.pump();
+      expect(paint().foregroundPainter, isNull);
+      expect(plain, isTrue);
+
+      // "Agent chat box" off keeps the keys lit and the box plain.
+      service.decor.value = service.decor.value.copyWith(chat: false);
+      await tester.pumpWidget(app(keyboard: true));
+      await tester.pump();
+      await tester.pump();
+      expect(paint().foregroundPainter, isNull);
+      expect(KeyboardDecor.decode(service.decor.value.encode()).chat, isFalse);
+      expect(KeyboardDecor.fromJson({'enabled': true}).chat, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
   testWidgets('the decoration screen applies at once and saves', (
     tester,
   ) async {

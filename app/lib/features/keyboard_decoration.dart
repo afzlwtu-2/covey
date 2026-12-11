@@ -1,4 +1,4 @@
-// Light effects for Covey's keyboards (RGB borders, breathing, shine) and the terminal window border above the terminal keyboard, on one shared clock.
+// Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box keyboard, on one shared clock.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -59,6 +59,7 @@ class KeyboardDecor {
     this.covey = true,
     this.terminal = true,
     this.window = true,
+    this.chat = true,
   });
 
   /// Master switch. Off by default; the effect switches keep their choices while it is off.
@@ -96,6 +97,9 @@ class KeyboardDecor {
   /// Also light the terminal window's border above a decorated keyboard, in step with the keys.
   final bool window;
 
+  /// Also light the agent chat's text box and Send button above a decorated text-box keyboard.
+  final bool chat;
+
   static const minSpeed = 0.25, maxSpeed = 3.0;
   static const minBrightness = 0.1, maxBrightness = 1.0;
   static const minGlow = 1.0, maxGlow = 6.0;
@@ -121,6 +125,7 @@ class KeyboardDecor {
     bool? covey,
     bool? terminal,
     bool? window,
+    bool? chat,
   }) => KeyboardDecor(
     enabled: enabled ?? this.enabled,
     rgbBorders: rgbBorders ?? this.rgbBorders,
@@ -135,6 +140,7 @@ class KeyboardDecor {
     covey: covey ?? this.covey,
     terminal: terminal ?? this.terminal,
     window: window ?? this.window,
+    chat: chat ?? this.chat,
   );
 
   Map<String, dynamic> toJson() => {
@@ -151,6 +157,7 @@ class KeyboardDecor {
     'covey': covey,
     'terminal': terminal,
     'window': window,
+    'chat': chat,
   };
 
   factory KeyboardDecor.fromJson(Map<String, dynamic> map) {
@@ -192,6 +199,7 @@ class KeyboardDecor {
       covey: flag('covey', base.covey),
       terminal: flag('terminal', base.terminal),
       window: flag('window', base.window),
+      chat: flag('chat', base.chat),
     );
   }
 
@@ -254,6 +262,26 @@ class _DecorClock extends ChangeNotifier {
   }
 }
 
+/// The clock of the Covey text-box keyboard on screen, shared with borders outside it (the
+/// agent chat box) so their light runs in step with the keys. Never disposed.
+final _textClock = _DecorClock();
+
+/// What the text-box keyboard on screen lights outside itself; null while none is shown.
+class _TextLight {
+  const _TextLight(this.decor, this.accent);
+  final KeyboardDecor decor;
+  final Color accent;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TextLight && other.decor == decor && other.accent == accent;
+
+  @override
+  int get hashCode => Object.hash(decor, accent);
+}
+
+final _textLight = ValueNotifier<_TextLight?>(null);
+
 class _DecorData extends InheritedWidget {
   const _DecorData({
     required this.decor,
@@ -307,7 +335,9 @@ class KeyboardDecorFrame extends StatefulWidget {
 
 class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
     with SingleTickerProviderStateMixin {
-  final _clock = _DecorClock();
+  /// The live text-box keyboard (not the terminal's, not a settings preview) shares its light.
+  late final bool _shares = !widget.terminalKeyboard && widget.decor == null;
+  late final _DecorClock _clock = _shares ? _textClock : _DecorClock();
   late final Ticker _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
   double _speed = 1;
@@ -336,8 +366,21 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
   void dispose() {
     _service.decor.removeListener(_changed);
     _ticker.dispose();
-    _clock.dispose();
+    if (_shares) {
+      _share(null);
+    } else {
+      _clock.dispose();
+    }
     super.dispose();
+  }
+
+  /// Publishes the light for borders outside the keyboard after the frame, so they never
+  /// rebuild while this tree builds or unmounts.
+  void _share(_TextLight? light) {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (light != null && !mounted) return;
+      _textLight.value = light;
+    });
   }
 
   KeyboardDecor get _decor => widget.decor ?? _service.decor.value;
@@ -372,13 +415,18 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // AMOLED uses the glow accent even when its buttons are white.
+    final accent = isAmoledTheme(widget.appearance)
+        ? scheme.tertiary
+        : scheme.primary;
+    if (_shares) {
+      final light = _on && _decor.chat ? _TextLight(_decor, accent) : null;
+      if (light != _textLight.value) _share(light);
+    }
     return _DecorData(
       decor: _on ? _decor : null,
       clock: _clock,
-      // AMOLED uses the glow accent even when its buttons are white.
-      accent: isAmoledTheme(widget.appearance)
-          ? scheme.tertiary
-          : scheme.primary,
+      accent: accent,
       child: RepaintBoundary(child: widget.child),
     );
   }
@@ -479,6 +527,61 @@ class TerminalWindowDecoration extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Lights a border outside the keyboard (the agent chat's text box and Send button) with the
+/// Covey text-box keyboard's effects while that keyboard is on screen, on the keys' clock.
+/// [builder] gets `plainBorder` false while the light replaces the border, as for the keys.
+class KeyboardLitBorder extends StatelessWidget {
+  const KeyboardLitBorder({
+    super.key,
+    required this.radius,
+    required this.builder,
+    this.active = true,
+    this.borderColor,
+    this.borderWidth = 1.5,
+    this.center = const Offset(0.5, -0.4),
+  });
+
+  final double radius;
+  final Widget Function(BuildContext context, bool plainBorder) builder;
+
+  /// False keeps the border plain (for example while another text box has the keyboard).
+  final bool active;
+  final Color? borderColor;
+  final double borderWidth;
+
+  /// Where the border sits in the keyboard's 0–1 coordinates (above it: y < 0), so a wave or
+  /// shine runs on from it into the keys.
+  final Offset center;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<_TextLight?>(
+    valueListenable: _textLight,
+    builder: (context, light, _) {
+      final decor = active ? light?.decor : null;
+      return CustomPaint(
+        foregroundPainter: decor == null
+            ? null
+            : _KeyBorderPainter(
+                clock: _textClock,
+                decor: decor,
+                accent: light!.accent,
+                borderColor: borderColor,
+                borderWidth: borderWidth,
+                index: 0,
+                center: center,
+                radius: radius,
+              ),
+        child: RepaintBoundary(
+          child: builder(
+            context,
+            !(decor != null && (decor.breathing || decor.rgbBorders)),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _KeyBorderPainter extends CustomPainter {
@@ -926,10 +1029,20 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             (v) => _set(d.copyWith(window: v)),
             enabled: on && d.terminal,
           ),
+          _switch(
+            'chat',
+            Icons.chat_bubble_outline,
+            'Agent chat box',
+            'The same light around an agent chat\'s text box and Send button above the keyboard',
+            d.chat,
+            (v) => _set(d.copyWith(chat: v)),
+            enabled: on && d.covey,
+          ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Text(
-              'The effects only paint light over the keyboard and the terminal window\'s border: '
+              'The effects only paint light over the keyboard, the terminal window\'s border and '
+              'the agent chat box: '
               'keys, typing, terminal text and haptics are '
               'unchanged. They stop when the keyboard closes or Covey is in the background, '
               'and stand still when Android\'s Remove animations is on. Same in Root, Shizuku '

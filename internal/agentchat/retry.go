@@ -83,7 +83,7 @@ func (m *Manager) StopRetry(id string) (Info, error) {
 	}
 	s.update(func(i *Info) { i.Retrying, i.RetryAt, i.Activity = 0, 0, "" })
 	if s.Info().Loop {
-		m.pauseLoop(s, "You stopped the retries.", false)
+		m.pauseLoop(s, "You stopped the retries.", "")
 	} else {
 		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "You stopped the retries. Send a message to try again."})
 	}
@@ -128,9 +128,10 @@ func (m *Manager) serviceFailed(s *Session, errText string) {
 		msg = "The service failed and automatic retries are off: " + why
 	}
 	if info.Loop {
-		m.pauseLoop(s, msg, true)
+		m.pauseLoop(s, msg, retryAlert(info))
 		return
 	}
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: msg + ". Send a message to try again."})
-	m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": " + info.Title, Body: msg, Chat: &info})
+	m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": " + info.Title, Body: msg, Chat: &info,
+		Urgent: retryAlert(info) == LoopAlertRing})
 }

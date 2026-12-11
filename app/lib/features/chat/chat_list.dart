@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
 
@@ -101,6 +102,43 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// Project groups folded in the sidebar (host|folder).
   final Set<String> _folded = {};
 
+  /// Wide screens: the sidebar's width and the step viewer's, dragged by the owner and kept
+  /// in the desktop settings.
+  double _sidebarWidth = 290;
+  double? _stepWidth;
+
+  Future<void> _loadLayout() async {
+    if (Platform.isAndroid) return;
+    try {
+      final raw = (await widget.core.appSettings())['agents_layout'];
+      if (raw is! String || raw.isEmpty || !mounted) return;
+      final m = jsonDecode(raw) as Map;
+      setState(() {
+        _sidebarWidth = ((m['sidebar'] as num?)?.toDouble() ?? 290).clamp(
+          220.0,
+          560.0,
+        );
+        _stepWidth = (m['step'] as num?)?.toDouble();
+      });
+    } catch (_) {}
+  }
+
+  void _saveLayout() {
+    if (Platform.isAndroid) return;
+    unawaited(
+      widget.core
+          .appSettings(
+            update: {
+              'agents_layout': jsonEncode({
+                'sidebar': _sidebarWidth.round(),
+                if (_stepWidth != null) 'step': _stepWidth!.round(),
+              }),
+            },
+          )
+          .then((_) {}, onError: (_) {}),
+    );
+  }
+
   /// A chat fills the screen (phones): only it is followed, the list waits.
   bool _routeOpen = false;
   Timer? _poll;
@@ -133,6 +171,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     unawaited(_refresh());
     unawaited(_loadQuota());
     unawaited(_readFollowing());
+    unawaited(_loadLayout());
     chatOpenRequests.addListener(_takeOpenRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) => _takeOpenRequest());
     _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_refresh()));
@@ -763,8 +802,24 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             autofocus: true,
             child: Row(
               children: [
-                SizedBox(width: 290, child: _sidebar(p)),
-                Container(width: 1, color: p.border),
+                SizedBox(
+                  width: _sidebarWidth.clamp(
+                    220.0,
+                    max(220.0, c.maxWidth - 560),
+                  ),
+                  child: _sidebar(p),
+                ),
+                PaneResizeHandle(
+                  key: const ValueKey('agents-sidebar-resize'),
+                  color: p.border,
+                  onDrag: (dx) => setState(
+                    () => _sidebarWidth = (_sidebarWidth + dx).clamp(
+                      220.0,
+                      min(560.0, max(220.0, c.maxWidth - 560)),
+                    ),
+                  ),
+                  onDragEnd: _saveLayout,
+                ),
                 Expanded(child: _mainPane(p)),
               ],
             ),
@@ -813,11 +868,65 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         thread: t,
         hostName: _hostName,
         deviceMode: _deviceMode,
+        stepWidth: _stepWidth,
+        onStepWidth: (w) {
+          _stepWidth = w;
+          _saveLayout();
+        },
         onDeleted: () {
           _thread?.dispose();
           setState(() => _thread = null);
           unawaited(_refresh(force: true));
         },
+      );
+    }
+    // Nothing open: the agents to start a chat with, right away.
+    if (_client != null) {
+      return Material(
+        key: const ValueKey('agents-overview'),
+        color: p.screen,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ToolUpdatesStrip(
+                        updates: _updates,
+                        hostName: _hostName,
+                        onOpen: (h) => unawaited(_openUpdates(h)),
+                      ),
+                      _notifyOffers(p),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: NewChatSheet(
+                      key: ValueKey('start|$_filter'),
+                      client: _client!,
+                      hosts: _hosts,
+                      host: _host(_filter),
+                      quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+                      onOpen: (open) {
+                        _noteStarted(open.host);
+                        unawaited(_refresh(force: true));
+                        _open(open.host, open.info, wide: true);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
     return ColoredBox(

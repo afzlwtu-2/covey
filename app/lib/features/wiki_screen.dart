@@ -1443,15 +1443,19 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Formatted replies, collapsible thoughts, tool steps with their diffs, the plan, and a '
                             'status with elapsed time. Permissions and questions appear above the message box: allow '
                             'once, for the chat, or deny; pick one or several options or type your own answer. The '
-                            'pills change the model and effort and the permission mode, up to YOLO (the agent\'s own '
+                            'row of buttons under the message (icons with a tooltip on a phone, named on a wide '
+                            'window: model and effort, permissions, questions, loop, errors) change the model and '
+                            'effort and the permission mode, up to YOLO (the agent\'s own '
                             'bypass mode, or Covey approving everything for agents without one). Stop interrupts the '
                             'turn.',
                       ),
                       (
                         'Limits',
                         'Usage limits shows each agent\'s 5-hour, weekly or monthly windows with the time to reset, '
-                            'and a chat shows every window of its sign-in under the message box (5h, wk, mo; green, '
-                            'yellow under 30% left, red under 10%; tap one for its reset time), '
+                            'and a chat\'s header shows its sign-in\'s tightest window as a small ring (the percent '
+                            'left; green, yellow under 30%, red under 10%; wide windows also name each window: 5h, wk, '
+                            'mo). Tap it (or Usage and limits in the menu) for every window with its bar and reset '
+                            'time and the chat\'s context, '
                             'from the agent itself (Claude\'s usage request, Codex rate limits, agy usage). A sign-in '
                             'that does not report limits says so. Only the device that runs the agents reads them: '
                             'while any device shows its limits (asked in the last 10 minutes) it reads every sign-in '
@@ -1477,9 +1481,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'pick whose usage limits show (This device first) and where New chat starts; a device you '
                             'do not follow yet offers to show its chats here. Chats this device started or used on a '
                             'device it does not follow are listed too (only those). On a wide window the sidebar groups '
-                            'chats by project folder (+ starts a chat in that folder), New chat (Ctrl+N) opens beside '
-                            'it, and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
-                            'sidebar\'s footer.',
+                            'chats by project folder (+ starts a chat in that folder); with no chat open the main pane '
+                            'shows New chat with every agent and its sign-ins, ready to start (Ctrl+N opens it too), '
+                            'and History, Accounts & limits, tool updates, alerts and the answer mode sit in the '
+                            'sidebar\'s footer. Drag the line between the sidebar and the chat to resize it; Covey '
+                            'keeps the width.',
                       ),
                       (
                         'Alerts',
@@ -1505,12 +1511,16 @@ class _WikiScreenState extends State<WikiScreen> {
                             '(Claude Code, Codex\'s turn/steer) and otherwise wait for the turn to end. Type / for the '
                             'agent\'s slash commands (Claude\'s and ACP agents\' own; /compact and /review for Codex). '
                             'Subagents and background tasks show inside their tool card with their state and summary; '
-                            'a banner counts background tasks still running. Long press a chat in the list for loop, '
+                            'a banner counts background tasks still running. Tapping a step (a command, a file, an '
+                            'edit, a subagent) opens it in full without moving the chat: beside the chat on a wide '
+                            'window (drag its edge to resize), in a sheet on a phone; its X (or Back) closes it, and a '
+                            'subagent\'s steps open inside it with a back arrow. Long press a chat in the list for loop, '
                             'stop and remove.',
                       ),
                       (
                         'MCP servers',
-                        'The book button in a chat\'s header (or its menu) opens Context. Instructions lists the '
+                        'The book button in a wide chat\'s header (on phones: Instruction files or MCP servers and '
+                            'tools in its menu) opens Context. Instructions lists the '
                             'files the agent reads for that folder, by its own rules, with their text: Claude Code\'s '
                             '~/.claude/CLAUDE.md, CLAUDE.md and AGENTS.md in the folder and every folder above it, and '
                             'files those name with @path; Codex\'s ~/.codex/AGENTS.md and AGENTS.md (or '
@@ -1535,19 +1545,20 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Loop mode',
-                        'The Loop pill opens its settings. Loop sends your message ("continue" unless you write '
+                        'The ∞ button under the message box (Loop in the chat\'s menu) opens its settings; it is '
+                            'lit while the loop is on. Errors have their own settings (see Automatic retry). Loop sends your message ("continue" unless you write '
                             'another, such as "continue with the next task in PROGRESS.md") after each turn once the '
                             'agent\'s background shells and subagents have finished. The agent is told to say when '
                             'nothing is left or it cannot go on: a reply line LOOP-DONE: why, the file .covey-loop-done '
                             'in its folder, or the command covey chat loop-done "why" (Covey starts it with '
-                            'COVEY_CHAT_ID). Then, and when a turn fails, errors outlast the retries, a usage limit '
-                            'has nowhere to move, three turns in a row do no work or it loops more than 30 times in '
-                            '10 minutes, the loop stops and calls you instead of sending the message again: Ring until '
+                            'COVEY_CHAT_ID). Then, and when a usage limit has nowhere to move, three turns in a row do '
+                            'no work or it loops more than 30 times in 10 minutes, the loop stops and calls you instead '
+                            'of sending the message again: Ring until '
                             'I look repeats the alert tone until you open or dismiss the notification (Android\'s '
-                            '"Agent loop needs you" channel; pick its tone with Choose the tone; a sticky urgent '
+                            '"Agent loop needs you" channel; pick its tone with Choose the ringing tone; a sticky urgent '
                             'notification with a repeated sound on Linux), Notify once is an ordinary alert. Stopping '
-                            'the loop yourself calls no one. "Use these settings for new chats" keeps them for the '
-                            'next chats on that device. The same in Root, Shizuku and Standard: an ordinary '
+                            'the loop yourself calls no one. "Use for new chats too" keeps them for the next chats on '
+                            'that device. The same in Root, Shizuku and Standard: an ordinary '
                             'notification channel, no privileged sound control.',
                       ),
                       (
@@ -1612,12 +1623,16 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Automatic retry',
                         'A turn that ends on a temporary service error (overloaded or 529, other 5xx, 424 "model '
                             'connection was interrupted", a dropped stream or connection) is retried with "continue" '
-                            'after 20 s, 1, 2, 5, 10 and 15 minutes (then every 15), without an alert; set how many '
-                            'times (off to 20) in the Loop sheet. A banner shows the pending retry with Stop retrying. '
-                            'A message from you, Stop retrying or stopping the chat cancels it, and a turn that goes '
-                            'through resets the count. When '
-                            'the tries run out, a chat with failover or a plan moves to the next agent; otherwise you '
-                            'are notified. Usage limits are not retried: they go to failover.',
+                            'after 20 s, 1, 2, 5, 10 and 15 minutes (then every 15), without an alert. The ↻ button '
+                            'under the message box (On errors in the chat\'s menu) sets how many times (off to 20) and '
+                            'how Covey calls you when they run out: Ring until I look or Notify once (by default it '
+                            'rings while the loop is on, because nobody watches the chat, and notifies otherwise), '
+                            'apart from the loop\'s own alert. A banner and the sheet show the pending retry with Stop '
+                            'retrying. A message from you, Stop retrying or stopping the chat cancels it, and a turn '
+                            'that goes through resets the count. When the tries run out, a chat with failover or a '
+                            'plan moves to the next agent; otherwise the chat (and its loop) stops and calls you. A '
+                            'turn that fails with any other error, or an account that cannot sign in, calls you the '
+                            'same way. Usage limits are not retried: they go to failover.',
                       ),
                       (
                         'Protocol checks',
@@ -2038,7 +2053,10 @@ class _WikiScreenState extends State<WikiScreen> {
                             'text fields or the terminal. Decorations are off by default and preserve the '
                             'shared layout, flicks and touch targets. They animate while the keyboard is '
                             'visible and Covey is in front, and stand still when Android’s Remove animations '
-                            'is on. Same speed and battery use in Standard, Shizuku and Root.',
+                            'is on. Agent chat box lights an agent chat\'s text box and Send button with the same '
+                            'effect while Covey\'s keyboard is open for it, in step with the keys, like the terminal '
+                            'window above the terminal keyboard. Same speed and battery use in Standard, Shizuku and '
+                            'Root.',
                       ),
                     ],
                   ),

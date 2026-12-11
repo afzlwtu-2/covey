@@ -45,6 +45,7 @@ abstract interface class CoreBridge {
   Future<Map<String, dynamic>> appSettings({Map<String, dynamic>? update});
   Future<dynamic> run(List<String> arguments, {String? input});
   Future<List<Map<String, dynamic>>> networks();
+
   /// Makes the agent listen on [network] (a direct link, or a pick in Links).
   Future<void> useNetwork(Map<String, dynamic> network);
   Future<void> cancel();
@@ -482,6 +483,8 @@ class LocalCore implements CoreBridge {
           'keyboard_decoration' ||
           'terminal_keyboard_config' =>
             entry.value is String && (entry.value as String).length <= 8192,
+          'agents_layout' =>
+            entry.value is String && (entry.value as String).length <= 1024,
           _ => false,
         };
         if (!ok) {

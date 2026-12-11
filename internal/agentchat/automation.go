@@ -37,13 +37,16 @@ const maxRetryLimit = 20
 
 var loopWordRE = regexp.MustCompile(`(?m)^[\s*_>` + "`" + `]*` + LoopDoneWord + `\b[\s*_` + "`" + `:.-]*(.*)$`)
 
-// checkLoopSettings validates loop settings (nil: unchanged).
-func checkLoopSettings(prompt, alert *string, retry *int) error {
+// checkLoopSettings validates loop and retry settings (nil: unchanged).
+func checkLoopSettings(prompt, alert *string, retry *int, retryAlert *string) error {
 	if prompt != nil && len(*prompt) > 2000 {
 		return fmt.Errorf("%w: the loop message is at most 2000 characters", ErrBadRequest)
 	}
 	if alert != nil && *alert != "" && *alert != LoopAlertRing && *alert != LoopAlertNotify {
 		return fmt.Errorf("%w: loop_alert is ring, notify or empty", ErrBadRequest)
+	}
+	if retryAlert != nil && *retryAlert != "" && *retryAlert != LoopAlertRing && *retryAlert != LoopAlertNotify {
+		return fmt.Errorf("%w: retry_alert is ring, notify or empty", ErrBadRequest)
 	}
 	if retry != nil && (*retry < 0 || *retry > maxRetryLimit) {
 		return fmt.Errorf("%w: retry_limit is 0 to %d", ErrBadRequest, maxRetryLimit)
@@ -363,14 +366,14 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 	}
 	switch {
 	case cancelled:
-		m.pauseLoop(s, "You stopped the turn.", false)
+		m.pauseLoop(s, "You stopped the turn.", "")
 		return
 	case errText != "":
-		m.pauseLoop(s, "The turn failed: "+clipN(errText, 200), true)
+		m.pauseLoop(s, "The turn failed: "+clipN(errText, 200), retryAlert(info))
 		return
 	}
 	if reason, ok := m.loopDone(s); ok {
-		m.pauseLoop(s, reason, true)
+		m.pauseLoop(s, reason, loopAlert(info))
 		return
 	}
 	// A chat on its plan's fallback moves back when its next message (this "continue" or
@@ -488,7 +491,7 @@ func (m *Manager) loopContinue(s *Session) {
 	s.loopSent++
 	s.mu.Unlock()
 	if burst > loopBurstMax {
-		m.pauseLoop(s, fmt.Sprintf("Loop paused: %d continues in %s.", burst-1, loopBurstSpan), true)
+		m.pauseLoop(s, fmt.Sprintf("Loop paused: %d continues in %s.", burst-1, loopBurstSpan), loopAlert(s.Info()))
 		return
 	}
 	text := firstNonEmpty(info.LoopPrompt, "continue")
@@ -501,17 +504,32 @@ func (m *Manager) loopContinue(s *Session) {
 	_ = m.Prompt(info.ID, text)
 }
 
-// pauseLoop turns loop mode off and tells the owner why. A loop that stopped by itself (alert)
-// calls the owner the way the chat's LoopAlert says: by default the alert tone repeats until
-// the notification is seen, instead of the loop sending its message again.
-func (m *Manager) pauseLoop(s *Session, reason string, alert bool) {
+// pauseLoop turns loop mode off and tells the owner why. A loop that stopped by itself calls
+// the owner the way alert says (empty: no alert, the owner stopped it): "ring" repeats the
+// alert tone until the notification is seen, instead of the loop sending its message again.
+func (m *Manager) pauseLoop(s *Session, reason, alert string) {
 	s.update(func(i *Info) { i.Loop, i.LoopNote = false, reason })
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Loop stopped. " + reason})
-	if alert {
+	if alert != "" {
 		info := s.Info()
 		m.notify(Notice{Kind: NoticeLoop, Title: "Loop stopped · " + info.ProviderName + ": " + info.Title, Body: reason, Chat: &info,
-			Urgent: info.LoopAlert != LoopAlertNotify})
+			Urgent: alert == LoopAlertRing})
 	}
+}
+
+// loopAlert is how a chat calls the owner when its loop has nothing left to do (default: ring).
+func loopAlert(i Info) string { return firstNonEmpty(i.LoopAlert, LoopAlertRing) }
+
+// retryAlert is how a chat calls the owner when errors outlast its retries. By default a
+// looping chat rings (nobody is watching it) and any other chat notifies once.
+func retryAlert(i Info) string {
+	if i.RetryAlert != "" {
+		return i.RetryAlert
+	}
+	if i.Loop {
+		return LoopAlertRing
+	}
+	return LoopAlertNotify
 }
 
 // LoopDone records that the chat's agent has nothing left to do (it ran `covey chat loop-done`):
@@ -535,7 +553,7 @@ func (m *Manager) LoopDone(id, reason string) (Info, error) {
 		s.mu.Unlock()
 		return info, nil
 	}
-	m.pauseLoop(s, "Nothing left to continue: "+reason, true)
+	m.pauseLoop(s, "Nothing left to continue: "+reason, loopAlert(info))
 	return s.Info(), nil
 }
 
@@ -550,7 +568,7 @@ func (m *Manager) limitReached(s *Session, why string) {
 	m.quotaMu.Unlock()
 	if !info.Failover {
 		if info.Loop {
-			m.pauseLoop(s, "Usage limit reached: "+clipN(why, 200), true)
+			m.pauseLoop(s, "Usage limit reached: "+clipN(why, 200), loopAlert(info))
 		} else {
 			m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": usage limit reached", Body: clipN(why, 200), Chat: &info})
 		}
@@ -558,7 +576,7 @@ func (m *Manager) limitReached(s *Session, why string) {
 	}
 	next, err := m.failover(s, why, failLimit)
 	if err != nil {
-		m.pauseLoop(s, "Usage limit reached and no other account or agent is free: "+err.Error(), true)
+		m.pauseLoop(s, "Usage limit reached and no other account or agent is free: "+err.Error(), loopAlert(info))
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + " hit its limit",
@@ -577,7 +595,7 @@ func (m *Manager) signInFailed(s *Session, why string) {
 	m.quotaMu.Unlock()
 	next, err := m.failover(s, why, failSignIn)
 	if err != nil {
-		m.pauseLoop(s, "This account cannot sign in and no other account or agent is free: "+err.Error(), true)
+		m.pauseLoop(s, "This account cannot sign in and no other account or agent is free: "+err.Error(), retryAlert(info))
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + accountSuffix(info.Account) + " cannot sign in",
@@ -743,7 +761,7 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	s.stopDriver()
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
 		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
-		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit,
+		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit, RetryAlert: cur.RetryAlert,
 		Plan: cur.Plan, Group: cur.Group, from: cur.ID, origin: cur.Origin})
 	if err != nil {
 		return Info{}, err

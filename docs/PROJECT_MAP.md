@@ -222,7 +222,7 @@ first comment does not describe it yet; adding one improves this map.
 - `guest_files.dart` — (no header) · GuestFilesScreen
 - `home_dashboard.dart` — (no header) · QuickTerminal, HomeDashboard
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
-- `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine) and the terminal window border above the terminal keyboard, on one shared clock. · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardDecorationTile, KeyboardDecorationScreen
+- `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
 - `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxTerminalSettings
 - `local_terminal.dart` — Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding plus each key's 2 px gap. · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `matte_editor.dart` — (no header) · MatteThemeEditor
@@ -267,12 +267,12 @@ first comment does not describe it yet; adding one improves this map.
 
 - `accounts_screen.dart` — Accounts & limits: each agent sign-in (Covey's own, borrowed from another device, or an advanced command/folder login such as `ch run`) with its 5-hour and weekly window… · AccountsScreen
 - `agent_tiles.dart` — New chat's agent picker: a compact tile per sign-in with its 5-hour and weekly limits; tap picks agents in order (the first is first in line), long press, right click or… · AgentTarget, AgentTiles
-- `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard
+- `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost
-- `chat_controls.dart` — A chat's Loop sheet (message after each turn, how the agent says it is done, how Covey calls you, retries) and its Context sheet (instruction files and MCP servers with… · LoopSheet, ChatContextSheet, InstructionsView
+- `chat_controls.dart` — A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and… · LoopSheet, RetrySheet, UsageSheet, ChatContextSheet, InstructionsView
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
-- `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a dock for the agent's permissions and questions, and the composer with model, mode and… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage
+- `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark

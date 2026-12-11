@@ -197,6 +197,9 @@ type Info struct {
 	// RetryLimit caps the automatic retries after a temporary service error (nil: the default,
 	// 0: none).
 	RetryLimit *int `json:"retry_limit,omitempty"`
+	// RetryAlert is how the owner hears that errors outlasted the retries (ring or notify;
+	// empty: ring while the loop is on, notify otherwise).
+	RetryAlert string `json:"retry_alert,omitempty"`
 	// Retrying is the retry waiting to be sent (1-based; 0: none), sent at RetryAt (Unix ms).
 	Retrying int   `json:"retrying,omitempty"`
 	RetryAt  int64 `json:"retry_at,omitempty"`
@@ -267,6 +270,7 @@ type CreateRequest struct {
 	LoopPrompt string `json:"loop_prompt,omitempty"`
 	LoopAlert  string `json:"loop_alert,omitempty"`
 	RetryLimit *int   `json:"retry_limit,omitempty"`
+	RetryAlert string `json:"retry_alert,omitempty"`
 	from       string
 	origin     string // the paired device asking (PeerHeader)
 	quiet      bool   // Covey's own check: not listed, saved or alerted
@@ -284,7 +288,9 @@ type ConfigRequest struct {
 	LoopPrompt  *string `json:"loop_prompt,omitempty"`
 	LoopAlert   *string `json:"loop_alert,omitempty"`
 	RetryLimit  *int    `json:"retry_limit,omitempty"`
-	// Remember makes the loop settings the device's defaults for new chats.
+	RetryAlert  *string `json:"retry_alert,omitempty"`
+	// Remember makes the loop or retry settings in this request the device's defaults for new
+	// chats.
 	Remember bool `json:"remember,omitempty"`
 }
 

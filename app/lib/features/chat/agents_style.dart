@@ -149,13 +149,17 @@ class AgentsPill extends StatelessWidget {
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
         ],
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: color,
-            height: 1.2,
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+              height: 1.2,
+            ),
           ),
         ),
       ],
@@ -318,4 +322,55 @@ String agentsWindowLabel(String w) {
       ? 'Gem'
       : (group.length > 5 ? group.substring(0, 5) : group);
   return '$base $short';
+}
+
+/// A draggable divider between two panes (mouse: the resize cursor). [onDrag] gets the
+/// horizontal movement; [onDragEnd] is the time to save the new width.
+class PaneResizeHandle extends StatefulWidget {
+  const PaneResizeHandle({
+    super.key,
+    required this.onDrag,
+    this.onDragEnd,
+    required this.color,
+  });
+
+  final ValueChanged<double> onDrag;
+  final VoidCallback? onDragEnd;
+  final Color color;
+
+  @override
+  State<PaneResizeHandle> createState() => _PaneResizeHandleState();
+}
+
+class _PaneResizeHandleState extends State<PaneResizeHandle> {
+  bool _hot = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) => setState(() => _hot = true),
+      onExit: (_) => setState(() => _hot = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => setState(() => _hot = true),
+        onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
+        onHorizontalDragEnd: (_) {
+          setState(() => _hot = false);
+          widget.onDragEnd?.call();
+        },
+        child: SizedBox(
+          width: 9,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: _hot ? 3 : 1,
+              color: _hot ? accent : widget.color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -111,6 +111,19 @@ func TestRetryLimitAndStopRetrying(t *testing.T) {
 	retryDelays = []time.Duration{30 * time.Second}
 	t.Cleanup(func() { retryDelays = old })
 	m, _ := newTestManager(t)
+	var mu sync.Mutex
+	var notes []Notice
+	m.OnNotice = func(n Notice) { mu.Lock(); notes = append(notes, n); mu.Unlock() }
+	lastNote := func(id string) (Notice, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for i := len(notes) - 1; i >= 0; i-- {
+			if notes[i].Chat != nil && notes[i].Chat.ID == id {
+				return notes[i], true
+			}
+		}
+		return Notice{}, false
+	}
 	none := 0
 	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please", RetryLimit: &none})
 	if err != nil {
@@ -119,6 +132,26 @@ func TestRetryLimitAndStopRetrying(t *testing.T) {
 	waitFor(t, m, info.ID, "no retries", func(i Info, items []Item) bool {
 		return findText(items, KindNotice, "automatic retries are off") && i.Status == StatusIdle
 	})
+	// Without the loop, errors that outlast the retries notify once by default...
+	if n, ok := lastNote(info.ID); !ok || n.Urgent {
+		t.Fatalf("default error alert: %#v %v", n, ok)
+	}
+	// ...and ring when the chat's error alert says so, apart from its loop alert.
+	ring := LoopAlertRing
+	info, err = m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please", RetryLimit: &none,
+		RetryAlert: ring, LoopAlert: LoopAlertNotify})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "no retries, ring", func(i Info, items []Item) bool {
+		return findText(items, KindNotice, "automatic retries are off") && i.Status == StatusIdle
+	})
+	if n, ok := lastNote(info.ID); !ok || !n.Urgent {
+		t.Fatalf("ring error alert: %#v %v", n, ok)
+	}
+	if _, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), RetryAlert: "siren"}); err == nil {
+		t.Fatal("retry_alert siren accepted")
+	}
 	two := 2
 	info, err = m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Prompt: "overload please", RetryLimit: &two})
 	if err != nil {
@@ -169,6 +202,21 @@ func TestNewChatsKeepTheLastLoopSettings(t *testing.T) {
 	}
 	if m.Settings().Loop.Prompt != msg {
 		t.Fatalf("defaults changed: %#v", m.Settings().Loop)
+	}
+	// Keeping the retry settings leaves the loop defaults alone, and the other way round.
+	ring, five := LoopAlertRing, 5
+	if _, err := m.Configure(next.ID, ConfigRequest{RetryLimit: &five, RetryAlert: &ring, Remember: true}); err != nil {
+		t.Fatal(err)
+	}
+	d := m.Settings().Loop
+	if d.Prompt != msg || d.Alert != alert || d.RetryLimit == nil || *d.RetryLimit != 5 || d.RetryAlert != ring {
+		t.Fatalf("retry defaults: %#v", d)
+	}
+	if _, err := m.Configure(next.ID, ConfigRequest{LoopPrompt: &other, Remember: true}); err != nil {
+		t.Fatal(err)
+	}
+	if d := m.Settings().Loop; d.Prompt != other || *d.RetryLimit != 5 || d.RetryAlert != ring {
+		t.Fatalf("loop defaults: %#v", d)
 	}
 }
 

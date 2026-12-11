@@ -298,7 +298,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		}
 		m.mu.Unlock()
 	}
-	if err := checkLoopSettings(&req.LoopPrompt, &req.LoopAlert, req.RetryLimit); err != nil {
+	if err := checkLoopSettings(&req.LoopPrompt, &req.LoopAlert, req.RetryLimit, &req.RetryAlert); err != nil {
 		return Info{}, err
 	}
 	switch req.Interaction {
@@ -329,11 +329,14 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin,
-		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit}
-	if req.LoopPrompt == "" && req.LoopAlert == "" && req.RetryLimit == nil {
-		// The settings the owner last kept for new chats.
-		d := m.Settings().Loop
-		info.LoopPrompt, info.LoopAlert, info.RetryLimit = d.Prompt, d.Alert, d.RetryLimit
+		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
+	// Settings the request leaves out come from those the owner last kept for new chats.
+	d := m.Settings().Loop
+	info.LoopPrompt = firstNonEmpty(info.LoopPrompt, d.Prompt)
+	info.LoopAlert = firstNonEmpty(info.LoopAlert, d.Alert)
+	info.RetryAlert = firstNonEmpty(info.RetryAlert, d.RetryAlert)
+	if info.RetryLimit == nil {
+		info.RetryLimit = d.RetryLimit
 	}
 	s := newSession(m, info)
 	s.quiet = req.quiet
@@ -778,10 +781,10 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		s.update(func(i *Info) { i.Title = strings.TrimSpace(*req.Title) })
 	}
-	if err := checkLoopSettings(req.LoopPrompt, req.LoopAlert, req.RetryLimit); err != nil {
+	if err := checkLoopSettings(req.LoopPrompt, req.LoopAlert, req.RetryLimit, req.RetryAlert); err != nil {
 		return Info{}, err
 	}
-	if req.LoopPrompt != nil || req.LoopAlert != nil || req.RetryLimit != nil {
+	if req.LoopPrompt != nil || req.LoopAlert != nil || req.RetryLimit != nil || req.RetryAlert != nil {
 		s.update(func(i *Info) {
 			if req.LoopPrompt != nil {
 				i.LoopPrompt = strings.TrimSpace(*req.LoopPrompt)
@@ -793,11 +796,20 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 				n := *req.RetryLimit
 				i.RetryLimit = &n
 			}
+			if req.RetryAlert != nil {
+				i.RetryAlert = *req.RetryAlert
+			}
 		})
 		if req.Remember {
+			// Only the section being saved (loop or retries) becomes the default.
 			info := s.Info()
 			set := m.Settings()
-			set.Loop = LoopDefaults{Prompt: info.LoopPrompt, Alert: info.LoopAlert, RetryLimit: info.RetryLimit}
+			if req.LoopPrompt != nil || req.LoopAlert != nil {
+				set.Loop.Prompt, set.Loop.Alert = info.LoopPrompt, info.LoopAlert
+			}
+			if req.RetryLimit != nil || req.RetryAlert != nil {
+				set.Loop.RetryLimit, set.Loop.RetryAlert = info.RetryLimit, info.RetryAlert
+			}
 			if err := m.SaveSettings(set); err != nil {
 				return Info{}, err
 			}

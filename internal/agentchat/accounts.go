@@ -89,6 +89,7 @@ type LoopDefaults struct {
 	Prompt     string `json:"prompt,omitempty"`
 	Alert      string `json:"alert,omitempty"`
 	RetryLimit *int   `json:"retry_limit,omitempty"`
+	RetryAlert string `json:"retry_alert,omitempty"`
 }
 
 // WarmupsEnabled reports the global warm-up switch (default on, except on Android).

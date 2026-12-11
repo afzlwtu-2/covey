@@ -1,4 +1,4 @@
-// A chat's Loop sheet (message after each turn, how the agent says it is done, how Covey calls you, retries) and its Context sheet (instruction files and MCP servers with their tools).
+// A chat's settings sheets: Loop (message after each turn, done signal, how Covey calls you), On errors (retries and the alert when they run out), Usage (limit windows and context) and Context (instruction files and MCP servers with their tools).
 
 import 'dart:async';
 
@@ -16,13 +16,163 @@ const kDefaultRetries = 6;
 /// Waits before each retry (the last repeats), as the Covey agent uses them.
 const _retryWaits = ['20 s', '1 min', '2 min', '5 min', '10 min', '15 min'];
 
-/// Loop mode and retry settings for one chat. Returns the change for `/config`, or null.
+/// How a chat calls the owner: the alert tone repeats until seen, or one ordinary alert.
+const kAlertRing = 'ring', kAlertNotify = 'notify';
+
+/// The error alert a chat uses: its own, else ring while it loops (nobody watches it) and
+/// notify otherwise. Matches the Covey agent's retryAlert.
+String chatRetryAlert(Map info) {
+  final own = '${info['retry_alert'] ?? ''}';
+  if (own == kAlertRing || own == kAlertNotify) return own;
+  return info['loop'] == true ? kAlertRing : kAlertNotify;
+}
+
+Widget _sheetTitle(BuildContext context, IconData icon, String title) =>
+    Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 22),
+          const SizedBox(width: 10),
+          Text(title, style: Theme.of(context).textTheme.titleLarge),
+        ],
+      ),
+    );
+
+Widget _section(AgentsPalette p, String title) => Padding(
+  padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+  child: Text(
+    title,
+    style: TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.4,
+      color: p.muted,
+    ),
+  ),
+);
+
+/// Scrolls a settings sheet above the on-screen keyboard.
+Widget _sheetBody(BuildContext context, List<Widget> children) => SafeArea(
+  child: Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+      ),
+      child: ListView(shrinkWrap: true, children: children),
+    ),
+  ),
+);
+
+/// Ring or notify, with Android's tone picker.
+class _AlertChoice extends StatelessWidget {
+  const _AlertChoice({
+    required this.prefix,
+    required this.value,
+    required this.onChanged,
+    required this.android,
+  });
+
+  final String prefix;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool android;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      RadioGroup<String>(
+        groupValue: value,
+        onChanged: (v) => onChanged(v ?? value),
+        child: Column(
+          children: [
+            RadioListTile<String>(
+              key: ValueKey('$prefix-alert-ring'),
+              value: kAlertRing,
+              secondary: const Icon(Icons.notifications_active_outlined),
+              title: const Text('Ring until I look'),
+              subtitle: const Text(
+                'The alert tone repeats until you open or dismiss the notification.',
+              ),
+            ),
+            RadioListTile<String>(
+              key: ValueKey('$prefix-alert-notify'),
+              value: kAlertNotify,
+              secondary: const Icon(Icons.notifications_none),
+              title: const Text('Notify once'),
+              subtitle: const Text('An ordinary agent alert.'),
+            ),
+          ],
+        ),
+      ),
+      if (android)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: TextButton.icon(
+            key: ValueKey('$prefix-tone'),
+            icon: const Icon(Icons.music_note_outlined),
+            label: const Text('Choose the ringing tone'),
+            onPressed: () => unawaited(
+              const MethodChannel('dev.covey/core')
+                  .invokeMethod<bool>('openAttentionTone')
+                  .catchError((_) => false),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Save and Cancel, with "Use for new chats".
+Widget _sheetActions(
+  BuildContext context, {
+  required String prefix,
+  required bool remember,
+  required ValueChanged<bool> onRemember,
+  required VoidCallback onSave,
+}) => Column(
+  children: [
+    CheckboxListTile(
+      key: ValueKey('$prefix-remember'),
+      value: remember,
+      onChanged: (v) => onRemember(v ?? remember),
+      title: const Text('Use for new chats too'),
+      controlAffinity: ListTileControlAffinity.leading,
+    ),
+    Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            key: ValueKey('$prefix-save'),
+            onPressed: onSave,
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  ],
+);
+
+bool _isAndroid(bool? android) =>
+    android ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+
+/// Loop mode for one chat: on or off, the message after each turn, and how Covey calls you when
+/// the agent says it has nothing left. Returns the change for `/config`, or null.
 class LoopSheet extends StatefulWidget {
   const LoopSheet({super.key, required this.info, this.android});
 
   final Map<String, dynamic> info;
 
-  /// Shows "Choose the tone" (Android's channel settings); null follows the platform.
+  /// Shows "Choose the ringing tone" (Android's channel settings); null follows the platform.
   final bool? android;
 
   @override
@@ -34,47 +184,16 @@ class _LoopSheetState extends State<LoopSheet> {
   late final TextEditingController message = TextEditingController(
     text: '${widget.info['loop_prompt'] ?? ''}',
   );
-  late String alert = '${widget.info['loop_alert'] ?? ''}' == 'notify'
-      ? 'notify'
-      : 'ring';
-  late int retries =
-      (widget.info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
+  late String alert = '${widget.info['loop_alert'] ?? ''}' == kAlertNotify
+      ? kAlertNotify
+      : kAlertRing;
   bool remember = true;
-
-  bool get _android =>
-      widget.android ??
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
   @override
   void dispose() {
     message.dispose();
     super.dispose();
   }
-
-  String _retryText() {
-    if (retries == 0) {
-      return 'No automatic retries: a service error stops the chat and calls you.';
-    }
-    final waits = [
-      for (var i = 0; i < retries; i++)
-        _retryWaits[i < _retryWaits.length ? i : _retryWaits.length - 1],
-    ];
-    return 'Sends "continue" after ${waits.join(', ')}; then stops and calls you. '
-        'A message from you, or Stop retrying, ends the retries.';
-  }
-
-  Widget _section(AgentsPalette p, String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-    child: Text(
-      title,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.4,
-        color: p.muted,
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -84,200 +203,346 @@ class _LoopSheetState extends State<LoopSheet> {
       fontSize: 12,
       color: p.foreground,
     );
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+    return _sheetBody(context, [
+      _sheetTitle(context, Icons.all_inclusive, 'Loop'),
+      SwitchListTile(
+        key: const ValueKey('loop-on'),
+        value: on,
+        onChanged: (v) => setState(() => on = v),
+        title: Text(on ? 'Loop is on' : 'Loop is off'),
+        subtitle: const Text(
+          'Each time the agent finishes a turn and its background work ends, '
+          'Covey sends the message below so the work keeps going.',
         ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text(
-                  'Loop',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              SwitchListTile(
-                key: const ValueKey('loop-on'),
-                value: on,
-                onChanged: (v) => setState(() => on = v),
-                title: Text(on ? 'Loop is on' : 'Loop is off'),
-                subtitle: const Text(
-                  'Each time the agent finishes a turn and its background work ends, '
-                  'Covey sends the message below so the work keeps going.',
-                ),
-              ),
-              _section(p, 'MESSAGE AFTER EACH TURN'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: TextField(
-                  key: const ValueKey('loop-message'),
-                  controller: message,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: 2000,
-                  decoration: const InputDecoration(
-                    hintText: 'continue',
-                    helperText: 'For example: "continue with the next task in PROGRESS.md"',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              _section(p, 'WHEN THE AGENT HAS NOTHING LEFT'),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Covey tells the agent to signal it, in any of these ways, instead of '
-                      'being sent the message again:',
-                      style: TextStyle(fontSize: 13, color: p.muted),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('• a reply line  LOOP-DONE: why', style: mono),
-                    Text(
-                      '• the file  .covey-loop-done  in its folder',
-                      style: mono,
-                    ),
-                    Text(
-                      '• the command  covey chat loop-done "why"',
-                      style: mono,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Errors that outlast the retries and usage limits with nowhere to '
-                      'move stop the loop the same way. Then Covey stops the loop and calls you:',
-                      style: TextStyle(fontSize: 13, color: p.muted),
-                    ),
-                  ],
-                ),
-              ),
-              RadioGroup<String>(
-                groupValue: alert,
-                onChanged: (v) => setState(() => alert = v ?? alert),
-                child: const Column(
-                  children: [
-                    RadioListTile<String>(
-                      key: ValueKey('loop-alert-ring'),
-                      value: 'ring',
-                      title: Text('Ring until I look'),
-                      subtitle: Text(
-                        'The alert tone repeats until you open or dismiss the notification.',
-                      ),
-                    ),
-                    RadioListTile<String>(
-                      key: ValueKey('loop-alert-notify'),
-                      value: 'notify',
-                      title: Text('Notify once'),
-                      subtitle: Text('An ordinary agent alert.'),
-                    ),
-                  ],
-                ),
-              ),
-              if (_android)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: const ValueKey('loop-tone'),
-                      icon: const Icon(Icons.music_note_outlined),
-                      label: const Text('Choose the tone'),
-                      onPressed: () => unawaited(
-                        const MethodChannel('dev.covey/core')
-                            .invokeMethod<bool>('openAttentionTone')
-                            .catchError((_) => false),
-                      ),
-                    ),
-                  ),
-                ),
-              _section(p, 'WHEN THE SERVICE FAILS'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    const Expanded(child: Text('Retry automatically')),
-                    IconButton(
-                      key: const ValueKey('retry-less'),
-                      tooltip: 'Fewer',
-                      onPressed: retries > 0
-                          ? () => setState(() => retries--)
-                          : null,
-                      icon: const Icon(Icons.remove_circle_outline),
-                    ),
-                    SizedBox(
-                      width: 56,
-                      child: Text(
-                        retries == 0 ? 'off' : '$retries×',
-                        key: const ValueKey('retry-count'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('retry-more'),
-                      tooltip: 'More',
-                      onPressed: retries < 20
-                          ? () => setState(() => retries++)
-                          : null,
-                      icon: const Icon(Icons.add_circle_outline),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text(
-                  _retryText(),
-                  style: TextStyle(fontSize: 12, color: p.muted),
-                ),
-              ),
-              CheckboxListTile(
-                key: const ValueKey('loop-remember'),
-                value: remember,
-                onChanged: (v) => setState(() => remember = v ?? remember),
-                title: const Text('Use these settings for new chats'),
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      key: const ValueKey('loop-save'),
-                      onPressed: () => Navigator.pop(context, {
-                        'loop': on,
-                        'loop_prompt': message.text.trim(),
-                        'loop_alert': alert,
-                        'retry_limit': retries,
-                        'remember': remember,
-                      }),
-                      child: const Text('Save'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      ),
+      _section(p, 'MESSAGE AFTER EACH TURN'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: TextField(
+          key: const ValueKey('loop-message'),
+          controller: message,
+          minLines: 1,
+          maxLines: 4,
+          maxLength: 2000,
+          decoration: const InputDecoration(
+            hintText: 'continue',
+            helperText:
+                'For example: "continue with the next task in PROGRESS.md"',
+            border: OutlineInputBorder(),
+            isDense: true,
           ),
         ),
       ),
-    );
+      _section(p, 'WHEN THE AGENT HAS NOTHING LEFT'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Covey asks the agent to signal it in any of these ways, instead of '
+              'sending the message again:',
+              style: TextStyle(fontSize: 13, color: p.muted),
+            ),
+            const SizedBox(height: 6),
+            Text('• a reply line  LOOP-DONE: why', style: mono),
+            Text('• the file  .covey-loop-done  in its folder', style: mono),
+            Text('• the command  covey chat loop-done "why"', style: mono),
+            const SizedBox(height: 6),
+            Text(
+              'The loop also stops when a usage limit leaves nowhere to move. '
+              'Then Covey calls you:',
+              style: TextStyle(fontSize: 13, color: p.muted),
+            ),
+          ],
+        ),
+      ),
+      _AlertChoice(
+        prefix: 'loop',
+        value: alert,
+        onChanged: (v) => setState(() => alert = v),
+        android: _isAndroid(widget.android),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+        child: Text(
+          'Errors have their own settings: tap the retry button next to Loop.',
+          style: TextStyle(fontSize: 12, color: p.muted),
+        ),
+      ),
+      _sheetActions(
+        context,
+        prefix: 'loop',
+        remember: remember,
+        onRemember: (v) => setState(() => remember = v),
+        onSave: () => Navigator.pop(context, {
+          'loop': on,
+          'loop_prompt': message.text.trim(),
+          'loop_alert': alert,
+          'remember': remember,
+        }),
+      ),
+    ]);
   }
 }
+
+/// What a chat does when the agent's service fails: how many times Covey retries, and how it
+/// calls you when the retries run out. Returns the change for `/config` (or `{'stop': true}`
+/// for Stop retrying now), or null.
+class RetrySheet extends StatefulWidget {
+  const RetrySheet({super.key, required this.info, this.android});
+
+  final Map<String, dynamic> info;
+  final bool? android;
+
+  @override
+  State<RetrySheet> createState() => _RetrySheetState();
+}
+
+class _RetrySheetState extends State<RetrySheet> {
+  late int retries =
+      (widget.info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
+  late String alert = chatRetryAlert(widget.info);
+  bool remember = true;
+
+  String _retryText() {
+    if (retries == 0) {
+      return 'No automatic retries: a service error stops the turn and calls you.';
+    }
+    final waits = [
+      for (var i = 0; i < retries; i++)
+        _retryWaits[i < _retryWaits.length ? i : _retryWaits.length - 1],
+    ];
+    return 'Sends "continue" after ${waits.join(', ')}. A message from you, or Stop '
+        'retrying, ends the retries.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final retrying = (widget.info['retrying'] as num?)?.toInt() ?? 0;
+    return _sheetBody(context, [
+      _sheetTitle(context, Icons.autorenew, 'On errors'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Text(
+          'When the agent\'s service fails for a while (overloaded, 5xx, a dropped '
+          'connection), Covey retries the turn by itself.',
+          style: TextStyle(fontSize: 13, color: p.muted),
+        ),
+      ),
+      if (retrying > 0)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: FilledButton.tonalIcon(
+            key: const ValueKey('retry-stop'),
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: Text('Stop retrying now (retry $retrying is waiting)'),
+            onPressed: () => Navigator.pop(context, {'stop': true}),
+          ),
+        ),
+      _section(p, 'RETRIES'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            const Expanded(child: Text('Retry automatically')),
+            IconButton(
+              key: const ValueKey('retry-less'),
+              tooltip: 'Fewer',
+              onPressed: retries > 0 ? () => setState(() => retries--) : null,
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            SizedBox(
+              width: 56,
+              child: Text(
+                retries == 0 ? 'off' : '$retries×',
+                key: const ValueKey('retry-count'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('retry-more'),
+              tooltip: 'More',
+              onPressed: retries < 20 ? () => setState(() => retries++) : null,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Text(
+          _retryText(),
+          style: TextStyle(fontSize: 12, color: p.muted),
+        ),
+      ),
+      _section(p, 'WHEN THE RETRIES RUN OUT'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 2),
+        child: Text(
+          'The chat stops (a loop too, or it fails over when that is on) and Covey calls you:',
+          style: TextStyle(fontSize: 13, color: p.muted),
+        ),
+      ),
+      _AlertChoice(
+        prefix: 'retry',
+        value: alert,
+        onChanged: (v) => setState(() => alert = v),
+        android: _isAndroid(widget.android),
+      ),
+      _sheetActions(
+        context,
+        prefix: 'retry',
+        remember: remember,
+        onRemember: (v) => setState(() => remember = v),
+        onSave: () => Navigator.pop(context, {
+          'retry_limit': retries,
+          'retry_alert': alert,
+          'remember': remember,
+        }),
+      ),
+    ]);
+  }
+}
+
+/// A limit window's full name: "5-hour", "Weekly", "Monthly", with its model group.
+String chatWindowTitle(String w) {
+  final parts = w.split('·');
+  final base = parts.first.trim().toLowerCase();
+  final name = base.startsWith('5h') || base.startsWith('5-hour')
+      ? '5-hour'
+      : base.startsWith('week') || base == '7d'
+      ? 'Weekly'
+      : base.startsWith('month')
+      ? 'Monthly'
+      : base.startsWith('day')
+      ? 'Daily'
+      : parts.first.trim();
+  return parts.length < 2 ? name : '$name · ${parts.last.trim()}';
+}
+
+/// Colour for how much of a window is left.
+Color chatLeftColor(AgentsPalette p, num left) => left <= 10
+    ? p.danger
+    : left <= 30
+    ? p.warning
+    : p.success;
+
+/// The chat's usage: each limit window of its sign-in and its context, read only.
+class UsageSheet extends StatelessWidget {
+  const UsageSheet({
+    super.key,
+    required this.limits,
+    this.usage,
+    this.account = '',
+    this.provider = '',
+  });
+
+  final List<Map> limits;
+  final Map? usage;
+  final String account;
+  final String provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final now = DateTime.now();
+    final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
+    final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
+    Widget bar(String key, String title, double usedPct, String detail) {
+      final left = (100 - usedPct).clamp(0, 100);
+      final color = chatLeftColor(p, left);
+      return Padding(
+        key: ValueKey(key),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(
+                  '${left.round()}% left',
+                  style: TextStyle(color: color, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                // The bar is what is left, like the label.
+                value: left / 100,
+                minHeight: 6,
+                color: color,
+                backgroundColor: p.subtle,
+              ),
+            ),
+            if (detail.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(detail, style: TextStyle(fontSize: 12, color: p.muted)),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return _sheetBody(context, [
+      _sheetTitle(context, Icons.speed, 'Usage'),
+      if (provider.isNotEmpty || account.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+          child: Text(
+            [provider, account].where((s) => s.isNotEmpty).join(' · '),
+            style: TextStyle(fontSize: 13, color: p.muted),
+          ),
+        ),
+      if (limits.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          child: Text(
+            'This sign-in reports no usage limits.',
+            style: TextStyle(color: p.muted),
+          ),
+        ),
+      for (final l in limits)
+        bar(
+          'usage-${l['window']}',
+          chatWindowTitle('${l['window'] ?? ''}'),
+          ((l['used_percent'] as num?)?.toDouble() ?? 0),
+          ((l['resets_at'] as num?) ?? 0) <= 0
+              ? ''
+              : agentsResetLabel(
+                  DateTime.fromMillisecondsSinceEpoch(
+                    (l['resets_at'] as num).toInt() * 1000,
+                  ),
+                  now,
+                ),
+        ),
+      if (size > 0)
+        bar(
+          'usage-context',
+          'Context window',
+          used * 100 / size,
+          '${_tokens(used)} of ${_tokens(size)} tokens used',
+        ),
+      const SizedBox(height: 16),
+    ]);
+  }
+}
+
+String _tokens(double n) => n >= 1e6
+    ? '${(n / 1e6).toStringAsFixed(1)}M'
+    : n >= 1e3
+    ? '${(n / 1e3).round()}k'
+    : '${n.round()}';
 
 /// What the chat's agent works with: its instruction files and its MCP servers and tools.
 class ChatContextSheet extends StatelessWidget {
