@@ -523,6 +523,22 @@ func TestClaudeWrapperFollowsItsUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(wrapper); !strings.Contains(string(b), "versions/2.1.345\"") || !strings.Contains(string(b), "unset LD_PRELOAD") {
 		t.Fatalf("wrapper: %s", b)
 	}
+	// Older versions are freed; the previous one stays to go back to.
+	_ = os.WriteFile(filepath.Join(versions, "2.1.300"), []byte("#!/bin/sh\necho 2.1.300\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(versions, "2.1.347"), []byte("#!/bin/sh\necho '2.1.347 (Claude Code)'\n"), 0o755)
+	if err := d.m.retargetWrapper(ctx, d.m.environ(), tool(d.m.Check(ctx), "claude")); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]bool{"2.1.300": false, "2.1.340": false, "2.1.345": true, "2.1.347": true} {
+		if _, err := os.Stat(filepath.Join(versions, v)); (err == nil) != want {
+			t.Errorf("%s kept=%v", v, err == nil)
+		}
+	}
+	_ = os.Remove(filepath.Join(versions, "2.1.347"))
+	_ = editFile(wrapper, func(b []byte) ([]byte, error) {
+		return []byte(strings.ReplaceAll(string(b), "versions/2.1.347", "versions/2.1.345")), nil
+	})
+	c = tool(d.m.Check(ctx), "claude")
 	// The files a paired device on the LAN gets: the version and the wrapper.
 	if fp := footprint(Tools[0], c.Kind, c.Path, d.home); len(fp) != 2 || fp[0] != filepath.Join(versions, "2.1.345") || fp[1] != wrapper {
 		t.Fatalf("footprint: %v", fp)

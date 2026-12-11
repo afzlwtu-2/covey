@@ -711,6 +711,13 @@ func (m *Manager) retargetWrapper(ctx context.Context, env []string, ts ToolStat
 		_ = editFile(ts.Wrapper, func([]byte) ([]byte, error) { return old, nil })
 		return fmt.Errorf("%s did not start (%s); kept %s", best, strings.TrimSpace(tailOf(out, 200)), cur)
 	}
+	// Claude's updater stops cleaning up behind a wrapper; keep the new version and the one
+	// before it (to go back to), and free the rest (about 300 MB each).
+	for _, e := range entries {
+		if v := e.Name(); v != best && v != cur && parseVersion(v) == v && newer(best, v) {
+			_ = os.Remove(filepath.Join(dir, v))
+		}
+	}
 	return nil
 }
 

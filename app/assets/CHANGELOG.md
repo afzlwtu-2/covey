@@ -5,7 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## 0.1.16
 
-- Claude Code updates on Android finish: Covey points Termux's wrapper at the version Claude's updater downloaded (and keeps the old one if the new one does not start), and compares against Claude's own release channel instead of npm, which lags behind it.
+- Claude Code updates on Android finish: Covey points Termux's wrapper at the version Claude's updater downloaded (keeps the old one if the new one does not start, and frees older versions of about 300 MB each), and compares against Claude's own release channel instead of npm, which lags behind it.
 
 ## 0.1.15
 
