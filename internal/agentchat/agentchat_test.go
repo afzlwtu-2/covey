@@ -538,3 +538,30 @@ func TestAgyDefaultQuotaExplainsIneligibleAccount(t *testing.T) {
 		t.Fatalf("quota error: %q", q.Error)
 	}
 }
+
+func TestCodexConfiguredModelNotOffered(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := filepath.Join(t.TempDir(), "unoffered")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := waitFor(t, m, info.ID, "notice", func(i Info, items []Item) bool {
+		return findText(items, KindNotice, "gpt-not-for-this-plan is not offered")
+	})
+	if got.Model != "gpt-x" {
+		t.Fatalf("model: %q", got.Model)
+	}
+	// A model the owner chose stays.
+	info, err = m.Create(CreateRequest{Provider: "codex", Cwd: dir, Model: "gpt-custom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, items := waitFor(t, m, info.ID, "started", func(i Info, _ []Item) bool { return i.NativeID != "" })
+	if got.Model != "gpt-custom" || findText(items, KindNotice, "not offered") {
+		t.Fatalf("chosen model changed: %q %+v", got.Model, items)
+	}
+}

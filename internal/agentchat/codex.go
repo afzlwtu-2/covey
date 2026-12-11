@@ -102,7 +102,9 @@ func (d *codexDriver) start(ctx context.Context) error {
 	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
 	var opts []Option
 	defModel, defEffort := "", ""
+	offered := map[string]bool{}
 	for _, m := range models.Data {
+		offered[m.ID] = true
 		if m.Hidden {
 			continue
 		}
@@ -158,6 +160,16 @@ func (d *codexDriver) start(ctx context.Context) error {
 	d.mu.Lock()
 	d.threadID = res.Thread.ID
 	d.mu.Unlock()
+	// A login's config.toml can name a model its plan does not offer (a free ChatGPT plan, or
+	// a profile copied from another account); every turn would then fail. Without a model
+	// chosen for the chat, use the login's own default instead.
+	if info.Model == "" && res.Model != "" && len(offered) > 0 && !offered[res.Model] {
+		if pick := firstNonEmpty(defModel, firstOptionID(opts)); pick != "" {
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex's configured model " + res.Model +
+				" is not offered for this sign-in; using " + pick + "."})
+			res.Model, res.Effort = pick, defEffort
+		}
+	}
 	d.s.update(func(i *Info) {
 		i.NativeID = res.Thread.ID
 		i.Models, i.Modes = opts, codexModes
@@ -172,6 +184,13 @@ func (d *codexDriver) start(ctx context.Context) error {
 		}
 	})
 	return nil
+}
+
+func firstOptionID(opts []Option) string {
+	if len(opts) > 0 {
+		return opts[0].ID
+	}
+	return ""
 }
 
 func (d *codexDriver) exitError(err error) error {

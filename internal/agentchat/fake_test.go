@@ -193,7 +193,11 @@ func fakeCodex() {
 			reply(map[string]any{"data": []map[string]any{{"id": "gpt-x", "displayName": "GPT X", "isDefault": true, "defaultReasoningEffort": "medium",
 				"supportedReasoningEfforts": []map[string]string{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}}}}})
 		case "thread/start", "thread/resume":
-			reply(map[string]any{"model": "gpt-x", "reasoningEffort": "medium", "thread": map[string]any{"id": "thread-1",
+			model := "gpt-x"
+			if strings.Contains(string(m.Params), "unoffered") {
+				model = "gpt-not-for-this-plan" // a login whose config.toml names a model its plan lacks
+			}
+			reply(map[string]any{"model": model, "reasoningEffort": "medium", "thread": map[string]any{"id": "thread-1",
 				"turns": []map[string]any{{"items": []map[string]any{{"type": "userMessage", "id": "u0", "content": []map[string]string{{"type": "text", "text": "earlier"}}}}}}}})
 		case "account/rateLimits/read":
 			reply(map[string]any{"rateLimits": map[string]any{"planType": "plus",
