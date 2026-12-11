@@ -84,6 +84,9 @@ func (m *Manager) readQuota(ctx context.Context, p Provider) Quota {
 		q.Limits, q.Plan, err = m.claudeQuota(ctx, p, home)
 	case p.Protocol == ProtoCodex:
 		q.Limits, q.Plan, err = m.codexQuota(ctx, p, home)
+	case p.ID == "agy":
+		// The device's current sign-in; agyQuota explains an account Antigravity will not run.
+		q.Limits, q.Text, err = m.agyQuota(ctx, p, "")
 	default:
 		q.Limits, q.Text, err = m.commandQuota(ctx, p, home)
 	}

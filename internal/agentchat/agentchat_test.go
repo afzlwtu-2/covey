@@ -524,3 +524,17 @@ func TestCodexWarningsAndReroute(t *testing.T) {
 		t.Fatalf("unknown types: %v", u)
 	}
 }
+
+func TestAgyDefaultQuotaExplainsIneligibleAccount(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf 'Error: Eligibility check failed: Your current account is not eligible for Antigravity.\\n\\nPlease verify your account in your browser to continue:\\nhttps://accounts.google.com/x\\n'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	m := NewManager(t.TempDir(), &Launcher{Env: func() []string { return []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home} }})
+	q := m.readQuota(context.Background(), Provider{ID: "agy", Name: "Antigravity", Protocol: ProtoACP, Command: []string{"agy", "acp"}, Usage: []string{"agy", "usage"}})
+	if !strings.Contains(q.Error, "not eligible for Antigravity") {
+		t.Fatalf("quota error: %q", q.Error)
+	}
+}
