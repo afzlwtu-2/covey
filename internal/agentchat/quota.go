@@ -331,10 +331,16 @@ func (m *Manager) commandQuota(ctx context.Context, p Provider, dir string) ([]L
 	if err != nil {
 		return nil, "", fmt.Errorf("%s", lastLines(text, 3))
 	}
+	if strings.HasPrefix(text, "{") {
+		if l := parseLimits(json.RawMessage(text)); len(l) > 0 {
+			return l, clipN(text, 2000), nil // JSON keeps the reset times
+		}
+	}
 	return textLimits(text), clipN(text, 2000), nil
 }
 
-// textLimits reads "… 5-hour … 40% …" style lines from a usage command.
+// textLimits reads "… 5-hour … 40% …" style lines from a usage command (one that prints
+// JSON goes through parseLimits instead).
 func textLimits(text string) []Limit {
 	var out []Limit
 	for _, line := range strings.Split(text, "\n") {

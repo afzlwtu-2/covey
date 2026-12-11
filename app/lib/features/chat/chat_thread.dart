@@ -19,6 +19,7 @@ import 'chat_client.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
 import 'chat_queue.dart';
+import 'chat_usage_panel.dart';
 import 'diff_view.dart';
 import 'markdown.dart';
 import 'provider_mark.dart';
@@ -1315,6 +1316,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
       provider: '${t.info['provider_name'] ?? ''}',
       account: '${t.info['account'] ?? ''}',
+      footer: CompactControls(info: t.info, onConfigure: _configure),
     ),
   );
 

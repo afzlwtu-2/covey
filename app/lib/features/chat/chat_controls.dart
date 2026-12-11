@@ -438,12 +438,16 @@ class UsageSheet extends StatelessWidget {
     this.usage,
     this.account = '',
     this.provider = '',
+    this.footer,
   });
 
   final List<Map> limits;
   final Map? usage;
   final String account;
   final String provider;
+
+  /// Settings under the numbers (compaction).
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -534,6 +538,7 @@ class UsageSheet extends StatelessWidget {
           '${_tokens(used)} of ${_tokens(size)} tokens used',
         ),
       ..._tokenRows(p),
+      ?footer,
       const SizedBox(height: 16),
     ]);
   }
@@ -581,7 +586,7 @@ class UsageSheet extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
         child: Text(
-          'Tokens in this chat',
+          input > 0 || output > 0 ? 'Tokens in this chat' : 'This chat',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
@@ -589,7 +594,7 @@ class UsageSheet extends StatelessWidget {
           ),
         ),
       ),
-      row('usage-input', 'Input', _tokens(input)),
+      if (input > 0) row('usage-input', 'Input', _tokens(input)),
       if (read > 0 || write > 0) ...[
         row(
           'usage-cache-read',
@@ -601,7 +606,7 @@ class UsageSheet extends StatelessWidget {
           row('usage-cache-write', '    Written to cache', _tokens(write)),
         row('usage-input-new', '    New', _tokens(fresh)),
       ],
-      row('usage-output', 'Output', _tokens(output)),
+      if (output > 0) row('usage-output', 'Output', _tokens(output)),
       if (cost > 0)
         row('usage-cost', 'Cost', 'US\$$dollars', note: 'at API prices'),
     ];

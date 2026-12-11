@@ -498,7 +498,16 @@ func (m *Manager) afterTurn(s *Session, errText string) {
 	s.mu.Lock()
 	cancelled := s.cancelled
 	s.cancelled = false
+	compacted := s.compacting
+	s.compacting = false
 	s.mu.Unlock()
+	// A full context compacts before anything else goes out (not right after a compaction).
+	if !compacted && !cancelled && errText == "" {
+		if why := m.compactDue(s); why != "" {
+			m.startCompact(s, why)
+			return
+		}
+	}
 	if m.sendQueued(s) {
 		return
 	}

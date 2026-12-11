@@ -449,6 +449,12 @@ type claudeLine struct {
 	Errors    []string        `json:"errors"`
 	// Replay: a user message Claude Code echoes as it reads it (--replay-user-messages).
 	Replay bool `json:"isReplay"`
+	// compact_boundary: the context before and after a compaction.
+	CompactMeta struct {
+		Trigger    string `json:"trigger"`
+		PreTokens  int64  `json:"pre_tokens"`
+		PostTokens int64  `json:"post_tokens"`
+	} `json:"compact_metadata"`
 	// LocalCommand marks the output of a command Claude Code ran itself (/usage, /cost…).
 	LocalCommand json.RawMessage `json:"local_command_run"`
 	// api_retry: Claude retries a failed API request.
@@ -551,7 +557,23 @@ func (d *claudeDriver) handle(l claudeLine) {
 				}
 			})
 		} else if l.Subtype == "compact_boundary" {
-			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Conversation compacted"})
+			text := "Conversation compacted"
+			if m := l.CompactMeta; m.PreTokens > 0 && m.PostTokens > 0 {
+				text = fmt.Sprintf("Conversation compacted: %s → %s tokens", shortCount(m.PreTokens), shortCount(m.PostTokens))
+			}
+			if l.CompactMeta.Trigger == "auto" {
+				text += " (Claude Code's auto-compact)"
+			}
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: text})
+			if post := l.CompactMeta.PostTokens; post > 0 {
+				d.s.update(func(i *Info) {
+					if i.Usage != nil {
+						i.Usage.ContextUsed = post
+					}
+				})
+			}
+		} else if l.Subtype == "status" && l.Status == "compacting" {
+			d.s.setStatus(StatusWorking, "Compacting")
 		} else if l.Subtype == "commands_changed" {
 			cmds := make([]Command, 0, len(l.Commands))
 			for _, c := range l.Commands {
@@ -852,6 +874,17 @@ type claudeContent struct {
 }
 
 // assistant handles a complete assistant message: text that was not streamed, and tool calls.
+// shortCount writes a token count as 3.3k or 1.2M.
+func shortCount(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 1000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	}
+	return fmt.Sprint(n)
+}
+
 // localCommand reports whether an assistant message is a command's output, not the model's.
 func localCommand(l claudeLine) bool {
 	v := strings.TrimSpace(string(l.LocalCommand))

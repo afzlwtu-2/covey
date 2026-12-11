@@ -134,6 +134,7 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 	next := int64(0)
 	watched := 0
 	warmups := m.Settings().WarmupsEnabled()
+	var warm []dueWarmup
 	for _, a := range m.accountList(ctx) {
 		if !a.Warmup && !a.Alerts {
 			continue
@@ -150,14 +151,18 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 		}
 		m.editKeeper(key, func(ks *keepState) { ks.Limits = q.Limits })
 		if a.Warmup && a.CanWarmup && warmups && !m.accountWorking(a.Provider, a.Account) {
+			var due []string
 			for _, l := range q.Limits {
-				if !strings.HasPrefix(l.Window, "5h") || l.UsedPercent >= 1 {
+				if !strings.HasPrefix(l.Window, "5h") || windowStarted(l, now) {
 					continue
 				}
 				if prev != nil && prev.Receipts[l.Window] > now {
 					continue
 				}
-				m.warmup(ctx, a, l.Window)
+				due = append(due, l.Window)
+			}
+			if len(due) > 0 {
+				warm = append(warm, dueWarmup{a, due})
 			}
 		}
 		for _, l := range m.accountQuota(ctx, a.Provider, a.Account, false).Limits {
@@ -165,6 +170,9 @@ func (m *Manager) keepTick(ctx context.Context) time.Duration {
 				next = l.ResetsAt
 			}
 		}
+	}
+	if len(warm) > 0 {
+		m.warmupInTurn(ctx, warm)
 	}
 	wait := 20 * time.Minute
 	if watched == 0 {
@@ -211,6 +219,94 @@ func (m *Manager) accountWorking(provider, account string) bool {
 		}
 	}
 	return false
+}
+
+// windowStarted reports whether a 5-hour window's clock already runs: something used it, or
+// its reset time is fixed. The readers report a window nobody has started without a reset time
+// (agyLimits, codexLimits drop a rolling "now + 5 hours"). The readout is the account's own, so
+// it also shows a window that another device, or another name for the same sign-in, started.
+func windowStarted(l Limit, now int64) bool {
+	return l.UsedPercent >= 1 || l.ResetsAt > now
+}
+
+// rollingSlack is how close to "now + 5 hours" a reset time must be to count as a rolling one
+// (a window nobody has started) rather than a running clock: read latency and clock skew.
+const rollingSlack = 120
+
+// warmupSlot separates the owner's devices' warm-ups of one account: each waits its place in
+// the line of paired devices before it pings, then reads the limits again, so the first device
+// starts the window and the others see it running and stay quiet. It must exceed rollingSlack
+// plus a ping's time.
+var warmupSlot = 150 * time.Second
+
+// warmupTurn is this device's place in the line: its rank among itself and its paired devices,
+// sorted by device ID, so every device computes the same order.
+func (m *Manager) warmupTurn() int {
+	if m.DeviceID == nil || m.PeerIDs == nil {
+		return 0
+	}
+	self := m.DeviceID()
+	if self == "" {
+		return 0
+	}
+	turn := 0
+	for _, id := range m.PeerIDs() {
+		if id != self && id < self {
+			turn++
+		}
+	}
+	return turn
+}
+
+// dueWarmup is an account with 5-hour windows nobody has started.
+type dueWarmup struct {
+	a       Account
+	windows []string
+}
+
+// warmupInTurn waits for this device's turn, then starts each account's windows that are still
+// free. Every account is read again just before its ping: an earlier device may have started
+// it, or so may an earlier ping here when two names share one sign-in.
+func (m *Manager) warmupInTurn(ctx context.Context, due []dueWarmup) {
+	if turn := m.warmupTurn(); turn > 0 {
+		t := time.NewTimer(time.Duration(turn) * warmupSlot)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+	for i, d := range due {
+		if m.accountWorking(d.a.Provider, d.a.Account) {
+			continue
+		}
+		if i > 0 || m.warmupTurn() > 0 {
+			q := m.accountQuotaAge(ctx, d.a.Provider, d.a.Account, 0)
+			if q.Error != "" {
+				continue
+			}
+			now := time.Now().Unix()
+			var left []string
+			for _, w := range d.windows {
+				started := false
+				for _, l := range q.Limits {
+					if l.Window == w && windowStarted(l, now) {
+						started = true
+					}
+				}
+				if !started {
+					left = append(left, w)
+				} else if b, e := json.Marshal(map[string]any{"chat_warmup": accountKey(d.a.Provider, d.a.Account), "window": w, "skipped": "already running"}); e == nil {
+					fmt.Fprintln(os.Stderr, string(b))
+				}
+			}
+			d.windows = left
+		}
+		for _, w := range d.windows {
+			m.warmup(ctx, d.a, w)
+		}
+	}
 }
 
 // warmupPrompt is the tiny prompt that starts a window.
@@ -410,7 +506,7 @@ func (m *Manager) WarmupNow(provider, account string) error {
 		}
 		started := 0
 		for _, l := range q.Limits {
-			if strings.HasPrefix(l.Window, "5h") && l.UsedPercent < 1 {
+			if strings.HasPrefix(l.Window, "5h") && !windowStarted(l, time.Now().Unix()) {
 				m.warmup(ctx, a, l.Window)
 				started++
 			}

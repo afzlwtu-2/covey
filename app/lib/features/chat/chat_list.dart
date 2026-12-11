@@ -16,7 +16,9 @@ import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_keys.dart';
 import 'chat_new.dart';
+import 'chat_controls.dart' show UsageSheet;
 import 'chat_thread.dart';
+import 'chat_usage_panel.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
 
@@ -1432,43 +1434,115 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               ),
             ),
           ),
+          if (_thread != null && _composing == null) _openChatUsage(_thread!),
           Container(height: 1, color: p.border),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('agent-history'),
-                  tooltip: 'Resume a session',
-                  icon: const Icon(Icons.history, size: 20),
-                  onPressed: _client == null
-                      ? null
-                      : () => unawaited(_history(wide: true)),
-                ),
-                IconButton(
-                  key: const ValueKey('agent-accounts'),
-                  tooltip: 'Accounts & limits',
-                  icon: const Icon(Icons.local_gas_station_outlined, size: 20),
-                  onPressed: _client == null ? null : _accounts,
-                ),
-                _updatesButton(),
-                IconButton(
-                  tooltip: 'Alerts from devices',
-                  icon: const Icon(
-                    Icons.notifications_active_outlined,
-                    size: 20,
+          // The system's navigation bar must not cover the toolbar (the chat pane beside it
+          // keeps its own SafeArea).
+          SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('agent-history'),
+                    tooltip: 'Resume a session',
+                    icon: const Icon(Icons.history, size: 20),
+                    onPressed: _client == null
+                        ? null
+                        : () => unawaited(_history(wide: true)),
                   ),
-                  onPressed: _deviceAlerts,
-                ),
-                const Spacer(),
-                _modeChip(p),
-              ],
+                  IconButton(
+                    key: const ValueKey('agent-accounts'),
+                    tooltip: 'Accounts & limits',
+                    icon: const Icon(
+                      Icons.local_gas_station_outlined,
+                      size: 20,
+                    ),
+                    onPressed: _client == null ? null : _accounts,
+                  ),
+                  _updatesButton(),
+                  IconButton(
+                    tooltip: 'Alerts from devices',
+                    icon: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 20,
+                    ),
+                    onPressed: _deviceAlerts,
+                  ),
+                  const Spacer(),
+                  _modeChip(p),
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  /// The open chat's limit windows: its own, else its sign-in's from the device's readout.
+  List<Map> _chatLimits(ChatThread t) {
+    final own = [
+      for (final l in (t.info['limits'] as List?) ?? const [])
+        if (l is Map) l,
+    ];
+    if (own.isNotEmpty || _quotaHost != t.host) return own;
+    for (final q in _quotas) {
+      if ('${q['provider']}' == '${t.info['provider'] ?? ''}' &&
+          '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}') {
+        return [
+          for (final l in (q['limits'] as List?) ?? const [])
+            if (l is Map) l,
+        ];
+      }
+    }
+    return own;
+  }
+
+  /// The open chat's context, limits and tokens under the chat list (wide screens).
+  Widget _openChatUsage(ChatThread t) => ListenableBuilder(
+    listenable: t,
+    builder: (context, _) => ChatUsagePanel(
+      key: ValueKey('usage-panel-${t.id}'),
+      info: t.info,
+      limits: _chatLimits(t),
+      onCompactNext: (on) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        unawaited(
+          t.client.configure(t.host, t.id, {'compact_next': on}).catchError((
+            Object e,
+          ) {
+            messenger?.showSnackBar(
+              SnackBar(content: Text(agentsErrorText(e))),
+            );
+            return <String, dynamic>{};
+          }),
+        );
+      },
+      onOpen: () => unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (_) => UsageSheet(
+            limits: _chatLimits(t),
+            usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
+            provider: '${t.info['provider_name'] ?? ''}',
+            account: '${t.info['account'] ?? ''}',
+            footer: CompactControls(
+              info: t.info,
+              onConfigure: (change) async {
+                await t.client.configure(t.host, t.id, change);
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   /// A project folder in the sidebar: fold it, or start a chat there.
   Widget _projectHeader(AgentsPalette p, String key, List<_Chat> chats) {

@@ -524,7 +524,7 @@ func agyLimits(raw []byte) []Limit {
 						l.ResetsAt = time.Now().Unix() + int64(s)
 					}
 				}
-				if f >= 1 && l.ResetsAt > 0 && l.ResetsAt-time.Now().Unix() >= 5*3600-120 && strings.Contains(l.Window, "5h") {
+				if f >= 1 && l.ResetsAt > 0 && l.ResetsAt-time.Now().Unix() >= 5*3600-rollingSlack && strings.Contains(l.Window, "5h") {
 					l.ResetsAt = 0 // a rolling "now + 5 hours": the window has not started
 				}
 				out = append(out, l)

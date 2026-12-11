@@ -753,7 +753,14 @@ func codexLimits(raw json.RawMessage) []Limit {
 		if w == nil {
 			continue
 		}
-		out = append(out, Limit{Window: windowName(w.Minutes), UsedPercent: w.Used, ResetsAt: w.ResetsAt})
+		l := Limit{Window: windowName(w.Minutes), UsedPercent: w.Used, ResetsAt: w.ResetsAt}
+		if l.ResetsAt > 1e12 {
+			l.ResetsAt /= 1000
+		}
+		if l.UsedPercent < 1 && w.Minutes > 0 && l.ResetsAt-time.Now().Unix() >= w.Minutes*60-rollingSlack {
+			l.ResetsAt = 0 // a rolling "now + the window": nobody has started it
+		}
+		out = append(out, l)
 	}
 	return out
 }

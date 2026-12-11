@@ -169,8 +169,8 @@ class _LinuxWindowSettingsState extends State<LinuxWindowSettings> {
   }
 }
 
-/// Linux: how much of the desktop shows through the window, for compositors that show the
-/// wallpaper (COSMIC) or frost it (Hyprland's blur).
+/// Linux: how much of the desktop shows through the whole window, for compositors that show
+/// the wallpaper (COSMIC) or frost it (Hyprland's blur).
 class LinuxWindowOpacity extends StatefulWidget {
   const LinuxWindowOpacity({super.key, required this.core});
   final CoreBridge core;
@@ -205,7 +205,7 @@ class _LinuxWindowOpacityState extends State<LinuxWindowOpacity> {
         } else if (translucent == false) {
           note = 'Restart Covey to see through the window. Your compositor must support transparency.';
         } else {
-          note = 'Hyprland blurs it with decoration:blur; COSMIC shows the wallpaper.';
+          note = 'The whole window shows the desktop through it. Hyprland frosts it with decoration:blur.';
         }
         return ListTile(
           key: const ValueKey('settings-window-opacity'),

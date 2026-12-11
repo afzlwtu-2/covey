@@ -235,6 +235,11 @@ type Info struct {
 	Commands []Command `json:"commands,omitempty"`
 	// Queued counts messages waiting for the running turn to end.
 	Queued int `json:"queued,omitempty"`
+	// CompactAt compacts the context when a turn ends with this percentage of it used (97 is
+	// the CLI's "3% left"; 0: the agent's own rule). CompactNext compacts once, before the
+	// owner's next message (compact.go).
+	CompactAt   int  `json:"compact_at,omitempty"`
+	CompactNext bool `json:"compact_next,omitempty"`
 	// From and Next link chats a failover moved work between.
 	From string `json:"from,omitempty"`
 	Next string `json:"next,omitempty"`
@@ -309,6 +314,8 @@ type ConfigRequest struct {
 	LoopAlert   *string `json:"loop_alert,omitempty"`
 	RetryLimit  *int    `json:"retry_limit,omitempty"`
 	RetryAlert  *string `json:"retry_alert,omitempty"`
+	CompactAt   *int    `json:"compact_at,omitempty"`
+	CompactNext *bool   `json:"compact_next,omitempty"`
 	// Remember makes the loop or retry settings in this request the device's defaults for new
 	// chats.
 	Remember bool `json:"remember,omitempty"`

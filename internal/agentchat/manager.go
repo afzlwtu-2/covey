@@ -69,6 +69,10 @@ type Manager struct {
 	PeerJSON func(ctx context.Context, peer, method, path string, in, out any) error
 	// PeerName names a paired device.
 	PeerName func(peer string) string
+	// DeviceID is this device's ID and PeerIDs its paired devices' IDs; together they order
+	// the owner's devices so only one warms up an account they share.
+	DeviceID func() string
+	PeerIDs  func() []string
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -561,6 +565,9 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 		go m.sendLive(s, queuedMsg{text: text, files: files, item: id}, now)
 		return nil
 	}
+	if s.driver() != nil && m.compactBeforePrompt(s, queuedMsg{text: text, files: files, item: id}) {
+		return nil
+	}
 	go m.deliver(s, attachedText(text, files))
 	return nil
 }
@@ -864,6 +871,20 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 				return Info{}, err
 			}
 		}
+	}
+	if req.CompactAt != nil {
+		v := *req.CompactAt
+		if v < 0 || v > 100 {
+			return Info{}, fmt.Errorf("%w: compact_at is a percentage", ErrBadRequest)
+		}
+		s.update(func(i *Info) { i.CompactAt = v })
+	}
+	if req.CompactNext != nil {
+		v := *req.CompactNext
+		if v && !m.canCompact(s) {
+			return Info{}, fmt.Errorf("%w: this agent cannot compact its context", ErrBadRequest)
+		}
+		s.update(func(i *Info) { i.CompactNext = v })
 	}
 	if req.Loop != nil {
 		s.mu.Lock()

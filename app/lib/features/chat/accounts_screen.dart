@@ -872,7 +872,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   title: const Text('Start the 5-hour window when it is free'),
                   subtitle: Text(
                     [
-                      'One tiny prompt with the cheapest model',
+                      'One tiny prompt with the cheapest model, sent by one '
+                          'of your devices',
                       if (warmUntil > 0 &&
                           warmUntil * 1000 > now.millisecondsSinceEpoch)
                         'running until ${_hm(warmUntil)}'

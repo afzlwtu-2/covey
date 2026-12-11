@@ -160,37 +160,20 @@ class _CoveyAppState extends State<CoveyApp> {
   /// The Linux window can show the desktop behind it (see [LinuxShell.windowOpacity]).
   bool _translucent = false;
 
-  /// With a see-through window, the screens' background is one translucent layer at the root:
-  /// scaffolds, app bars and canvases go clear and cards stay solid.
+  /// With a see-through window the whole app fades evenly, bars, tabs and cards included,
+  /// like a compositor's opacity rule (Hyprland's decoration:blur frosts what shows through).
   Widget _glass(BuildContext context, Widget child) {
     if (!_translucent) return child;
     return ValueListenableBuilder<double>(
       valueListenable: LinuxShell.windowOpacity,
       builder: (context, opacity, _) {
-        final theme = Theme.of(context);
-        final base = theme.scaffoldBackgroundColor;
-        // Themes with their own backdrop (Circuit) paint it themselves.
-        if (base.a == 0) {
-          return ColoredBox(
-            color: Colors.black.withValues(alpha: opacity),
-            child: child,
-          );
-        }
-        if (opacity >= 1) return ColoredBox(color: base, child: child);
-        return ColoredBox(
-          color: base.withValues(alpha: opacity),
-          child: Theme(
-            data: theme.copyWith(
-              scaffoldBackgroundColor: Colors.transparent,
-              canvasColor: Colors.transparent,
-              appBarTheme: theme.appBarTheme.copyWith(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-              ),
-            ),
-            child: child,
-          ),
+        final base = Theme.of(context).scaffoldBackgroundColor;
+        // Themes with their own backdrop (Circuit) paint it; under it, black.
+        final body = ColoredBox(
+          color: base.a == 0 ? Colors.black : base.withValues(alpha: 1),
+          child: child,
         );
+        return opacity >= 1 ? body : Opacity(opacity: opacity, child: body);
       },
     );
   }

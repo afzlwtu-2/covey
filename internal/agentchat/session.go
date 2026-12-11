@@ -84,6 +84,7 @@ type Session struct {
 	promptGen   int    // counts messages sent, so a pending retry sees a newer one
 	retryGen    int    // bumped to call off a pending retry (StopRetry)
 	loopSignal  string // the agent said there is nothing left (LoopDone), read at the turn's end
+	compacting  bool   // the running turn is a compaction Covey started (compact.go)
 }
 
 func newSession(m *Manager, info Info) *Session {

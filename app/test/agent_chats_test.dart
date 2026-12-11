@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_controls.dart' show UsageSheet;
 import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_list.dart';
@@ -1043,9 +1044,12 @@ void main() {
       // Usage opens from the gauge: each window with its bar.
       await tester.tap(find.byKey(const ValueKey('chat-usage')));
       await tester.pumpAndSettle();
-      expect(find.text('5-hour'), findsOneWidget);
-      expect(find.text('Monthly'), findsOneWidget);
-      expect(find.text('5% left'), findsOneWidget);
+      // (the sidebar's usage panel shows the same windows; look inside the sheet)
+      Finder inSheet(Finder f) =>
+          find.descendant(of: find.byType(UsageSheet), matching: f);
+      expect(inSheet(find.text('5-hour')), findsOneWidget);
+      expect(inSheet(find.text('Monthly')), findsOneWidget);
+      expect(inSheet(find.text('5% left')), findsOneWidget);
       await tester.tapAt(const Offset(700, 40));
       await tester.pumpAndSettle();
 
@@ -1111,7 +1115,7 @@ void main() {
       expect(find.byKey(const ValueKey('menu-failover')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('menu-usage')));
       await tester.pumpAndSettle();
-      expect(find.text('Weekly'), findsOneWidget);
+      expect(inSheet(find.text('Weekly')), findsOneWidget);
       await tester.tapAt(const Offset(700, 40));
       await tester.pumpAndSettle();
 
@@ -1258,7 +1262,12 @@ void main() {
     // The header says Working; what and how long is the working line's, and no bar runs under it.
     expect(find.text('Working'), findsWidgets);
     expect(find.textContaining('Thinking ·'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is LinearProgressIndicator && w.value == null,
+      ),
+      findsNothing,
+    );
     // The agent's own retries show, with Stop.
     expect(
       find.textContaining('No connection · retry 2 of 10'),
@@ -1318,11 +1327,12 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => picked = await showModalBottomSheet<String>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => FolderPicker(client: client, host: null),
-              ),
+              onPressed: () async =>
+                  picked = await showModalBottomSheet<String>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => FolderPicker(client: client, host: null),
+                  ),
               child: const Text('pick'),
             ),
           ),

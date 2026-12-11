@@ -556,6 +556,20 @@ func runAgent() error {
 			}
 			return ""
 		}
+		chatMgr.DeviceID = func() string { return id.ID }
+		chatMgr.PeerIDs = func() []string {
+			list, err := s.Peers()
+			if err != nil {
+				return nil
+			}
+			var ids []string
+			for _, p := range list {
+				if p.Status == "paired" {
+					ids = append(ids, p.ID)
+				}
+			}
+			return ids
+		}
 		go runChatSocket(ctx, *state, chatHandler, s, chatDial)
 		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", ""), learn: func(peerID string) {
 			rp, ok := relayProvider(s, id)
