@@ -1,5 +1,42 @@
 # Implementation status
 
+**2026-12-11T15:10Z — Releases 0.1.29 (`b705646`), 0.1.30 (`6ed5857`) and 0.1.31 (`9be9fdc`): LAN copies of agent CLI and Termux updates work; agent chat fixes. Local signed builds, not tagged or pushed.**
+
+- **Why.** The Vivo downloaded tmux, codex and agy from the internet on mobile data instead of copying them from the POCO on the same hotspot.
+- **Causes found.**
+  - Offer and download requests to peers had no `X-Covey-Version` header, so every device answered 426 and no peer was ever found. On the Vivo, Update now then downloaded on mobile data.
+  - Kept Termux packages offered by a peer never counted as an update when local apt lists were stale. The POCO's lists dated from 2026-12-09.
+  - A peer's LAN port changes when its agent restarts (`--port 0`). The Vivo is the hotspot and does not hear the others' mDNS, so it kept dialing the stale port.
+  - On Android, the state (`/data/user/0/…`) and HOME (`/data/data/…`) are different mounts, so the swap failed with EXDEV and rolled back.
+- **Fixes.**
+  - `peerGet` sends the header.
+  - `findPeers` marks wanted kept debs as an update (also for a Termux-packaged codex).
+  - Update now looks on the LAN first, and a copy older than the newest release counts as updated.
+  - `lanPeers.learn` fetches the peer's device record over the relay once when the LAN dial fails, then dials the LAN again. The bulk copy stays LAN-only.
+  - Staging and backup live in `$HOME/.cache/covey-toolupdate`.
+- **Agent chats.**
+  - Claude shows Claude Code's own spinner verbs (124, from its 2.1.345 build), and the header pill says Working with no bar under it.
+  - Turn tokens count from streamed text, thinking and tool input.
+  - `api_retry` shows as a banner with Stop. After 3 retries without an HTTP status, Covey interrupts the turn with "Connection lost…", which its automatic retry picks up; the retry banner gains Retry now (`POST …/retry-now`).
+  - ACP's `default` effort chip is dropped.
+- **Tests.**
+  - `TestUpdateNowCopiesFromPeer`; the fake peer enforces the header, and both copy tests fail without it.
+  - `TestClaudeTokensCountWhileStreaming` and `TestClaudeRetriesWithoutConnectionEndTheTurn`.
+  - Widget asserts for the header, the bar and the retry banner.
+  - `scripts/check.sh` (race) passed, flutter test 239 passed, analyze clean.
+- **Physical phones (LAN, both on the Vivo's hotspot `hrm-v50`, Vivo on mobile data, both metered).**
+  - POCO 0.1.29 copied codex 0.175.0 → 0.176.0, tmux 3.8 → 3.8a and the other kept packages from the Vivo at 14:54Z. Its update log shows no apt downloads.
+  - Vivo 0.1.30 found the POCO through the relay-learned address (POCO port 40167). The swap hit EXDEV and rolled back; 2.1.340 still ran.
+  - Vivo 0.1.31 copied Claude Code 2.1.340 → 2.1.345 at 15:08Z: `claude --version` reports 2.1.345, no `claude update` ran, and the POCO's agent sent about 326 MB over the LAN.
+  - Power settings stayed at 600000/3 (POCO) and 600000/0 (Vivo).
+- **Installs.**
+  - Laptop: rollbacks `.release-0.1.29.rollback.UpMS`, `.release-0.1.30.rollback.Thcv` and `.release-0.1.31.rollback.ebgx`; agent active.
+  - APK 0.1.31: XXH64 `e743d1ba37b3fdd7`, signer `RELEASE_SIGNER`, 11 libs.
+- **Not exercised.**
+  - The chat UI changes on a portrait Waydroid or in the live Linux app (the open desktop app still runs 0.1.28 until restarted); covered by widget tests only.
+  - A live Claude turn through a network outage.
+  - A Covey-run Update now on a phone.
+
 **2026-12-11T04:28Z — Releases 0.1.14 (`5e53939`) and 0.1.15 (`a36a040`), local signed builds (not tagged or pushed).**
 
 - **0.1.14.**
