@@ -219,6 +219,20 @@ works like the rest of the Agents tab (this device, or a paired device with the 
 - Not moved: credentials (the encrypted store's own import needs the owner's PIN). Secret
   paths in the rules are rewritten to `covey secret` only after that import.
 
+## Phase 4 as built (0.2.7)
+
+- Grant: `hub:names`, `hub:read`, `hub:manage` in a device's explicit access (manage ⊃ read ⊃
+  names; `storage.HubAccess`). Only an explicit grant counts: ACL rules and tags never open
+  it, and the terminal grant no longer covers `/v1/chat/hub…`.
+- Enforcement (`internal/server/chat.go hubNeed`): GET `/hub`, `/hub/store`, `/hub/secrets`
+  need names; GET `/hub/file`, `/hub/secrets/item`, POST `/hub/store/unlock`,
+  `/hub/secrets/lease|file` and DELETE `/hub/secrets/lease` need read; everything else needs
+  manage. POST `/hub/secrets/item` passes at read only as a leased rotating token's
+  write-back (`agentchat.mayWriteBack`, level from `X-Covey-Hub-Access`, set by the server and
+  dropped from local requests). Migration and link repair stay local-only.
+- App: Access card row "Agent Hub"; the Hub screen's device picker shows the other device's
+  message when the grant is missing; Wiki card "Agent Hub folder and access from other devices".
+
 ## Phases
 
 1. **Markdown viewer** in chat, file manager and a read-only hub over today's files (no moves).

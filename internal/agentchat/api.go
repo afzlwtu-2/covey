@@ -23,6 +23,10 @@ const Prefix = "/v1/chat"
 // by a client); requests without it come from this device's app.
 const PeerHeader = "X-Covey-Peer"
 
+// HubAccessHeader carries a paired device's Agent Hub level (names, read or manage), set
+// by the mTLS server next to PeerHeader.
+const HubAccessHeader = "X-Covey-Hub-Access"
+
 // Handler serves the API. Callers check who may use it before handing requests over.
 // Clients add active=1 while their window is in front and active=0 while it is not, so
 // notifications know where the owner is (Manager.attention).

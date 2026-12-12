@@ -349,6 +349,24 @@ class _DeviceAccessCardState extends State<DeviceAccessCard> {
                   ('Control', 'control', {'desktop:view', 'desktop:control'}),
                 ],
               ),
+              _levelRow(
+                key: 'hub',
+                icon: Icons.hub_outlined,
+                title: 'Agent Hub',
+                subtitle:
+                    'Rules, memories, guides, sessions and credentials of the agents here. '
+                    'Read still asks for this device’s PIN before a credential opens.',
+                levels: const [
+                  ('Off', 'off', <String>{}),
+                  ('Names only', 'names', {'hub:names'}),
+                  ('Read', 'read', {'hub:names', 'hub:read'}),
+                  (
+                    'Manage',
+                    'manage',
+                    {'hub:names', 'hub:read', 'hub:manage'},
+                  ),
+                ],
+              ),
               _switchRow(
                 key: 'ssh',
                 icon: Icons.terminal,

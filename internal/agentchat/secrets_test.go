@@ -19,6 +19,8 @@ type hubCall struct {
 	h   http.Handler
 	mu  sync.Mutex
 	att []Attention
+	// hubLevel is the Agent Hub level the mTLS server would pass on for a paired device.
+	hubLevel string
 }
 
 func (c *hubCall) do(method, path, peer string, in any) (int, map[string]any) {
@@ -33,6 +35,9 @@ func (c *hubCall) do(method, path, peer string, in any) (int, map[string]any) {
 	r := httptest.NewRequest(method, Prefix+path, body)
 	if peer != "" {
 		r.Header.Set(PeerHeader, peer)
+		if c.hubLevel != "" {
+			r.Header.Set(HubAccessHeader, c.hubLevel)
+		}
 	}
 	w := httptest.NewRecorder()
 	c.h.ServeHTTP(w, r)
@@ -156,6 +161,15 @@ func TestSecretStoreThroughChats(t *testing.T) {
 	if code, _ := c.do("POST", "/hub/secrets/item", "peer1", SecretWrite{Entry: entryNamed("google/oauth", "note"), Value: []byte("R2")}); code != 200 {
 		t.Fatal("the holder could not write back")
 	}
+	// Without Agent Hub (manage) a paired device only writes a leased value back.
+	if code, out := c.do("POST", "/hub/secrets/item", "peer1", SecretWrite{Entry: entryNamed("peer/new", "token"), Value: []byte("N")}); code != http.StatusForbidden || out["code"] != "hub_access_required" {
+		t.Fatalf("a paired device added a credential without manage: %d %v", code, out)
+	}
+	c.hubLevel = "manage"
+	if code, _ := c.do("POST", "/hub/secrets/item", "peer1", SecretWrite{Entry: entryNamed("peer/new", "token"), Value: []byte("N")}); code != 200 {
+		t.Fatal("manage could not add a credential")
+	}
+	c.hubLevel = ""
 	if code, _ := c.do("DELETE", "/hub/secrets/lease?name=google/oauth", "peer1", nil); code != 200 {
 		t.Fatal("release")
 	}
@@ -195,7 +209,7 @@ func TestSecretStoreThroughChats(t *testing.T) {
 	if bytes.Contains(b, []byte("TOKEN-1")) || bytes.Contains(b, []byte("R2")) && bytes.Contains(b, []byte("\"R2\"")) {
 		t.Fatal("hub or activity shows a value")
 	}
-	if hub["store"].(map[string]any)["count"].(float64) != 2 {
+	if hub["store"].(map[string]any)["count"].(float64) != 3 {
 		t.Fatalf("hub store: %v", hub["store"])
 	}
 	if !bytes.Contains(b, []byte(`"wrong_pin"`)) || !bytes.Contains(b, []byte(`"read"`)) {

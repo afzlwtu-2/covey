@@ -324,6 +324,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 				return
 			}
 			r.Header.Del(agentchat.PeerHeader) // only the mTLS server says a request came from a peer
+			r.Header.Del(agentchat.HubAccessHeader)
 			if r.Method == http.MethodGet && r.URL.Path == snapshotPath {
 				snap.serve(w, paired)
 				return

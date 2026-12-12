@@ -24,6 +24,10 @@ var AccessResources = []string{
 	// "introduce" lets the device pair other devices it is paired with to this one. It is only
 	// ever honoured when granted explicitly (MayIntroduce) and is never handed on.
 	"introduce",
+	// The Agent Hub (rules, memories, guides, sessions, MCP servers, credentials): names only,
+	// read (Markdown and credential values after unlock), or manage (add, edit, delete). Like
+	// "introduce", only an explicit grant gives it.
+	"hub:names", "hub:read", "hub:manage",
 }
 
 // PeerAccess is one device's explicit grant.
@@ -49,6 +53,13 @@ func normalizeAccess(in []string) ([]string, error) {
 	}
 	if set["desktop:control"] {
 		set["desktop:view"] = true
+	}
+	// Managing the hub includes reading it, and reading includes the names.
+	if set["hub:manage"] {
+		set["hub:read"] = true
+	}
+	if set["hub:read"] {
+		set["hub:names"] = true
 	}
 	out := make([]string, 0, len(set))
 	for r := range set {
@@ -159,4 +170,40 @@ func (s *Store) StartPeerAccess(ctx context.Context, peer string) (PeerAccess, e
 		}
 	}
 	return s.SetPeerAccess(ctx, peer, now)
+}
+
+// Agent Hub access levels, from least to most.
+const (
+	HubNone   = "none"
+	HubNames  = "names"
+	HubRead   = "read"
+	HubManage = "manage"
+)
+
+// HubAccess is how much of this device's Agent Hub a paired device may use. Only the
+// owner's explicit grant on that device's page counts; rules and tags never open it.
+func (s *Store) HubAccess(ctx context.Context, peer string) (string, error) {
+	p, err := s.Peer(peer)
+	if err != nil || p.Status != "paired" {
+		return HubNone, ErrDenied
+	}
+	acc, ok, err := s.explicitAccess(ctx, p.ID)
+	if err != nil || !ok {
+		return HubNone, err
+	}
+	switch {
+	case acc.allows("hub:manage"):
+		return HubManage, nil
+	case acc.allows("hub:read"):
+		return HubRead, nil
+	case acc.allows("hub:names"):
+		return HubNames, nil
+	}
+	return HubNone, nil
+}
+
+// HubAllows says whether level covers need (names < read < manage).
+func HubAllows(level, need string) bool {
+	rank := map[string]int{HubNone: 0, HubNames: 1, HubRead: 2, HubManage: 3}
+	return rank[level] >= rank[need] && rank[need] > 0
 }

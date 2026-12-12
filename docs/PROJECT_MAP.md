@@ -728,7 +728,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `actions.go` — (no header) · agentActions
 - `agents.go` — Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification. · AgentWatch
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
-- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatBodyLimit, readCloser
+- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatBodyLimit, readCloser, hubPath, hubNeed, hubLevelName
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
@@ -769,7 +769,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `link_lease.go` — LinkLease survives the control connection and contains no network credentials. · LinkLease
 - `link_operation.go` — LinkOperation journals metadata only: never SSIDs, passphrases or credentials. · LinkOperation
 - `network_policy.go` — NetworkPolicy stores availability, independently of runtime readiness.
-- `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess
+- `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess, HubAllows
 - `preference.go` — Preference reads one raw preference value.
 - `relay.go` — RelayEndpoint is one covey-relay server (docs/RELAY.md). · RelayEndpoint, RelaySettings, RelayInvite
 - `share_text.go` — TextShareAccess returns or changes the local owner's grant for one paired sender. · aclResourceForSharePrefix

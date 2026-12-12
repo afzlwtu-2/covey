@@ -38,6 +38,9 @@ type hubState struct {
 // errLocalOnly refuses a request from a paired device that only this device's owner may make.
 var errLocalOnly = errors.New("only Covey on this device can do that")
 
+// errHubManage refuses a paired device's change to credentials without the manage grant.
+var errHubManage = errors.New("adding or editing credentials needs Agent Hub (manage) for this device")
+
 // secretWaitMax caps how long an agent waits for the PIN.
 const secretWaitMax = 5 * time.Minute
 
@@ -686,7 +689,12 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		e, err := m.WriteSecret(req, peerOf(r))
+		peer := peerOf(r)
+		if peer != "" && r.Header.Get(HubAccessHeader) != "manage" && !m.mayWriteBack(req, peer) {
+			fail(w, errHubManage)
+			return
+		}
+		e, err := m.WriteSecret(req, peer)
 		reply(w, e, err)
 	})
 	mux.HandleFunc("DELETE "+Prefix+"/hub/secrets/item", func(w http.ResponseWriter, r *http.Request) {
@@ -781,8 +789,21 @@ func secretError(err error) (code string, status int, ok bool) {
 		return "bad_request", http.StatusBadRequest, true
 	case errors.Is(err, errLocalOnly):
 		return "local_only", http.StatusForbidden, true
+	case errors.Is(err, errHubManage):
+		return "hub_access_required", http.StatusForbidden, true
 	}
 	return "", 0, false
 }
 
 type hubEntry = hubstore.Entry
+
+// mayWriteBack: a paired device without the manage grant may only write a refreshed value
+// back to an existing rotating credential whose use lease it holds.
+func (m *Manager) mayWriteBack(req SecretWrite, peer string) bool {
+	st := m.Secrets()
+	old, err := st.Find(req.Entry.Name)
+	if err != nil || !old.Rotating || req.Value == nil {
+		return false
+	}
+	return st.CheckUse(old.Name, m.holder(peer)) == nil
+}

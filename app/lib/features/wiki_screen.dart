@@ -1797,6 +1797,49 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Agent Hub folder and access from other devices',
+                    badges: const [
+                      ('Android & Linux', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'The agents\' shared rules (AGENTS.md), memories, guides and sessions live in '
+                        '~/.afzl-covey. Agents tab → Hub → Review moves them there from ~/AGENTS.md, '
+                        '~/AGENTSMD and ~/@TempAgentSessions (or run `covey hub migrate` in a terminal).',
+                    rows: const [
+                      (
+                        'The move',
+                        'Covey lists every file, copies it without replacing anything, checks each copy '
+                            'with XXH64, then points the paths inside the rules, memories and guides at the '
+                            'new folder. ~/AGENTS.md is removed; ~/AGENTSMD and ~/@TempAgentSessions stay as '
+                            'links into the hub, and Undo puts everything back, for 7 days. Credentials are '
+                            'not moved: they go into the encrypted store below.',
+                      ),
+                      (
+                        'Agents\' links',
+                        'Claude Code imports @~/.afzl-covey/AGENTS.md from ~/.claude/CLAUDE.md; Codex '
+                            '(~/.codex and other Codex homes), Qwen, Gemini, Antigravity and opencode read '
+                            'it through a symlink. An agent\'s own rules file is left alone. Repair on the Hub '
+                            'screen (or `covey hub repair`) fixes a link that was replaced or removed.',
+                      ),
+                      (
+                        'Another device',
+                        'A paired device sees this hub only with the Agent Hub grant on its Access card: '
+                            'Names only (entries, hosts and users), Read (Markdown files, and credential '
+                            'values after this device\'s PIN), or Manage (add, edit and delete). It is off by '
+                            'default and never follows tags or ACL rules; Terminal and commands does not '
+                            'include it. The PIN is checked here, so this device\'s key never leaves it. '
+                            'Moving files and repairing links work only on the device itself.',
+                      ),
+                      (
+                        'Privilege',
+                        'Everything here is ordinary file and socket work in the app\'s own Termux home: '
+                            'the same in Standard, Shizuku and Root, with no speed or battery difference.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Agent Hub credentials (encrypted)',
                     badges: const [
                       ('Android & Linux', false),

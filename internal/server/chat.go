@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"covey/internal/storage"
 )
 
 // ChatFeature tells paired devices that this one serves agent chats.
@@ -22,8 +24,17 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "chat_unavailable")
 		return
 	}
-	// Running a coding agent is running commands: the same grant as a terminal.
-	if access, err := s.Store.AgentSSHAccess(r.Context(), peerID(r), ""); err != nil || !access.Allowed {
+	if hubPath(r.URL.Path) {
+		// The Agent Hub has its own grant: names only, read or manage.
+		need := hubNeed(r.Method, r.URL.Path)
+		level, err := s.Store.HubAccess(r.Context(), peerID(r))
+		if err != nil || !storage.HubAllows(level, need) {
+			failMessage(w, http.StatusForbidden, "hub_access_required",
+				"Turn on Agent Hub ("+hubLevelName(need)+") for this device on the other one first.")
+			return
+		}
+	} else if access, err := s.Store.AgentSSHAccess(r.Context(), peerID(r), ""); err != nil || !access.Allowed {
+		// Running a coding agent is running commands: the same grant as a terminal.
 		failMessage(w, http.StatusForbidden, "ssh_approval_required",
 			"Turn on Terminal and commands for this device on the other one first.")
 		return
@@ -32,8 +43,13 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not_found")
 		return
 	}
-	// Tell the chat API the request is from a paired device (its window is not here).
+	// Tell the chat API the request is from a paired device (its window is not here), and
+	// how much of the Agent Hub it may use.
 	r.Header.Set(chatPeerHeader, peerID(r))
+	r.Header.Del(chatHubHeader)
+	if level, err := s.Store.HubAccess(r.Context(), peerID(r)); err == nil {
+		r.Header.Set(chatHubHeader, level)
+	}
 	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/attachments") {
 		// A file can take longer than the server's read timeout: keep the deadline moving
 		// while its bytes arrive.
@@ -62,3 +78,39 @@ type readCloser struct {
 
 // chatPeerHeader is agentchat.PeerHeader.
 const chatPeerHeader = "X-Covey-Peer"
+
+// chatHubHeader is agentchat.HubAccessHeader: the paired device's Agent Hub level.
+const chatHubHeader = "X-Covey-Hub-Access"
+
+func hubPath(p string) bool { return p == chatPrefix+"/hub" || strings.HasPrefix(p, chatPrefix+"/hub/") }
+
+// hubNeed is the Agent Hub level a request needs: listing names, reading Markdown or a
+// credential's value (still behind the store's own unlock), or changing anything.
+func hubNeed(method, p string) string {
+	sub := strings.TrimPrefix(p, chatPrefix+"/hub")
+	switch {
+	case method == http.MethodGet && (sub == "" || sub == "/store" || sub == "/secrets"):
+		return storage.HubNames
+	case method == http.MethodGet && (sub == "/file" || sub == "/secrets/item"):
+		return storage.HubRead
+	case method == http.MethodPost && (sub == "/store/unlock" || sub == "/secrets/lease" || sub == "/secrets/file"):
+		return storage.HubRead
+	case method == http.MethodPost && sub == "/secrets/item":
+		// A leased token's holder writes the refreshed value back; anything else needs manage
+		// (agentchat.WriteSecret decides with the level this server passes on).
+		return storage.HubRead
+	case method == http.MethodDelete && sub == "/secrets/lease":
+		return storage.HubRead
+	}
+	return storage.HubManage
+}
+
+func hubLevelName(need string) string {
+	switch need {
+	case storage.HubNames:
+		return "names only"
+	case storage.HubRead:
+		return "read"
+	}
+	return "manage"
+}

@@ -99,3 +99,104 @@ func TestPeerChatTakesLongMessagesAndFiles(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// The Agent Hub has its own grant: off by default (even with the terminal allowed), names
+// only lists, read opens files, manage changes; the level reaches the chat API.
+func TestPeerHubGrantLevels(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	open := func(name string) (*storage.Store, *auth.Identity) {
+		t.Helper()
+		store, err := storage.Open(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		id, err := auth.Load(store, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store, id
+	}
+	laptop, laptopID := open("laptop")
+	phone, phoneID := open("phone")
+	if err := phone.TrustOutbound(laptopID.ID, "laptop", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	if err := laptop.TrustOutbound(phoneID.ID, "phone", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	srv := New(laptop, laptopID, &filesproviders.Registry{})
+	srv.Chat = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Covey-Version", "1")
+		_, _ = io.WriteString(w, `{"level":"`+r.Header.Get(chatHubHeader)+`"}`)
+	})
+	go func() { _ = srv.Serve(ctx, listener) }()
+	provider, err := direct.NewCIDR("lo", "127.0.0.1/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := client.New(phoneID, phone, provider, transport.Candidate{DeviceID: laptopID.ID, Endpoint: listener.Addr().String()})
+	defer c.Close()
+	call := func(method, path string) (string, error) {
+		req, _ := http.NewRequestWithContext(ctx, method, "https://"+listener.Addr().String()+path, strings.NewReader("{}"))
+		req.Header.Set("X-Covey-Version", "1")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(chatHubHeader, "manage") // a peer cannot claim a level
+		res, err := c.StreamHTTP.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != http.StatusOK {
+			return string(b), io.ErrUnexpectedEOF
+		}
+		return string(b), nil
+	}
+	// The terminal grant does not open the hub.
+	if _, err := laptop.SetAgentSSHAccess(ctx, phoneID.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := call(http.MethodGet, chatPrefix+"/hub"); err == nil || !strings.Contains(body, "hub_access_required") {
+		t.Fatalf("hub without its grant: %s %v", body, err)
+	}
+	if _, err := laptop.SetPeerAccess(ctx, phoneID.ID, []string{"ssh", "hub:names"}); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := call(http.MethodGet, chatPrefix+"/hub"); err != nil || body != `{"level":"names"}` {
+		t.Fatalf("names: %s %v", body, err)
+	}
+	if body, err := call(http.MethodGet, chatPrefix+"/hub/file?path=x"); err == nil || !strings.Contains(body, "Agent Hub (read)") {
+		t.Fatalf("file with names only: %s %v", body, err)
+	}
+	if _, err := laptop.SetPeerAccess(ctx, phoneID.ID, []string{"ssh", "hub:read"}); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := call(http.MethodGet, chatPrefix+"/hub/file?path=x"); err != nil || body != `{"level":"read"}` {
+		t.Fatalf("read: %s %v", body, err)
+	}
+	if body, err := call(http.MethodDelete, chatPrefix+"/hub/secrets/item?name=x"); err == nil || !strings.Contains(body, "Agent Hub (manage)") {
+		t.Fatalf("delete with read: %s %v", body, err)
+	}
+	if _, err := laptop.SetPeerAccess(ctx, phoneID.ID, []string{"hub:manage"}); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := call(http.MethodDelete, chatPrefix+"/hub/secrets/item?name=x"); err != nil || body != `{"level":"manage"}` {
+		t.Fatalf("manage: %s %v", body, err)
+	}
+	// Manage includes read and names; chats still need the terminal.
+	if lvl, _ := laptop.HubAccess(ctx, phoneID.ID); lvl != storage.HubManage {
+		t.Fatalf("level %s", lvl)
+	}
+	if body, err := call(http.MethodGet, chatPrefix+"/sessions"); err == nil || !strings.Contains(body, "ssh_approval_required") {
+		t.Fatalf("chats without the terminal: %s %v", body, err)
+	}
+}

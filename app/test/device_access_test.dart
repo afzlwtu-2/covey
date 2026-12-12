@@ -140,6 +140,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(core.granted, containsAll(['files:browse', 'files:read']));
     expect(core.calls.where((c) => c.length > 2 && c[2] == 'start'), isEmpty);
+    // Agent Hub: Read includes the names; Off removes every hub scope.
+    await tester.ensureVisible(find.byKey(const ValueKey('access-hub-level')));
+    await tester.tap(find.byKey(const ValueKey('access-hub-level')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Read').last);
+    await tester.pumpAndSettle();
+    expect(core.granted, containsAll(['hub:names', 'hub:read']));
+    expect(core.granted, isNot(contains('hub:manage')));
+    await tester.tap(find.byKey(const ValueKey('access-hub-level')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Off').last);
+    await tester.pumpAndSettle();
+    expect(core.granted.where((r) => r.startsWith('hub:')), isEmpty);
   });
 
   testWidgets('going back to tags and rules resets the grant', (tester) async {

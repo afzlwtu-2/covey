@@ -42,6 +42,9 @@ var AllACLResources = []string{
 	"desktop:view",
 	"desktop:control",
 	"introduce",
+	"hub:names",
+	"hub:read",
+	"hub:manage",
 }
 
 // retiredScopes belonged to removed features (the Agents tab and its alerts). Saved grants,
@@ -533,6 +536,9 @@ func (s *Store) EvaluatePeerACL(ctx context.Context, peer string) (PeerACLEvalua
 				why = "Allowed for this device"
 			}
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: ok, Reason: why})
+		case strings.HasPrefix(res, "hub:"):
+			// The Agent Hub is never implied by rules or tags: only an explicit grant opens it.
+			decisions = append(decisions, ACLDecision{Resource: res, Allowed: false, Reason: "Only allowed when you grant it to this device"})
 		case res == "introduce":
 			// Introducing is never implied by rules or tags: only an explicit grant allows it.
 			decisions = append(decisions, ACLDecision{Resource: res, Allowed: false, Reason: "Only allowed when you grant it to this device"})

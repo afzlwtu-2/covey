@@ -20,6 +20,9 @@ const accessLabels = <String, String>{
   'actions': 'Agent actions',
   'link': 'Direct link setup',
   'introduce': 'Introduce my other devices',
+  'hub:names': 'Agent Hub · names',
+  'hub:read': 'Agent Hub · read',
+  'hub:manage': 'Agent Hub · manage',
 };
 
 class DeviceGroup {
