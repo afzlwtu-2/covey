@@ -1309,8 +1309,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return n == 0 ? 'off' : '$n×';
   }
 
-  /// Small numbered rings, each with what is left: the context before the agent compacts by
-  /// itself, then the sign-in's main windows (5h, day, week, month). Opens the usage card.
+  /// One small button with tiny rings: the context used up to where the agent compacts by
+  /// itself (Claude Code and Codex count it so), then what the sign-in's main windows (5h,
+  /// day, week, month) have left. Opens the usage card.
   Widget _usageGauge(AgentsPalette p, {required bool wide}) {
     final limits = _limits(t.info);
     final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
@@ -1337,72 +1338,61 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     };
     final windows = main.keys.toList()
       ..sort((a, b) => rank(a).compareTo(rank(b)));
-    final ctxLeft = limit > 0
-        ? (100 - used * 100 / limit).clamp(0.0, 100.0).toDouble()
-        : 0.0;
-    final ring = wide ? 26.0 : 24.0;
+    final ctxUsed = chatContextUsed(usage);
     final tip = [
       if (limit > 0)
         limit < size
-            ? 'Context: ${chatTokens(used)} of ${chatTokens(limit)}, then it compacts (${chatTokens(size)} window)'
-            : 'Context: ${chatTokens(used)} of ${chatTokens(limit)}',
+            ? 'Context: ${ctxUsed.round()}% used, ${chatTokens(used)} of ${chatTokens(limit)}; it compacts at ${chatTokens(limit)} (${chatTokens(size)} window)'
+            : 'Context: ${ctxUsed.round()}% used, ${chatTokens(used)} of ${chatTokens(limit)}',
       for (final l in limits)
         '${chatWindowTitle('${l['window'] ?? ''}')}: ${chatLimitLeft(l).round()}% left',
     ].join('\n');
-    final rings = <Widget>[
-      if (limit > 0)
-        UsageRing(
-          key: const ValueKey('usage-context'),
-          left: ctxLeft,
-          label: '${ctxLeft.round()}',
-          caption: 'ctx',
-          color: chatLeftColor(p, ctxLeft),
-          size: ring,
-        ),
-      if (signedOut)
-        Text(
-          'Sign in',
-          key: const ValueKey('usage-signed-out'),
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: p.warning,
-          ),
-        )
-      else
-        for (final w in windows)
-          UsageRing(
-            key: ValueKey('usage-limit-$w'),
-            left: chatLimitLeft(main[w]!),
-            label: '${chatLimitLeft(main[w]!).round()}',
-            caption: w,
-            color: chatLeftColor(p, chatLimitLeft(main[w]!)),
-            size: ring,
-          ),
-    ];
+    // On a phone the header keeps the context and the tightest window; the sheet has the rest.
+    final shown = wide || windows.length <= 1
+        ? windows
+        : [
+            windows.reduce(
+              (a, b) =>
+                  chatLimitLeft(main[b]!) < chatLimitLeft(main[a]!) ? b : a,
+            ),
+          ];
     return Tooltip(
       message: tip,
       child: Semantics(
         label: tip,
         button: true,
         excludeSemantics: true,
-        child: InkWell(
+        child: UsagePill(
           key: const ValueKey('chat-usage'),
-          borderRadius: BorderRadius.circular(10),
           onTap: () => unawaited(_openUsageCard()),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              key: const ValueKey('usage-limits'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (i, r) in rings.indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  r,
-                ],
-              ],
-            ),
-          ),
+          parts: [
+            if (limit > 0)
+              UsagePillPart(
+                key: const ValueKey('usage-context'),
+                fill: ctxUsed,
+                text: 'ctx ${ctxUsed.round()}%',
+                color: chatLeftColor(p, 100 - ctxUsed),
+              ),
+            if (!signedOut)
+              for (final w in shown)
+                UsagePillPart(
+                  key: ValueKey('usage-limit-$w'),
+                  fill: chatLimitLeft(main[w]!),
+                  text: '$w ${chatLimitLeft(main[w]!).round()}',
+                  color: chatLeftColor(p, chatLimitLeft(main[w]!)),
+                ),
+          ],
+          trailing: signedOut
+              ? Text(
+                  'Sign in',
+                  key: const ValueKey('usage-signed-out'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: p.warning,
+                  ),
+                )
+              : null,
         ),
       ),
     );

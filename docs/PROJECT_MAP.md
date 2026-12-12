@@ -283,7 +283,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
 - `chat_queue.dart` — Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running. · QueuedMessages, RunningWork
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
-- `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, ChatUsagePanel
+- `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, UsagePillPart, UsagePill, ChatUsagePanel
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
@@ -407,8 +407,9 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeCompactPoint, claudeNotice, claudeRetryWhy, claudeContent, shortCount +13
-- `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, firstOptionID, isClosed, codexAgentState, codexLimits, windowName
+- `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, codexCompactPoint, firstOptionID, isClosed, codexAgentState, codexLimits +1
 - `compact.go` — Context compaction Covey starts itself: before the owner's next message when asked (CompactNext), or when a turn ends with the context past the chat's limit (CompactAt,… · contextPercent
+- `compactpoints.go` — Remembers where each agent compacts a chat by itself (STATE/agentchat/compact.json, by provider and context size), so a chat shows its context against that point before… · compactKey
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
 - `folders.go` — Finding a folder for a new chat by typing part of its name, as zoxide does: zoxide's own scores where it is installed, the folders of earlier chats, and a bounded walk o… · FolderHit
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
@@ -929,4 +930,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_720 files indexed, 100 without a descriptive header._
+_721 files indexed, 100 without a descriptive header._

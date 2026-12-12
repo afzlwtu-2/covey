@@ -51,6 +51,8 @@ type codexDriver struct {
 	turnID   string
 	pending  map[string]codexPending // item ID → server request
 	live     bool                    // a turn runs
+	// compactLimit is the login's model_auto_compact_token_limit, 0 when unset.
+	compactLimit int64
 }
 
 type codexPending struct {
@@ -102,6 +104,16 @@ func (d *codexDriver) start(ctx context.Context) error {
 		} `json:"data"`
 	}
 	_ = d.rpc.Call(ctx, "model/list", map[string]any{}, &models)
+	var conf struct {
+		Config struct {
+			CompactLimit int64 `json:"model_auto_compact_token_limit"`
+		} `json:"config"`
+	}
+	if d.rpc.Call(ctx, "config/read", map[string]any{"cwd": info.Cwd}, &conf) == nil {
+		d.mu.Lock()
+		d.compactLimit = conf.Config.CompactLimit
+		d.mu.Unlock()
+	}
 	var opts []Option
 	defModel, defEffort := "", ""
 	offered := map[string]bool{}
@@ -187,6 +199,20 @@ func (d *codexDriver) start(ctx context.Context) error {
 		}
 	})
 	return nil
+}
+
+// codexCompactPoint is where Codex compacts a thread by itself. Codex reports 95% of the model's
+// window as modelContextWindow and compacts at 90% of the whole window, or earlier at the
+// login's model_auto_compact_token_limit (a 600k window with a 575k limit compacted past 540k).
+func codexCompactPoint(window, limit int64) int64 {
+	if window <= 0 {
+		return 0
+	}
+	at := window * 100 / 95 * 9 / 10
+	if limit > 0 && limit < at {
+		return limit
+	}
+	return at
 }
 
 func firstOptionID(opts []Option) string {
@@ -532,6 +558,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			d.s.update(func(i *Info) { i.Title = p.Name })
 		}
 	case "thread/tokenUsage/updated":
+		d.mu.Lock()
+		limit := d.compactLimit
+		d.mu.Unlock()
 		d.s.update(func(i *Info) {
 			if i.Usage == nil {
 				i.Usage = &Usage{}
@@ -540,6 +569,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			i.Usage.InputTokens, i.Usage.OutputTokens = t.Input, t.Output
 			i.Usage.CacheReadTokens, i.Usage.CacheWriteTokens = t.Cached, t.CacheWrite
 			i.Usage.ContextUsed, i.Usage.ContextSize = p.TokenUsage.Last.Total, p.TokenUsage.Window
+			i.Usage.ContextCompactAt = codexCompactPoint(p.TokenUsage.Window, limit)
 		})
 	case "account/rateLimits/updated":
 		if limits := codexLimits(p.RateLimits); len(limits) > 0 {

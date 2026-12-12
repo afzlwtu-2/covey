@@ -37,6 +37,15 @@ double chatContextLimit(Map? usage) {
   return at > 0 ? at : (usage?['context_size'] as num?)?.toDouble() ?? 0;
 }
 
+/// How much of the context is used up to [chatContextLimit], 0–100 (Claude Code and Codex
+/// count it to their auto-compact point: 360k of 400k is 90%).
+double chatContextUsed(Map? usage) {
+  final limit = chatContextLimit(usage);
+  if (limit <= 0) return 0;
+  final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
+  return (used * 100 / limit).clamp(0.0, 100.0).toDouble();
+}
+
 /// What a limit window has left, 0–100.
 double chatLimitLeft(Map l) =>
     (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
@@ -107,6 +116,89 @@ class UsageRing extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// One part of [UsagePill]: a tiny ring and its words.
+class UsagePillPart {
+  const UsagePillPart({
+    required this.fill,
+    required this.text,
+    required this.color,
+    this.key,
+  });
+
+  /// How much of the ring is drawn, 0–100.
+  final double fill;
+  final String text;
+  final Color color;
+  final Key? key;
+}
+
+/// The chat header's usage as one small button: context used up to the auto-compact point,
+/// then what each limit window has left, each with a tiny ring.
+class UsagePill extends StatelessWidget {
+  const UsagePill({super.key, required this.parts, this.trailing, this.onTap});
+
+  final List<UsagePillPart> parts;
+
+  /// Shown after the rings (a "Sign in" word when the sign-in is signed out).
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final style = TextStyle(
+      fontSize: 11,
+      height: 1,
+      fontWeight: FontWeight.w600,
+      color: p.foreground,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final children = <Widget>[
+      for (final part in parts)
+        Row(
+          key: part.key,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 12,
+              child: CustomPaint(
+                painter: _RingPainter(
+                  fraction: (part.fill / 100).clamp(0.0, 1.0),
+                  color: part.color,
+                  track: p.subtle,
+                  stroke: 2.2,
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Text(part.text, maxLines: 1, style: style),
+          ],
+        ),
+      ?trailing,
+    ];
+    return Material(
+      color: Colors.transparent,
+      shape: StadiumBorder(side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, c) in children.indexed) ...[
+                if (i > 0) const SizedBox(width: 6),
+                c,
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -189,7 +281,13 @@ class ChatUsagePanel extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final small = TextStyle(fontSize: 11, color: p.muted);
-    Widget meter(String label, double left, String trailing, {Key? key}) {
+    Widget meter(
+      String label,
+      double left,
+      String trailing, {
+      Key? key,
+      bool fillUsed = false,
+    }) {
       final color = chatLeftColor(p, left);
       return Padding(
         key: key,
@@ -210,7 +308,7 @@ class ChatUsagePanel extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(99),
                 child: LinearProgressIndicator(
-                  value: (left / 100).clamp(0.0, 1.0),
+                  value: ((fillUsed ? 100 - left : left) / 100).clamp(0.0, 1.0),
                   minHeight: 4,
                   color: color,
                   backgroundColor: p.subtle,
@@ -279,11 +377,12 @@ class ChatUsagePanel extends StatelessWidget {
             if (size > 0)
               meter(
                 'Context',
-                100 - used * 100 / limit,
+                100 - chatContextUsed(usage),
                 // Up to the auto-compact point when the agent has one (the Usage sheet
                 // says so in words).
-                '${chatTokens(used)} / ${chatTokens(limit)}',
+                '${chatContextUsed(usage).round()}% used · ${chatTokens(used)} / ${chatTokens(limit)}',
                 key: const ValueKey('chat-usage-panel-context'),
+                fillUsed: true,
               ),
             for (final l in limits)
               meter(

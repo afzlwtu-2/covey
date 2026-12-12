@@ -34,7 +34,8 @@ void main() {
     expect(find.text('50k'), findsOneWidget); // new input
     expect(find.text('12k'), findsOneWidget);
     expect(find.text('US\$1.23'), findsOneWidget);
-    expect(find.text('50k of 1.0M tokens used'), findsOneWidget);
+    expect(find.text('50k of 1.0M tokens'), findsOneWidget);
+    expect(find.text('5% used'), findsOneWidget);
   });
 
   testWidgets('no tokens yet: no token rows', (tester) async {
@@ -84,7 +85,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('34k / 400k'), findsOneWidget);
+      expect(find.text('9% used · 34k / 400k'), findsOneWidget);
       expect(find.text('62% left · ↻ 2h 05m'), findsOneWidget);
       expect(find.text('Weekly'), findsOneWidget);
       expect(find.text('25% left'), findsOneWidget);
@@ -115,10 +116,11 @@ void main() {
         ),
       ),
     );
-    expect(find.text('42% left'), findsOneWidget);
+    // Like the CLIs: 234k of a 400k auto-compact point is 59% used, not 23% of 1M.
+    expect(find.text('59% used'), findsOneWidget);
     expect(
       find.text(
-        '234k of 400k tokens, then the agent compacts by itself (1.0M window)',
+        '234k of 400k tokens; the agent compacts by itself at 400k (1.0M window)',
       ),
       findsOneWidget,
     );
@@ -139,11 +141,10 @@ void main() {
         {'window': 'month', 'used_percent': 3},
       ],
     );
-    expect({for (final l in merged) l['window']: l['used_percent']}, {
-      'month': 3,
-      '5h': 50,
-      'week': 26,
-    });
+    expect(
+      {for (final l in merged) l['window']: l['used_percent']},
+      {'month': 3, '5h': 50, 'week': 26},
+    );
     expect(chatLimitsOf({}), isEmpty);
   });
 

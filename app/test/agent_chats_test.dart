@@ -9,7 +9,7 @@ import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
-import 'package:covey/features/chat/chat_usage_panel.dart' show UsageRing;
+import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -1029,15 +1029,11 @@ void main() {
           .data!;
       String text(String key) =>
           tester.widget<Text>(find.byKey(ValueKey(key))).data!;
-      // What is left of each window, as small numbered rings, 5-hour first.
+      // What is left of each window, in one small button with tiny rings, 5-hour first.
       final rings = tester
-          .widgetList<UsageRing>(
-            find.descendant(
-              of: find.byKey(const ValueKey('usage-limits')),
-              matching: find.byType(UsageRing),
-            ),
-          )
-          .map((r) => '${r.caption} ${r.label}')
+          .widget<UsagePill>(find.byKey(const ValueKey('chat-usage')))
+          .parts
+          .map((r) => r.text)
           .toList();
       expect(rings, ['5h 60', 'wk 25', 'mo 5']);
       expect(find.byKey(const ValueKey('pill-limit-5h')), findsNothing);

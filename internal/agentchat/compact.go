@@ -15,12 +15,17 @@ func (m *Manager) canCompact(s *Session) bool {
 	return slices.ContainsFunc(info.Commands, func(c Command) bool { return c.Name == "compact" })
 }
 
-// contextPercent is how full the context is (0 when the agent does not say).
+// contextPercent is how full the context is up to where the agent compacts by itself, else of
+// the whole window (0 when the agent does not say), as the CLIs count "left until auto-compact".
 func contextPercent(info Info) float64 {
 	if info.Usage == nil || info.Usage.ContextSize <= 0 {
 		return 0
 	}
-	return float64(info.Usage.ContextUsed) * 100 / float64(info.Usage.ContextSize)
+	limit := info.Usage.ContextSize
+	if at := info.Usage.ContextCompactAt; at > 0 && at < limit {
+		limit = at
+	}
+	return float64(info.Usage.ContextUsed) * 100 / float64(limit)
 }
 
 // compactDue says why the chat should compact before its next turn, or "".

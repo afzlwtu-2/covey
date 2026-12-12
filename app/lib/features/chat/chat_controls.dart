@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_thread.dart' show McpSheet;
-import 'chat_usage_panel.dart' show chatContextLimit;
+import 'chat_usage_panel.dart' show chatContextLimit, chatContextUsed;
 
 /// The default number of automatic retries after a temporary service error.
 const kDefaultRetries = 6;
@@ -457,7 +457,14 @@ class UsageSheet extends StatelessWidget {
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
     final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
     final limit = chatContextLimit(usage);
-    Widget bar(String key, String title, double usedPct, String detail) {
+    // Limits count what is left; the context counts what is used, as the CLIs do.
+    Widget bar(
+      String key,
+      String title,
+      double usedPct,
+      String detail, {
+      bool showUsed = false,
+    }) {
       final left = (100 - usedPct).clamp(0, 100);
       final color = chatLeftColor(p, left);
       return Padding(
@@ -475,7 +482,9 @@ class UsageSheet extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${left.round()}% left',
+                  showUsed
+                      ? '${(100 - left).round()}% used'
+                      : '${left.round()}% left',
                   style: TextStyle(color: color, fontWeight: FontWeight.w600),
                 ),
               ],
@@ -484,8 +493,8 @@ class UsageSheet extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                // The bar is what is left, like the label.
-                value: left / 100,
+                // The bar shows what the label counts.
+                value: (showUsed ? 100 - left : left) / 100,
                 minHeight: 6,
                 color: color,
                 backgroundColor: p.subtle,
@@ -536,10 +545,11 @@ class UsageSheet extends StatelessWidget {
         bar(
           'usage-context',
           'Context',
-          used * 100 / limit,
+          chatContextUsed(usage),
           limit < size
-              ? '${_tokens(used)} of ${_tokens(limit)} tokens, then the agent compacts by itself (${_tokens(size)} window)'
-              : '${_tokens(used)} of ${_tokens(size)} tokens used',
+              ? '${_tokens(used)} of ${_tokens(limit)} tokens; the agent compacts by itself at ${_tokens(limit)} (${_tokens(size)} window)'
+              : '${_tokens(used)} of ${_tokens(size)} tokens',
+          showUsed: true,
         ),
       ..._tokenRows(p),
       ?footer,

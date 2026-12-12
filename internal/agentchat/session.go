@@ -134,6 +134,7 @@ func (s *Session) setAccountLimits(provider, account string, limits []Limit) {
 func (s *Session) update(fn func(*Info)) {
 	s.mu.Lock()
 	fn(&s.info)
+	s.m.fillCompactPoint(&s.info)
 	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
 		i.TurnTokens = max(i.TurnTokens, i.Usage.OutputTokens-i.turnBase)
 	}
@@ -615,6 +616,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 	}
 	info.AccountLimits = nil // a later readout brings the current ones
 	info.SecretWait, info.HubUnlocked = nil, false
+	m.fillCompactPoint(&info)
 	s := newSession(m, info)
 	s.dir = dir
 	if f, err := os.Open(filepath.Join(dir, "items.jsonl")); err == nil {
