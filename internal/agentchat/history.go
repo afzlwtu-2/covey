@@ -142,7 +142,7 @@ func claudeTranscriptHead(path string) (title, cwd string) {
 	defer fh.Close()
 	sc := bufio.NewScanner(io.LimitReader(fh, 512<<10))
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	summary := ""
+	summary, filler := "", ""
 	for n := 0; sc.Scan() && n < 400; n++ {
 		var l struct {
 			Type    string `json:"type"`
@@ -169,17 +169,33 @@ func claudeTranscriptHead(path string) (title, cwd string) {
 		}
 		if title == "" && l.Type == "user" && !l.Meta && !l.Side {
 			if t := userPromptText(l.Message.Content); t != "" {
-				title = titleFrom(t)
+				if fillerPrompt(t) {
+					// "continue" names nothing; a later prompt says what the session is about.
+					filler = firstNonEmpty(filler, titleFrom(t))
+				} else {
+					title = titleFrom(t)
+				}
 			}
 		}
 		if title != "" && cwd != "" && summary != "" {
 			break
 		}
 	}
+	title = firstNonEmpty(title, filler)
 	if summary != "" && title != "" {
 		title = summary
 	}
 	return title, cwd
+}
+
+// fillerPrompt reports a prompt that only moves a session on ("continue", "go on", "yes").
+func fillerPrompt(t string) bool {
+	t = strings.ToLower(strings.Trim(strings.TrimSpace(t), ".!? "))
+	switch t {
+	case "continue", "go on", "go ahead", "proceed", "resume", "yes", "y", "ok", "okay", "next", "keep going", "carry on", "continue please", "please continue":
+		return true
+	}
+	return false
 }
 
 // userPromptText returns a typed prompt, skipping tool results and Claude Code's own notes.

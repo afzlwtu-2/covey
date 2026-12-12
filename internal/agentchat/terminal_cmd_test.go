@@ -3,7 +3,10 @@ package agentchat
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -43,5 +46,32 @@ func TestTerminalCommandRoute(t *testing.T) {
 	}
 	if _, err := m.TerminalCommandFor(context.Background(), TerminalRequest{Provider: "agy", Account: "x"}); err == nil {
 		t.Fatal("agy with an account should point to Use in terminal")
+	}
+}
+
+// A session that starts with "continue" is titled by the next real prompt; one with only
+// filler keeps it.
+func TestTranscriptTitleSkipsFiller(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, prompts ...string) string {
+		var b []byte
+		for _, p := range prompts {
+			line, _ := json.Marshal(map[string]any{"type": "user", "cwd": "/w", "message": map[string]any{"content": p}})
+			b = append(append(b, line...), '\n')
+		}
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if title, cwd := claudeTranscriptHead(write("a.jsonl", "Continue.", "Fix the relay reconnect")); title != "Fix the relay reconnect" || cwd != "/w" {
+		t.Fatalf("after filler: %q %q", title, cwd)
+	}
+	if title, _ := claudeTranscriptHead(write("b.jsonl", "continue", "yes")); title != "continue" {
+		t.Fatalf("only filler: %q", title)
+	}
+	if title, _ := claudeTranscriptHead(write("c.jsonl", "continue the release and then check")); title != "continue the release and then check" {
+		t.Fatalf("a real prompt that starts with continue: %q", title)
 	}
 }
