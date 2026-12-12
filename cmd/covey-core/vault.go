@@ -256,7 +256,7 @@ func vaultCommand(state string, args []string) error {
 		}
 		return output(sum)
 	case "preview":
-		const limit = 64 << 10
+		const limit = textPreviewLimit
 		var buf limitedBuffer
 		buf.limit = limit + 1
 		if _, _, err := v.ReadFile(req.Path, &buf); err != nil && !errors.Is(err, errPreviewFull) {
@@ -272,7 +272,7 @@ func vaultCommand(state string, args []string) error {
 		if !bytes.ContainsRune(shown, 0) && utf8.Valid(shown) {
 			text = string(shown)
 		}
-		return output(map[string]any{"text": text, "truncated": len(data) > limit})
+		return output(map[string]any{"text": text, "truncated": len(data) > limit, "limit": limit})
 	case "remove":
 		for _, p := range req.Paths {
 			if err := v.Remove(p); err != nil {

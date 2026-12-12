@@ -18,6 +18,7 @@ import 'folder_pair_sync.dart';
 import 'markdown_viewer.dart';
 import 'media_viewer.dart';
 import 'public_shares.dart';
+import 'remote_stream.dart';
 import 'vaults.dart';
 
 class FileManager extends StatefulWidget {
@@ -267,8 +268,14 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   }
 
   /// Media opens in the built-in viewers; other files show the text preview.
+  /// A paired device's media streams with Range requests (no 64 KiB cap).
   Future<void> openFile(_Pane pane, Map<String, dynamic> entry) async {
     final kind = mediaKindOf('${entry['name']}');
+    if (kind != MediaKind.other &&
+        pane.device != 'local' &&
+        !isRecycleBin(pane)) {
+      return openRemoteMedia(pane, entry);
+    }
     if (kind == MediaKind.other ||
         nativePathOf(pane, '${entry['path']}') == null) {
       return preview(pane, entry);
@@ -293,6 +300,73 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) setState(() => notice = '$e');
     }
+  }
+
+  /// The stream server for a paired device's pane, saving into Downloads.
+  Future<RemoteStreamServer> streamServer(_Pane pane) async =>
+      RemoteStreamServer.forPeer(
+        widget.core,
+        pane.device,
+        await streamKeepDir(widget.core, localRoots),
+      );
+
+  Future<void> openRemoteMedia(_Pane pane, Map<String, dynamic> entry) async {
+    final root = pane.root;
+    final files = pane.entries
+        .where(
+          (e) =>
+              e['kind'] == 'file' &&
+              mediaKindOf('${e['name']}') != MediaKind.other &&
+              (showHidden || !'${e['name']}'.startsWith('.')),
+        )
+        .toList();
+    RemoteFile remoteFile(RemoteStreamServer server, Map f) => RemoteFile(
+      control: server,
+      root: root,
+      path: '${f['path']}',
+      name: '${f['name']}',
+      device: deviceName(pane),
+    );
+    final items = [
+      for (final f in files)
+        MediaItem(
+          name: '${f['name']}',
+          url: () async => remoteFile(await streamServer(pane), f).url,
+          remote: () async => remoteFile(await streamServer(pane), f),
+        ),
+    ];
+    final at = files.indexWhere((f) => f['path'] == entry['path']);
+    try {
+      setState(() => notice = 'Opening ${entry['name']}…');
+      await openMedia(context, items, at < 0 ? 0 : at);
+      if (mounted) setState(() => notice = null);
+    } catch (e) {
+      if (mounted) setState(() => notice = '$e');
+    }
+  }
+
+  /// Desktop: saves a paired device's file whole (XXH64-checked) into
+  /// Downloads and opens it with the default app.
+  Future<void> saveAndOpenRemote(
+    _Pane pane,
+    Map<String, dynamic> entry,
+    void Function(String) progress,
+  ) async {
+    final server = await streamServer(pane);
+    final root = pane.root, path = '${entry['path']}';
+    var st = await server.keep(root, path);
+    while (st.saving) {
+      progress(st.keepLine);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      st = await server.status(root, path);
+    }
+    if (st.keepState != 'saved' || st.keptPath == null) {
+      throw StateError(st.keepLine);
+    }
+    progress('Saved to ${st.keptPath}');
+    await Process.start('xdg-open', [
+      st.keptPath!,
+    ], mode: ProcessStartMode.detached);
   }
 
   /// Archive formats the core can extract, or null.
@@ -1008,6 +1082,8 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
       if (!mounted) {
         return;
       }
+      String? saving;
+      var savingBusy = false;
       await showDialog<void>(
         context: context,
         builder: (context) => StatefulBuilder(
@@ -1016,12 +1092,48 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             content: SizedBox(
               width: 560,
               child: SingleChildScrollView(
-                child: SelectableText(
-                  '${data['text']}${data['truncated'] == true ? '\n… Preview limited to 64 KiB' : ''}',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (saving != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(saving!),
+                      ),
+                    SelectableText(
+                      '${data['text']}${data['truncated'] == true ? '\n… Preview shows the first ${humanBytes((data['limit'] as num?)?.toInt() ?? 1 << 20)}' : ''}',
+                    ),
+                  ],
                 ),
               ),
             ),
             actions: [
+              if (pane.device != 'local' && Platform.isLinux)
+                TextButton(
+                  onPressed: savingBusy
+                      ? null
+                      : () async {
+                          setDialogState(() => savingBusy = true);
+                          try {
+                            await saveAndOpenRemote(
+                              pane,
+                              entry,
+                              (line) => context.mounted
+                                  ? setDialogState(() => saving = line)
+                                  : null,
+                            );
+                          } catch (e) {
+                            if (context.mounted) {
+                              setDialogState(() => saving = '$e');
+                            }
+                          }
+                          if (context.mounted) {
+                            setDialogState(() => savingBusy = false);
+                          }
+                        },
+                  child: const Text('Save & open'),
+                ),
               TextButton(
                 onPressed: () async {
                   final result = await fetch();

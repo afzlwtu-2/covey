@@ -164,7 +164,7 @@ func localFiles(ctx context.Context, state string, args []string) error {
 		if args[1] == "open" {
 			return output(map[string]string{"path": filepath.Join(base, ref.Path)})
 		}
-		const limit = 64 << 10
+		const limit = textPreviewLimit
 		data, err := io.ReadAll(io.LimitReader(file, limit+1))
 		if err != nil {
 			return err
@@ -172,9 +172,9 @@ func localFiles(ctx context.Context, state string, args []string) error {
 		truncated := len(data) > limit
 		text := "Binary file. Use Open with to view it."
 		if !bytes.ContainsRune(data, 0) {
-			text = string(data[:min(len(data), limit)])
+			text = string(trimPartialRune(data[:min(len(data), limit)], truncated))
 		}
-		return output(map[string]any{"text": text, "truncated": truncated})
+		return output(map[string]any{"text": text, "truncated": truncated, "limit": limit})
 	case "transfer":
 		targetRoot, ok := roots[request.Target.Root]
 		if !ok || ref.Path == "" || ref.Path == "." {

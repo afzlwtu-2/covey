@@ -1064,7 +1064,9 @@ class MainActivity : FlutterActivity() {
                     startActivity(Intent(this, MediaPlayerActivity::class.java)
                         .putExtra(MediaPlayerActivity.EXTRA_URL, call.argument<String>("url"))
                         .putExtra(MediaPlayerActivity.EXTRA_TITLE, call.argument<String>("title"))
-                        .putExtra(MediaPlayerActivity.EXTRA_AUDIO, call.argument<Boolean>("audio") == true))
+                        .putExtra(MediaPlayerActivity.EXTRA_AUDIO, call.argument<Boolean>("audio") == true)
+                        .putExtra(MediaPlayerActivity.EXTRA_STATUS_URL, call.argument<String>("statusUrl"))
+                        .putExtra(MediaPlayerActivity.EXTRA_KEEP_URL, call.argument<String>("keepUrl")))
                     result.success(true)
                 }
                 "pdfOpen", "pdfRender", "pdfClose" -> worker.execute {

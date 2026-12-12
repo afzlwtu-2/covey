@@ -252,6 +252,7 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_screen.dart` — Optional Covey relay servers (docs/RELAY.md). · RelayScreen
 - `remote_desktop.dart` — Feature advertised by hosts that can share their screen. · DesktopViewSettings, RemoteDesktopScreen, DesktopHostSettings
 - `remote_files.dart` — The client transport (`--transport`) for a route a `resolve` reading reports. · DeviceDetail, FileBrowser
+- `remote_stream.dart` — Streams paired-device files to players through `covey-core stream-serve` (Range requests, a small read-ahead buffer) and saves a whole file on request. · StreamStatus, StreamControl, RemoteStreamServer, RemoteFile, StreamPlayerScreen
 - `settings_screen.dart` — (no header) · SettingsScreen
 - `settings_section.dart` — A titled group of settings: an icon chip and heading above one rounded card. · SettingsSection
 - `ssh_bootstrap.dart` — (no header) · SshAgentMaintenance, SshBootstrapDialog
@@ -303,7 +304,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `peer_link_badge_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `peer_link_badge_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -364,12 +365,14 @@ first comment does not describe it yet; adding one improves this map.
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +11
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
+- `stream_serve.go` — stream-serve: a loopback HTTP server that streams one paired device's files to this device's players with Range requests and a bounded read-ahead cache. · streamServeCommand, smallSendBuffer
 - `sync_control.go` — (no header) · readSyncControl, localSyncControl, delegatedSyncControl, stopOwnedSync, localSyncPairs
 - `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
 - `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
 - `tailnet_pair.go` — (no header) · tailnetPairMatch, tailnetPairCommand
 - `terminal_busy.go` — Tells whether a program in Covey's Android terminal may be using the network, so Home does not count protocol overhead as Terminal traffic. · markTerminalBusy, termuxProgram, terminalNetworkBusy, terminalNetworkBusyIn
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
+- `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, lanPeers
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
@@ -585,6 +588,18 @@ Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Pl
 - `symbolic.go` — installSymbolicIcons writes the symbolic icons under the user's icon folder and returns that folder for IconThemePath ("" when it cannot). · symbolicSVG, installSymbolicIcons, onStroke, inMark, symbolicImage
 - `tray.go` — Item is one menu entry. · Item, Separator, Tray, Watcher, New, IconPNG
 - tests: `tray_test.go`
+
+### `internal/mediastream/`
+
+Package mediastream lets this device's players stream a paired device's files over loopback HTTP with Range support, a bounded read-ahead cache and a verified "keep whol…
+
+- `cache.go` — Source reads one paired device's files. · Source, KeepStatus, Status
+- `fs_linux.go` — Linux and Android file operations: hole punching for evicted cache blocks and moves that never replace an existing file. · punchHole, moveNoReplace, unsupported, lockDir, removeIfUnlocked
+- `fs_other.go` — Portable fallbacks for hole punching and no-replace moves outside Linux and Android. · punchHole, moveNoReplace, lockDir, removeIfUnlocked
+- `keep.go` — "Keep whole file": fills a streamed file's missing blocks while it plays, checks it with XXH64 against the peer and saves it without overwriting anything. · digestAt, placeNoReplace, safeName
+- `server.go` — Loopback HTTP server for streamed peer files: token-checked URLs, standard Range responses, status, keep and forget. · Options, Server, NewToken, New, RemoteError, PrepareCacheDir
+- `source.go` — Source backed by an authenticated Covey peer client: stat, XXH64-checked ranges and the peer's own whole-file XXH64. · PeerSource
+- tests: `mediastream_test.go`
 
 ### `internal/migrate/`
 
@@ -945,6 +960,6 @@ Package featureknob provides a facility to control whether features can run base
 
 ### `test/integration/`
 
-- tests: `relay_offer_test.go`, `remote_files_test.go`
+- tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_730 files indexed, 98 without a descriptive header._
+_742 files indexed, 98 without a descriptive header._
