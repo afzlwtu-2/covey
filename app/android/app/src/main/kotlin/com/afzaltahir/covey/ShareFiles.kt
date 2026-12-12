@@ -26,6 +26,9 @@ internal class ShareFiles(private val context: Context) {
 
     private fun requireReadGrant(uri: Uri) {
         check(uri.scheme == "content") { "Choose an item using an Android document provider." }
+        // Covey's own com.termux.files provider (termux-open --send from the built-in Termux):
+        // Android reports no grant to the provider's own app, which reads these files anyway.
+        if (uri.authority == "${context.packageName}.files") return
         check(context.checkUriPermission(
             uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION
         ) == PackageManager.PERMISSION_GRANTED) {
