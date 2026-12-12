@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-12T14:52Z — 0.2.6: leaving a Quick terminal returns to Home (physical Vivo evidence; laptop and Vivo installed; not pushed).**
+
+- The owner's POCO report: ctrl-b d in a Quick terminal landed in a local terminal they never opened. The terminal screen started a local Termux tab on its first open even when it opened for another device; detaching the remote tmux left that tab. Now a first open for a device starts no local tab (`LocalTerminalScreen.startsRemote`), a device tab opened from Home or a device page leaves the screen when it ends (`openRemote(leaveOnExit:)`, `onLeave`), and Workspace reattaches detached local tabs or opens one (`ensureLocalSession`).
+- Checks: flutter analyze clean, flutter test 285 pass.
+- Physical Vivo (0.2.6, versionCode 2002006, signer `RELEASE_SIGNER`, APK XXH64 `feb4e2d89fc7030e`, power settings unchanged), through `covey dev --peer` after a fresh start: Quick terminals → probook attached to the laptop's tmux; `tmux detach-client` on that client (the same as ctrl-b d) returned to Home, and the Workspace row stayed "This device" with probook not open; Workspace then opened the Vivo's own Termux; `dev errors` empty.
+- Installed: laptop app bundle 0.2.6 (Go binaries unchanged, no agent restart; rollback `.release-0.2.6.rollback.FYyb`). POCO not on adb at install time: still 0.2.5.
+
 **2026-12-12T14:10Z — 0.2.5: folded tool runs, chat paths and forwarded links, direct Quick terminals and chats (tests, portrait Waydroid smoke, physical Vivo evidence; laptop, Vivo and POCO installed; not pushed).**
 
 - Chat: more than three steps in a row fold into a summary ("6 steps · 4 commands, 2 reads · 1 failed") that keeps running/failed/last steps in view and expands on tap (`agent_chats_test.dart` "folds"). The loop-stopped banner under the app bar is removed; the end-of-chat notice stays.
