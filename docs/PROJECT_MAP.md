@@ -168,9 +168,17 @@ first comment does not describe it yet; adding one improves this map.
 - `UninstallGuard.kt` — Protect from uninstall: an opt-in device admin with no policies, so Android refuses to uninstall Covey (and its Termux, packages and code) until the owner turns it off. · CoveyDeviceAdmin, UninstallGuard
 - `WireguardCoordinator.kt` — Own app-only WireGuard tunnel (netstack userspace, never VpnService / system default route). · WireguardCoordinator
 
+### `app/android/app/src/main/kotlin/com/termux/app/`
+
+- `TermuxOpenReceiver.kt` — Termux's termux-open receiver and com.termux.files content provider, ported from termux-app so the unmodified termux-tools scripts (termux-open, xdg-open) work. · TermuxOpenReceiver
+
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
 - tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `NetworkStateTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
+
+### `app/android/app/src/test/kotlin/com/termux/app/`
+
+- tests: `TermuxOpenReceiverTest.kt`
 
 ### `app/assets/`
 
@@ -286,7 +294,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -671,7 +679,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `sync.go` — (no header) · folderSync
 - `tailnet_pair.go` — TailnetTagSource is attached only to a listener whose ingress is authenticated by Tailscale. · TailnetTagSource
 - `terminal_files.go` — (no header)
-- `termux_files.go` — (no header) · termuxFiles, managedFileError
+- `termux_files.go` — Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant. · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
 - tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
@@ -904,4 +912,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_683 files indexed, 100 without a descriptive header._
+_686 files indexed, 99 without a descriptive header._

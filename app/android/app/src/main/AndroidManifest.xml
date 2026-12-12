@@ -157,10 +157,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <provider android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/covey_file_paths" />
-        </provider>
+        <!-- termux-open / xdg-open (termux-tools) broadcast to this receiver; files reach the
+             opening app as content://com.termux.files/<absolute path> with a read grant, as in
+             termux-app. The provider also serves Covey's Open with and app-update installs. -->
+        <provider android:name="com.termux.app.TermuxOpenReceiver$ContentProvider"
+            android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true" />
+        <receiver android:name="com.termux.app.TermuxOpenReceiver" android:exported="false" />
         <provider android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:multiprocess="false" android:enabled="true" android:exported="true"

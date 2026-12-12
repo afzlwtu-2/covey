@@ -12,7 +12,7 @@ import android.os.Environment
 import android.provider.DocumentsContract as DC
 import android.util.AtomicFile
 import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
+import com.termux.app.TermuxOpenReceiver
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -547,7 +547,7 @@ class LocalFiles(private val context: Context, private val checksum: (InputStrea
         }
         "open" -> {
             val ref = ref(args); val entry = stat(ref)
-            val uri = if (isPosix(ref.kind)) FileProvider.getUriForFile(context, "${context.packageName}.files", internal(ref)) else document(ref)
+            val uri = if (isPosix(ref.kind)) TermuxOpenReceiver.contentUri(context, internal(ref)) else document(ref)
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension((entry["name"] as String).substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             intent.clipData = ClipData.newRawUri("Covey file", uri)
