@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-12T08:00Z — 0.2.0 work: context to auto-compact, usage button, traffic reset, termux-open (Waydroid and laptop evidence).**
+
+- **Context to the auto-compact point.** Claude Code's `get_context_usage` on the laptop (2.1.345, Opus 1M) reports `maxTokens` 1000000, `autoWindowAhead` 400000 and `autoCompactThreshold` 967000; Covey uses 400k. The point is remembered in `STATE/agentchat/compact.json` per provider and window size, so a chat that has not answered since the agent started still shows it. Codex's own rollout compacted past 540,069 tokens with `model_context_window` 600000 and `model_auto_compact_token_limit` 575000, so Covey uses min(limit, 90% of the whole window); the reported window is 95% of it. Go tests: `TestCodexCompactPoint`, `TestRememberedCompactPoint`.
+- **Usage button (portrait Waydroid `claude-bar`, a seeded chat with 360k of a 1M window).** The header shows one pill: "ctx 90% · 5h 80 · wk 24" at 480 dp, and "ctx 90% · wk 24" at 400 dp (density 288). Tapping it opens the card, which shows "Context 90% used · 360k / 400k", and its Details sheet shows "90% used" plus "360k of 400k tokens; the agent compacts by itself at 400k (1.0M window)". Nothing clipped.
+- **Traffic reset and relay warning (Waydroid `claude-traffic`, 360 dp).** The reset is stored by the agent in `netstats/history.json` and survived a relaunch. The red state ("Relay 820 KiB/s on metered data") was shown only with the debug-only `COVEY_FAKE_RELAY_KIBPS`; no real relay traffic on a metered network was exercised.
+- **termux-open (Waydroid `claude-open`).** The unmodified termux-tools script opened a text file (chooser), an image (Gallery) and an APK (Package Installer). Paths outside the shareable roots were refused. Not exercised: a paired device pushing into Termux Home, or "Open with" from the file manager.
+- **Developer Mode screenshot at `--scale 2`** from the POCO works over LAN, the relay and the default path (814×1808, 1.1 MB). Earlier failures came from an app that had just started: a white first frame and one dropped stream.
+
 **2026-12-12T06:58Z — Releases 0.1.40 (`covey ai`, `secret shell`), 0.1.41 (filler prompts), 0.1.42 (Claude's own titles).**
 
 - **Titles.** `claudeTranscriptHead` skips filler first prompts ("continue", "yes"). It reads Claude's `aiTitle` and `customTitle` records, which it missed before by reading `title`. For files over 512 KB it also reads the last 128 KB for the latest title and a rename. On the laptop's 145 real transcripts (0.3 s), the 117 MB session that began with "continue" now reads "Missing items from previous Claude session".
