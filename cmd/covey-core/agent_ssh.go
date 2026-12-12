@@ -189,12 +189,23 @@ func dialAgentStream(
 	preferredTransport, preferredEndpoint string,
 ) (net.Conn, string, error) {
 	preferred := normalizeAgentSSHTransport(preferredTransport)
+	// The winning route is recorded for the app's link badge (terminal, desktop).
+	var directLink linkUse
 	direct := func(ctx context.Context) (net.Conn, string, error) {
-		return dialAgentStreamDirect(ctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+		conn, ep, use, err := dialAgentStreamDirect(ctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
 			tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
+		directLink = use
+		return conn, ep, err
+	}
+	directOnly := func(ctx context.Context) (net.Conn, string, error) {
+		conn, ep, err := direct(ctx)
+		if err == nil {
+			directLink.record(peerID)
+		}
+		return conn, ep, err
 	}
 	if preferred != "" && preferred != relay.ID {
-		return direct(ctx)
+		return directOnly(ctx)
 	}
 	rp, ok := relayProvider(store, id)
 	if ok {
@@ -206,8 +217,9 @@ func dialAgentStream(
 		if preferred == relay.ID {
 			return nil, "", errors.New("covey-relay is not set up or is disabled in Network settings")
 		}
-		return direct(ctx)
+		return directOnly(ctx)
 	}
+	relayLink := linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID, PathKind: "relay"}}
 	viaRelay := func(ctx context.Context) (net.Conn, string, error) {
 		conn, err := dial(ctx, id, store, rp, transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID})
 		if err == nil {
@@ -216,7 +228,11 @@ func dialAgentStream(
 		return conn, relay.EndpointHost, err
 	}
 	if preferred == relay.ID {
-		return viaRelay(ctx)
+		conn, ep, err := viaRelay(ctx)
+		if err == nil {
+			relayLink.record(peerID)
+		}
+		return conn, ep, err
 	}
 
 	type result struct {
@@ -252,6 +268,11 @@ func dialAgentStream(
 					_ = late.conn.Close()
 				}
 			}()
+			if r.isRelay {
+				relayLink.record(peerID)
+			} else {
+				directLink.record(peerID)
+			}
 			return r.conn, r.ep, nil
 		}
 		if r.isRelay {
@@ -314,7 +335,7 @@ func dialAgentStreamDirect(
 	stateDir, ifaceName, cidrVal, controlSock, tailnetModeVal, wgBackendVal string,
 	wgTunnelOnly bool,
 	preferredTransport, preferredEndpoint string,
-) (net.Conn, string, error) {
+) (net.Conn, string, linkUse, error) {
 	preferredTransport = normalizeAgentSSHTransport(preferredTransport)
 	type attempt struct {
 		tr string
@@ -442,6 +463,7 @@ func dialAgentStreamDirect(
 
 	var lastErr error
 	var serviceRejection error
+	var won linkUse
 	tryIdx := func(start int) (net.Conn, string, bool) {
 		for i := start; i < len(attempts); i++ {
 			a := attempts[i]
@@ -463,6 +485,10 @@ func dialAgentStreamDirect(
 			conn, err := dial(dctx, id, store, prov, cand)
 			dcancel()
 			if err == nil {
+				won = linkUse{cand: cand}
+				if a.tr == "tailnet" {
+					won.refresh = prov.Probe
+				}
 				return conn, a.ep, true
 			}
 			lastErr = err
@@ -476,23 +502,23 @@ func dialAgentStreamDirect(
 	}
 
 	if conn, ep, ok := tryIdx(0); ok {
-		return conn, ep, nil
+		return conn, ep, won, nil
 	}
 	if serviceRejection != nil {
-		return nil, "", serviceRejection
+		return nil, "", won, serviceRejection
 	}
 	beforeDiscover := len(attempts)
 	discoverLAN()
 	if conn, ep, ok := tryIdx(beforeDiscover); ok {
-		return conn, ep, nil
+		return conn, ep, won, nil
 	}
 	if len(attempts) == 0 && lastErr == nil {
-		return nil, "", errors.New("no reachable Covey endpoint for paired peer; open Devices or pass --endpoint")
+		return nil, "", won, errors.New("no reachable Covey endpoint for paired peer; open Devices or pass --endpoint")
 	}
 	if lastErr == nil {
 		lastErr = errors.New("unable to connect to the peer's agent")
 	}
-	return nil, "", lastErr
+	return nil, "", won, lastErr
 }
 
 type agentSSHRunRequest struct {

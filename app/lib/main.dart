@@ -42,6 +42,7 @@ import 'features/remote_desktop.dart' show openRemoteDesktop;
 import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
+import 'features/peer_link_badge.dart';
 import 'features/ssh_names.dart';
 import 'features/update_migrations.dart';
 import 'features/terminal_font.dart';
@@ -320,6 +321,9 @@ class _BridgeHomeState extends State<BridgeHome> {
       _terminalOpen && _terminalDirectories != null;
   bool get _hasTerminalFiles => defaultTargetPlatform == TargetPlatform.android;
   String? _terminalPeerName;
+
+  /// The paired device the terminal's current tab reaches over Agent SSH (for its link chip).
+  String? _terminalPeerId;
 
   /// The terminal's current tab can show the browser pane (local tabs only).
   bool _terminalBrowserAvailable = true;
@@ -1321,6 +1325,16 @@ class _BridgeHomeState extends State<BridgeHome> {
         ),
     ];
     final peer = _terminalPeerName;
+    // Which link (LAN, Tailscale, Relay…) this tab's Agent SSH uses; the Files tab shows its own.
+    final peerId = _terminalPeerId;
+    final link = peerId == null || _terminalFilesVisible
+        ? null
+        : PeerLinkBadge(
+            key: const ValueKey('terminal-link'),
+            core: widget.core,
+            peer: peerId,
+            service: 'ssh',
+          );
     return AppBar(
       leadingWidth: density == null ? null : 48,
       leading: IconButton(
@@ -1368,7 +1382,24 @@ class _BridgeHomeState extends State<BridgeHome> {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(left: 8),
-                      child: Text(peer, overflow: TextOverflow.ellipsis),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(peer, overflow: TextOverflow.ellipsis),
+                          ),
+                          if (link != null) ...[const SizedBox(width: 8), link],
+                        ],
+                      ),
+                    ),
+                  )
+                else if (link != null)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: link,
+                      ),
                     ),
                   ),
               ],
@@ -1387,6 +1418,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (link != null) ...[const SizedBox(width: 8), link],
                 ],
               ),
             ),
@@ -1621,11 +1653,18 @@ class _BridgeHomeState extends State<BridgeHome> {
                                     isActive:
                                         _terminalOpen && !_terminalFilesVisible,
                                     onSessionChanged: (name) {
+                                      final peerId =
+                                          _terminalKey
+                                                  .currentState
+                                                  ?.currentPairedTarget?['peer']
+                                              as String?;
                                       if (mounted &&
-                                          name != _terminalPeerName) {
-                                        setState(
-                                          () => _terminalPeerName = name,
-                                        );
+                                          (name != _terminalPeerName ||
+                                              peerId != _terminalPeerId)) {
+                                        setState(() {
+                                          _terminalPeerName = name;
+                                          _terminalPeerId = peerId;
+                                        });
                                       }
                                     },
                                     onBrowserAvailableChanged: (available) {
@@ -2005,6 +2044,10 @@ class _BridgeHomeState extends State<BridgeHome> {
       _terminalOpen = true;
       _terminalVisited = true;
       _terminalPeerName = target['name'] as String?;
+      _terminalPeerId =
+          target['ssh_host'] == null && target['guest_session'] == null
+          ? target['peer'] as String?
+          : null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

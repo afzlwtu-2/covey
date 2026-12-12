@@ -33,6 +33,7 @@ import 'package:covey/features/sync_screen.dart';
 import 'package:covey/features/tailnet_panel.dart';
 import 'package:covey/features/traffic_details.dart';
 import 'package:covey/features/local_terminal.dart';
+import 'package:covey/features/peer_link_badge.dart';
 
 const _compactInvitation =
     'db1-qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u3pDK4DAqDIJqMpkQAAH';
@@ -1114,10 +1115,7 @@ void main() {
     for (final label in ['Home', 'Devices', 'Share', 'Agents']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(
-      find.byKey(const ValueKey('home-open-terminal')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-open-file-manager')), findsNothing);
     expect(find.text('Find devices'), findsNothing);
     expect(find.text('Pair device'), findsNothing);
@@ -2070,6 +2068,70 @@ void main() {
       isNotEmpty,
     );
   });
+
+  testWidgets(
+    'A remote terminal tab shows its link chip in the 360 dp title bar',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(() => PeerLinkBadge.debugReader = null);
+      PeerLinkBadge.debugReader = (peer) async => peer == 'phone'
+          ? {
+              'ssh': PeerLink.fromJson(const {
+                'transport': 'relay',
+                'label': 'Relay',
+                'tone': 'relayed',
+                'detail': 'Through your Covey relay over the internet',
+                'open': true,
+              }),
+            }
+          : const {};
+      final core = _QuickTerminalCore();
+      await tester.pumpWidget(CoveyApp(core: core));
+      await tester.pumpAndSettle();
+      final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+      await tester.scrollUntilVisible(
+        phone,
+        140,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('home-dashboard')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      tester.widget<ListTile>(phone).onTap!();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final chip = find.byKey(const ValueKey('terminal-link'));
+      expect(chip, findsOneWidget);
+      expect(find.bySemanticsLabel('Link: Relay'), findsOneWidget);
+      final bar = tester.getRect(find.byType(AppBar));
+      final rect = tester.getRect(
+        find.descendant(of: chip, matching: find.byType(Tooltip)),
+      );
+      final files = tester.getRect(
+        find.byKey(const ValueKey('terminal-files-tab')),
+      );
+      final prompt = tester.getRect(
+        find.byKey(const ValueKey('terminal-prompt-box')),
+      );
+      expect(rect.left, greaterThanOrEqualTo(files.right));
+      expect(rect.right, lessThanOrEqualTo(prompt.left));
+      expect(rect.top, greaterThanOrEqualTo(bar.top));
+      expect(rect.bottom, lessThanOrEqualTo(bar.bottom));
+      // The Files tab shows its own pane chips, not the terminal's.
+      await tester.tap(find.byKey(const ValueKey('terminal-files-tab')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(chip, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Home ranks two SSH shortcuts and shows their device status', (
     tester,
@@ -5472,10 +5534,7 @@ void _syncModeTests() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationDestination), findsNWidgets(4));
-      expect(
-        find.byKey(const ValueKey('home-open-terminal')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('home-open-terminal')));
       await tester.pumpAndSettle();
