@@ -84,6 +84,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.0
+
+- Stream video and audio from paired devices with seeking and a small buffer; "Keep whole file" saves it during playback, checked with XXH64.
+- Chat context counts to the agent's auto-compact point (360k of 400k shows 90%), in one small usage button.
+- Terminal and Files show the link they use: LAN, Tailscale, DERP, Relay or WireGuard.
+- Home's traffic card can reset its totals and turns red when the relay runs fast on metered data.
+- `termux-open` and `xdg-open` work in the built-in Termux; APKs open the Package Installer.
+
 ## What's new in 0.1.42
 
 - Saved Claude Code sessions show Claude's own title or your /rename.

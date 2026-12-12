@@ -3,8 +3,9 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.0
 
+- Files on paired devices stream: video and audio play with seeking and only a small buffer instead of stopping at a 64 KiB preview, and "Keep whole file" saves the file to Downloads during playback, checked with XXH64. Text previews show up to 1 MiB.
 - Chat context counts the way Claude Code and Codex do: up to where the agent compacts by itself, so 360k of Claude's 400k point on a 1M model shows 90% used, also for chats that have not answered since Covey started. Codex compacts at 90% of its window or at your `model_auto_compact_token_limit`.
 - The chat header's usage is one small button with tiny rings: context used, then what the 5-hour, weekly and monthly windows have left (on a phone, the tightest one). It opens the usage card.
 - `termux-open`, `xdg-open` and `termux-open-url` work in the built-in Termux, as in the Termux app (APKs open the system Package Installer, not archive apps). "Open with" works for Termux Home files, and paired devices with Termux files access can copy files into a phone's Termux Home.
