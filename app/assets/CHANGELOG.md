@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.38
+
+- Agent Hub (Agents tab, hub icon): one place per device for what the coding agents share, including the rules (AGENTS.md), memories, guides, MCP servers registered with each agent, credentials and temporary sessions. Credentials show names, kinds, hosts and users only, never values. Copy an SSH login's command. A warning lists credential files other users can read and plaintext backup copies. Pick another of your devices at the top to see its hub. Phones get a section list; wide screens get rail, list and the file beside them.
+- Markdown viewer: .md files open rendered, with task boxes, tables, code and front matter. It has an outline that jumps to headings, a Source view, copy and reload. It opens from the Agent Hub, from the file manager and from a chat: tap a .md path or link an agent wrote.
+- The Agents header fits its six buttons on a 360 dp phone.
+
 ## 0.1.37
 
 - The chat header shows small numbered rings instead of figures: the context left before the agent compacts by itself, and what is left of the 5-hour, weekly and monthly windows. Claude Code compacts 1M-token models at 400k, so the context now counts up to that point, not the full window.

@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.38
+
+- Agent Hub in the Agents tab: rules, memories, guides, MCP servers, credential names and sessions for each device.
+- Markdown files open rendered (outline, source, task lists) from chats, the file manager and the hub.
+
 ## What's new in 0.1.37
 
 - Usage rings in the chat header: context left before auto-compact (400k on 1M models) and the 5-hour, weekly and monthly windows, shown as soon as a chat opens.
