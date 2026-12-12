@@ -261,6 +261,7 @@ func saveDevScreenshot(raw json.RawMessage, path string) error {
 		Height int     `json:"height"`
 		Scale  float64 `json:"scale"`
 		State  string  `json:"app_state"`
+		Source string  `json:"source"`
 	}
 	if err := json.Unmarshal(raw, &shot); err != nil || shot.PNG == "" {
 		return errors.New("the app sent no screenshot")
@@ -276,6 +277,9 @@ func saveDevScreenshot(raw json.RawMessage, path string) error {
 		return err
 	}
 	res := map[string]any{"path": path, "width": shot.Width, "height": shot.Height, "scale": shot.Scale, "bytes": len(png)}
+	if shot.Source != "" {
+		res["source"] = shot.Source
+	}
 	if shot.State != "" {
 		res["app_state"] = shot.State
 		if shot.State != "resumed" {

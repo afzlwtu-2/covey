@@ -131,6 +131,7 @@ first comment does not describe it yet; adding one improves this map.
 - `DesktopHostService.kt` — Foreground service that owns the screen capture while a paired device views this phone. · DesktopHostService
 - `DesktopViewer.kt` — Remote desktop viewer. · DesktopViewer
 - `DetachedTerminal.kt` — Launches in the app's original UID, groups and sandbox through a compatible su. · DetachedTerminal
+- `DevScreenshot.kt` — Developer Mode screenshots through PixelCopy of Flutter's SurfaceView (or its TextureView's bitmap), which reads what the display shows, because Flutter's RepaintBoundar… · DevScreenshot
 - `DeviceRing.kt` — Rings, notifies or vibrates this phone when a paired device asks (to find it), raising the alarm volume to full even in silent mode; any hardware button stops it. · DeviceRing, DeviceRingReceiver, RingActivity
 - `DeviceSettings.kt` — Permission opt-ins and execution-mode settings. · DeviceSettings
 - `DirectLinkController.kt` — Manages 5GHz/6GHz Wi-Fi 6 LocalOnlyHotspot and Wi-Fi Direct (P2P GO) setup on Android, cleanly respecting Root -> Shizuku -> Standard Android API privilege tiers, plus a… · DirectLinkController
@@ -963,4 +964,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_742 files indexed, 98 without a descriptive header._
+_743 files indexed, 98 without a descriptive header._

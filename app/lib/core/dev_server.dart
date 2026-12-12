@@ -263,6 +263,8 @@ class DevServer {
 
   /// Waits for pending frames so the semantics tree is current. A paused app
   /// draws no frames, so this gives up after a moment and uses the last tree.
+  static const _native = MethodChannel('dev.covey/core');
+
   static Future<void> _settle() async {
     SchedulerBinding.instance.scheduleFrame();
     await SchedulerBinding.instance.endOfFrame.timeout(
@@ -608,6 +610,36 @@ class DevServer {
       throw StateError('nothing to capture yet');
     }
     final scale = req['scale'] is num ? (req['scale'] as num).toDouble() : 1.0;
+    // Android: what the window shows, through PixelCopy. toImage scrambles tiles on some GPUs
+    // (the POCO's Mali); it stays the fallback and the path on Linux.
+    final view = _view;
+    if (Platform.isAndroid && view != null) {
+      final logical = view.physicalSize / view.devicePixelRatio;
+      try {
+        final shot = await _native.invokeMapMethod<String, Object?>(
+          'devScreenshot',
+          {
+            'width': (logical.width * scale.clamp(0.1, 4.0)).round(),
+            'height': (logical.height * scale.clamp(0.1, 4.0)).round(),
+          },
+        );
+        final png = shot?['png'];
+        if (png is Uint8List && png.isNotEmpty) {
+          return {
+            'png': base64Encode(png),
+            'width': shot!['width'],
+            'height': shot['height'],
+            'scale': scale,
+            'app_state': state?.name ?? 'unknown',
+            'source': 'pixel_copy',
+          };
+        }
+      } on PlatformException catch (e) {
+        debugPrint('dev screenshot: PixelCopy failed (${e.message}), using toImage');
+      } on MissingPluginException {
+        // An older Android side: fall through.
+      }
+    }
     final image = await boundary.toImage(pixelRatio: scale.clamp(0.1, 4.0));
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -618,6 +650,7 @@ class DevServer {
         'height': image.height,
         'scale': scale,
         'app_state': state?.name ?? 'unknown',
+        'source': 'to_image',
       };
     } finally {
       image.dispose();

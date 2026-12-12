@@ -981,6 +981,8 @@ class MainActivity : FlutterActivity() {
                     openAttentionToneSettings(this)
                     result.success(true)
                 }
+                "devScreenshot" -> DevScreenshot.capture(
+                    this, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0, result)
                 "appVersion" -> result.success(appUpdates.version())
                 "appPackage" -> result.success(appUpdates.packageFile())
                 "updateCacheDir" -> result.success(appUpdates.updateCacheDir())
