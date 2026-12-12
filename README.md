@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.42
+
+- Saved Claude Code sessions show Claude's own title or your /rename.
+
 ## What's new in 0.1.41
 
 - Saved sessions that began with "continue" get a real title.

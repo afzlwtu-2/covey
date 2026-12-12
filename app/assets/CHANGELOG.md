@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.42
+
+- Saved Claude Code sessions show Claude's own title (or your /rename), the latest one even in very long sessions, instead of the first prompt.
+
 ## 0.1.41
 
 - Saved sessions that began with "continue" (or "yes", "go on") are titled by the next real prompt, in New chat's history and in `covey ai`.
