@@ -68,19 +68,20 @@ func TestRememberedCompactPoint(t *testing.T) {
 	m := &Manager{State: t.TempDir(), pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
 	s := newSession(m, Info{ID: "a", Provider: "claude"})
 	s.update(func(i *Info) { i.Usage = &Usage{ContextUsed: 360000, ContextSize: 1000000} })
-	if at := s.Info().Usage.ContextCompactAt; at != 0 {
-		t.Fatalf("nothing remembered yet, got %d", at)
+	if at := s.Info().Usage.ContextCompactAt; at != 400000 {
+		t.Fatalf("Claude's model default before it reports, got %d", at)
 	}
-	m.rememberCompactPoint("claude", 1000000, 400000)
-	m.rememberCompactPoint("claude", 200000, 0) // auto-compact off
+	m.rememberCompactPoint("claude", 1000000, 380000) // the owner's autoCompactWindow
+	m.rememberCompactPoint("claude", 200000, 0)       // auto-compact off
 	// A fresh read of the file (another run of the agent).
 	compactMu.Lock()
 	delete(compactSeen, m.State)
 	compactMu.Unlock()
-	s.update(func(i *Info) {})
-	if got := s.Info().Usage.ContextCompactAt; got != 400000 {
+	s.update(func(i *Info) { i.Usage.ContextCompactAt = 0 }) // a reading without it
+	if got := s.Info().Usage.ContextCompactAt; got != 380000 {
 		t.Fatalf("1M chat: %d", got)
 	}
+	s.update(func(i *Info) { i.Usage.ContextCompactAt = 400000 })
 	if pct := contextPercent(s.Info()); pct != 90 {
 		t.Fatalf("360k of a 400k point: %v%%", pct)
 	}

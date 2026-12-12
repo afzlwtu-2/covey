@@ -72,7 +72,21 @@ func (m *Manager) fillCompactPoint(i *Info) {
 	if i.Usage == nil || i.Usage.ContextSize <= 0 || i.Usage.ContextCompactAt > 0 {
 		return
 	}
-	if at, ok := m.knownCompactPoint(i.Provider, i.Usage.ContextSize); ok && at > 0 && at < i.Usage.ContextSize {
+	at, ok := m.knownCompactPoint(i.Provider, i.Usage.ContextSize)
+	if !ok {
+		at = defaultCompactPoint(i.Provider, i.Usage.ContextSize)
+	}
+	if at > 0 && at < i.Usage.ContextSize {
 		i.Usage.ContextCompactAt = at
 	}
+}
+
+// defaultCompactPoint is where an agent compacts by itself before it has told Covey: Claude
+// Code's model default for 1M-token models is 400k (get_context_usage, autocompactSource
+// "model-default", Claude Code 2.1.345). What the agent reports replaces it.
+func defaultCompactPoint(provider string, size int64) int64 {
+	if provider == "claude" && size >= 1000000 {
+		return 400000
+	}
+	return 0
 }
