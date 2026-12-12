@@ -141,9 +141,12 @@ func tmuxTerminalPIDs(socket string) map[int]bool {
 			continue
 		}
 		s := string(stat)
+		leader := false
 		if i := strings.LastIndexByte(s, ')'); i > 0 {
-			if f := strings.Fields(s[i+1:]); len(f) > 1 {
+			if f := strings.Fields(s[i+1:]); len(f) > 3 {
 				parent[pid], _ = strconv.Atoi(f[1])
+				sid, _ := strconv.Atoi(f[3])
+				leader = sid == pid
 			}
 		}
 		if cg, err := os.ReadFile(filepath.Join("/proc", d.Name(), "cgroup")); err == nil {
@@ -151,7 +154,8 @@ func tmuxTerminalPIDs(socket string) map[int]bool {
 		}
 		if cmd, err := os.ReadFile(filepath.Join("/proc", d.Name(), "cmdline")); err == nil {
 			args := strings.Split(strings.TrimRight(string(cmd), "\x00"), "\x00")
-			if len(args) > 2 && filepath.Base(args[0]) == "tmux" {
+			// The server leads its own session (setsid); a client such as list-panes does not.
+			if len(args) > 2 && filepath.Base(args[0]) == "tmux" && leader {
 				for i := 1; i+1 < len(args); i++ {
 					if args[i] == "-L" && args[i+1] == socket {
 						servers = append(servers, pid)
@@ -161,8 +165,12 @@ func tmuxTerminalPIDs(socket string) map[int]bool {
 		}
 	}
 	isServer := map[int]bool{}
+	// The scope the server runs in belongs to whatever started it; a pane's program sits in
+	// it for a moment before tmux moves it to its own scope.
+	serverScope := map[string]bool{}
 	for _, s := range servers {
 		isServer[s] = true
+		serverScope[cgroup[s]] = true
 	}
 	out := map[int]bool{}
 	scopes := map[string]bool{}
@@ -170,7 +178,7 @@ func tmuxTerminalPIDs(socket string) map[int]bool {
 		for p, n := parent[pid], 0; p > 1 && n < 64; p, n = parent[p], n+1 {
 			if isServer[p] {
 				out[pid] = true
-				if cg := cgroup[pid]; strings.Contains(cg, "tmux-spawn") {
+				if cg := cgroup[pid]; strings.Contains(cg, "tmux-spawn") && !serverScope[cg] {
 					scopes[cg] = true
 				}
 				break
