@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.7
+
+- Agent Hub: move the agents' rules, memories, guides and sessions into `~/.afzl-covey` (with Undo for 7 days), one MCP server list written into every agent's config, and an Agent Hub grant per paired device.
+- Phones keep the credential store's key in the Android Keystore, with optional fingerprint unlock.
+- Terminals, chats and transfers follow a network change; chats keep their order in the list; permissions are picked at New chat or with `/permissions`.
+
 ## What's new in 0.2.6
 
 - Detaching from a Quick terminal returns to Home instead of a local terminal you never opened.

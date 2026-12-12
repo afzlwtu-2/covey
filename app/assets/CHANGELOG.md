@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.7
 
 - A terminal to another device reconnects after this phone or laptop moves to another network (for example from one hotspot to another). It used to keep retrying the old address with "endpoint is not on this LAN"; reconnects now try the current network and the Covey relay.
 - File transfers and other device commands started before a network change follow it too, and a connection whose network is gone is noticed in about 30 seconds instead of minutes.
