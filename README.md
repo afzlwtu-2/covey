@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.37
+
+- Usage rings in the chat header: context left before auto-compact (400k on 1M models) and the 5-hour, weekly and monthly windows, shown as soon as a chat opens.
+- No status words in the phone's chat header; compaction controls removed.
+
 ## What's new in 0.1.36
 
 - Every agent's limits and resets beside the chat list on laptops; Sign in buttons for expired sign-ins.

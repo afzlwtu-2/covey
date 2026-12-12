@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.37
+
+- The chat header shows small numbered rings instead of figures: the context left before the agent compacts by itself, and what is left of the 5-hour, weekly and monthly windows. Claude Code compacts 1M-token models at 400k, so the context now counts up to that point, not the full window.
+- Limits show as soon as a chat opens: each chat carries its sign-in's last readout, so the header and Usage no longer wait minutes for the device to read them, and Usage no longer says the sign-in reports no limits.
+- Phones: no Asleep, Ready or Needs you words in the chat header; its subtitle starts with the folder's name. Wide screens drop Asleep too.
+- The compaction controls are gone (the button in the usage panel and the Usage sheet's settings); the agents compact by themselves.
+
 ## 0.1.36
 
 - On a laptop, the chat list shows every agent's 5-hour, weekly and monthly limits with what is left and when each resets, not only the open chat's.
