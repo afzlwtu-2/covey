@@ -128,16 +128,18 @@ class AgentsPill extends StatelessWidget {
     required this.color,
     this.background,
     this.icon,
+    this.padding = const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
   });
 
   final String label;
   final Color color;
   final Color? background;
   final IconData? icon;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    padding: padding,
     decoration: BoxDecoration(
       color: background ?? color.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(999),

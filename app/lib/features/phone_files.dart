@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'path_text.dart';
+import 'peer_link_badge.dart';
 import 'folder_exclusions.dart';
 import 'folder_name_dialog.dart';
 import 'local_terminal.dart';
@@ -2127,42 +2128,78 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     required ValueChanged<String?> onChanged,
     String? hint,
     DropdownButtonBuilder? selectedItemBuilder,
+    Widget? trailing,
   }) => Semantics(
     label: label,
     child: SizedBox(
       height: 40,
-      child: Row(
-        children: [
-          Icon(icon, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: key,
-                isExpanded: true,
-                isDense: true,
-                value: value,
-                hint: hint == null
-                    ? null
-                    : Text(hint, overflow: TextOverflow.ellipsis),
-                iconSize: 18,
-                borderRadius: BorderRadius.circular(12),
-                // Two panes on a phone make each picker half the screen; its menu may use
-                // nearly all of it, so folder paths stay readable.
-                menuWidth: MediaQuery.sizeOf(context).width < 600
-                    ? MediaQuery.sizeOf(context).width - 24
-                    : null,
-                style: Theme.of(context).textTheme.bodyMedium,
-                selectedItemBuilder: selectedItemBuilder,
-                items: items,
-                onChanged: transferring ? null : onChanged,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            Icon(icon, size: 16),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: key,
+                  isExpanded: true,
+                  isDense: true,
+                  value: value,
+                  hint: hint == null
+                      ? null
+                      : Text(hint, overflow: TextOverflow.ellipsis),
+                  iconSize: 18,
+                  borderRadius: BorderRadius.circular(12),
+                  // Two panes on a phone make each picker half the screen; its menu may use
+                  // nearly all of it, so folder paths stay readable.
+                  menuWidth: MediaQuery.sizeOf(context).width < 600
+                      ? MediaQuery.sizeOf(context).width - 24
+                      : null,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  selectedItemBuilder: selectedItemBuilder,
+                  items: items,
+                  onChanged: transferring ? null : onChanged,
+                ),
               ),
             ),
-          ),
-        ],
+            // The link chip keeps to under half the row; the device name keeps the rest.
+            if (trailing != null) ...[
+              const SizedBox(width: 4),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth * 0.42),
+                child: trailing,
+              ),
+            ],
+          ],
+        ),
       ),
     ),
   );
+
+  /// The link a remote pane's files use (LAN, Tailscale, Relay…); a tap opens its connection
+  /// method, which the chip replaces in the pane toolbar.
+  Widget _paneLink(int index, _Pane pane) {
+    final connection = IconButton(
+      key: ValueKey('file-pane-$index-connection'),
+      tooltip: 'Connection method',
+      style: IconButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(32, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: transferring ? null : () => _openPaneConnections(pane),
+      icon: const Icon(Icons.settings_ethernet, size: 18),
+    );
+    return PeerLinkBadge(
+      key: ValueKey('file-pane-$index-link'),
+      core: widget.core,
+      peer: pane.device,
+      service: 'files',
+      onTap: transferring ? null : () => _openPaneConnections(pane),
+      tapTooltip: 'Connection method',
+      placeholder: connection,
+    );
+  }
 
   Widget _paneLocation(int index, _Pane pane) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
@@ -2199,6 +2236,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             pane.path = '';
             load(pane, roots: true);
           },
+          trailing: pane.device == 'local' ? null : _paneLink(index, pane),
         ),
         _storagePicker(index, pane),
       ],
@@ -2393,16 +2431,6 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               onPressed: transferring ? null : () => load(pane, roots: true),
               icon: const Icon(Icons.refresh, size: 18),
             ),
-            if (pane.device != 'local')
-              IconButton(
-                key: ValueKey('file-pane-$index-connection'),
-                tooltip: 'Connection method',
-                style: buttonStyle,
-                onPressed: transferring
-                    ? null
-                    : () => _openPaneConnections(pane),
-                icon: const Icon(Icons.settings_ethernet, size: 18),
-              ),
             if (pane.device == 'local' || canSync)
               SizedBox(
                 width: 36,

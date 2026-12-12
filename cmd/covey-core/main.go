@@ -1,3 +1,4 @@
+// The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport.
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
 	"covey/internal/netstats"
+	"covey/internal/peerlink"
 	"covey/internal/platform"
 	"covey/internal/remotedesk"
 	"covey/internal/server"
@@ -126,7 +128,16 @@ func openOverlay(ctx context.Context, stateDir, controlSocket, tailnetMode strin
 	return app, nil
 }
 
+// connect reaches a peer's agent and records the route it used for the app's link badge.
 func (c *command) connect(id string, authenticate bool) (*client.Client, transport.Candidate, error) {
+	cl, v, err := c.connectRoute(id, authenticate)
+	if err == nil {
+		c.recordConnectLink(id, v)
+	}
+	return cl, v, err
+}
+
+func (c *command) connectRoute(id string, authenticate bool) (*client.Client, transport.Candidate, error) {
 	if c.overlay != nil {
 		if c.endpoint == "" {
 			return nil, transport.Candidate{}, errors.New("select this device's verified tailnet endpoint first")
@@ -552,6 +563,8 @@ func run() error {
 	netstats.SetDefaultService(cliTrafficService(a[0]))
 	netstats.SetTerminalCommand(cliTerminalCommand(a[0]))
 	defer startTrafficFlush(*state)()
+	peerlink.Configure(*state, cliTrafficService(a[0]))
+	defer peerlink.Release()
 	if relayAffectingCommands[a[0]] {
 		defer touchAgentWake(*state, agentWakeRelay)
 	}
@@ -788,6 +801,15 @@ func run() error {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		return localFiles(ctx, *state, a)
+	case "link":
+		if len(a) != 2 {
+			return errors.New("link PEER")
+		}
+		peerID := a[1]
+		if p, e := (&command{state: s}).peer(a[1]); e == nil {
+			peerID = p.ID
+		}
+		return linkCommand(*state, peerID)
 	case "connection":
 		if len(a) < 2 || len(a) > 5 {
 			return errors.New("connection PEER_ID [-|lan|tailnet|adb|ssh ENDPOINT [allow-internet-and-relays]]")

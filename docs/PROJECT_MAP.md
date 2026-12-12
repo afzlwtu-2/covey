@@ -35,7 +35,7 @@ through the allowlist in `DeviceSettings.kt`.
 | Pairing, invitations, introduce | `pair_dialog.dart`, `incoming_pair.dart`, `device_introduce.dart` | `cmd/covey-core/pairing.go`, `introduce.go`, `protocol/invitation.go`, `internal/server` | — |
 | Devices, access, ACL, groups | `remote_files.dart` (DeviceDetail), `device_access.dart`, `access_screen.dart`, `acl_screen.dart`, `device_groups.dart` | `internal/storage/acl.go`, `device_groups.go`, `cmd/covey-core/acl.go`, `groups.go` | — |
 | File transfer and file manager | `phone_files.dart`, `remote_files.dart`, `quick_share.dart`, `media_viewer.dart` | `internal/transfer`, `internal/files`, `internal/filesproviders`, `cmd/covey-core/pull.go`, `local_files.go` | `LocalFiles.kt`, `TransferService.kt`, `DocumentsGateway.kt` |
-| Networks and transports | `connections_hub.dart`, `network_card.dart`, `network_rules.dart`, `tailnet_panel.dart` | `internal/transport/{direct,relay,tailnet,tailscaled,wireguard}`, `internal/discovery`, `internal/linkctl` | `LanCoordinator.kt`, `TailnetCoordinator.kt`, `WireguardCoordinator.kt`, `DirectLinkController.kt` |
+| Networks and transports | `connections_hub.dart`, `network_card.dart`, `network_rules.dart`, `tailnet_panel.dart`, `peer_link_badge.dart` (live LAN/Tailscale/DERP/Relay chip in the terminal title bar, file panes and downloads) | `internal/transport/{direct,relay,tailnet,tailscaled,wireguard}`, `internal/discovery`, `internal/linkctl`, `internal/peerlink` (STATE/links: the route each terminal/files/desktop command used, heartbeats), `cmd/covey-core/peer_link.go` (`covey link PEER`) | `LanCoordinator.kt`, `TailnetCoordinator.kt`, `WireguardCoordinator.kt`, `DirectLinkController.kt` |
 | Relay | `relay_screen.dart` | `cmd/covey-core/relay_cmd.go`, `agent_relay.go`, `internal/transport/relay`, `relay/src` | — |
 | Terminal (Termux, tmux, SSH) | `local_terminal.dart`, `ssh_hosts.dart`, `ssh_names.dart`, `ssh_bootstrap.dart` | `internal/bootstrap` (terminal, SSH, Termux install), `internal/sshserver`, `internal/pty`, `cmd/covey-core/agent_ssh.go` | `LocalTerminal.kt`, `TermuxBootstrap.kt`, `TerminalService.kt`, `DetachedTerminal.kt` |
 | Browser pane (terminal local tabs and agent chats) | `terminal_browser.dart`, `chat/chat_thread.dart` (feedback, `browserFeedback`) | — | `TerminalBrowser.kt` (one WebView page moved between panes, console lines, screenshots, element picker, Covey-keyboard input, CDP bridge that starts the page headless) |
@@ -243,6 +243,7 @@ first comment does not describe it yet; adding one improves this map.
 - `network_setup_settings.dart` — (no header) · NetworkSetupMode, NetworkSetupPolicy, NetworkSetupSettings
 - `pair_dialog.dart` — (no header) · PairInvitationDetails, SharedInvitation, SharePairInvitationDialog, PairInvitationResult, PairInvitationDialog
 - `path_text.dart` — PathText: a folder path on one line that drops leading folders ("…/mine/covey") rather than its end, so the folder you are in always shows. · PathText
+- `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
 - `permission_wizard.dart` — Launches the interactive Android permission setup wizard and returns the updated status. · PermissionWizardDialog
 - `phone_files.dart` — (no header) · FileManager
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
@@ -302,7 +303,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `peer_link_badge_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -337,13 +338,14 @@ first comment does not describe it yet; adding one improves this map.
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
 - `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
-- `main.go` — (no header) · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
+- `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, cachedMetered, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
+- `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -603,6 +605,13 @@ Package netstats counts Covey's own network bytes by service, transport and link
 - `platform_other.go` — Platforms other than Linux and Android: net.Interfaces only, and /proc/uptime for the boot time. · fallbackLinks, uptime
 - `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, MarkTerminalBusy, Flush, Snapshot, Read, ReadUID, ResetTotals, CloseTerminalInterval
 - tests: `netstats_test.go`
+
+### `internal/peerlink/`
+
+Package peerlink records which link (LAN, Tailscale direct or DERP, WireGuard, Covey relay, ADB) each Covey service last used to reach a paired device, in STATE/links, s…
+
+- `peerlink.go` — Link is one service's link to a peer. · Link, NormalizeTransport, NetworkKind, Describe, Dir, Write, Read, Refresher, Recorder, Configure +2
+- tests: `peerlink_test.go`
 
 ### `internal/platform/`
 
@@ -938,4 +947,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_725 files indexed, 99 without a descriptive header._
+_730 files indexed, 98 without a descriptive header._

@@ -13,6 +13,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/filesproviders"
+	"covey/internal/peerlink"
 	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/internal/transport"
@@ -149,6 +150,11 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 		t.Fatalf("LAN endpoint not learned: %+v", recs)
 	}
 
+	// The route a stream used is recorded for the app's link badge.
+	saved := peerlink.Process
+	peerlink.Process = &peerlink.Recorder{StateDir: peerDir, Service: peerlink.ServiceSSH, PID: 4242}
+	defer func() { peerlink.Process.Release(); peerlink.Process = saved }()
+
 	// The race picks a stream; with the learned LAN endpoint the direct path is usable too.
 	conn, via, err := dialAgentStream(ctx, func(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
 		return p.Dial(ctx, c)
@@ -159,6 +165,28 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 	_ = conn.Close()
 	if via != relay.EndpointHost {
 		t.Fatalf("relay-preferred dial used %q", via)
+	}
+	links, err := peerlink.Read(peerDir, owner.ID, time.Now())
+	if err != nil || links["ssh"].Label != "Relay" || links["ssh"].Tone != peerlink.ToneRelayed || !links["ssh"].Open {
+		t.Fatalf("relay link not recorded: %+v %v", links, err)
+	}
+
+	// A direct stream replaces it.
+	conn, _, err = dialAgentStream(ctx, func(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
+		return p.Dial(ctx, c)
+	}, ps, peer, owner.ID, peerDir, "lo", "127.0.0.1/8", "", "auto", "auto", false, "lan", lan.Addr().String())
+	if err != nil {
+		t.Fatalf("LAN dial: %v", err)
+	}
+	_ = conn.Close()
+	links, _ = peerlink.Read(peerDir, owner.ID, time.Now())
+	if l := links["ssh"]; l.Label != "LAN" || l.Tone != peerlink.ToneDirect || l.Endpoint != lan.Addr().String() || l.Interface != "lo" {
+		t.Fatalf("direct link not recorded: %+v", l)
+	}
+	peerlink.Process.Release()
+	links, _ = peerlink.Read(peerDir, owner.ID, time.Now())
+	if l := links["ssh"]; l.Open || l.Label != "LAN" {
+		t.Fatalf("released link still open: %+v", l)
 	}
 }
 

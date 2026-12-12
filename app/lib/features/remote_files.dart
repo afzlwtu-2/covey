@@ -28,6 +28,7 @@ import 'device_introduce.dart';
 import 'device_software.dart';
 import 'remote_desktop.dart';
 import 'ssh_names.dart';
+import 'peer_link_badge.dart';
 
 /// The client transport (`--transport`) for a route a `resolve` reading reports.
 String? routeTransport(Object? transport) => switch (transport) {
@@ -6686,19 +6687,34 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.settings_ethernet, size: 15),
-                  label: Text(
-                    activeConnectionSummary(),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  onPressed: busy
+                // The link the files actually use (LAN, Tailscale, Relay…), live; the
+                // configured route shows until the first listing records one.
+                PeerLinkBadge(
+                  key: const ValueKey('file-browser-link'),
+                  core: widget.core,
+                  peer: '${widget.peer['id']}',
+                  service: 'files',
+                  tapTooltip: 'Connection method',
+                  onTap: busy
                       ? null
                       : () async {
                           await _openConnections();
                           if (mounted) await loadActiveRoute();
                         },
+                  placeholder: ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.settings_ethernet, size: 15),
+                    label: Text(
+                      activeConnectionSummary(),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            await _openConnections();
+                            if (mounted) await loadActiveRoute();
+                          },
+                  ),
                 ),
                 ChoiceChip(
                   visualDensity: VisualDensity.compact,
