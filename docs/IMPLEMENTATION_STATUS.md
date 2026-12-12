@@ -1,6 +1,6 @@
 # Implementation status
 
-**2026-12-12T14:52Z — 0.2.6: leaving a Quick terminal returns to Home (physical Vivo evidence; laptop and Vivo installed; not pushed).**
+**2026-12-12T14:35Z — 0.2.6: leaving a Quick terminal returns to Home (physical Vivo evidence; laptop and Vivo installed; not pushed).**
 
 - The owner's POCO report: ctrl-b d in a Quick terminal landed in a local terminal they never opened. The terminal screen started a local Termux tab on its first open even when it opened for another device; detaching the remote tmux left that tab. Now a first open for a device starts no local tab (`LocalTerminalScreen.startsRemote`), a device tab opened from Home or a device page leaves the screen when it ends (`openRemote(leaveOnExit:)`, `onLeave`), and Workspace reattaches detached local tabs or opens one (`ensureLocalSession`).
 - Checks: flutter analyze clean, flutter test 285 pass.
