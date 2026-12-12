@@ -179,7 +179,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     _input.addListener(_mentionChanged);
     unawaited(_loadSigninLimits());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && t.working) setState(() {});
+      // Countdowns (a waiting retry or quota check) move while idle too.
+      final i = t.info;
+      final counting =
+          ((i['retrying'] as num?)?.toInt() ?? 0) > 0 ||
+          ((i['quota_wait'] as num?)?.toInt() ?? 0) > 0;
+      if (mounted && (t.working || counting)) setState(() {});
     });
     unawaited(client.action(t.host, t.id, 'read').catchError((_) {}));
   }
@@ -1211,6 +1216,56 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   _run(() => client.action(t.host, t.id, 'stop-retry')),
                 ),
                 child: const Text('Stop retrying'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    // A looping chat whose agents are all at their limits waits; Covey re-checks every 2 minutes.
+    final quotaWait = (info['quota_wait'] as num?)?.toInt() ?? 0;
+    if (quotaWait > 0 && info['loop'] == true) {
+      final left = DateTime.fromMillisecondsSinceEpoch(quotaWait)
+          .difference(DateTime.now());
+      final why = '${info['quota_why'] ?? ''}';
+      out.add(
+        Container(
+          key: const ValueKey('chat-quota-wait'),
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.hourglass_top, size: 16, color: p.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Tooltip(
+                  message: why,
+                  child: Text(
+                    'Waiting for quota · checks again '
+                    '${left.inSeconds > 0 ? 'in ${agentsElapsed(left)}' : 'now'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: p.warning),
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('chat-quota-check'),
+                onPressed: () => unawaited(
+                  _run(() => client.action(t.host, t.id, 'quota-check')),
+                ),
+                child: const Text('Check now'),
+              ),
+              TextButton(
+                key: const ValueKey('chat-quota-stop'),
+                onPressed: () => unawaited(
+                  _run(() => client.configure(t.host, t.id, {'loop': false})),
+                ),
+                child: const Text('Stop loop'),
               ),
             ],
           ),

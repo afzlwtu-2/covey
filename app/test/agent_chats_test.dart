@@ -1054,6 +1054,43 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a loop that waits for quota shows when it checks again', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.items = [
+      {'id': 'u1', 'kind': 'user', 'text': 'hello'},
+    ];
+    client.status = 'idle';
+    client.extra = {
+      'loop': true,
+      'quota_wait': DateTime.now()
+          .add(const Duration(seconds: 90))
+          .millisecondsSinceEpoch,
+      'quota_why': 'Fake 5h full; Codex week full',
+    };
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('waiting for quota'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chat-quota-wait')), findsOneWidget);
+    expect(
+      find.textContaining('Waiting for quota · checks again in'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('chat-quota-check')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /sessions/c1/quota-check'));
+    await tester.tap(find.byKey(const ValueKey('chat-quota-stop')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions/c1/config'], {'loop': false});
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'chat controls: limit windows, answers, loop settings, retries, instructions',
     (tester) async {

@@ -1606,7 +1606,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'agent\'s background shells and subagents have finished. The agent is told to say when '
                             'nothing is left or it cannot go on: a reply line LOOP-DONE: why, the file .covey-loop-done '
                             'in its folder, or the command covey chat loop-done "why" (Covey starts it with '
-                            'COVEY_CHAT_ID). Then, and when a usage limit has nowhere to move, three turns in a row do '
+                            'COVEY_CHAT_ID). When every agent the chat may use is at its usage limit the loop does not '
+                            'stop: it waits, shows "Waiting for quota" with Check now and Stop loop, and every 2 minutes '
+                            're-reads the 5-hour and weekly limits; it continues on the first agent with room in both '
+                            '(in the same chat when that is its own agent, else in a new one). The loop stops when '
+                            'nothing is left, when three turns in a row do '
                             'no work or it loops more than 30 times in 10 minutes, the loop stops and calls you instead '
                             'of sending the message again: Ring until '
                             'I look repeats the alert tone until you open or dismiss the notification (Android\'s '
@@ -1662,7 +1666,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'at a limit the work moves down the list, and to the fallback only when all are out. '
                             'When the next message is sent on the fallback (yours, or loop mode\'s "continue"), Covey '
                             're-reads the plan\'s limits side by side and moves the work back to the first agent with '
-                            'quota again. A full window counts as free once its reset time passes. An agent that '
+                            'quota again. A looping chat on the fallback is also checked every 2 minutes and moves back '
+                            'as soon as an agent has quota, stopping the fallback even in the middle of a turn. A full window counts as free once its reset time passes. An agent that '
                             'stopped at a limit and reports no limits is skipped for 30 minutes. YOLO carries across '
                             'agents as each one\'s own approve-everything mode.',
                       ),

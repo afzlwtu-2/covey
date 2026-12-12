@@ -407,6 +407,9 @@ func (m *Manager) deliver(s *Session, text string) {
 	if _, _, slash := slashCommand(text); !slash && m.planReturn(s, text) {
 		return
 	}
+	if s.Info().QuotaWait != 0 {
+		s.update(func(i *Info) { i.QuotaWait, i.QuotaWhy = 0, "" }) // a turn starts: its end decides
+	}
 	if err := m.ensureLive(s); err != nil {
 		return
 	}
@@ -677,7 +680,7 @@ func (m *Manager) loopContinue(s *Session) {
 // the owner the way alert says (empty: no alert, the owner stopped it): "ring" repeats the
 // alert tone until the notification is seen, instead of the loop sending its message again.
 func (m *Manager) pauseLoop(s *Session, reason, alert string) {
-	s.update(func(i *Info) { i.Loop, i.LoopNote = false, reason })
+	s.update(func(i *Info) { i.Loop, i.LoopNote, i.QuotaWait, i.QuotaWhy = false, reason, 0, "" })
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Loop stopped. " + reason})
 	if alert != "" {
 		info := s.Info()
@@ -737,7 +740,7 @@ func (m *Manager) limitReached(s *Session, why string) {
 	m.quotaMu.Unlock()
 	if !info.Failover {
 		if info.Loop {
-			m.pauseLoop(s, "Usage limit reached: "+clipN(why, 200), loopAlert(info))
+			m.waitForQuota(s, why)
 		} else {
 			m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": usage limit reached", Body: clipN(why, 200), Chat: &info})
 		}
@@ -745,7 +748,12 @@ func (m *Manager) limitReached(s *Session, why string) {
 	}
 	next, err := m.failover(s, why, failLimit)
 	if err != nil {
-		m.pauseLoop(s, "Usage limit reached and no other account or agent is free: "+err.Error(), loopAlert(info))
+		if info.Loop {
+			m.waitForQuota(s, why+"; no other account or agent is free: "+err.Error())
+		} else {
+			m.notify(Notice{Kind: NoticeLoop, Title: info.ProviderName + ": usage limit reached",
+				Body: "No other account or agent is free: " + clipN(err.Error(), 200), Chat: &info})
+		}
 		return
 	}
 	m.notify(Notice{Kind: NoticeFailover, Title: info.ProviderName + " hit its limit",
@@ -949,40 +957,19 @@ func (m *Manager) planReturn(s *Session, text string) bool {
 	if cur.Plan == nil || cur.Next != "" || !isFallback(cur.Plan, Target{Provider: cur.Provider, Account: cur.Account}) {
 		return false
 	}
-	s.mu.Lock()
-	if s.moving {
-		s.mu.Unlock()
+	if !s.startMove() {
 		return false
 	}
-	s.moving = true
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.moving = false
-		s.mu.Unlock()
-	}()
-	m.refreshQuotas(cur.Plan.Targets)
-	for _, t := range cur.Plan.Targets {
-		p, busy := m.targetFree(cur.Plan, t)
-		if busy != "" {
-			continue
-		}
-		prompt := text + "\n\n(Covey plan: " + p.Name + accountSuffix(t.Account) + " has quota again, so the work moves back to it from the fallback, " +
-			cur.ProviderName + accountSuffix(cur.Account) + ". The work is in this folder; take over from the project's lock file, PROGRESS.md or handoff and continue.)"
-		next, err := m.moveTo(s, p, t, prompt, p.Name+accountSuffix(t.Account)+" has quota again. The work moves back to it in a new chat.")
-		if err != nil {
-			continue
-		}
-		m.notify(Notice{Kind: NoticeFailover, Title: p.Name + accountSuffix(t.Account) + " has quota again",
-			Body: "Moving back from " + cur.ProviderName + ": " + cur.Title, Chat: &next})
-		return true
-	}
-	return false
+	defer s.endMove()
+	return m.backToPlan(s, text, 5*time.Minute)
 }
 
 // refreshQuotas re-reads, side by side, the limits of targets last read over five minutes ago,
 // so a check across a long plan takes one read's time.
-func (m *Manager) refreshQuotas(targets []Target) {
+func (m *Manager) refreshQuotas(targets []Target) { m.refreshQuotasWithin(targets, 5*time.Minute) }
+
+// refreshQuotasWithin re-reads, side by side, the limits of targets last read over age ago.
+func (m *Manager) refreshQuotasWithin(targets []Target, age time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -990,7 +977,7 @@ func (m *Manager) refreshQuotas(targets []Target) {
 		m.quotaMu.Lock()
 		q, ok := m.quotas[accountKey(t.Provider, t.Account)]
 		m.quotaMu.Unlock()
-		if ok && time.Since(time.Unix(q.Updated, 0)) <= 5*time.Minute {
+		if ok && age > 0 && time.Since(time.Unix(q.Updated, 0)) <= age {
 			continue
 		}
 		wg.Add(1)

@@ -393,6 +393,10 @@ func (m *Manager) Handler() http.Handler {
 		info, err := m.RetryNow(r.PathValue("id"))
 		reply(w, info, err)
 	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/quota-check", func(w http.ResponseWriter, r *http.Request) {
+		info, err := m.QuotaCheck(r.PathValue("id"))
+		reply(w, info, err)
+	})
 	action("cancel", m.Cancel)
 	action("stop", m.Stop)
 	action("start", m.Start)

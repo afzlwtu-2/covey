@@ -2270,7 +2270,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         if ('${info['account_label'] ?? info['account'] ?? ''}'.isNotEmpty)
           '${info['account_label'] ?? info['account']}',
       ].join(' · '),
-      if (info['loop'] == true) '∞ loop',
+      if (info['loop'] == true)
+        ((info['quota_wait'] as num?)?.toInt() ?? 0) > 0
+            ? '∞ waiting for quota'
+            : '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
       if (background > 0) '$background in background',
       _tail('${info['cwd'] ?? ''}'),

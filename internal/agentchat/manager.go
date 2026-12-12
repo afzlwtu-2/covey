@@ -160,6 +160,7 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runBorrows(ctx)
 	go m.runKeeper(ctx)
 	go m.runQuotas(ctx)
+	go m.runQuotaWatch(ctx)
 	go m.runSecrets(ctx)
 	for {
 		select {
@@ -962,7 +963,12 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		s.mu.Lock()
 		s.loopQuiet, s.loopSent, s.loopTimes = 0, 0, nil
 		s.mu.Unlock()
-		s.update(func(i *Info) { i.Loop, i.LoopNote = *req.Loop, "" })
+		s.update(func(i *Info) {
+			i.Loop, i.LoopNote = *req.Loop, ""
+			if !*req.Loop {
+				i.QuotaWait, i.QuotaWhy = 0, ""
+			}
+		})
 		if *req.Loop {
 			if info := s.Info(); !info.busy() && info.Status != StatusStarting {
 				go m.loopContinue(s)

@@ -215,6 +215,10 @@ type Info struct {
 	Loop bool `json:"loop,omitempty"`
 	// LoopNote says why the loop paused, when it did.
 	LoopNote string `json:"loop_note,omitempty"`
+	// QuotaWait is when a looping chat whose agents are all at their usage limits checks them
+	// again (Unix ms; 0: not waiting), and QuotaWhy what the last check found.
+	QuotaWait int64  `json:"quota_wait,omitempty"`
+	QuotaWhy  string `json:"quota_why,omitempty"`
 	// LoopPrompt is the message loop mode sends after each turn (empty: "continue").
 	LoopPrompt string `json:"loop_prompt,omitempty"`
 	// LoopAlert is how the owner hears that the loop stopped by itself (the agent has nothing
