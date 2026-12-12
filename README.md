@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.39
+
+- Encrypted credentials in the Agent Hub: a PIN and a recovery key, Reveal and Copy, an activity log, and unlocking for a single chat so it can run unattended.
+- Agents use credentials through `covey secret` (including from another paired device). The PIN is asked for on screen and never enters the chat.
+
 ## What's new in 0.1.38
 
 - Agent Hub in the Agents tab: rules, memories, guides, MCP servers, credential names and sessions for each device.

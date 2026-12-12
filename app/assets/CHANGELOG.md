@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.1.39
 
 - Encrypted credentials: Agent Hub → Credentials → Encrypt sets a PIN (6 digits or more), shows a recovery key once and imports the plain files from ~/.config/agent-secrets into ~/.afzl-covey/secrets, keeping the originals. Values open only with the PIN and a key that stays on the device; names, hosts and users stay listed without it.
 - Agents read credentials with `covey secret get|env|file|ssh NAME` through Covey, never by path. When a chat needs one and is locked, it shows "Enter PIN" and followed devices get a notification; the PIN never enters the conversation. New chat and the chat menu can unlock credentials for one chat ahead of time, so it runs unattended.
