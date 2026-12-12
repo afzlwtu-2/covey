@@ -444,7 +444,8 @@ func (m *Manager) ensureLive(s *Session) error {
 	s.mu.Lock()
 	s.drv = d
 	s.mu.Unlock()
-	s.update(func(i *Info) {
+	// Starting the agent is not activity by itself; the prompt that follows is.
+	s.updateQuiet(func(i *Info) {
 		i.Live = true
 		i.Terminal = terminalCommand(ap, i.NativeID)
 		if i.Status == StatusStarting {
@@ -469,7 +470,12 @@ func (m *Manager) ensureLive(s *Session) error {
 				s.modify(id, func(it *Item) { it.Queued = false })
 			}
 		}
-		s.update(func(i *Info) {
+		// An agent that exits while idle only goes to sleep; one that dies mid-turn is news.
+		upd := s.updateQuiet
+		if st := s.Info().Status; st == StatusWorking || st == StatusWaiting || st == StatusStarting {
+			upd = s.update
+		}
+		upd(func(i *Info) {
 			i.Live = false
 			if i.Status == StatusWorking || i.Status == StatusWaiting || i.Status == StatusStarting {
 				i.Status, i.Error = StatusError, "The agent stopped unexpectedly."
@@ -527,7 +533,11 @@ func (s *Session) stopDriver() {
 	d.stop()
 	s.closeOpenRequests("cancelled")
 	s.finishStreaming()
-	s.update(func(i *Info) {
+	upd := s.updateQuiet
+	if s.Info().busy() {
+		upd = s.update // stopping a turn is news
+	}
+	upd(func(i *Info) {
 		i.Live = false
 		if i.Status != StatusError {
 			i.Status = StatusSleeping

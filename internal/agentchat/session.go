@@ -127,12 +127,22 @@ func (s *Session) setAccountLimits(provider, account string, limits []Limit) {
 		return
 	}
 	s.info.AccountLimits = slices.Clone(limits)
+	// A limits readout is not chat activity: the chat keeps the time it last changed.
+	at := s.info.Updated
 	s.bumpLocked(op{info: true})
+	s.info.Updated = at
 }
 
 // update changes the chat's description.
-func (s *Session) update(fn func(*Info)) {
+func (s *Session) update(fn func(*Info)) { s.updateAt(fn, true) }
+
+// updateQuiet changes the description without counting as activity, so lists keep showing
+// when the chat last did something (an idle agent stopped, for example).
+func (s *Session) updateQuiet(fn func(*Info)) { s.updateAt(fn, false) }
+
+func (s *Session) updateAt(fn func(*Info), touch bool) {
 	s.mu.Lock()
+	at := s.info.Updated
 	fn(&s.info)
 	s.m.fillCompactPoint(&s.info)
 	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
@@ -140,6 +150,9 @@ func (s *Session) update(fn func(*Info)) {
 	}
 	s.infoDirty = true
 	s.bumpLocked(op{info: true})
+	if !touch && at > 0 {
+		s.info.Updated = at
+	}
 	s.mu.Unlock()
 	s.m.saveSoon(s)
 }

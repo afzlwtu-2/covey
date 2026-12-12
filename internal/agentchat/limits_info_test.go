@@ -152,3 +152,22 @@ func TestDefaultSigninHiddenWhenRepeatedOrSignedOut(t *testing.T) {
 		}
 	}
 }
+
+// Lists show when a chat last did something: limits readouts and an idle agent going to sleep
+// keep that time.
+func TestQuietChangesKeepTheChatTime(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "a", Provider: "meter", Account: "work", Status: StatusIdle})
+	s.update(func(i *Info) { i.Title = "done" })
+	at := s.Info().Updated
+	time.Sleep(5 * time.Millisecond)
+	s.setAccountLimits("meter", "work", []Limit{{Window: "week", UsedPercent: 3}})
+	s.updateQuiet(func(i *Info) { i.Status = StatusSleeping })
+	if got := s.Info(); got.Updated != at || got.Status != StatusSleeping || len(got.AccountLimits) != 1 {
+		t.Fatalf("quiet changes moved the time: %+v (want %d)", got, at)
+	}
+	s.update(func(i *Info) { i.Status = StatusWorking })
+	if s.Info().Updated == at {
+		t.Fatal("activity did not move the time")
+	}
+}
