@@ -1401,9 +1401,10 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 	}
 	proxy := []string{cli, "--state", stateDir}
 	routeTransport := target.Transport
-	if routeTransport == "lan" {
-		// The LAN route seen when the tab opened is only a first guess: a reconnect after a
-		// network change races every allowed route again (current LAN, then covey-relay).
+	if routeTransport == "lan" || routeTransport == "relay" || routeTransport == "covey-relay" {
+		// The route seen when the tab opened (LAN or the relay) is only a first guess: a
+		// reconnect after a network change races every allowed route again (the current
+		// LAN, then covey-relay), so it goes direct again once that works.
 		routeTransport = ""
 	}
 	for _, arg := range [][2]string{

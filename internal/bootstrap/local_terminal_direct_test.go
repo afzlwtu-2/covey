@@ -37,6 +37,10 @@ func TestAgentSSHCommandDoesNotPinLAN(t *testing.T) {
 	if strings.Contains(cmd, "--transport") || !strings.Contains(cmd, "--endpoint") {
 		t.Fatalf("LAN pinned or hint dropped: %s", cmd)
 	}
+	_, args, _ = agentSSHCommand(t.TempDir(), t.TempDir(), RemoteTerminalTarget{Peer: peer, Transport: "relay"})
+	if strings.Contains(strings.Join(args, " "), "--transport") {
+		t.Fatalf("relay pinned: %q", args)
+	}
 	_, args, _ = agentSSHCommand(t.TempDir(), t.TempDir(), RemoteTerminalTarget{Peer: peer, Transport: "tailnet", Endpoint: "100.1.2.3:8731"})
 	if !strings.Contains(strings.Join(args, " "), "'--transport' 'tailnet'") {
 		t.Fatalf("explicit overlay route dropped: %q", args)
