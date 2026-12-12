@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.2
+
+- Home's Quick agent chats stay current without opening the Agents tab, and a device out of reach no longer shows its chats as working.
+
 ## What's new in 0.2.1
 
 - Switching a running Codex chat to YOLO takes effect at once (Covey restarts the turn), so network and full disk access work.

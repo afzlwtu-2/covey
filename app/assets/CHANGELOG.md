@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.2
+
+- Home keeps Quick agent chats current by itself: it reads followed devices' chats again every 45 s while it is on screen, instead of showing what the Agents tab saw last. A device that cannot be reached for two minutes shows "Not heard from for …" instead of a chat still animating as working.
+
 ## 0.2.1
 
 - Codex chats switched to YOLO while a turn runs now get full access at once: Codex fixes a turn's sandbox when the turn starts, so Covey stops the turn and continues it under the new mode. Before, every command of that turn ran without network or write access outside the folder, and ssh, DNS, Gradle and MCP tools failed.
