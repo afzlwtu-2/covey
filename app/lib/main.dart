@@ -342,6 +342,9 @@ class _BridgeHomeState extends State<BridgeHome> {
   int _devicesTab = 0;
   bool _terminalOpen = false;
   bool _terminalVisited = false;
+
+  /// The terminal screen was first opened for another device, so it starts no local tab.
+  bool _terminalStartsRemote = false;
   bool _browserFullscreen = false;
   Future<TerminalDirectories>? _terminalDirectories;
   Map<String, dynamic>? _terminalFilesTarget;
@@ -1680,6 +1683,13 @@ class _BridgeHomeState extends State<BridgeHome> {
                                     amoledConfig: widget.amoledConfig,
                                     isActive:
                                         _terminalOpen && !_terminalFilesVisible,
+                                    startsRemote: _terminalStartsRemote,
+                                    onLeave: () {
+                                      if (!mounted || _terminalFilesVisible) {
+                                        return;
+                                      }
+                                      setState(() => _terminalOpen = false);
+                                    },
                                     onSessionChanged: (name) {
                                       final peerId =
                                           _terminalKey
@@ -1993,11 +2003,19 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   void _openLocalTerminalHere() {
     if (!mounted) return;
+    final mounted0 = _terminalVisited;
     setState(() {
       _terminalDirectories = null;
       _terminalVisited = true;
       _terminalOpen = true;
+      _terminalStartsRemote = false;
     });
+    // The screen may hold only tabs to other devices: this device's own one opens too.
+    if (mounted0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _terminalKey.currentState?.ensureLocalSession();
+      });
+    }
   }
 
   void _terminalBack() {
@@ -2070,6 +2088,8 @@ class _BridgeHomeState extends State<BridgeHome> {
     setState(() {
       _terminalDirectories = null;
       _terminalOpen = true;
+      // First open for another device: no local tab beside it.
+      if (!_terminalVisited) _terminalStartsRemote = true;
       _terminalVisited = true;
       _terminalPeerName = target['name'] as String?;
       _terminalPeerId =
@@ -2085,7 +2105,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         return;
       }
       if (terminal?.selectRemote(target) == true) return;
-      unawaited(terminal?.openRemote(target));
+      unawaited(terminal?.openRemote(target, leaveOnExit: true));
     });
   }
 

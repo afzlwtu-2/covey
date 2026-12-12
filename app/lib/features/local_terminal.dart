@@ -761,6 +761,8 @@ class LocalTerminalScreen extends StatefulWidget {
     this.onStatsChanged,
     this.onOpenAppSettings,
     this.onTerminalExited,
+    this.onLeave,
+    this.startsRemote = false,
     this.onSessionChanged,
     this.onBrowserAvailableChanged,
     this.onBrowserFullscreenChanged,
@@ -774,6 +776,12 @@ class LocalTerminalScreen extends StatefulWidget {
   final ValueChanged<TerminalSystemStats>? onStatsChanged;
   final VoidCallback? onOpenAppSettings;
   final VoidCallback? onTerminalExited;
+
+  /// Leaves the terminal screen (back to where it was opened from) while other tabs stay open.
+  final VoidCallback? onLeave;
+
+  /// The screen opens for another device's terminal: no local tab is started alongside it.
+  final bool startsRemote;
   final ValueChanged<String?>? onSessionChanged;
 
   /// Whether the browser pane can open on the current tab (local tabs only).
@@ -856,7 +864,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       unawaited(_loadSavedConfig());
     }
     if (_workspace.sessions.isEmpty) {
-      unawaited(_restoreOrCreateSession());
+      if (!widget.startsRemote) unawaited(_restoreOrCreateSession());
     } else {
       // Rebind callbacks to the current mounted state
       for (final s in _workspace.sessions) {
@@ -1221,7 +1229,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           // A platform without the persistence method uses its normal terminal.
         }
       }
-      if (!mounted || _workspace.sessions.isNotEmpty) return;
+      // Only remote tabs may be open (the screen first opened for another device).
+      if (!mounted || _workspace.sessions.any((e) => e.remote == null)) return;
+      final open = {for (final e in _workspace.sessions) e.id};
+      existing = [
+        for (final id in existing)
+          if (!open.contains(id)) id,
+      ];
       if (existing.isEmpty) {
         await _createNewSession();
       } else {
@@ -1235,7 +1249,20 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     }
   }
 
-  Future<void> openRemote(Map<String, dynamic> target) async {
+  /// Tabs that leave the terminal screen when they end (opened from Home or a device page).
+  final Set<String> _leaveOnExit = {};
+
+  /// Opens this device's own terminal when no tab is one (the screen may hold only remote tabs).
+  void ensureLocalSession() {
+    if (!_workspace.sessions.any((e) => e.remote == null)) {
+      unawaited(_restoreOrCreateSession());
+    }
+  }
+
+  Future<void> openRemote(
+    Map<String, dynamic> target, {
+    bool leaveOnExit = false,
+  }) async {
     if (defaultTargetPlatform == TargetPlatform.android &&
         target['peer'] is String &&
         target['ssh_host'] == null &&
@@ -1254,7 +1281,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         // A peer without the workspace feature still opens its regular SSH shell.
       }
     }
-    if (mounted) await _createNewSession(remote: target);
+    if (mounted) {
+      await _createNewSession(remote: target, leaveOnExit: leaveOnExit);
+    }
   }
 
   Map<String, dynamic>? get currentPairedTarget {
@@ -1424,10 +1453,12 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   Future<void> _createNewSession({
     String? existingId,
     Map<String, dynamic>? remote,
+    bool leaveOnExit = false,
   }) async {
     final num = _workspace.nextSessionNumber++;
     final id =
         existingId ?? 'terminal-$num-${DateTime.now().microsecondsSinceEpoch}';
+    if (leaveOnExit) _leaveOnExit.add(id);
     late final _TerminalSessionEntry entry;
     final terminal = Terminal(
       maxLines: 5000,
@@ -1536,6 +1567,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
     if (!mounted || entry.closing) return;
     final idx = _workspace.sessions.indexOf(entry);
     if (idx < 0) return;
+    final leave = _leaveOnExit.remove(entry.id);
     unawaited(entry.close().whenComplete(entry.disposeResources));
     setState(() {
       _workspace.sessions.removeAt(idx);
@@ -1554,6 +1586,10 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       } else {
         unawaited(_createNewSession());
       }
+    } else if (leave && widget.onLeave != null) {
+      // A device's terminal opened from Home ended (ctrl-b d): back to Home, not into
+      // whichever tab is left.
+      widget.onLeave!();
     }
   }
 
