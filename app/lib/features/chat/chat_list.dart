@@ -1510,23 +1510,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
-  /// The open chat's limit windows: its own, else its sign-in's from the device's readout.
+  /// The open chat's limit windows: its own over its sign-in's last readout.
   List<Map> _chatLimits(ChatThread t) {
-    final own = [
-      for (final l in (t.info['limits'] as List?) ?? const [])
-        if (l is Map) l,
-    ];
-    if (own.isNotEmpty || _quotaHost != t.host) return own;
-    for (final q in _quotas) {
-      if ('${q['provider']}' == '${t.info['provider'] ?? ''}' &&
-          '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}') {
-        return [
-          for (final l in (q['limits'] as List?) ?? const [])
-            if (l is Map) l,
-        ];
+    var readout = const <Map>[];
+    if (_quotaHost == t.host) {
+      for (final q in _quotas) {
+        if ('${q['provider']}' == '${t.info['provider'] ?? ''}' &&
+            '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}') {
+          readout = [
+            for (final l in (q['limits'] as List?) ?? const [])
+              if (l is Map) l,
+          ];
+        }
       }
     }
-    return own;
+    return chatLimitsOf(t.info, readout);
   }
 
   /// Whether the sidebar's limits list already shows the open chat's sign-in.
@@ -1566,19 +1564,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       key: ValueKey('usage-panel-${t.id}'),
       info: t.info,
       limits: _chatInLimits(t) ? const [] : _chatLimits(t),
-      onCompactNext: (on) {
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        unawaited(
-          t.client.configure(t.host, t.id, {'compact_next': on}).catchError((
-            Object e,
-          ) {
-            messenger?.showSnackBar(
-              SnackBar(content: Text(agentsErrorText(e))),
-            );
-            return <String, dynamic>{};
-          }),
-        );
-      },
       onOpen: () => unawaited(
         showModalBottomSheet<void>(
           context: context,
@@ -1589,12 +1574,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
             provider: '${t.info['provider_name'] ?? ''}',
             account: '${t.info['account'] ?? ''}',
-            footer: CompactControls(
-              info: t.info,
-              onConfigure: (change) async {
-                await t.client.configure(t.host, t.id, change);
-              },
-            ),
           ),
         ),
       ),

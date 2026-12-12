@@ -248,6 +248,11 @@ func (m *Manager) List() []Info {
 		out = append(out, info)
 	}
 	m.mu.Unlock()
+	for i := range out {
+		if len(out[i].AccountLimits) == 0 {
+			out[i].AccountLimits = m.cachedLimits(out[i].Provider, out[i].Account)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated > out[j].Updated })
 	return out
 }
@@ -344,6 +349,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	if info.RetryLimit == nil {
 		info.RetryLimit = d.RetryLimit
 	}
+	info.AccountLimits = m.cachedLimits(info.Provider, info.Account)
 	s := newSession(m, info)
 	s.quiet = req.quiet
 	m.mu.Lock()

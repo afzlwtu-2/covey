@@ -27,22 +27,23 @@ type claudeDriver struct {
 	closed chan struct{}
 	stderr *tailBuffer
 
-	mu       sync.Mutex
-	next     int
-	waiting  map[string]chan claudeControl // our control requests
-	requests map[string]claudeRequest      // item ID → agent's can_use_tool request
-	tools    map[string]string             // tool_use_id → item ID
-	streamID string                        // current streamed text/thought item
-	blocks   map[int]string                // content block index → item ID while streaming
-	msgSeq   int
-	curMsg   string
-	streamed map[string]bool  // message IDs whose text arrived as partial messages
-	turnOut  map[string]int64 // output tokens per message of the running turn
-	turnEst  map[string]int   // characters streamed per message, until its usage arrives
-	netFail  string           // why Covey ended the turn: Claude's API could not be reached
-	shownOut int64            // the turn's tokens last shown
-	costBase float64          // the chat's cost before this process (Claude's total starts at 0)
-	model    string           // the main conversation's model, from its last reply
+	mu         sync.Mutex
+	next       int
+	waiting    map[string]chan claudeControl // our control requests
+	requests   map[string]claudeRequest      // item ID → agent's can_use_tool request
+	tools      map[string]string             // tool_use_id → item ID
+	streamID   string                        // current streamed text/thought item
+	blocks     map[int]string                // content block index → item ID while streaming
+	msgSeq     int
+	curMsg     string
+	streamed   map[string]bool  // message IDs whose text arrived as partial messages
+	turnOut    map[string]int64 // output tokens per message of the running turn
+	turnEst    map[string]int   // characters streamed per message, until its usage arrives
+	netFail    string           // why Covey ended the turn: Claude's API could not be reached
+	shownOut   int64            // the turn's tokens last shown
+	costBase   float64          // the chat's cost before this process (Claude's total starts at 0)
+	model      string           // the main conversation's model, from its last reply
+	compactFor string           // the model whose auto-compact point Covey last read
 	// Messages sent during a turn (gatherer): handed to Claude Code, not yet read.
 	pend     []queuedMsg
 	lateAcks int // messages Claude read since its last reply (it answers them next)
@@ -195,6 +196,9 @@ func (d *claudeDriver) write(v any) error {
 		return errConnClosed
 	default:
 	}
+	if d.stdin == nil {
+		return errConnClosed
+	}
 	_, err = d.stdin.Write(append(b, '\n'))
 	return err
 }
@@ -204,6 +208,9 @@ func (d *claudeDriver) control(ctx context.Context, req map[string]any, out any)
 	d.next++
 	id := fmt.Sprintf("covey-%d", d.next)
 	ch := make(chan claudeControl, 1)
+	if d.waiting == nil {
+		d.waiting = map[string]chan claudeControl{}
+	}
 	d.waiting[id] = ch
 	d.mu.Unlock()
 	defer func() {
@@ -666,7 +673,60 @@ func (d *claudeDriver) handle(l claudeLine) {
 			errText = netFail // Covey stopped the turn: no connection
 		}
 		d.m.turnEnded(d.s, errText, follow)
+		d.mu.Lock()
+		key := firstNonEmpty(model, "?") // the model may be unknown yet
+		ask := key != d.compactFor
+		if ask {
+			d.compactFor = key
+		}
+		d.mu.Unlock()
+		if ask {
+			go d.readCompactPoint()
+		}
 	}
+}
+
+// readCompactPoint asks Claude Code where it compacts this chat by itself. It
+// answers from its own settings (no model call); the reader goroutine must not wait for it.
+func (d *claudeDriver) readCompactPoint() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var r struct {
+		Max       int64 `json:"maxTokens"`
+		Ahead     int64 `json:"autoWindowAhead"`
+		Threshold int64 `json:"autoCompactThreshold"`
+		Enabled   *bool `json:"isAutoCompactEnabled"`
+	}
+	if d.control(ctx, map[string]any{"subtype": "get_context_usage"}, &r) != nil {
+		d.mu.Lock()
+		d.compactFor = "" // try again after the next turn
+		d.mu.Unlock()
+		return
+	}
+	at := claudeCompactPoint(r.Max, r.Ahead, r.Threshold, r.Enabled == nil || *r.Enabled)
+	d.s.update(func(i *Info) {
+		if i.Usage == nil {
+			i.Usage = &Usage{}
+		}
+		i.Usage.ContextCompactAt = at
+		if r.Max > 0 {
+			i.Usage.ContextSize = r.Max
+		}
+	})
+}
+
+// claudeCompactPoint is the context size at which Claude Code compacts by itself:
+// its auto window when it has one, else its threshold, and 0 when auto-compact is off.
+func claudeCompactPoint(max, ahead, threshold int64, enabled bool) int64 {
+	switch {
+	case !enabled:
+		return 0
+	case ahead > 0 && (max == 0 || ahead < max):
+		return ahead
+	case threshold > 0 && (max == 0 || threshold < max):
+		return threshold
+	}
+	return 0
 }
 
 // claudeNotice is the text a system message shows in the chat, or "" for one that shows nothing.

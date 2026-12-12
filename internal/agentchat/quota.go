@@ -98,7 +98,50 @@ func (m *Manager) cachedQuota(key string, maxAge time.Duration, read func() Quot
 	delete(m.quotaFlight, key)
 	close(done)
 	m.quotaMu.Unlock()
+	m.shareLimits(key, q.Limits)
 	return q
+}
+
+// quotaKeyParts splits a readout's key: "provider/account" for a sign-in, "provider" for an
+// agent's default sign-in read per agent.
+func quotaKeyParts(key string) (provider, account string) {
+	if i := strings.IndexByte(key, '/'); i >= 0 {
+		return key[:i], key[i+1:]
+	}
+	return key, ""
+}
+
+// shareLimits gives every chat on that sign-in the readout's windows (Info.AccountLimits), so a
+// chat shows its sign-in's limits as soon as it opens, before the agent reports its own.
+func (m *Manager) shareLimits(key string, limits []Limit) {
+	if len(limits) == 0 {
+		return
+	}
+	provider, account := quotaKeyParts(key)
+	m.mu.Lock()
+	list := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		list = append(list, s)
+	}
+	m.mu.Unlock()
+	for _, s := range list {
+		s.setAccountLimits(provider, account, limits)
+	}
+}
+
+// cachedLimits is the last readout's windows for a sign-in, without reading.
+func (m *Manager) cachedLimits(provider, account string) []Limit {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	if q, ok := m.quotas[accountKey(provider, account)]; ok && len(q.Limits) > 0 {
+		return q.Limits
+	}
+	if account == "" {
+		if q, ok := m.quotas[provider]; ok && len(q.Limits) > 0 {
+			return q.Limits
+		}
+	}
+	return nil
 }
 
 // quotaNewsLocked wakes the devices waiting for a newer readout (quotaMu held).

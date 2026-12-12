@@ -9,6 +9,7 @@ import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:covey/features/chat/chat_usage_panel.dart' show UsageRing;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -1028,14 +1029,17 @@ void main() {
           .data!;
       String text(String key) =>
           tester.widget<Text>(find.byKey(ValueKey(key))).data!;
-      // What is left of each window, in one small line (no ring), 5-hour first.
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('usage-limits')))
-            .textSpan!
-            .toPlainText(),
-        '5h 60% · wk 25% · mo 5%',
-      );
+      // What is left of each window, as small numbered rings, 5-hour first.
+      final rings = tester
+          .widgetList<UsageRing>(
+            find.descendant(
+              of: find.byKey(const ValueKey('usage-limits')),
+              matching: find.byType(UsageRing),
+            ),
+          )
+          .map((r) => '${r.caption} ${r.label}')
+          .toList();
+      expect(rings, ['5h 60', 'wk 25', 'mo 5']);
       expect(find.byKey(const ValueKey('pill-limit-5h')), findsNothing);
       // The answer mode says what it is, even when it follows the device.
       expect(label('pill-answers'), 'Unattended · device');

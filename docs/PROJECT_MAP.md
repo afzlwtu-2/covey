@@ -281,7 +281,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
 - `chat_queue.dart` — Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running. · QueuedMessages, RunningWork
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
-- `chat_usage_panel.dart` — A chat's usage at a glance: context used of the model's window, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the compaction settings… · ChatUsagePanel, CompactControls
+- `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, ChatUsagePanel
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdInline +2
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
@@ -400,7 +400,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · decode, send, reply, fail, mine
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
-- `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeNotice, claudeRetryWhy, claudeContent, shortCount, localCommand +11
+- `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeCompactPoint, claudeNotice, claudeRetryWhy, claudeContent, shortCount +12
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, firstOptionID, isClosed, codexAgentState, codexLimits, windowName
 - `compact.go` — Context compaction Covey starts itself: before the owner's next message when asked (CompactNext), or when a turn ends with the context past the chat's limit (CompactAt,… · contextPercent
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
@@ -418,13 +418,13 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `proc_linux.go` — Agents run in their own process group so Covey can stop the whole tree (node spawns children). · setProcAttr, killGroup, statUID
 - `proc_other.go` — (no header) · setProcAttr, killGroup, statUID
 - `providers.go` — The agents Covey can run: built-in descriptions (Claude Code, Codex, Antigravity, Qwen Code, Gemini CLI, OpenCode) plus ACP agents the owner adds in providers.json, each… · Provider, ProviderStatus, CustomProvidersFile, Launcher, NotInstalledError
-- `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · quotaAge, textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
+- `quota.go` — Usage limits per agent account (5-hour, weekly and other windows with reset times), read from each CLI itself: Claude's get_usage and rate-limit events, Codex's account/… · quotaAge, quotaKeyParts, textLimits, parseLimits, limitFrom, claudeWindow, mergeLimits
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError, retryLimit
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -912,4 +912,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_701 files indexed, 100 without a descriptive header._
+_702 files indexed, 100 without a descriptive header._

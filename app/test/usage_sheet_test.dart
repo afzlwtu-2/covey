@@ -1,4 +1,4 @@
-// The chat's Usage sheet shows its tokens: input split into cache reads, cache writes and new, output and cost.
+// The chat's Usage sheet shows its tokens (input split into cache reads, cache writes and new, output and cost), context up to the auto-compact point, merged limits and the header rings.
 import 'package:covey/features/chat/chat_controls.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,14 +49,13 @@ void main() {
   });
 
   testWidgets(
-    'sidebar panel: context of the window, limits with resets, tokens',
+    'sidebar panel: context up to auto-compact, limits with resets, tokens',
     (tester) async {
       final resets =
           DateTime.now()
               .add(const Duration(hours: 2, minutes: 5, seconds: 30))
               .millisecondsSinceEpoch ~/
           1000;
-      bool? next;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -66,10 +65,10 @@ void main() {
                 info: {
                   'provider': 'claude',
                   'account': 'me@example.com',
-                  'compact_at': 97,
                   'usage': {
                     'context_used': 34000,
-                    'context_size': 200000,
+                    'context_size': 1000000,
+                    'context_compact_at': 400000,
                     'input_tokens': 1000000,
                     'cache_read_tokens': 900000,
                     'output_tokens': 21000,
@@ -80,13 +79,12 @@ void main() {
                   {'window': '5h', 'used_percent': 38, 'resets_at': resets},
                   {'window': 'week', 'used_percent': 75},
                 ],
-                onCompactNext: (on) => next = on,
               ),
             ),
           ),
         ),
       );
-      expect(find.text('34k / 200k · compacts at 97%'), findsOneWidget);
+      expect(find.text('34k / 400k'), findsOneWidget);
       expect(find.text('62% left · ↻ 2h 05m'), findsOneWidget);
       expect(find.text('Weekly'), findsOneWidget);
       expect(find.text('25% left'), findsOneWidget);
@@ -94,55 +92,77 @@ void main() {
         find.text('in 1.0M (90% cached) · out 21k · US\$2.50'),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('chat-usage-compact-next')));
-      expect(next, isTrue);
+      expect(find.byIcon(Icons.compress), findsNothing);
     },
   );
 
-  testWidgets('compaction controls send the choice', (tester) async {
-    final changes = <Map<String, dynamic>>[];
+  testWidgets('context counts up to the agent\'s auto-compact point', (
+    tester,
+  ) async {
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: CompactControls(
-              info: const {
-                'provider': 'codex',
-                'usage': {'context_used': 50000, 'context_size': 100000},
+            child: UsageSheet(
+              limits: [],
+              usage: {
+                'context_used': 234000,
+                'context_size': 1000000,
+                'context_compact_at': 400000,
               },
-              onConfigure: (c) async => changes.add(c),
             ),
           ),
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('compact-next')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('compact-at-97')));
-    await tester.pump();
-    expect(changes, [
-      {'compact_next': true},
-      {'compact_at': 97},
-    ]);
+    expect(find.text('42% left'), findsOneWidget);
     expect(
-      find.textContaining('47% of the context left until it compacts'),
+      find.text(
+        '234k of 400k tokens, then the agent compacts by itself (1.0M window)',
+      ),
       findsOneWidget,
     );
   });
 
-  testWidgets('agents that cannot compact show no compaction settings', (
-    tester,
-  ) async {
+  test('a chat\'s limits: its own over its sign-in\'s readout', () {
+    final merged = chatLimitsOf(
+      {
+        'limits': [
+          {'window': '5h', 'used_percent': 50},
+        ],
+        'account_limits': [
+          {'window': '5h', 'used_percent': 10},
+          {'window': 'week', 'used_percent': 26},
+        ],
+      },
+      [
+        {'window': 'month', 'used_percent': 3},
+      ],
+    );
+    expect({for (final l in merged) l['window']: l['used_percent']}, {
+      'month': 3,
+      '5h': 50,
+      'week': 26,
+    });
+    expect(chatLimitsOf({}), isEmpty);
+  });
+
+  testWidgets('a usage ring shows its number and caption', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: Scaffold(
-          body: CompactControls(
-            info: const {'provider': 'gemini'},
-            onConfigure: (_) async {},
+          body: Center(
+            child: UsageRing(
+              left: 74,
+              label: '74',
+              caption: 'wk',
+              color: Colors.green,
+            ),
           ),
         ),
       ),
     );
-    expect(find.text('Compaction'), findsNothing);
+    expect(find.text('74'), findsOneWidget);
+    expect(find.text('wk'), findsOneWidget);
   });
 }

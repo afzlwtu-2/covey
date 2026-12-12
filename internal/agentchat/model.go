@@ -155,10 +155,13 @@ type Usage struct {
 	InputTokens  int64 `json:"input_tokens,omitempty"`
 	OutputTokens int64 `json:"output_tokens,omitempty"`
 	// Of InputTokens, those read from the prompt cache and those written to it.
-	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
-	ContextUsed      int64   `json:"context_used,omitempty"`
-	ContextSize      int64   `json:"context_size,omitempty"`
+	CacheReadTokens  int64 `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
+	ContextUsed      int64 `json:"context_used,omitempty"`
+	ContextSize      int64 `json:"context_size,omitempty"`
+	// ContextCompactAt is where the agent compacts by itself (Claude Code compacts
+	// 1M-token models at 400k), or 0 when it does not say.
+	ContextCompactAt int64   `json:"context_compact_at,omitempty"`
 	CostUSD          float64 `json:"cost_usd,omitempty"`
 }
 
@@ -184,10 +187,13 @@ type Info struct {
 	Seq          int64    `json:"seq"`
 	Usage        *Usage   `json:"usage,omitempty"`
 	Limits       []Limit  `json:"limits,omitempty"`
-	Terminal     []string `json:"terminal,omitempty"` // command that continues this chat in a terminal
-	Unread       bool     `json:"unread,omitempty"`
-	TurnStarted  int64    `json:"turn_started,omitempty"` // unix ms of the running turn
-	TurnTokens   int64    `json:"turn_tokens,omitempty"`  // output tokens of the running turn so far
+	// AccountLimits are the sign-in's windows from its last readout (the chat's own Limits come
+	// from the agent as it works and may name fewer windows).
+	AccountLimits []Limit  `json:"account_limits,omitempty"`
+	Terminal      []string `json:"terminal,omitempty"` // command that continues this chat in a terminal
+	Unread        bool     `json:"unread,omitempty"`
+	TurnStarted   int64    `json:"turn_started,omitempty"` // unix ms of the running turn
+	TurnTokens    int64    `json:"turn_tokens,omitempty"`  // output tokens of the running turn so far
 	// Images is true when the agent takes images in a message (see Option.NoImages per model).
 	Images   bool  `json:"images,omitempty"`
 	turnBase int64 // Usage.OutputTokens when the turn started

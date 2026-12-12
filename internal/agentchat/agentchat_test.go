@@ -278,6 +278,10 @@ func TestClaudeQuestionPermissionAndUsage(t *testing.T) {
 	if !answered {
 		t.Fatalf("answer not recorded: %+v", items)
 	}
+	// After a turn Covey asks Claude Code where it compacts by itself (400k on a 1M model).
+	waitFor(t, m, info.ID, "auto-compact point", func(i Info, _ []Item) bool {
+		return i.Usage != nil && i.Usage.ContextCompactAt == 400000 && i.Usage.ContextSize == 1000000
+	})
 
 	// A permission, denied.
 	if err := m.Prompt(info.ID, "run ls"); err != nil {

@@ -280,6 +280,9 @@ func fakeClaude() {
 					{"name": "off", "status": "disabled", "scope": "project", "config": map[string]any{"type": "stdio", "command": "x"}}}}
 			case "mcp_toggle":
 				body = map[string]any{}
+			case "get_context_usage":
+				body = map[string]any{"totalTokens": 14392, "maxTokens": 1000000, "autoWindowAhead": 400000,
+					"autoCompactThreshold": 967000, "isAutoCompactEnabled": true}
 			case "get_usage":
 				body = map[string]any{"subscription_type": "max", "rate_limits_available": true, "rate_limits": map[string]any{
 					"five_hour": map[string]any{"utilization": 23.0, "resets_at": "2026-12-10T20:00:00Z"},

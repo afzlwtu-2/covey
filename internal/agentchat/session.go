@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -115,6 +116,18 @@ func (s *Session) Info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.info
+}
+
+// setAccountLimits records the sign-in's latest windows when the chat runs on it. It is not
+// saved: the next readout after a restart brings it back.
+func (s *Session) setAccountLimits(provider, account string, limits []Limit) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.info.Provider != provider || s.info.Account != account || slices.Equal(s.info.AccountLimits, limits) {
+		return
+	}
+	s.info.AccountLimits = slices.Clone(limits)
+	s.bumpLocked(op{info: true})
 }
 
 // update changes the chat's description.
@@ -600,6 +613,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 	if err := json.Unmarshal(raw, &info); err != nil || info.ID == "" {
 		return nil, errors.New("bad chat description")
 	}
+	info.AccountLimits = nil // a later readout brings the current ones
 	s := newSession(m, info)
 	s.dir = dir
 	if f, err := os.Open(filepath.Join(dir, "items.jsonl")); err == nil {

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_thread.dart' show McpSheet;
+import 'chat_usage_panel.dart' show chatContextLimit;
 
 /// The default number of automatic retries after a temporary service error.
 const kDefaultRetries = 6;
@@ -446,7 +447,7 @@ class UsageSheet extends StatelessWidget {
   final String account;
   final String provider;
 
-  /// Settings under the numbers (compaction).
+  /// More under the numbers.
   final Widget? footer;
 
   @override
@@ -455,6 +456,7 @@ class UsageSheet extends StatelessWidget {
     final now = DateTime.now();
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
     final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
+    final limit = chatContextLimit(usage);
     Widget bar(String key, String title, double usedPct, String detail) {
       final left = (100 - usedPct).clamp(0, 100);
       final color = chatLeftColor(p, left);
@@ -533,9 +535,11 @@ class UsageSheet extends StatelessWidget {
       if (size > 0)
         bar(
           'usage-context',
-          'Context window',
-          used * 100 / size,
-          '${_tokens(used)} of ${_tokens(size)} tokens used',
+          'Context',
+          used * 100 / limit,
+          limit < size
+              ? '${_tokens(used)} of ${_tokens(limit)} tokens, then the agent compacts by itself (${_tokens(size)} window)'
+              : '${_tokens(used)} of ${_tokens(size)} tokens used',
         ),
       ..._tokenRows(p),
       ?footer,

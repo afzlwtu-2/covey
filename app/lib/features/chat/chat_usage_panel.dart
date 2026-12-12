@@ -1,4 +1,4 @@
-/// A chat's usage at a glance: context used of the model's window, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the compaction settings (before the next message, or automatically when the context fills).
+/// A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the small numbered rings of the chat header.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -14,22 +14,142 @@ String chatTokens(num n) => n >= 1e6
     ? '${(n / 1e3).round()}k'
     : '${n.round()}';
 
-/// Whether the chat's agent compacts its context on /compact.
-bool chatCanCompact(Map info) {
-  final provider = '${info['provider'] ?? ''}';
-  if (provider == 'claude' || provider == 'codex') return true;
-  return ((info['commands'] as List?) ?? const []).any(
-    (c) => c is Map && c['name'] == 'compact',
-  );
+/// A chat's limit windows: its sign-in's last readout ([fallback], then the one the agent
+/// sends with the chat) with what the chat itself reported on top, one per window.
+List<Map> chatLimitsOf(Map info, [List<Map> fallback = const []]) {
+  final byWindow = <String, Map>{};
+  void add(Object? list) {
+    for (final l in list is List ? list : const []) {
+      if (l is Map) byWindow['${l['window'] ?? ''}'] = l;
+    }
+  }
+
+  add(fallback);
+  add(info['account_limits']);
+  add(info['limits']);
+  return byWindow.values.toList();
 }
 
-/// The automatic compaction choices: percentage of the context used (0: the agent's own rule).
-const chatCompactChoices = [
-  (0, 'Agent default'),
-  (97, '3% left'),
-  (90, '10% left'),
-  (80, '20% left'),
-];
+/// Where the chat's context counts as full: the agent's own auto-compact point (Claude Code
+/// compacts 1M-token models at 400k), else the model's window.
+double chatContextLimit(Map? usage) {
+  final at = (usage?['context_compact_at'] as num?)?.toDouble() ?? 0;
+  return at > 0 ? at : (usage?['context_size'] as num?)?.toDouble() ?? 0;
+}
+
+/// What a limit window has left, 0–100.
+double chatLimitLeft(Map l) =>
+    (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
+        .clamp(0.0, 100.0)
+        .toDouble();
+
+/// A small ring with a number inside and a word under it: the arc is what is left.
+class UsageRing extends StatelessWidget {
+  const UsageRing({
+    super.key,
+    required this.left,
+    required this.label,
+    required this.caption,
+    required this.color,
+    this.size = 24,
+  });
+
+  /// What is left, 0–100: the arc's length.
+  final double left;
+
+  /// The number inside.
+  final String label;
+
+  /// The word under the ring (5h, wk, ctx).
+  final String caption;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: size,
+          child: CustomPaint(
+            painter: _RingPainter(
+              fraction: (left / 100).clamp(0.0, 1.0),
+              color: color,
+              track: p.subtle,
+              stroke: size / 9,
+            ),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: label.length > 2 ? size * 0.34 : size * 0.4,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: p.foreground,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          caption,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 9,
+            height: 1,
+            fontWeight: FontWeight.w600,
+            color: p.muted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter({
+    required this.fraction,
+    required this.color,
+    required this.track,
+    required this.stroke,
+  });
+
+  final double fraction;
+  final Color color;
+  final Color track;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(stroke / 2);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, 0, 6.283185307, false, pen..color = track);
+    if (fraction > 0) {
+      canvas.drawArc(
+        rect,
+        -1.5707963,
+        6.283185307 * fraction,
+        false,
+        pen..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.fraction != fraction ||
+      old.color != color ||
+      old.track != track ||
+      old.stroke != stroke;
+}
 
 /// The open chat's usage, compact, for the bottom of the wide sidebar.
 class ChatUsagePanel extends StatelessWidget {
@@ -38,19 +158,19 @@ class ChatUsagePanel extends StatelessWidget {
     required this.info,
     this.limits = const [],
     this.onOpen,
-    this.onCompactNext,
+    this.title = 'Usage',
   });
 
   final Map info;
+
+  /// The first word of the panel's heading.
+  final String title;
 
   /// The sign-in's limit windows (the chat's own, else its device's readout).
   final List<Map> limits;
 
   /// Opens the full Usage sheet.
   final VoidCallback? onOpen;
-
-  /// Turns "compact before the next message" on or off.
-  final void Function(bool on)? onCompactNext;
 
   @override
   Widget build(BuildContext context) {
@@ -63,8 +183,7 @@ class ChatUsagePanel extends StatelessWidget {
     final read = n('cache_read_tokens');
     final output = n('output_tokens');
     final cost = n('cost_usd');
-    final compactAt = (info['compact_at'] as num?)?.toInt() ?? 0;
-    final compactNext = info['compact_next'] == true;
+    final limit = chatContextLimit(usage);
     final now = DateTime.now();
     if (size <= 0 && limits.isEmpty && input <= 0 && cost <= 0) {
       return const SizedBox.shrink();
@@ -142,7 +261,7 @@ class ChatUsagePanel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     [
-                      'Usage',
+                      title,
                       if ('${info['account'] ?? ''}'.isNotEmpty)
                         '${info['account']}',
                     ].join(' · '),
@@ -155,27 +274,15 @@ class ChatUsagePanel extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (onCompactNext != null && chatCanCompact(info))
-                  IconButton(
-                    key: const ValueKey('chat-usage-compact-next'),
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 16,
-                    isSelected: compactNext,
-                    color: compactNext ? p.primary : p.muted,
-                    tooltip: compactNext
-                        ? 'Compacts before your next message (tap to cancel)'
-                        : 'Compact the context before your next message',
-                    onPressed: () => onCompactNext!(!compactNext),
-                    icon: const Icon(Icons.compress),
-                  ),
               ],
             ),
             if (size > 0)
               meter(
                 'Context',
-                100 - used * 100 / size,
-                '${chatTokens(used)} / ${chatTokens(size)}'
-                    '${compactAt > 0 ? ' · compacts at $compactAt%' : ''}',
+                100 - used * 100 / limit,
+                // Up to the auto-compact point when the agent has one (the Usage sheet
+                // says so in words).
+                '${chatTokens(used)} / ${chatTokens(limit)}',
                 key: const ValueKey('chat-usage-panel-context'),
               ),
             for (final l in limits)
@@ -209,111 +316,6 @@ class ChatUsagePanel extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Compaction settings in the Usage sheet: once before the next message, or automatically.
-class CompactControls extends StatefulWidget {
-  const CompactControls({
-    super.key,
-    required this.info,
-    required this.onConfigure,
-  });
-
-  final Map info;
-  final Future<void> Function(Map<String, dynamic> change) onConfigure;
-
-  @override
-  State<CompactControls> createState() => _CompactControlsState();
-}
-
-class _CompactControlsState extends State<CompactControls> {
-  late bool next = widget.info['compact_next'] == true;
-  late int at = (widget.info['compact_at'] as num?)?.toInt() ?? 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AgentsPalette.of(context);
-    if (!chatCanCompact(widget.info)) return const SizedBox.shrink();
-    final usage = widget.info['usage'] is Map
-        ? widget.info['usage'] as Map
-        : const {};
-    final size = (usage['context_size'] as num?)?.toDouble() ?? 0;
-    final used = (usage['context_used'] as num?)?.toDouble() ?? 0;
-    final pct = size > 0 ? used * 100 / size : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 2),
-          child: Text(
-            'Compaction',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: p.muted,
-            ),
-          ),
-        ),
-        SwitchListTile(
-          key: const ValueKey('compact-next'),
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          title: const Text('Compact before my next message'),
-          subtitle: const Text(
-            'The agent summarizes the conversation first, then reads your message.',
-          ),
-          value: next,
-          onChanged: (v) async {
-            setState(() => next = v);
-            await widget.onConfigure({'compact_next': v});
-          },
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
-          child: Text(
-            at > 0 && pct != null
-                ? 'Compact automatically · ${(at - pct).clamp(0, 100).round()}% of the context left until it compacts'
-                : 'Compact automatically when the context is nearly full',
-            style: const TextStyle(fontSize: 13),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              for (final (v, label) in chatCompactChoices)
-                ChoiceChip(
-                  key: ValueKey('compact-at-$v'),
-                  label: Text(label),
-                  selected: at == v,
-                  onSelected: (_) async {
-                    setState(() => at = v);
-                    await widget.onConfigure({'compact_at': v});
-                  },
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-          child: Text(
-            at == 0
-                ? switch (widget.info['provider']) {
-                    'claude' =>
-                      'Claude Code compacts by itself near a full context.',
-                    'codex' => 'Codex compacts by itself near its limit.',
-                    _ => 'The agent compacts by its own rule, if it has one.',
-                  }
-                : 'Covey sends /compact when a turn ends with $at% of the context used.',
-            style: TextStyle(fontSize: 12, color: p.muted),
-          ),
-        ),
-      ],
     );
   }
 }

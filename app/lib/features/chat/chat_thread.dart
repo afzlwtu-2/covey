@@ -112,6 +112,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// Every sign-in's readout on the chat's device (the usage card lists them).
   List<Map<String, dynamic>> _quotas = const [];
 
+  /// Whether the device's readout lists this chat's sign-in with its windows.
+  bool get _quotasShowSignin => _quotas.any(
+    (q) =>
+        '${q['provider']}' == '${t.info['provider'] ?? ''}' &&
+        '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}' &&
+        (q['limits'] as List?)?.isNotEmpty == true,
+  );
+
   /// This chat's sign-in failed its last read with an expired sign-in.
   bool get _signedOut => _quotas.any(
     (q) =>
@@ -1086,12 +1094,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   ),
                 ),
                 Text(
-                  // Phones: the mark names the agent, so the folder keeps the room.
-                  [
-                    if (!narrow) '${info['provider_name'] ?? provider}',
-                    if (!narrow || t.host != null) widget.hostName(t.host),
-                    _shortPath(cwd),
-                  ].where((s) => s.isNotEmpty).join(' · '),
+                  // Phones: the mark names the agent and the folder comes first, so its
+                  // name stays visible.
+                  (narrow
+                          ? [
+                              _base(cwd),
+                              if (t.host != null) widget.hostName(t.host),
+                            ]
+                          : [
+                              '${info['provider_name'] ?? provider}',
+                              widget.hostName(t.host),
+                              _shortPath(cwd),
+                            ])
+                      .where((s) => s.isNotEmpty)
+                      .join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.muted),
@@ -1099,12 +1115,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ],
             ),
           ),
-          // Working and starting show on the working line and idle needs no word; only what
-          // the screen does not say otherwise gets a pill (needs you, error, asleep).
-          if (status.isNotEmpty &&
-              status != 'idle' &&
-              status != 'working' &&
-              status != 'starting')
+          // Working and starting show on the working line, and idle or asleep needs no word
+          // (a message wakes it). Only what the screen does not say otherwise gets a pill
+          // (needs you, error), and only on wide screens: a phone's bar keeps its room for
+          // the usage rings.
+          if (!narrow && (status == 'waiting' || status == 'error'))
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: narrow ? 104 : 260),
               child: AgentsPill(label: statusLabel, color: statusColor),
@@ -1248,27 +1263,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     return n == 0 ? 'off' : '$n×';
   }
 
-  /// The chat's context (used / window) and its sign-in's main windows as a small two-line
-  /// number, no ring: what is left matters most. Opens the usage card.
+  /// Small numbered rings, each with what is left: the context before the agent compacts by
+  /// itself, then the sign-in's main windows (5h, day, week, month). Opens the usage card.
   Widget _usageGauge(AgentsPalette p, {required bool wide}) {
     final limits = _limits(t.info);
     final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
+    final limit = chatContextLimit(usage);
     final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
     final signedOut = _signedOut;
-    if (limits.isEmpty && size <= 0 && !signedOut) {
+    if (limits.isEmpty && limit <= 0 && !signedOut) {
       return const SizedBox.shrink();
     }
-    double leftOf(Map l) =>
-        (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
-            .clamp(0.0, 100.0)
-            .toDouble();
-    // One figure per window kind (5h, week, month): the tightest model group of each.
+    // One ring per window kind (5h, week, month): the tightest model group of each.
     final main = <String, Map>{};
     for (final l in limits) {
       final base = _windowName('${l['window'] ?? ''}'.split('·').first.trim());
       final had = main[base];
-      if (had == null || leftOf(l) < leftOf(had)) main[base] = l;
+      if (had == null || chatLimitLeft(l) < chatLimitLeft(had)) main[base] = l;
     }
     int rank(String w) => switch (w) {
       '5h' => 0,
@@ -1279,67 +1291,71 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     };
     final windows = main.keys.toList()
       ..sort((a, b) => rank(a).compareTo(rank(b)));
-    final figure = TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final ctxLeft = limit > 0
+        ? (100 - used * 100 / limit).clamp(0.0, 100.0).toDouble()
+        : 0.0;
+    final ring = wide ? 26.0 : 24.0;
     final tip = [
+      if (limit > 0)
+        limit < size
+            ? 'Context: ${chatTokens(used)} of ${chatTokens(limit)}, then it compacts (${chatTokens(size)} window)'
+            : 'Context: ${chatTokens(used)} of ${chatTokens(limit)}',
       for (final l in limits)
-        '${chatWindowTitle('${l['window'] ?? ''}')}: ${leftOf(l).round()}% left',
-      if (size > 0) 'Context: ${chatTokens(used)} of ${chatTokens(size)}',
+        '${chatWindowTitle('${l['window'] ?? ''}')}: ${chatLimitLeft(l).round()}% left',
     ].join('\n');
+    final rings = <Widget>[
+      if (limit > 0)
+        UsageRing(
+          key: const ValueKey('usage-context'),
+          left: ctxLeft,
+          label: '${ctxLeft.round()}',
+          caption: 'ctx',
+          color: chatLeftColor(p, ctxLeft),
+          size: ring,
+        ),
+      if (signedOut)
+        Text(
+          'Sign in',
+          key: const ValueKey('usage-signed-out'),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: p.warning,
+          ),
+        )
+      else
+        for (final w in windows)
+          UsageRing(
+            key: ValueKey('usage-limit-$w'),
+            left: chatLimitLeft(main[w]!),
+            label: '${chatLimitLeft(main[w]!).round()}',
+            caption: w,
+            color: chatLeftColor(p, chatLimitLeft(main[w]!)),
+            size: ring,
+          ),
+    ];
     return Tooltip(
       message: tip,
-      child: InkWell(
-        key: const ValueKey('chat-usage'),
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => unawaited(_openUsageCard()),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (size > 0)
-                Text(
-                  '${chatTokens(used)} / ${chatTokens(size)}',
-                  key: const ValueKey('usage-context'),
-                  style: figure.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: p.muted,
-                  ),
-                ),
-              if (signedOut)
-                Text(
-                  'Signed out',
-                  key: const ValueKey('usage-signed-out'),
-                  style: figure.copyWith(color: p.warning),
-                )
-              else if (windows.isNotEmpty)
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      for (final (i, w) in windows.indexed) ...[
-                        if (i > 0)
-                          TextSpan(
-                            text: ' · ',
-                            style: TextStyle(color: p.tertiary),
-                          ),
-                        TextSpan(
-                          text:
-                              '$w ${leftOf(main[w]!).round()}${wide ? '%' : ''}',
-                          style: TextStyle(
-                            color: chatLeftColor(p, leftOf(main[w]!)),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  key: const ValueKey('usage-limits'),
-                  style: figure,
-                ),
-            ],
+      child: Semantics(
+        label: tip,
+        button: true,
+        excludeSemantics: true,
+        child: InkWell(
+          key: const ValueKey('chat-usage'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => unawaited(_openUsageCard()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              key: const ValueKey('usage-limits'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, r) in rings.indexed) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  r,
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1399,21 +1415,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                 Navigator.pop(sheet);
                                 unawaited(_openUsage());
                               },
-                              child: const Text('Details & compaction'),
+                              child: const Text('Details'),
                             ),
                           ],
                         ),
                       ),
-                      if (_hasUsage(t.info))
+                      if (_hasUsage(t.info) || !_quotasShowSignin)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
                           child: AgentsCard(
                             padding: EdgeInsets.zero,
                             child: ChatUsagePanel(
                               info: t.info,
-                              limits: const [],
-                              onCompactNext: (on) =>
-                                  unawaited(_configure({'compact_next': on})),
+                              title: 'This chat',
+                              // The limits list below shows its sign-in when the
+                              // device read it; until then the chat's own windows.
+                              limits: _quotasShowSignin
+                                  ? const []
+                                  : _limits(t.info),
                             ),
                           ),
                         ),
@@ -1469,7 +1488,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
       provider: '${t.info['provider_name'] ?? ''}',
       account: '${t.info['account'] ?? ''}',
-      footer: CompactControls(info: t.info, onConfigure: _configure),
     ),
   );
 
@@ -3172,14 +3190,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     await _configure(change);
   }
 
-  /// The sign-in's limit windows: what the chat reported, else its device's readout.
-  List<Map> _limits(Map info) {
-    final own = [
-      for (final l in (info['limits'] as List?) ?? const [])
-        if (l is Map) l,
-    ];
-    return own.isNotEmpty ? own : _signinLimits;
-  }
+  /// The sign-in's limit windows: what the chat reported over its sign-in's last readout.
+  List<Map> _limits(Map info) => chatLimitsOf(info, _signinLimits);
 
   Future<void> _pickInteraction() async {
     final cur = '${t.info['interaction'] ?? ''}';
