@@ -1,5 +1,34 @@
 # Implementation status
 
+**2026-12-12T05:30Z — Release 0.1.38 (`6dfd77a`, `a54833a`): Agent Hub phase 1 (read-only) and the Markdown viewer.**
+
+- **What.**
+  - Go `internal/agentchat/hub.go`:
+    - `GET /v1/chat/hub` lists `AGENTS.md`, `~/AGENTSMD` (memories, guides) and `~/@TempAgentSessions` (the "Next" line of each `PROGRESS.md`), or `~/.afzl-covey` when it exists.
+    - It lists MCP servers from `~/.claude.json`, `~/.codex/config.toml`, `~/.qwen/settings.json`, `~/.gemini/settings.json` and Antigravity's `mcp_config.json`, showing only the name, the transport and the program's base name or the URL's host.
+    - It lists credential names, kinds, users, hosts and ports from `~/.config/agent-secrets` without opening any of them, and warns about files other users can read and `.bak` copies.
+    - `GET /hub/file` reads only Markdown under the hub roots, after resolving symlinks. `GET /sessions/{id}/markdown` reads a `.md` file relative to the chat's folder. Both cap reads at 1 MiB.
+  - App:
+    - `markdown_viewer.dart`: rendered and Source views, an outline, copy and reload.
+    - `chat/markdown.dart`: task items, front matter, heading anchors and tappable `.md` inline code.
+    - `chat/agent_hub.dart`: a section list on phones; rail, list and detail panes on wide screens; a device picker.
+    - Entry points: the Agents header and sidebar hub icon, `.md` files in the file manager (`phone_files.dart`), and `.md` paths and links in chat replies.
+    - The Agents header and sidebar icons are compact so six fit.
+- **Checks.**
+  - Go: `hub_test.go`. No credential, argument, env or URL secret appears in the index; links out of the hub and non-Markdown files are refused; reads are capped.
+  - Flutter: `agent_hub_test.dart` (parser, viewer outline and source, phone and wide hub, another device's hub); full suite 256 pass.
+  - `scripts/check.sh` pass.
+- **Waydroid (disposable `claude-hub`, debug, sample files planted in the Termux home: rules with a task list and table, memories with front matter, two guides, a session, four credentials with one world-readable, a `.claude.json` with two MCP servers, and a chat whose reply names `AGENTSMD/flutter.md`).**
+  - Portrait 393 dp: hub sections with counts and summaries, the risk warning, Rules opened in the viewer, a guide opened from a path inside the rules, credentials list with filter chips, the SSH sheet, and the chat reply's path opened in the viewer.
+  - Wide (density 110): rail, list and the rendered file beside them.
+  - Fixed during the check:
+    - "Agents" wrapped to two lines with six header icons;
+    - SSH rows repeated the login;
+    - the credential sheet overflowed on a short screen;
+    - the wide sidebar's icon row overflowed;
+    - paths inside hub files did not open.
+- **Not exercised.** Another device's hub over a real peer (widget test only); the laptop's real files in the app (shown after install).
+
 **2026-12-12T04:47Z — Release 0.1.37 (`a03dc07`, `d840e64`): usage rings in the chat header, limits from the sign-in's last readout, context up to Claude Code's auto-compact point, no compaction controls or phone status words.**
 
 - **What.** Go: `Info.AccountLimits` (`account_limits`, filled on Create, in List and live by `shareLimits` after each readout; cleared on load), `Usage.ContextCompactAt` from Claude Code's `get_context_usage` control request after a turn ends (`autoWindowAhead` 400000 on 1M models, else `autoCompactThreshold`; `claudeCompactPoint`), asked once per model. App: `chat_usage_panel.dart` `UsageRing`, `chatLimitsOf` (own windows over `account_limits` over the device readout), `chatContextLimit`; header rings (ctx, 5h, day, wk, mo; % left) in `chat_thread.dart`; no status pills on phones, only Needs you/Error on wide; phone subtitle = folder name then host; `CompactControls` and the compact button removed (agent-side `compact_at`/`compact_next` remain, no chat on the laptop had them set).
