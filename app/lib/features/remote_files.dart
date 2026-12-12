@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import 'path_text.dart';
 import 'registry.dart';
 import 'network_card.dart';
 import 'network_rules.dart';
@@ -6196,12 +6197,20 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
               children: [
                 const Icon(Icons.devices, size: 16),
                 const SizedBox(width: 4),
+                // Half a phone's width: the folder's end stays visible, the rest is in
+                // the tooltip.
                 Expanded(
-                  child: Text(
-                    'Source · ${widget.peer['name']} · ${widget.root}/$sourcePath',
-                    style: Theme.of(context).textTheme.labelMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                    overflow: TextOverflow.ellipsis,
+                  child: Tooltip(
+                    message:
+                        'Source · ${widget.peer['name']} · ${widget.root}/$sourcePath',
+                    child: PathText(
+                      sourcePath == '.'
+                          ? widget.root
+                          : '${widget.root}/$sourcePath',
+                      key: const ValueKey('source-pane-path'),
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 if (sourcePath != '.')
@@ -6400,17 +6409,23 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(8, 6, 4, 4),
                 child: Row(
                   children: [
-                    const Icon(Icons.save_alt, size: 16),
+                    const Tooltip(
+                      message: 'Target',
+                      child: Icon(Icons.save_alt, size: 16),
+                    ),
                     const SizedBox(width: 4),
+                    // The pane is half a phone's width: the icon says Target, the words
+                    // say where.
                     Expanded(
                       child: Text(
-                        'Target · ${targetMode == 'downloads'
+                        targetMode == 'downloads'
                             ? 'Downloads'
                             : targetMode == 'termux_home'
                             ? 'Termux Home'
                             : Platform.isAndroid
                             ? 'Phone storage'
-                            : 'Local'}',
+                            : 'Local',
+                        key: const ValueKey('target-pane-title'),
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                         overflow: TextOverflow.ellipsis,

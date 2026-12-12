@@ -2352,8 +2352,13 @@ void main() {
       await _openRemoteFolder(tester, core);
 
       // Side-by-side Source and Target panes share vertical row even in 390dp portrait
-      final srcBox = tester.getRect(find.textContaining('Source · Laptop'));
-      final dstBox = tester.getRect(find.textContaining('Target · Downloads'));
+      final srcBox = tester.getRect(
+        find.byKey(const ValueKey('source-pane-path')),
+      );
+      final dstBox = tester.getRect(
+        find.byKey(const ValueKey('target-pane-title')),
+      );
+      expect(find.byTooltip('Target'), findsOneWidget);
       expect((srcBox.top - dstBox.top).abs() < 20, isTrue);
       expect(srcBox.left < dstBox.left, isTrue);
       expect(find.textContaining('Wi-Fi LAN'), findsWidgets);
