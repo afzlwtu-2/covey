@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.8
+
+- Moving the agents' files into `~/.afzl-covey` works on phones too.
+
 ## What's new in 0.2.7
 
 - Agent Hub: move the agents' rules, memories, guides and sessions into `~/.afzl-covey` (with Undo for 7 days), one MCP server list written into every agent's config, and an Agent Hub grant per paired device.

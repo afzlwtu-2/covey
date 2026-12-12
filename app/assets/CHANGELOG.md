@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.8
+
+- Moving the agents' files into `~/.afzl-covey` works on phones: Android refuses hard links, which the move used to place each checked copy. A move that fails partway now takes its copies back and no longer offers an Undo for nothing.
+
 ## 0.2.7
 
 - A terminal to another device reconnects after this phone or laptop moves to another network (for example from one hotspot to another). It used to keep retrying the old address with "endpoint is not on this LAN"; reconnects now try the current network and the Covey relay.
