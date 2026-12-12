@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.40
+
+- `covey ai` in any terminal, sized for a phone's tmux pane: pick an agent, a sign-in and a new or saved session, and it runs that agent's own CLI with its usual rules.
+- `covey secret shell -- AGENT` unlocks credentials for one terminal agent until it exits.
+
 ## What's new in 0.1.39
 
 - Encrypted credentials in the Agent Hub: a PIN and a recovery key, Reveal and Copy, an activity log, and unlocking for a single chat so it can run unattended.
