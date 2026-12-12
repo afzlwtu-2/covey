@@ -1,6 +1,15 @@
 # Implementation status
 
-**2026-12-12T06:50Z — `covey ai`, the terminal launcher, unreleased.**
+**2026-12-12T06:58Z — Releases 0.1.40 (`covey ai`, `secret shell`), 0.1.41 (filler prompts), 0.1.42 (Claude's own titles).**
+
+- **Titles.** `claudeTranscriptHead` skips filler first prompts ("continue", "yes"). It reads Claude's `aiTitle` and `customTitle` records, which it missed before by reading `title`. For files over 512 KB it also reads the last 128 KB for the latest title and a rename. On the laptop's 145 real transcripts (0.3 s), the 117 MB session that began with "continue" now reads "Missing items from previous Claude session".
+- **Live `covey ai` on the laptop (0.1.40 agent, `script` at 38 columns).** The agent list counts sign-ins (Claude 2, Codex 4, Antigravity 3). The sign-in picker marks the terminal default. 14 sessions in this folder plus More and All folders (145); every line fits, and quit runs nothing.
+- **Installs.**
+  - Laptop: 0.1.40 (rollback `.release-0.1.40.rollback.w0qf`), 0.1.41 (`.wutk`) and 0.1.42 (`.zRqP`). The agent restarted each time with no chat working.
+  - POCO (the laptop was on its hotspot; the Vivo was unavailable): no root and no ADB. Self ADB waits for a Wi-Fi client network, which a phone serving a hotspot lacks, and Root "Local ADB without Wi-Fi" needs root. So the APK went over Covey SSH pinned to `--transport lan` (no relay), was checked with XXH64 on the phone, and was opened with `am start -a android.intent.action.INSTALL_PACKAGE -d content://com.termux.files/phone/Download/…` for the owner's tap. A `file://` VIEW only offered archive apps. 0.1.41 installed (versionCode 2001041); 0.1.42 waits for the owner's tap. APK XXH64 `b0a2c483e68718fa`, signer `RELEASE_SIGNER`.
+  - Vivo: still 0.1.38.
+
+**2026-12-12T06:50Z — `covey ai`, the terminal launcher (in 0.1.40).**
 
 - **What.**
   - `POST /v1/chat/terminal-command` (`internal/agentchat/terminal_cmd.go`, local only) returns the agent's own CLI command under a sign-in: `prepareAccount`, the provider's `Terminal` template, and for a new session the template without its resume part. Antigravity accounts other than the desktop's are refused (their keyring lives only while Covey runs the agent).
@@ -11,7 +20,7 @@
   - `TestAICommand` against a real manager with Claude transcripts: no line wider than 40 columns, a resume in its own folder, all folders, Enter = new, `--new`, `--last`, quit, `list`.
 - **Rules in terminal runs.** Sign-ins move only credentials (Claude: `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex links `AGENTS.md`), so terminal runs read the usual rules. Laptop: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.qwen/QWEN.md` lead to `~/AGENTS.md`. `~/.gemini/GEMINI.md` and opencode's rules are missing; phase 3 links them.
 
-**2026-12-12T06:25Z — Terminal unlock (`covey secret shell`), unreleased.**
+**2026-12-12T06:25Z — Terminal unlock (`covey secret shell`, in 0.1.40).**
 
 - **What.** `UnlockRequest.Terminal` issues a `term-…` grant: local only, 12 h by default, at most 24 h. It reaches the program as `COVEY_SECRET_GRANT` and works in place of `COVEY_CHAT_ID`. Logs and leases record it as `terminal`, never the token. `covey secret shell [--minutes M] [-- CMD]` needs a TTY, reads the PIN without echo (3 tries), runs CMD, and locks on exit, SIGHUP or SIGTERM. `covey secret lock` is also new. `Status.Terminals` feeds the hub strip ("1 terminal unlocked"), and Lock now ends terminals too.
 - **Checks.**
@@ -20,7 +29,7 @@
   - Laptop end to end through `script` (wrong PIN, then right PIN; the child reads the value; locked after exit).
   - Waydroid `claude-hub3` (amd64 core f16f2223a19355df), over an `adb shell -tt` pty as the app uid: the PIN prompt, "terminals": 1, the strip line, then Lock now cleared it.
 
-**2026-12-12T06:10Z — 0.1.39: Agent Hub phase 2, the encrypted credential store.**
+**2026-12-12T06:10Z — 0.1.39: Agent Hub phase 2, the encrypted credential store (built; installs went out as 0.1.40+).**
 
 - **What.**
   - Go `internal/hubstore`:
