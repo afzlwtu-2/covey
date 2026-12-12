@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +74,30 @@ func TestTranscriptTitleSkipsFiller(t *testing.T) {
 	}
 	if title, _ := claudeTranscriptHead(write("c.jsonl", "continue the release and then check")); title != "continue the release and then check" {
 		t.Fatalf("a real prompt that starts with continue: %q", title)
+	}
+	// Claude's own title (aiTitle) names the session; a rename (customTitle) wins over it.
+	p := write("d.jsonl", "continue")
+	f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(`{"type":"ai-title","aiTitle":"Missing items from the last session"}` + "\n")
+	_ = f.Close()
+	if title, _ := claudeTranscriptHead(p); title != "Missing items from the last session" {
+		t.Fatalf("ai title: %q", title)
+	}
+	// In a long transcript the latest title and a rename sit at the end, past the head scan.
+	f, _ = os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+	pad := `{"type":"assistant","message":{"content":"` + strings.Repeat("x", 1000) + `"}}` + "\n"
+	for range 700 {
+		_, _ = f.WriteString(pad)
+	}
+	_, _ = f.WriteString(`{"type":"ai-title","aiTitle":"Later AI title"}` + "\n")
+	_ = f.Close()
+	if title, _ := claudeTranscriptHead(p); title != "Later AI title" {
+		t.Fatalf("latest AI title: %q", title)
+	}
+	f, _ = os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(`{"type":"custom-title","customTitle":"Agent Hub phase 2"}` + "\n" + `{"type":"ai-title","aiTitle":"Even later AI title"}` + "\n")
+	_ = f.Close()
+	if title, _ := claudeTranscriptHead(p); title != "Agent Hub phase 2" {
+		t.Fatalf("renamed: %q", title)
 	}
 }

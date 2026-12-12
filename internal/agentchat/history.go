@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -142,12 +143,14 @@ func claudeTranscriptHead(path string) (title, cwd string) {
 	defer fh.Close()
 	sc := bufio.NewScanner(io.LimitReader(fh, 512<<10))
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	summary, filler := "", ""
+	summary, filler, custom, aiTitle := "", "", "", ""
 	for n := 0; sc.Scan() && n < 400; n++ {
 		var l struct {
 			Type    string `json:"type"`
 			Summary string `json:"summary"`
 			Title   string `json:"title"`
+			AITitle string `json:"aiTitle"`
+			Custom  string `json:"customTitle"`
 			Cwd     string `json:"cwd"`
 			Meta    bool   `json:"isMeta"`
 			Side    bool   `json:"isSidechain"`
@@ -161,9 +164,14 @@ func claudeTranscriptHead(path string) (title, cwd string) {
 		if l.Type == "summary" && l.Summary != "" && summary == "" {
 			summary = l.Summary
 		}
-		if (l.Type == "ai-title" || l.Type == "custom-title") && l.Title != "" {
-			summary = l.Title
+		// A rename (/rename) wins over Claude's own title, which wins over a summary.
+		switch {
+		case l.Type == "custom-title" && firstNonEmpty(l.Custom, l.Title) != "":
+			custom = firstNonEmpty(l.Custom, l.Title)
+		case l.Type == "ai-title" && firstNonEmpty(l.AITitle, l.Title) != "":
+			aiTitle = firstNonEmpty(l.AITitle, l.Title)
 		}
+		summary = firstNonEmpty(custom, aiTitle, summary)
 		if cwd == "" && l.Cwd != "" {
 			cwd = l.Cwd
 		}
@@ -177,15 +185,55 @@ func claudeTranscriptHead(path string) (title, cwd string) {
 				}
 			}
 		}
-		if title != "" && cwd != "" && summary != "" {
+		if cwd != "" && summary != "" && firstNonEmpty(title, filler) != "" {
 			break
 		}
 	}
 	title = firstNonEmpty(title, filler)
+	// Claude keeps appending its title as the session goes on, and a rename lands at the end:
+	// the file's tail has the latest of both.
+	if tc, ta := claudeTailTitles(fh); tc != "" || ta != "" {
+		summary = firstNonEmpty(tc, custom, ta, summary)
+	}
 	if summary != "" && title != "" {
 		title = summary
 	}
 	return title, cwd
+}
+
+// claudeTailTitles reads the last 128 KB of a transcript for its latest rename and AI title.
+func claudeTailTitles(fh *os.File) (custom, ai string) {
+	const tail = 128 << 10
+	st, err := fh.Stat()
+	if err != nil || st.Size() <= 512<<10 { // the head scan read it all
+		return "", ""
+	}
+	if _, err := fh.Seek(st.Size()-tail, io.SeekStart); err != nil {
+		return "", ""
+	}
+	sc := bufio.NewScanner(io.LimitReader(fh, tail))
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		b := sc.Bytes()
+		if !bytes.Contains(b, []byte(`-title"`)) {
+			continue
+		}
+		var l struct {
+			Type    string `json:"type"`
+			AITitle string `json:"aiTitle"`
+			Custom  string `json:"customTitle"`
+		}
+		if json.Unmarshal(b, &l) != nil {
+			continue
+		}
+		switch {
+		case l.Type == "custom-title" && l.Custom != "":
+			custom = l.Custom
+		case l.Type == "ai-title" && l.AITitle != "":
+			ai = l.AITitle
+		}
+	}
+	return custom, ai
 }
 
 // fillerPrompt reports a prompt that only moves a session on ("continue", "go on", "yes").
