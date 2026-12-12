@@ -1798,8 +1798,13 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Terminal agents',
-                        'An agent started in a terminal, not from a Covey chat, has no chat to ask in. Start '
-                            'it with `covey secret shell -- claude` (or codex, or no command for a shell): you type '
+                        '`covey ai` picks an agent, one of its sign-ins and a new or saved session (this folder '
+                            'or all, a page at a time) and runs the agent\'s own CLI on the terminal, sized for a '
+                            'phone\'s 40-column tmux pane; `covey ai claude --last` skips the questions. Sign-ins '
+                            'move only credentials, so the agent reads its usual rules (~/.claude/CLAUDE.md, '
+                            '~/.codex/AGENTS.md). If credentials are locked it offers to unlock them for that agent. '
+                            'An agent started in a terminal, not from a Covey chat, has no chat to ask in. Start '
+                            'it with `covey ai` or `covey secret shell -- claude` (or no command for a shell): you type '
                             'the PIN there, unechoed, and only that program and its children read credentials, '
                             'until it exits or 12 hours pass (`--minutes`). Closing the terminal locks it too; '
                             '`covey secret lock` ends it early, and the hub shows how many terminals are '

@@ -541,6 +541,10 @@ func run() error {
 		// Talks to the running agent over its private socket; no store access.
 		return chatCommand(*state, a, os.Stdin)
 	}
+	if a[0] == "ai" {
+		// Starts an agent's own CLI on this terminal, through the running agent.
+		return aiCommand(*state, a[1:])
+	}
 	if a[0] == "secret" {
 		// The Agent Hub's credentials, through the running agent; no store access.
 		return secretCommand(*state, a[1:], os.Stdin)

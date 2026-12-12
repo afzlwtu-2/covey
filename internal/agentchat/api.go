@@ -61,6 +61,7 @@ func (m *Manager) Handler() http.Handler {
 	// The Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
 	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
 	m.secretRoutes(mux)
+	m.terminalRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
 		reply(w, f, err)

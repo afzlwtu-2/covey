@@ -61,6 +61,18 @@ func (e *apiError) Error() string {
 	return firstNonEmptyString(e.Message, e.Code, strconv.Itoa(e.Status))
 }
 
+// newChatClient talks to this device's Covey agent over STATE/chat.sock, waiting up to wait
+// seconds for the owner's PIN. A Covey chat names itself (COVEY_CHAT_ID); a terminal started
+// with covey secret shell or covey agents carries its grant (COVEY_SECRET_GRANT).
+func newChatClient(state string, wait int) *secretClient {
+	c := &secretClient{state: state, chat: firstNonEmptyString(os.Getenv("COVEY_CHAT_ID"), os.Getenv("COVEY_SECRET_GRANT")), wait: wait}
+	c.hc = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", chatSocket(state))
+	}}, Timeout: time.Duration(wait)*time.Second + 90*time.Second}
+	return c
+}
+
 func (c *secretClient) call(device, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -207,18 +219,15 @@ func secretCommand(state string, args []string, stdin io.Reader) error {
 		}
 	}
 	// A Covey chat names itself; a terminal started with covey secret shell carries its grant.
-	c := &secretClient{state: state, chat: firstNonEmptyString(os.Getenv("COVEY_CHAT_ID"), os.Getenv("COVEY_SECRET_GRANT")), wait: 120}
+	wait := 120
 	if w, ok := flags["wait"]; ok {
 		n, err := strconv.Atoi(w)
 		if err != nil || n < 0 {
 			return errors.New("--wait takes seconds")
 		}
-		c.wait = n
+		wait = n
 	}
-	c.hc = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", chatSocket(state))
-	}}, Timeout: time.Duration(c.wait)*time.Second + 90*time.Second}
+	c := newChatClient(state, wait)
 	if d := flags["device"]; d != "" {
 		id, err := c.resolveDevice(d)
 		if err != nil {
@@ -525,14 +534,29 @@ func (c *secretClient) ssh(v agentchat.SecretValue, extra []string) int {
 // then runs command (default the user's shell) with a grant only it and its children carry,
 // and locks it again when command exits or the terminal closes.
 func (c *secretClient) shell(minutes int, command []string) int {
-	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Fprintln(os.Stderr, "covey secret shell asks for your PIN on a terminal; run it yourself, not through an agent")
 		return 2
 	}
 	if len(command) == 0 {
 		command = []string{firstNonEmptyString(os.Getenv("SHELL"), "/bin/sh")}
 	}
+	grant, code := c.askGrant(minutes)
+	if grant == "" {
+		return code
+	}
+	until := time.Now().Add(12 * time.Hour)
+	if minutes > 0 && minutes <= 24*60 {
+		until = time.Now().Add(time.Duration(minutes) * time.Minute)
+	}
+	fmt.Fprintf(os.Stderr, "Credentials unlocked for %s until %s; they lock when it exits.\n", command[0], until.Format("15:04"))
+	return c.runWithGrant(exec.Command(command[0], command[1:]...), grant)
+}
+
+// askGrant reads the PIN on this terminal without echo (three tries) and returns a grant for
+// one terminal, or "" and an exit code.
+func (c *secretClient) askGrant(minutes int) (string, int) {
+	fd := int(os.Stdin.Fd())
 	var reply agentchat.UnlockReply
 	for try := 0; ; try++ {
 		fmt.Fprint(os.Stderr, "Covey credentials PIN: ")
@@ -540,38 +564,44 @@ func (c *secretClient) shell(minutes int, command []string) int {
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "covey secret:", err)
-			return 1
+			return "", 1
 		}
 		err = c.call("", http.MethodPost, agentchat.Prefix+"/hub/store/unlock",
 			agentchat.UnlockRequest{PIN: string(pin), Terminal: true, Minutes: minutes}, &reply)
 		clear(pin)
 		if err == nil {
-			break
+			return reply.Ticket, 0
 		}
 		fmt.Fprintln(os.Stderr, "covey secret:", err)
 		if !isCode(err, "wrong_pin") || try >= 2 {
-			return 1
+			return "", 1
 		}
 	}
-	grant := reply.Ticket
-	lock := func() {
-		_ = c.call("", http.MethodPost, agentchat.Prefix+"/hub/store/lock", map[string]string{"chat": grant}, nil)
+}
+
+// runWithGrant runs cmd on this terminal (with COVEY_SECRET_GRANT when grant is set) and locks
+// the grant when it exits, or first when the terminal closes or covey is killed.
+func (c *secretClient) runWithGrant(cmd *exec.Cmd, grant string) int {
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	lock := func() {}
+	if grant != "" {
+		cmd.Env = append(cmd.Env, "COVEY_SECRET_GRANT="+grant)
+		lock = func() {
+			_ = c.call("", http.MethodPost, agentchat.Prefix+"/hub/store/lock", map[string]string{"chat": grant}, nil)
+		}
 	}
 	defer lock()
-	until := time.Now().Add(12 * time.Hour)
-	if minutes > 0 && minutes <= 24*60 {
-		until = time.Now().Add(time.Duration(minutes) * time.Minute)
-	}
-	fmt.Fprintf(os.Stderr, "Credentials unlocked for %s until %s; they lock when it exits.\n", command[0], until.Format("15:04"))
-	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = append(os.Environ(), "COVEY_SECRET_GRANT="+grant)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	// Ctrl-C and Ctrl-\ belong to the command; a closed terminal or a kill locks first.
 	signal.Ignore(os.Interrupt, syscall.SIGQUIT)
+	defer signal.Reset(os.Interrupt, syscall.SIGQUIT)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGHUP, syscall.SIGTERM)
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "covey secret:", err)
+		signal.Stop(stop)
+		fmt.Fprintln(os.Stderr, "covey:", err)
 		return 127
 	}
 	go func() {
@@ -590,7 +620,7 @@ func (c *secretClient) shell(minutes int, command []string) int {
 		return ee.ExitCode()
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "covey secret:", err)
+		fmt.Fprintln(os.Stderr, "covey:", err)
 		return 127
 	}
 	return 0

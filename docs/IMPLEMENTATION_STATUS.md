@@ -1,5 +1,16 @@
 # Implementation status
 
+**2026-12-12T06:50Z — `covey ai`, the terminal launcher, unreleased.**
+
+- **What.**
+  - `POST /v1/chat/terminal-command` (`internal/agentchat/terminal_cmd.go`, local only) returns the agent's own CLI command under a sign-in: `prepareAccount`, the provider's `Terminal` template, and for a new session the template without its resume part. Antigravity accounts other than the desktop's are refused (their keyring lives only while Covey runs the agent).
+  - `covey ai` (`cmd/covey-core/ai_cmd.go`) is a numbered, line-based picker: agent, sign-in (• marks the one terminals use), then sessions in this folder or all folders, a page at a time. It offers to unlock credentials (`askGrant`/`runWithGrant`, shared with `secret shell`) and runs the CLI in the session's folder. Every line fits the terminal's width (40 columns tested); long paths keep their last folders.
+  - Flags `--new`, `--last`, `--resume ID`, `--account` and `--unlock`/`--no-unlock`; `covey ai list [--all]`. The name `covey agents` was taken: the alert subscription command, which the app runs without arguments.
+- **Checks.**
+  - `TestNewTerminalCommand` and `TestTerminalCommandRoute` (peers refused, resume ID, new, unknown agent or sign-in, agy).
+  - `TestAICommand` against a real manager with Claude transcripts: no line wider than 40 columns, a resume in its own folder, all folders, Enter = new, `--new`, `--last`, quit, `list`.
+- **Rules in terminal runs.** Sign-ins move only credentials (Claude: `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex links `AGENTS.md`), so terminal runs read the usual rules. Laptop: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.qwen/QWEN.md` lead to `~/AGENTS.md`. `~/.gemini/GEMINI.md` and opencode's rules are missing; phase 3 links them.
+
 **2026-12-12T06:25Z — Terminal unlock (`covey secret shell`), unreleased.**
 
 - **What.** `UnlockRequest.Terminal` issues a `term-…` grant: local only, 12 h by default, at most 24 h. It reaches the program as `COVEY_SECRET_GRANT` and works in place of `COVEY_CHAT_ID`. Logs and leases record it as `terminal`, never the token. `covey secret shell [--minutes M] [-- CMD]` needs a TTY, reads the PIN without echo (3 tries), runs CMD, and locks on exit, SIGHUP or SIGTERM. `covey secret lock` is also new. `Status.Terminals` feeds the hub strip ("1 terminal unlocked"), and Lock now ends terminals too.

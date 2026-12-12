@@ -5,6 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- `covey ai` in any terminal: pick Claude Code, Codex, Antigravity, Qwen or another agent, one of its sign-ins, and a new or saved session (this folder or all folders), and it runs that agent's own CLI there with its usual rules, offering to unlock credentials first. Built for a phone's tmux pane of 40 columns or fewer. `covey ai codex --last` skips the questions.
 - Terminal agents: `covey secret shell -- claude` (or codex, or a shell) asks for the PIN in the terminal, unechoed, and lets only that program read credentials until it exits (12 h at most, `--minutes`). Closing the terminal or `covey secret lock` ends it, and Agent Hub → Credentials shows how many terminals are unlocked; Lock now ends them too.
 
 ## 0.1.39
