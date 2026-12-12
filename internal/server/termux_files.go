@@ -1,3 +1,4 @@
+// Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant.
 package server
 
 import (
@@ -34,8 +35,11 @@ func (m *termuxFiles) RegisterBackend(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+managedRemoveEndpoint, m.remove)
 }
 
+// termuxFilesAllowed lets a peer with the per-device "termux" grant copy and move files into
+// a Termux Home export: "home" from the separate-Termux companion, "termux_home" from the
+// Android app (which installs as com.termux, so the files belong to the Termux shell's user).
 func (s *Server) termuxFilesAllowed(peer, root string, bytes int64) error {
-	if !s.TermuxFiles || root != "home" {
+	if !s.TermuxFiles || (root != "home" && root != "termux_home") {
 		return storage.ErrDenied
 	}
 	allowed, err := s.Store.TermuxFilesAccess(peer, nil)

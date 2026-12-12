@@ -42,7 +42,7 @@ func (s *Store) SyncRemoteAccess(peer string, update *bool) (bool, error) {
 	return s.shareReceiveAccess(peer, syncRemotePermissionPrefix, update)
 }
 
-// TermuxFilesAccess delegates copy and move in the companion's granted Home.
+// TermuxFilesAccess delegates copy and move in a granted Termux Home (companion or Android app).
 func (s *Store) TermuxFilesAccess(peer string, update *bool) (bool, error) {
 	return s.shareReceiveAccess(peer, termuxFilesPermissionPrefix, update)
 }

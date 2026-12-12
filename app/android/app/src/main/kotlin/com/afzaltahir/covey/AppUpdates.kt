@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
+import com.termux.app.TermuxOpenReceiver
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -280,7 +280,7 @@ internal class AppUpdates(
                 )
                 return
             }
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", pending.apk)
+            val uri = TermuxOpenReceiver.contentUri(activity, pending.apk)
             val install = Intent(Intent.ACTION_INSTALL_PACKAGE, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(Intent.EXTRA_RETURN_RESULT, true)
