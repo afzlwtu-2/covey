@@ -9,7 +9,17 @@
 - **Link chip (Waydroid `claude-link-a`/`-b` at 360 dp, paired directly).** A remote file pane showed a green "LAN" chip with the detail "Direct on Ethernet (eth0) · 192.168.233.58:44713 · 3 ms" on long-press. A verified copy (XXH64) rewrote `STATE/links/<peer>/files.json`, and the download screen shows the chip. The remote-terminal chip was not checked on Waydroid: the Termux bootstrap download was avoided on metered data, so it rests on a widget test. Relay labels and the live Relay → LAN change are covered only by tests (`TestAgentOverRelayAndLANLearning`, `peer_link_badge_test.dart`).
 - **Streaming (a temporary-state `covey-core` on the laptop plus two Waydroid instances).** Files off gave 403 `root_not_authorized`, Browse only gave 403, and a path escape gave 400. mpv seeking to 50% of a 56.5 MB remote video fetched about 10–19 MB after the seek point plus about 8 MiB of probing. Keep whole file during mpv playback saved XXH64 `dadc7c717e3d9b9c` (matches the source) with nothing fetched twice. On Android, Keep saved the 14 MB (`2550be38c4280b29`) and 56 MB files to `/storage/emulated/0/Download`, matching the source. Not exercised: the Linux streaming screen in a real GUI session, Android seek-bar seeking, and streaming over the relay, tailnet or mobile data (the Android stream server is started from Dart without Kotlin's network binding). Waydroid's audio HAL failed (`-19`) in one run and froze the system player; that is an emulator limit.
 - **File panes at half a phone's width.** The target header shows only where files go ("Termux Home"), with the icon labelled Target. The source header keeps the folder's end through `PathText`.
-- **Developer Mode screenshot at `--scale 2`** from the POCO works over LAN, the relay and the default path (814×1808, 1.1 MB). Earlier failures came from an app that had just started: a white first frame and one dropped stream.
+- **Developer Mode screenshots on the POCO (physical, release build).** `RepaintBoundary.toImage` returned scrambled tiles intermittently, even with the app in the foreground. Android now copies Flutter's own SurfaceView with PixelCopy, falls back to toImage when the copy is blank, and reports `source`. A PixelCopy of the whole window was black on Waydroid, because Flutter's SurfaceView is not part of the window's surface. Eight POCO captures (scales 1 and 2, including right after launch) were all clean with `source: pixel_copy`.
+- **Physical POCO checks of 0.2.0 through `covey dev --peer`.**
+  - The traffic card showed "Terminal 1008.67 MiB" wrapped onto two lines; with three significant digits it reads "0.98 GiB" on one line.
+  - The chat button read "ctx 23%" because no Claude turn had reported its point yet; with Claude Code's 1M model default of 400k it reads "ctx 58%" (234k).
+  - The file manager pane shows a green "LAN" chip, which shortens the device name to "probook-4…".
+  - The terminal title bar shows "LAN".
+- **Installs.**
+  - Laptop: 0.2.0, rollback `.release-0.2.0.rollback.IGzM`, agent restarted with no chat working; the final `covey-core` XXH64 is `86f9474089b45bf5`.
+  - POCO: `adb install -r` over the owner's `adb tcpip` on the hotspot gateway, versionCode 2002000, signer `RELEASE_SIGNER`, final APK XXH64 `ca51e375c246e904`.
+  - Vivo: still 0.1.38 (unavailable).
+  - GitHub: `main` and the `v0.2.0` tag pushed at 954bc64.
 
 **2026-12-12T06:58Z — Releases 0.1.40 (`covey ai`, `secret shell`), 0.1.41 (filler prompts), 0.1.42 (Claude's own titles).**
 
