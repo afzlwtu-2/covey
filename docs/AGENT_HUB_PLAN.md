@@ -1,4 +1,4 @@
-# Agent Hub plan (draft for owner review, 2026-12-12)
+# Agent Hub plan (approved 2026-12-12; phase 2 in 0.1.39)
 
 One Covey-managed home for everything the coding agents share on a device: the shared rules
 (`AGENTS.md`), memories, topic guides, MCP servers, temporary agent sessions and credentials.
@@ -167,6 +167,31 @@ works like the rest of the Agents tab (this device, or a paired device with the 
    - Undo migration stays available for 7 days.
 6. **Phones**: the same wizard runs on each phone, and can copy shared rules and guides from
    the laptop over LAN. Credentials are never copied unless the owner picks them.
+
+## Phase 2 as built (0.1.39)
+
+- `internal/hubstore`: `~/.afzl-covey/secrets/` with `store.json` (public key, scrypt salt,
+  the private key wrapped by PIN + device key and by the recovery key, the index key wrapped
+  by the device key and sealed to the public key), `index.enc` (entries, under the index key),
+  `blobs/<id>.enc` (values sealed to the public key with X25519 + HKDF + AES-256-GCM, AAD = id),
+  `leases.json`, `activity.jsonl`, `inbox/`. The device key is `STATE/hub-device.key` (0600).
+  Writes need no PIN; reads need the private key in memory. scrypt N = 2^15.
+- Grants in memory: the device (`""`, with an end time or until Lock), `chat:<id>` (until the
+  chat stops, is removed or Lock), `peer:<device>/<chat>` (12 h), `ticket:<t>` (15 min, from
+  New chat, claimed by `CreateRequest.hub_ticket`). Wrong PINs: 3 free, then 30 s doubling to
+  1 h, persisted in `store.json`.
+- PIN prompt: `GET /hub/secrets/item?wait=` (and `POST /sessions/{id}/secret-wait` for a paired
+  device's credential) sets `Info.secret_wait`, marks the chat waiting and raises a "secret"
+  attention without answer buttons; `POST /hub/store/unlock {pin, chat[, device]}` releases it.
+  The PIN reaches only this endpoint (forwarded over mTLS to `device` when set).
+- Paired devices (through `/peer/<id>/`, under Terminal and commands until phase 4's grant):
+  list, read and lease with a per-chat grant, write back values; no set-up, import, delete,
+  device-wide unlock, PIN change or file leases.
+- `covey secret list|get|env|file|ssh|lease|put|release|status [--device D] [--wait S]`.
+  File leases: `$XDG_RUNTIME_DIR/covey-secrets/<expiry>-<rand>/` on Linux,
+  `STATE/secret-files/` on Android; swept every 20 s and at start.
+- Not yet: Android Keystore device key and fingerprint unlock, the Agent Hub grant, moving
+  `AGENTS.md` (phase 3), and telling agents about `covey secret` in the rules.
 
 ## Phases
 

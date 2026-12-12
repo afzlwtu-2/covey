@@ -556,6 +556,133 @@ class ChatClient {
         await request('GET', host, '/hub/file', query: {'path': path}) as Map,
       );
 
+  /// [host]'s encrypted credential store: `{status, inbox, files, import_from, chat_unlocked}`.
+  Future<Map<String, dynamic>> hubStore(String? host, {String? chat}) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/hub/store', query: {'chat': ?chat}) as Map,
+      );
+
+  /// Sets the store up with a PIN: `{recovery_key, status}` (the key is shown once).
+  Future<Map<String, dynamic>> hubSetup(String? host, String pin) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'POST',
+          host,
+          '/hub/store/setup',
+          body: {'pin': pin},
+          timeout: const Duration(seconds: 60),
+        ) as Map,
+      );
+
+  /// Unlocks the store: the device for [minutes] (0: until Lock), one [chat], a [ticket]
+  /// for the chat New chat starts, or [device]'s store for this device's [chat].
+  /// With [recovery] and [newPin] it resets the PIN. `{status, ticket}`.
+  Future<Map<String, dynamic>> hubUnlock(
+    String? host, {
+    String? pin,
+    String? recovery,
+    String? newPin,
+    String? chat,
+    String? device,
+    int minutes = 0,
+    bool ticket = false,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/hub/store/unlock',
+      body: {
+        'pin': ?pin,
+        'recovery': ?recovery,
+        'new_pin': ?newPin,
+        'chat': ?chat,
+        'device': ?device,
+        if (minutes > 0) 'minutes': minutes,
+        if (ticket) 'ticket': true,
+      },
+      timeout: const Duration(seconds: 60),
+    ) as Map,
+  );
+
+  /// Locks one [chat] or (without it) the whole store.
+  Future<void> hubLock(String? host, {String? chat}) async =>
+      request('POST', host, '/hub/store/lock', body: {'chat': ?chat});
+
+  Future<void> hubChangePin(String? host, String pin, String newPin) async =>
+      request(
+        'POST',
+        host,
+        '/hub/store/pin',
+        body: {'pin': pin, 'new_pin': newPin},
+        timeout: const Duration(seconds: 60),
+      );
+
+  /// The store's entries (names, kinds, logins; no values) and use leases.
+  Future<Map<String, dynamic>> hubSecrets(String? host) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/hub/secrets') as Map,
+      );
+
+  /// One credential with its value (bytes); fails with `hub_locked` while locked.
+  Future<({Map<String, dynamic> entry, List<int> value})> hubSecret(
+    String? host,
+    String name,
+  ) async {
+    final r = Map<String, dynamic>.from(
+      await request('GET', host, '/hub/secrets/item', query: {'name': name})
+          as Map,
+    );
+    return (
+      entry: Map<String, dynamic>.from(r['entry'] as Map? ?? const {}),
+      value: base64Decode('${r['value'] ?? ''}'),
+    );
+  }
+
+  /// Adds or replaces a credential; [value] null keeps the stored value.
+  Future<Map<String, dynamic>> hubPutSecret(
+    String? host,
+    Map<String, dynamic> entry,
+    List<int>? value,
+  ) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/hub/secrets/item',
+      body: {'entry': entry, if (value != null) 'value': base64Encode(value)},
+    ) as Map,
+  );
+
+  Future<void> hubDeleteSecret(String? host, String name) async =>
+      request('DELETE', host, '/hub/secrets/item', query: {'name': name});
+
+  /// Ends a rotating token's use lease (the owner may end another device's).
+  Future<void> hubReleaseLease(String? host, String name) async => request(
+    'DELETE',
+    host,
+    '/hub/secrets/lease',
+    query: {'name': name, 'force': '1'},
+  );
+
+  /// Copies the plaintext secrets folder into the store: `{added, skipped}`.
+  Future<Map<String, dynamic>> hubImport(String? host) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'POST',
+          host,
+          '/hub/secrets/import',
+          timeout: const Duration(seconds: 90),
+        ) as Map,
+      );
+
+  /// The store's log: reads, writes, unlocks, wrong PINs (newest first).
+  Future<List<Map<String, dynamic>>> hubActivity(String? host) async {
+    final r = await request('GET', host, '/hub/activity');
+    return [
+      for (final a in ((r as Map?)?['activity'] as List?) ?? const [])
+        if (a is Map) Map<String, dynamic>.from(a),
+    ];
+  }
+
   /// A Markdown file a chat names, relative to its folder: `{text, truncated, path}`.
   Future<Map<String, dynamic>> chatMarkdown(
     String? host,

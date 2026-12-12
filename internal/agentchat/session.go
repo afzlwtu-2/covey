@@ -614,6 +614,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 		return nil, errors.New("bad chat description")
 	}
 	info.AccountLimits = nil // a later readout brings the current ones
+	info.SecretWait, info.HubUnlocked = nil, false
 	s := newSession(m, info)
 	s.dir = dir
 	if f, err := os.Open(filepath.Join(dir, "items.jsonl")); err == nil {

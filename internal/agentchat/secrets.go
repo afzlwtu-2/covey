@@ -1,0 +1,765 @@
+// The Agent Hub's credential store in the chat manager: unlocking for the device or one chat (at New chat, from the chat menu, or when an agent asks through the secure PIN prompt), reads and writes for `covey secret`, use leases for rotating tokens, RAM-only file leases and the HTTP routes under /hub/store and /hub/secrets.
+package agentchat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"covey/internal/hubstore"
+)
+
+// SecretWait is an agent waiting for the owner's PIN to read a credential. Device names the
+// paired device that keeps the credential (empty: this one).
+type SecretWait struct {
+	Name       string `json:"name"`
+	Device     string `json:"device,omitempty"`
+	DeviceName string `json:"device_name,omitempty"`
+	Since      int64  `json:"since"`
+	Until      int64  `json:"until"`
+}
+
+type hubState struct {
+	mu       sync.Mutex
+	store    *hubstore.Store
+	news     chan struct{}        // closed (and replaced) at each unlock
+	remoteOK map[string]time.Time // chat + "\x00" + device: an unlock went to that device for the chat
+}
+
+// errLocalOnly refuses a request from a paired device that only this device's owner may make.
+var errLocalOnly = errors.New("only Covey on this device can do that")
+
+// secretWaitMax caps how long an agent waits for the PIN.
+const secretWaitMax = 5 * time.Minute
+
+// Secrets returns the device's credential store (~/.afzl-covey/secrets).
+func (m *Manager) Secrets() *hubstore.Store {
+	home := m.hubPlaces().home
+	dir := filepath.Join(home, ".afzl-covey", "secrets")
+	m.hub.mu.Lock()
+	defer m.hub.mu.Unlock()
+	if m.hub.store == nil || m.hub.store.Dir() != dir {
+		m.hub.store = hubstore.Open(dir, filepath.Join(m.State, "hub-device.key"))
+	}
+	return m.hub.store
+}
+
+// secretFiles is where decrypted file leases go: tmpfs under XDG_RUNTIME_DIR when the device
+// has it (Linux), else the agent's private state.
+func (m *Manager) secretFiles() string {
+	if d := envValue(m.Launcher.environ(), "XDG_RUNTIME_DIR"); d != "" && isDir(d) {
+		return filepath.Join(d, "covey-secrets")
+	}
+	return filepath.Join(m.State, "secret-files")
+}
+
+// runSecrets removes file leases left from before (a crash or reboot), then keeps expiring
+// unlocks and leases and encrypts what agents drop in the store's inbox.
+func (m *Manager) runSecrets(ctx context.Context) {
+	hubstore.SweepFiles(m.secretFiles(), true)
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		st := m.Secrets()
+		st.Expire()
+		hubstore.SweepFiles(m.secretFiles(), false)
+		_, _ = st.SweepInbox()
+		select {
+		case <-ctx.Done():
+			hubstore.SweepFiles(m.secretFiles(), true)
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (m *Manager) hubWatch() <-chan struct{} {
+	m.hub.mu.Lock()
+	defer m.hub.mu.Unlock()
+	if m.hub.news == nil {
+		m.hub.news = make(chan struct{})
+	}
+	return m.hub.news
+}
+
+func (m *Manager) hubNotify() {
+	m.hub.mu.Lock()
+	if m.hub.news != nil {
+		close(m.hub.news)
+	}
+	m.hub.news = make(chan struct{})
+	m.hub.mu.Unlock()
+}
+
+// grantKey names the unlock a read needs: a chat here, or a chat on a paired device.
+func grantKey(peer, chat string) string {
+	switch {
+	case chat == "":
+		return ""
+	case peer != "":
+		return "peer:" + peer + "/" + chat
+	}
+	return "chat:" + chat
+}
+
+func (m *Manager) deviceName(peer string) string {
+	if peer == "" {
+		h, _ := os.Hostname()
+		return h
+	}
+	if m.PeerName != nil {
+		if n := m.PeerName(peer); n != "" {
+			return n
+		}
+	}
+	return peer
+}
+
+// holder is who a use lease belongs to: the asking paired device, or this one.
+func (m *Manager) holder(peer string) string {
+	if peer != "" {
+		return peer
+	}
+	if m.DeviceID != nil {
+		if id := m.DeviceID(); id != "" {
+			return id
+		}
+	}
+	return "this-device"
+}
+
+func (m *Manager) setChatUnlocked(id string, on bool) {
+	if s, err := m.Get(id); err == nil {
+		if s.Info().HubUnlocked != on {
+			s.update(func(i *Info) { i.HubUnlocked = on })
+		}
+	}
+}
+
+func (m *Manager) claimTicket(s *Session, ticket string) {
+	st := m.Secrets()
+	if st.Rebind("ticket:"+ticket, "chat:"+s.info.ID) {
+		s.mu.Lock()
+		s.info.HubUnlocked = true
+		s.mu.Unlock()
+		st.Log(hubstore.Activity{Action: "unlock", Chat: s.info.ID, Detail: "at New chat"})
+	}
+}
+
+// endChatUnlock ends a chat's unlock when it stops or is removed.
+func (m *Manager) endChatUnlock(s *Session) {
+	id := s.Info().ID
+	m.Secrets().Revoke("chat:" + id)
+	m.hub.mu.Lock()
+	for k := range m.hub.remoteOK {
+		if strings.HasPrefix(k, id+"\x00") {
+			delete(m.hub.remoteOK, k)
+		}
+	}
+	m.hub.mu.Unlock()
+	if s.Info().HubUnlocked {
+		s.update(func(i *Info) { i.HubUnlocked = false })
+	}
+}
+
+// UnlockRequest opens the store. PIN (or Recovery with NewPIN) unlocks: the whole device
+// for Minutes (0: until Lock), one Chat until it stops, or a Ticket for the chat New chat is
+// about to start. Device sends the PIN to that paired device for this device's Chat.
+type UnlockRequest struct {
+	PIN      string `json:"pin,omitempty"`
+	Recovery string `json:"recovery,omitempty"`
+	NewPIN   string `json:"new_pin,omitempty"`
+	Chat     string `json:"chat,omitempty"`
+	Device   string `json:"device,omitempty"`
+	Minutes  int    `json:"minutes,omitempty"`
+	Ticket   bool   `json:"ticket,omitempty"`
+}
+
+// UnlockReply is the store after an unlock.
+type UnlockReply struct {
+	Status hubstore.Status `json:"status"`
+	Ticket string          `json:"ticket,omitempty"`
+}
+
+// HubUnlock unlocks the store (see UnlockRequest). peer is the paired device asking.
+func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string) (UnlockReply, error) {
+	st := m.Secrets()
+	if req.Device != "" {
+		if peer != "" {
+			return UnlockReply{}, errLocalOnly
+		}
+		if req.Chat == "" {
+			return UnlockReply{}, fmt.Errorf("%w: unlocking another device needs a chat", ErrBadRequest)
+		}
+		if m.PeerJSON == nil {
+			return UnlockReply{}, errors.New("paired devices are not available")
+		}
+		var out UnlockReply
+		err := m.PeerJSON(ctx, req.Device, http.MethodPost, Prefix+"/hub/store/unlock", UnlockRequest{PIN: req.PIN, Chat: req.Chat}, &out)
+		if err != nil {
+			return out, err
+		}
+		m.hub.mu.Lock()
+		if m.hub.remoteOK == nil {
+			m.hub.remoteOK = map[string]time.Time{}
+		}
+		m.hub.remoteOK[req.Chat+"\x00"+req.Device] = time.Now()
+		m.hub.mu.Unlock()
+		m.hubNotify()
+		return out, nil
+	}
+	if peer != "" && (req.Chat == "" || req.Ticket || req.Recovery != "") {
+		return UnlockReply{}, errLocalOnly
+	}
+	key, until := "", time.Time{}
+	var ticket string
+	switch {
+	case req.Ticket:
+		ticket = randHex(12)
+		key, until = "ticket:"+ticket, time.Now().Add(15*time.Minute)
+	case req.Chat != "":
+		key = grantKey(peer, req.Chat)
+		if peer != "" {
+			until = time.Now().Add(12 * time.Hour)
+		} else if _, err := m.Get(req.Chat); err != nil {
+			return UnlockReply{}, err
+		}
+	case req.Minutes > 0:
+		until = time.Now().Add(time.Duration(req.Minutes) * time.Minute)
+	}
+	var err error
+	if req.Recovery != "" {
+		err = st.Recover(req.Recovery, req.NewPIN, key, until)
+	} else {
+		err = st.Unlock(req.PIN, key, until)
+	}
+	act := hubstore.Activity{Action: "unlock", Chat: req.Chat}
+	if peer != "" {
+		act.Device = m.deviceName(peer)
+	}
+	if err != nil {
+		if errors.Is(err, hubstore.ErrWrongPIN) || errors.Is(err, hubstore.ErrWrongKey) {
+			act.Action = "wrong_pin"
+			st.Log(act)
+		}
+		return UnlockReply{}, err
+	}
+	switch {
+	case req.Recovery != "":
+		act.Detail = "recovery key"
+	case req.Ticket:
+		act.Detail = "for a new chat"
+	case req.Chat == "" && req.Minutes > 0:
+		act.Detail = strconv.Itoa(req.Minutes) + " min"
+	case req.Chat == "":
+		act.Detail = "until Lock"
+	}
+	st.Log(act)
+	if peer == "" && req.Chat != "" {
+		m.setChatUnlocked(req.Chat, true)
+	}
+	m.hubNotify()
+	return UnlockReply{Status: st.Status(), Ticket: ticket}, nil
+}
+
+// HubLock locks one chat (or one paired device's chat), or the whole store.
+func (m *Manager) HubLock(chat, peer string) hubstore.Status {
+	st := m.Secrets()
+	if chat != "" {
+		st.Revoke(grantKey(peer, chat))
+		if peer == "" {
+			m.setChatUnlocked(chat, false)
+		}
+	} else {
+		st.Lock()
+		for _, i := range m.List() {
+			if i.HubUnlocked {
+				m.setChatUnlocked(i.ID, false)
+			}
+		}
+	}
+	st.Log(hubstore.Activity{Action: "lock", Chat: chat, Device: map[bool]string{true: m.deviceName(peer)}[peer != ""]})
+	return st.Status()
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// remoteUnlocked reports (and forgets) that the owner sent a PIN to device for chat.
+func (m *Manager) remoteUnlocked(chat, device string, forget bool) bool {
+	m.hub.mu.Lock()
+	defer m.hub.mu.Unlock()
+	k := chat + "\x00" + device
+	_, ok := m.hub.remoteOK[k]
+	if forget {
+		delete(m.hub.remoteOK, k)
+	}
+	return ok
+}
+
+// AwaitPIN shows the secure PIN prompt in a chat and waits until the owner unlocks the
+// credential for it (here, or on device for a credential kept there).
+func (m *Manager) AwaitPIN(ctx context.Context, chat, name, device string, wait time.Duration) error {
+	s, err := m.Get(chat)
+	if err != nil {
+		return err
+	}
+	wait = min(max(wait, time.Second), secretWaitMax)
+	st := m.Secrets()
+	ready := func() bool {
+		if device != "" {
+			return m.remoteUnlocked(chat, device, false)
+		}
+		return st.Allowed(grantKey("", chat))
+	}
+	if device != "" {
+		m.remoteUnlocked(chat, device, true) // the agent was just refused there
+	} else if ready() {
+		return nil
+	}
+	now := time.Now()
+	w := &SecretWait{Name: name, Since: now.UnixMilli(), Until: now.Add(wait).UnixMilli()}
+	if device != "" {
+		w.Device, w.DeviceName = device, m.deviceName(device)
+	}
+	s.update(func(i *Info) { i.SecretWait = w })
+	if i := s.Info(); i.Status == StatusWorking || i.Status == StatusIdle || i.Status == StatusStarting {
+		s.setStatus(StatusWaiting, "Needs your PIN")
+	}
+	if m.OnAttention != nil && !s.quiet {
+		info := s.Info()
+		body := "Enter your PIN so it can read " + name
+		if w.DeviceName != "" {
+			body += " on " + w.DeviceName
+		}
+		m.attention(s, Attention{Info: info, Title: "Needs a credential", Body: body, Waiting: true, Request: "secret"})
+	}
+	defer func() {
+		s.update(func(i *Info) {
+			if i.SecretWait == w {
+				i.SecretWait = nil
+			}
+		})
+		if i := s.Info(); i.Status == StatusWaiting && i.SecretWait == nil && s.openRequests() == 0 {
+			s.setStatus(StatusWorking, "Working")
+		}
+		m.resolved(s)
+	}()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		news := m.hubWatch()
+		if ready() {
+			return nil
+		}
+		select {
+		case <-news:
+		case <-timer.C:
+			return fmt.Errorf("%w: nobody entered the PIN within %s", hubstore.ErrLocked, wait.Round(time.Second))
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// SecretRead is a request to read a credential.
+type SecretRead struct {
+	Name    string `json:"name"`
+	Chat    string `json:"chat,omitempty"`
+	Wait    int    `json:"wait,omitempty"`    // seconds to wait for the PIN (this device only)
+	Minutes int    `json:"minutes,omitempty"` // a lease's length
+}
+
+// SecretValue is a credential with its value.
+type SecretValue struct {
+	Entry hubstore.Entry  `json:"entry"`
+	Value []byte          `json:"value"`
+	Lease *hubstore.Lease `json:"lease,omitempty"`
+	Path  string          `json:"path,omitempty"`  // a file lease
+	Until int64           `json:"until,omitempty"` // when the file lease ends
+}
+
+// ReadSecret returns a credential's value when the device or the chat is unlocked, asking
+// for the PIN in the chat when req.Wait allows. A rotating token another device holds fails.
+func (m *Manager) ReadSecret(ctx context.Context, req SecretRead, peer string) (SecretValue, error) {
+	st := m.Secrets()
+	e, err := st.Find(req.Name)
+	if err != nil {
+		return SecretValue{}, err
+	}
+	if !st.Allowed(grantKey(peer, req.Chat)) {
+		if peer != "" || req.Chat == "" || req.Wait <= 0 {
+			return SecretValue{}, hubstore.ErrLocked
+		}
+		if err := m.AwaitPIN(ctx, req.Chat, req.Name, "", time.Duration(req.Wait)*time.Second); err != nil {
+			return SecretValue{}, err
+		}
+	}
+	if e.Rotating {
+		if err := st.CheckUse(req.Name, m.holder(peer)); err != nil {
+			return SecretValue{}, err
+		}
+	}
+	e, v, err := st.Value(req.Name)
+	if err != nil {
+		return SecretValue{}, err
+	}
+	act := hubstore.Activity{Action: "read", Name: req.Name, Chat: req.Chat}
+	if peer != "" {
+		act.Device = m.deviceName(peer)
+	}
+	st.Log(act)
+	return SecretValue{Entry: e, Value: v}, nil
+}
+
+// LeaseSecret takes (or renews) the use lease on a rotating token and returns its value.
+func (m *Manager) LeaseSecret(ctx context.Context, req SecretRead, peer string) (SecretValue, error) {
+	st := m.Secrets()
+	ttl := 30 * time.Minute
+	if req.Minutes > 0 {
+		ttl = time.Duration(min(req.Minutes, 12*60)) * time.Minute
+	}
+	// Check the PIN (and wait for it) before taking the lease, so a refused read holds nothing.
+	if !st.Allowed(grantKey(peer, req.Chat)) {
+		if peer != "" || req.Chat == "" || req.Wait <= 0 {
+			return SecretValue{}, hubstore.ErrLocked
+		}
+		if err := m.AwaitPIN(ctx, req.Chat, req.Name, "", time.Duration(req.Wait)*time.Second); err != nil {
+			return SecretValue{}, err
+		}
+	}
+	l, err := st.TakeLease(req.Name, m.holder(peer), m.deviceName(peer), req.Chat, ttl)
+	if err != nil {
+		return SecretValue{}, err
+	}
+	v, err := m.ReadSecret(ctx, SecretRead{Name: req.Name, Chat: req.Chat}, peer)
+	if err != nil {
+		_ = st.ReleaseLease(req.Name, m.holder(peer), false)
+		return SecretValue{}, err
+	}
+	v.Lease = &l
+	return v, nil
+}
+
+// ReleaseSecret ends the asking device's use lease (the owner here may end anyone's).
+func (m *Manager) ReleaseSecret(name, peer string, force bool) error {
+	st := m.Secrets()
+	err := st.ReleaseLease(name, m.holder(peer), force && peer == "")
+	if err == nil {
+		st.Log(hubstore.Activity{Action: "release", Name: name, Device: map[bool]string{true: m.deviceName(peer)}[peer != ""]})
+	}
+	return err
+}
+
+// SecretFile writes a credential to a RAM-only file lease and returns its path.
+func (m *Manager) SecretFile(ctx context.Context, req SecretRead, peer string) (SecretValue, error) {
+	if peer != "" {
+		return SecretValue{}, errLocalOnly
+	}
+	v, err := m.ReadSecret(ctx, req, "")
+	if err != nil {
+		return SecretValue{}, err
+	}
+	ttl := 10 * time.Minute
+	if req.Minutes > 0 {
+		ttl = time.Duration(min(req.Minutes, 24*60)) * time.Minute
+	}
+	name := v.Entry.FileName
+	if name == "" {
+		name = filepath.Base(v.Entry.Name)
+	}
+	p, until, err := hubstore.WriteLeaseFile(m.secretFiles(), name, v.Value, ttl)
+	if err != nil {
+		return SecretValue{}, err
+	}
+	return SecretValue{Entry: v.Entry, Path: p, Until: until.UnixMilli()}, nil
+}
+
+// SecretWrite adds or replaces a credential. Value nil keeps the old value. A paired device
+// may write back a rotating token only while it holds the lease (or nobody does).
+type SecretWrite struct {
+	Entry hubstore.Entry `json:"entry"`
+	Value []byte         `json:"value,omitempty"`
+	Chat  string         `json:"chat,omitempty"`
+}
+
+// WriteSecret stores a credential (no PIN needed: values are sealed to the store's key).
+func (m *Manager) WriteSecret(req SecretWrite, peer string) (hubstore.Entry, error) {
+	st := m.Secrets()
+	old, err := st.Find(req.Entry.Name)
+	switch {
+	case err == nil:
+		if old.Rotating || req.Entry.Rotating {
+			if err := st.CheckUse(old.Name, m.holder(peer)); err != nil {
+				return hubstore.Entry{}, err
+			}
+		}
+		if peer != "" {
+			// A device writing back changes the value only; the owner describes the entry.
+			if req.Value == nil {
+				return old, nil
+			}
+			req.Entry = old
+		}
+	case !errors.Is(err, hubstore.ErrNotFound):
+		return hubstore.Entry{}, err
+	}
+	e, err := st.Put(req.Entry, req.Value)
+	if err != nil {
+		return e, err
+	}
+	act := hubstore.Activity{Action: "write", Name: e.Name, Chat: req.Chat}
+	if peer != "" {
+		act.Device = m.deviceName(peer)
+	}
+	st.Log(act)
+	return e, nil
+}
+
+// DeleteSecret removes a credential (this device's owner only).
+func (m *Manager) DeleteSecret(name, peer string) error {
+	if peer != "" {
+		return errLocalOnly
+	}
+	st := m.Secrets()
+	if err := st.Delete(name); err != nil {
+		return err
+	}
+	st.Log(hubstore.Activity{Action: "delete", Name: name})
+	return nil
+}
+
+// ImportSecrets copies the plaintext secrets folder (~/.config/agent-secrets) into the store,
+// keeping the originals.
+func (m *Manager) ImportSecrets(peer string) (hubstore.ImportResult, error) {
+	if peer != "" {
+		return hubstore.ImportResult{}, errLocalOnly
+	}
+	src := m.hubPlaces().secrets
+	if src == "" {
+		return hubstore.ImportResult{Added: []string{}, Skipped: []string{}}, nil
+	}
+	return m.Secrets().Import(src)
+}
+
+// HubDevice is a paired device `covey secret --device` may name.
+type HubDevice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (m *Manager) hubDevices() []HubDevice {
+	out := []HubDevice{}
+	if m.PeerIDs == nil {
+		return out
+	}
+	for _, id := range m.PeerIDs() {
+		out = append(out, HubDevice{ID: id, Name: m.deviceName(id)})
+	}
+	return out
+}
+
+// secretRoutes serves the store's API.
+func (m *Manager) secretRoutes(mux *http.ServeMux) {
+	peerOf := func(r *http.Request) string { return r.Header.Get(PeerHeader) }
+	mux.HandleFunc("GET "+Prefix+"/hub/store", func(w http.ResponseWriter, r *http.Request) {
+		st := m.Secrets()
+		chat := r.URL.Query().Get("chat")
+		out := map[string]any{"status": st.Status(), "inbox": st.InboxDir(), "files": m.secretFiles()}
+		if chat != "" {
+			out["chat_unlocked"] = st.Allowed(grantKey(peerOf(r), chat))
+		}
+		if src := m.hubPlaces().secrets; src != "" {
+			out["import_from"] = src
+		}
+		send(w, out)
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/store/setup", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PIN string `json:"pin"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if peerOf(r) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		st := m.Secrets()
+		rec, err := st.Setup(req.PIN)
+		if err == nil {
+			st.Log(hubstore.Activity{Action: "setup"})
+		}
+		reply(w, map[string]any{"recovery_key": rec, "status": st.Status()}, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/store/unlock", func(w http.ResponseWriter, r *http.Request) {
+		var req UnlockRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		out, err := m.HubUnlock(r.Context(), req, peerOf(r))
+		reply(w, out, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/store/lock", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Chat string `json:"chat"`
+		}
+		if r.ContentLength != 0 && !decode(w, r, &req) {
+			return
+		}
+		send(w, map[string]any{"status": m.HubLock(req.Chat, peerOf(r))})
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/store/pin", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PIN    string `json:"pin"`
+			NewPIN string `json:"new_pin"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if peerOf(r) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		st := m.Secrets()
+		err := st.ChangePIN(req.PIN, req.NewPIN)
+		if err == nil {
+			st.Log(hubstore.Activity{Action: "change_pin"})
+		}
+		reply(w, map[string]any{"status": st.Status()}, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/hub/secrets", func(w http.ResponseWriter, r *http.Request) {
+		st := m.Secrets()
+		list, err := st.List()
+		if list == nil {
+			list = []hubstore.Entry{}
+		}
+		leases := st.Leases()
+		if leases == nil {
+			leases = []hubstore.Lease{}
+		}
+		reply(w, map[string]any{"entries": list, "leases": leases}, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/hub/secrets/item", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		wait, _ := strconv.Atoi(q.Get("wait"))
+		v, err := m.ReadSecret(r.Context(), SecretRead{Name: q.Get("name"), Chat: q.Get("chat"), Wait: wait}, peerOf(r))
+		reply(w, v, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/secrets/item", func(w http.ResponseWriter, r *http.Request) {
+		var req SecretWrite
+		if !decode(w, r, &req) {
+			return
+		}
+		e, err := m.WriteSecret(req, peerOf(r))
+		reply(w, e, err)
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/hub/secrets/item", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]string{"status": "deleted"}, m.DeleteSecret(r.URL.Query().Get("name"), peerOf(r)))
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/secrets/lease", func(w http.ResponseWriter, r *http.Request) {
+		var req SecretRead
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := m.LeaseSecret(r.Context(), req, peerOf(r))
+		reply(w, v, err)
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/hub/secrets/lease", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		reply(w, map[string]string{"status": "released"}, m.ReleaseSecret(q.Get("name"), peerOf(r), q.Get("force") == "1"))
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/secrets/file", func(w http.ResponseWriter, r *http.Request) {
+		var req SecretRead
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := m.SecretFile(r.Context(), req, peerOf(r))
+		reply(w, v, err)
+	})
+	mux.HandleFunc("DELETE "+Prefix+"/hub/secrets/file", func(w http.ResponseWriter, r *http.Request) {
+		if peerOf(r) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		err := hubstore.ReleaseFile(m.secretFiles(), r.URL.Query().Get("path"))
+		if err != nil {
+			err = errors.Join(ErrBadRequest, err)
+		}
+		reply(w, map[string]string{"status": "removed"}, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/hub/secrets/import", func(w http.ResponseWriter, r *http.Request) {
+		res, err := m.ImportSecrets(peerOf(r))
+		reply(w, res, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/hub/activity", func(w http.ResponseWriter, r *http.Request) {
+		list := m.Secrets().Recent(300)
+		if list == nil {
+			list = []hubstore.Activity{}
+		}
+		send(w, map[string]any{"activity": list})
+	})
+	mux.HandleFunc("GET "+Prefix+"/hub/devices", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"devices": m.hubDevices()})
+	})
+	// `covey secret --device` was refused there while locked: show the PIN prompt here and wait.
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/secret-wait", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name   string `json:"name"`
+			Device string `json:"device"`
+			Wait   int    `json:"wait"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if peerOf(r) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		err := m.AwaitPIN(r.Context(), r.PathValue("id"), req.Name, req.Device, time.Duration(max(req.Wait, 1))*time.Second)
+		reply(w, map[string]string{"status": "unlocked"}, err)
+	})
+}
+
+// secretError maps the store's errors to replies; ok is false for other errors.
+func secretError(err error) (code string, status int, ok bool) {
+	var we *hubstore.WaitError
+	var iu *hubstore.InUseError
+	switch {
+	case errors.Is(err, hubstore.ErrLocked):
+		return "hub_locked", http.StatusLocked, true
+	case errors.Is(err, hubstore.ErrWrongPIN):
+		return "wrong_pin", http.StatusUnauthorized, true
+	case errors.Is(err, hubstore.ErrWrongKey):
+		return "wrong_recovery_key", http.StatusUnauthorized, true
+	case errors.As(err, &we):
+		return "pin_wait", http.StatusTooManyRequests, true
+	case errors.As(err, &iu):
+		return "in_use", http.StatusConflict, true
+	case errors.Is(err, hubstore.ErrNoStore):
+		return "hub_not_set_up", http.StatusNotFound, true
+	case errors.Is(err, hubstore.ErrRecovery):
+		return "hub_needs_recovery", http.StatusConflict, true
+	case errors.Is(err, hubstore.ErrNotFound):
+		return "no_credential", http.StatusNotFound, true
+	case errors.Is(err, hubstore.ErrExists), errors.Is(err, hubstore.ErrBadName), errors.Is(err, hubstore.ErrWeakPIN), errors.Is(err, hubstore.ErrTooBig), errors.Is(err, hubstore.ErrBadKind):
+		return "bad_request", http.StatusBadRequest, true
+	case errors.Is(err, errLocalOnly):
+		return "local_only", http.StatusForbidden, true
+	}
+	return "", 0, false
+}
+
+type hubEntry = hubstore.Entry

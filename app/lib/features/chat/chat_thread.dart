@@ -24,6 +24,7 @@ import 'chat_limits_panel.dart';
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'diff_view.dart';
+import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
 import 'markdown.dart';
 import 'provider_mark.dart';
 import 'working_line.dart';
@@ -854,6 +855,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           _banner(p, _notice!, p.danger, p.dangerBg, Icons.error_outline),
         ..._livePanels(p),
         if (t.working && req == null) WorkingLine(info: t.info),
+        if (t.info['secret_wait'] is Map)
+          SecretWaitCard(
+            wait: t.info['secret_wait'] as Map,
+            agent: '${t.info['provider_name'] ?? 'The agent'}',
+            onEnter: () => unawaited(_enterSecretPin()),
+          ),
         if (req != null) _dock(p, req),
         _composer(p, blocked: req != null),
       ],
@@ -1190,6 +1197,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 'MCP servers and tools',
               ),
               _menuItem(p, 'usage', Icons.speed, 'Usage and limits'),
+              _menuItem(
+                p,
+                'hub',
+                info['hub_unlocked'] == true
+                    ? Icons.lock_outline
+                    : Icons.key_outlined,
+                info['hub_unlocked'] == true
+                    ? 'Lock credentials for this chat'
+                    : 'Unlock credentials for this chat',
+              ),
               const PopupMenuDivider(),
               _menuItem(
                 p,
@@ -1532,6 +1549,41 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     ),
   );
 
+  /// The owner's PIN for the credential the agent waits for (kept off the conversation).
+  Future<void> _enterSecretPin() async {
+    final w = t.info['secret_wait'];
+    if (w is! Map) return;
+    final device = '${w['device'] ?? ''}';
+    await _unlockChat(
+      device: device.isEmpty ? null : device,
+      deviceName: device.isEmpty ? null : '${w['device_name'] ?? device}',
+      need: '${w['name']}',
+    );
+  }
+
+  Future<void> _unlockChat({
+    String? device,
+    String? deviceName,
+    String? need,
+  }) async {
+    try {
+      await unlockHubChat(
+        context,
+        client: client,
+        host: t.host,
+        chat: t.id,
+        device: device,
+        deviceName: deviceName,
+        need: need,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(hubErrorText(e))));
+      }
+    }
+  }
+
   Future<void> _menu(String v) async {
     switch (v) {
       case 'browser':
@@ -1562,6 +1614,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openContext(1);
       case 'usage':
         await _openUsage();
+      case 'hub':
+        if (t.info['hub_unlocked'] == true) {
+          await _run(() => client.hubLock(t.host, chat: t.id));
+        } else {
+          await _unlockChat();
+        }
       case 'loop':
         await _pickLoop();
       case 'retry':

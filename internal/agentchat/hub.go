@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"covey/internal/hubstore"
 )
 
 // HubFile is a Markdown file the hub shows.
@@ -59,9 +61,11 @@ type Hub struct {
 	Sessions    []HubSession    `json:"sessions"`
 	MCP         []HubMCP        `json:"mcp"`
 	Credentials []HubCredential `json:"credentials"`
-	// SecretsDir is where the credentials live (shown, not opened).
-	SecretsDir string   `json:"secrets_dir,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
+	// SecretsDir is where the plaintext credentials live (shown, not opened).
+	SecretsDir string `json:"secrets_dir,omitempty"`
+	// Store is the encrypted credential store (secrets.go).
+	Store    hubstore.Status `json:"store"`
+	Warnings []string        `json:"warnings,omitempty"`
 }
 
 // hubPlaces are the folders and files the hub reads under home; the managed folder
@@ -76,7 +80,9 @@ func (m *Manager) hubPlaces() hubPlaces {
 		home, _ = os.UserHomeDir()
 	}
 	h := hubPlaces{home: home, managed: filepath.Join(home, ".afzl-covey")}
-	if isDir(h.managed) {
+	// The credential store alone lives there before the rest moves in (phase 3), so the
+	// managed layout starts with its AGENTS.md.
+	if _, err := os.Stat(filepath.Join(h.managed, "AGENTS.md")); err == nil {
 		h.rules = filepath.Join(h.managed, "AGENTS.md")
 		h.docs = h.managed
 		h.sessions = filepath.Join(h.managed, "sessions")
@@ -168,6 +174,7 @@ func (m *Manager) Hub() Hub {
 		hub.SecretsDir = h.secrets
 		hub.Credentials, hub.Warnings = hubCredentials(h.secrets)
 	}
+	hub.Store = m.Secrets().Status()
 	return hub
 }
 

@@ -11,6 +11,7 @@ import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
 import 'chat_thread.dart' show ModelSheet;
+import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
 /// What a sheet asks the chats pane to open: a chat on [host].
@@ -72,6 +73,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
   String? error;
   final prompt = TextEditingController();
 
+  /// The device's credential store (null: none, or an older Covey) and the unlock the owner
+  /// gave for the chat this sheet starts.
+  Map? hubStore;
+  String? hubTicket;
+
   @override
   void initState() {
     super.initState();
@@ -90,7 +96,24 @@ class _NewChatSheetState extends State<NewChatSheet> {
     setState(() {
       overview = null;
       error = null;
+      hubStore = null;
+      hubTicket = null;
     });
+    final forHost = host;
+    unawaited(
+      widget.client
+          .hubStore(host.id)
+          .then((r) {
+            final st = r['status'];
+            if (mounted &&
+                host == forHost &&
+                st is Map &&
+                st['exists'] == true) {
+              setState(() => hubStore = st);
+            }
+          })
+          .catchError((_) {}),
+    );
     try {
       final o = await widget.client.overview(host.id);
       if (!mounted) return;
@@ -319,6 +342,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
           },
         'cwd': cwd,
         if (text.isNotEmpty) 'prompt': text,
+        'hub_ticket': ?hubTicket,
         if (account.isNotEmpty && !planOn) 'account': account,
         if (!planOn) ...{
           for (final e in _target(
@@ -339,6 +363,68 @@ class _NewChatSheetState extends State<NewChatSheet> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// Credentials for the new chat: locked (agents ask) or unlocked now, so it runs unattended.
+  Widget _credentialsRow(AgentsPalette p) {
+    final open = hubTicket != null;
+    final deviceOpen = hubStore?['unlocked'] == true;
+    return Material(
+      color: p.subtle.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(14),
+      child: ListTile(
+        key: const ValueKey('new-chat-credentials'),
+        dense: true,
+        leading: Icon(
+          open ? Icons.lock_open : Icons.key_outlined,
+          color: open ? p.primary : null,
+        ),
+        title: Text(
+          open
+              ? 'Credentials unlocked for this chat'
+              : deviceOpen
+              ? 'Credentials open on this device'
+              : 'Credentials locked',
+        ),
+        subtitle: Text(
+          open
+              ? 'The agent reads them without asking until the chat stops'
+              : deviceOpen
+              ? 'Unlock this chat too, so it keeps reading after they lock'
+              : 'The agent asks for your PIN when it needs one',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: TextButton(
+          key: const ValueKey('new-chat-unlock'),
+          onPressed: () async {
+            if (open) {
+              setState(() => hubTicket = null);
+              return;
+            }
+            final forHost = host;
+            await showHubPinSheet(
+              context,
+              title: 'Unlock credentials for this chat',
+              subtitle:
+                  'On ${host.name == 'This device' ? 'this device' : host.name}. It lasts until the chat stops or you lock it.',
+              submit: (pin, _) async {
+                final r = await widget.client.hubUnlock(
+                  forHost.id,
+                  pin: pin,
+                  ticket: true,
+                );
+                if (mounted && host == forHost) {
+                  setState(() => hubTicket = '${r['ticket']}');
+                }
+              },
+            );
+          },
+          child: Text(open ? 'Undo' : 'Unlock'),
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
   }
 
   Future<void> _pickFolder() async {
@@ -476,6 +562,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   onTap: o == null ? null : _pickFolder,
                 ),
               ),
+              if (hubStore != null) ...[
+                const SizedBox(height: 8),
+                _credentialsRow(p),
+              ],
               const SizedBox(height: 10),
               TextField(
                 key: const ValueKey('new-chat-prompt'),

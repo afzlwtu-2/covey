@@ -1,5 +1,47 @@
 # Implementation status
 
+**2026-12-12T06:10Z — 0.1.39: Agent Hub phase 2, the encrypted credential store.**
+
+- **What.**
+  - Go `internal/hubstore`:
+    - Values are sealed to an X25519 public key (ECDH + HKDF-SHA256 + AES-256-GCM, AAD = id), so agents and imports write without the PIN.
+    - The private key is wrapped by the PIN (scrypt 2^15 plus the device key `STATE/hub-device.key`) and by a recovery key (8 groups of 4 base32 characters; 0/1/8 read as O/I/B).
+    - Wrong PINs: 3 free, then 30 s doubling up to 1 h, persisted.
+    - Leases for rotating tokens: one device at a time. Short-lived files live under `$XDG_RUNTIME_DIR/covey-secrets` or `STATE/secret-files` and are swept every 20 s. Writes arrive through `inbox/`. Actions go to the `activity.jsonl` log, which records names only.
+  - Go `internal/agentchat/secrets.go`: `/v1/chat/hub/store*` and `/hub/secrets*`.
+    - Grants: the whole device (for a time, or until Lock), one chat (until it stops), a paired device's chat (12 h), and a New chat ticket (15 min).
+    - A locked read with `wait` sets the chat's `secret_wait` and its attention until the owner enters the PIN; other devices use `secret-wait`.
+    - From a paired device, setup, delete, import, file leases and whole-device unlocks are refused.
+  - CLI: `covey secret list|get|env|file|ssh|lease|put|release|status [--device]`.
+  - App:
+    - `chat/hub_secrets.dart`: setup wizard (PIN, recovery key, import), PIN sheet, credential page (Reveal, copy, ssh command, edit, end the lease, delete), editor and activity log.
+    - The Credentials strip in the Agent Hub.
+    - The PIN card in a chat waiting for a credential, and Unlock/Lock in the chat menu.
+    - The Credentials row in New chat.
+  - Wiki: "Agent Hub credentials (encrypted)".
+- **Checks.**
+  - Go: `hubstore/store_test.go` covers no plaintext on disk, 0600 files, grants, rebind, PIN delay, recovery on a new device, leases, import and file leases.
+  - `agentchat/secrets_test.go` covers the chat prompt, wrong PIN, grant isolation, tickets, peer limits, leases and write-back, files, Lock, and no values in the hub or activity.
+  - `cmd/covey-core/secret_test.go` covers local and remote `get`, with the PIN from the local chat.
+  - Flutter: `agent_hub_test.dart` (Reveal behind the PIN, setup wizard, chat PIN card, helpers).
+  - `scripts/check.sh` with `-race`.
+- **Waydroid (disposable `claude-hub2`, debug, portrait about 393 dp).** Checked:
+  - setup wizard and recovery key;
+  - add an SSH credential;
+  - a wrong PIN, then Reveal;
+  - Edit fills the port from the name;
+  - the strip open/locked states;
+  - New chat Unlock, which shows "Credentials unlocked for this chat".
+
+  The device's activity log shows wrong_pin, unlock, read, write and "unlock for a new chat".
+
+  Fixed during the check: the recovery key wrapping mid-group, "This device" casing, the Rotating toggle shown on SSH, Reveal icon alignment, wrapped duration chips, a link under the nav bar, and New chat wording while the device was open.
+- **Not exercised live:**
+  - the chat PIN card with a real agent (no agents on Waydroid; widget test only);
+  - `covey secret env`/`ssh` against a real host;
+  - the wide layout of the new pages;
+  - the migration to `~/.afzl-covey` (phase 3).
+
 **2026-12-12T05:30Z — Release 0.1.38 (`6dfd77a`, `a54833a`): Agent Hub phase 1 (read-only) and the Markdown viewer.**
 
 - **What.**

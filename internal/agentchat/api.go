@@ -60,6 +60,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
 	// The Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
 	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
+	m.secretRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
 		reply(w, f, err)
@@ -487,6 +488,12 @@ func reply(w http.ResponseWriter, v any, err error) {
 }
 
 func fail(w http.ResponseWriter, err error) {
+	if code, status, ok := secretError(err); ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": err.Error()})
+		return
+	}
 	code, status := "chat_failed", http.StatusBadGateway
 	var ni *NotInstalledError
 	switch {

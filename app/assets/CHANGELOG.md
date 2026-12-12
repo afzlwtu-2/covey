@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Encrypted credentials: Agent Hub → Credentials → Encrypt sets a PIN (6 digits or more), shows a recovery key once and imports the plain files from ~/.config/agent-secrets into ~/.afzl-covey/secrets, keeping the originals. Values open only with the PIN and a key that stays on the device; names, hosts and users stay listed without it.
+- Agents read credentials with `covey secret get|env|file|ssh NAME` through Covey, never by path. When a chat needs one and is locked, it shows "Enter PIN" and followed devices get a notification; the PIN never enters the conversation. New chat and the chat menu can unlock credentials for one chat ahead of time, so it runs unattended.
+- `covey secret --device NAME` reads a credential kept on another paired device; that device decrypts it and the chat asks for its PIN. Rotating (OAuth) tokens take a one-device use lease and write refreshed tokens back.
+- Reveal and Copy a credential (the clipboard clears after 30 s), add, edit and delete credentials, change the PIN, and see every read, unlock and wrong PIN under Activity. Three wrong PINs start a wait that doubles each time.
+
 ## 0.1.38
 
 - Agent Hub (Agents tab, hub icon): one place per device for what the coding agents share, including the rules (AGENTS.md), memories, guides, MCP servers registered with each agent, credentials and temporary sessions. Credentials show names, kinds, hosts and users only, never values. Copy an SSH login's command. A warning lists credential files other users can read and plaintext backup copies. Pick another of your devices at the top to see its hub. Phones get a section list; wide screens get rail, list and the file beside them.

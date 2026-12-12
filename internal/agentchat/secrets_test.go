@@ -1,0 +1,234 @@
+// Tests the credential store through the chat API: writes while locked, the secure PIN prompt in a chat, per-chat and New chat unlocks, paired-device grants, use leases for rotating tokens and RAM-only file leases.
+package agentchat
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type hubCall struct {
+	t   *testing.T
+	h   http.Handler
+	mu  sync.Mutex
+	att []Attention
+}
+
+func (c *hubCall) do(method, path, peer string, in any) (int, map[string]any) {
+	c.t.Helper()
+	var body *bytes.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	} else {
+		body = bytes.NewReader(nil)
+	}
+	r := httptest.NewRequest(method, Prefix+path, body)
+	if peer != "" {
+		r.Header.Set(PeerHeader, peer)
+	}
+	w := httptest.NewRecorder()
+	c.h.ServeHTTP(w, r)
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out
+}
+
+func TestSecretStoreThroughChats(t *testing.T) {
+	m, state := newTestManager(t)
+	home := envValue(m.Launcher.environ(), "HOME")
+	c := &hubCall{t: t, h: m.Handler()}
+	m.OnAttention = func(a Attention) { c.mu.Lock(); c.att = append(c.att, a); c.mu.Unlock() }
+
+	if code, out := c.do("GET", "/hub/store", "", nil); code != 200 || out["status"].(map[string]any)["exists"] != false {
+		t.Fatalf("status before setup: %d %v", code, out)
+	}
+	if code, _ := c.do("POST", "/hub/store/setup", "peer1", map[string]string{"pin": "246810"}); code != http.StatusForbidden {
+		t.Fatalf("setup from a paired device: %d", code)
+	}
+	code, out := c.do("POST", "/hub/store/setup", "", map[string]string{"pin": "246810"})
+	if code != 200 || len(out["recovery_key"].(string)) != 39 {
+		t.Fatalf("setup: %d %v", code, out)
+	}
+	if st, err := os.Stat(filepath.Join(state, "hub-device.key")); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("device key: %v", err)
+	}
+	// Agents may store a credential while the hub is locked.
+	if code, out := c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: entryNamed("svc/token", "token"), Value: []byte("TOKEN-1")}); code != 200 {
+		t.Fatalf("write while locked: %d %v", code, out)
+	}
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "", nil); code != http.StatusLocked || out["code"] != "hub_locked" {
+		t.Fatalf("locked read: %d %v", code, out)
+	}
+	// The agent asks; the chat shows the PIN prompt until the owner unlocks it.
+	got := make(chan map[string]any, 1)
+	go func() {
+		_, out := c.do("GET", "/hub/secrets/item?name=svc/token&wait=20&chat="+info.ID, "", nil)
+		got <- out
+	}()
+	waitFor(t, m, info.ID, "the PIN prompt", func(i Info, _ []Item) bool {
+		return i.SecretWait != nil && i.SecretWait.Name == "svc/token"
+	})
+	c.mu.Lock()
+	asked := len(c.att) > 0 && c.att[len(c.att)-1].Request == "secret" && c.att[len(c.att)-1].Waiting
+	c.mu.Unlock()
+	if !asked {
+		t.Fatal("no attention for the PIN prompt")
+	}
+	if code, out := c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "000000", Chat: info.ID}); code != http.StatusUnauthorized || out["code"] != "wrong_pin" {
+		t.Fatalf("wrong PIN: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "246810", Chat: info.ID}); code != 200 {
+		t.Fatalf("unlock: %d %v", code, out)
+	}
+	select {
+	case out := <-got:
+		if v, _ := out["value"].(string); v != "VE9LRU4tMQ==" { // base64("TOKEN-1")
+			t.Fatalf("read after the PIN: %v", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiting read did not finish")
+	}
+	waitFor(t, m, info.ID, "the prompt to close", func(i Info, _ []Item) bool {
+		return i.SecretWait == nil && i.HubUnlocked && i.Status != StatusWaiting
+	})
+	// The unlock is this chat's alone: not the device's, nor a paired device's chat of that ID.
+	other, _ := m.Create(CreateRequest{Provider: "fake-acp", Cwd: home})
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+other.ID, "", nil); code != http.StatusLocked {
+		t.Fatal("another chat read without the PIN")
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "peer1", nil); code != http.StatusLocked {
+		t.Fatal("a paired device's chat used this chat's unlock")
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token", "", nil); code != http.StatusLocked {
+		t.Fatal("a read without a chat used a chat's unlock")
+	}
+	// Stopping the chat ends its unlock.
+	if err := m.Stop(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+info.ID, "", nil); code != http.StatusLocked || m.mustInfo(t, info.ID).HubUnlocked {
+		t.Fatal("the unlock outlived the chat")
+	}
+	// New chat: the PIN comes first, as a ticket the new chat claims.
+	code, out = c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "246810", Ticket: true})
+	ticket, _ := out["ticket"].(string)
+	if code != 200 || ticket == "" {
+		t.Fatalf("ticket: %d %v", code, out)
+	}
+	fresh, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: home, HubTicket: ticket})
+	if err != nil || !fresh.HubUnlocked {
+		t.Fatalf("new chat with a ticket: %+v %v", fresh, err)
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+fresh.ID, "", nil); code != 200 {
+		t.Fatal("the new chat cannot read")
+	}
+	// A paired device's chat unlocks for itself, and takes a rotating token's use lease.
+	if code, _ := c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: rotating("google/oauth"), Value: []byte("R1")}); code != 200 {
+		t.Fatal("rotating write")
+	}
+	if code, _ := c.do("POST", "/hub/store/unlock", "peer1", UnlockRequest{PIN: "246810"}); code != http.StatusForbidden {
+		t.Fatal("a paired device unlocked this whole device")
+	}
+	if code, out := c.do("POST", "/hub/store/unlock", "peer1", UnlockRequest{PIN: "246810", Chat: "remote-chat"}); code != 200 {
+		t.Fatalf("paired unlock: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/hub/secrets/lease", "peer1", SecretRead{Name: "google/oauth", Chat: "remote-chat"}); code != 200 || out["lease"] == nil {
+		t.Fatalf("lease: %d %v", code, out)
+	}
+	if code, out := c.do("GET", "/hub/secrets/item?name=google/oauth&chat="+fresh.ID, "", nil); code != http.StatusConflict || out["code"] != "in_use" {
+		t.Fatalf("read while another device holds the lease: %d %v", code, out)
+	}
+	if code, _ := c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: rotating("google/oauth"), Value: []byte("X")}); code != http.StatusConflict {
+		t.Fatal("this device overwrote a token another device holds")
+	}
+	if code, _ := c.do("POST", "/hub/secrets/item", "peer1", SecretWrite{Entry: entryNamed("google/oauth", "note"), Value: []byte("R2")}); code != 200 {
+		t.Fatal("the holder could not write back")
+	}
+	if code, _ := c.do("DELETE", "/hub/secrets/lease?name=google/oauth", "peer1", nil); code != 200 {
+		t.Fatal("release")
+	}
+	code, out = c.do("GET", "/hub/secrets/item?name=google/oauth&chat="+fresh.ID, "", nil)
+	if code != 200 || out["value"] != "UjI=" || out["entry"].(map[string]any)["kind"] != "token" {
+		t.Fatalf("read after write-back: %d %v", code, out)
+	}
+	// File leases stay private and go away when released.
+	code, out = c.do("POST", "/hub/secrets/file", "", SecretRead{Name: "svc/token", Chat: fresh.ID})
+	p, _ := out["path"].(string)
+	if code != 200 || !strings.HasPrefix(p, filepath.Join(state, "secret-files")) {
+		t.Fatalf("file lease: %d %v", code, out)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != "TOKEN-1" {
+		t.Fatalf("lease file %q %v", b, err)
+	}
+	if code, _ := c.do("POST", "/hub/secrets/file", "peer1", SecretRead{Name: "svc/token", Chat: "remote-chat"}); code != http.StatusForbidden {
+		t.Fatal("a paired device wrote a file lease here")
+	}
+	if code, _ := c.do("DELETE", "/hub/secrets/file?path="+p, "", nil); code != 200 {
+		t.Fatal("release file")
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("released file still there")
+	}
+	if code, _ := c.do("DELETE", "/hub/secrets/item?name=svc/token", "peer1", nil); code != http.StatusForbidden {
+		t.Fatal("a paired device deleted a credential")
+	}
+	// Lock ends every unlock; the hub and the activity log never carry values.
+	c.do("POST", "/hub/store/lock", "", nil)
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+fresh.ID, "", nil); code != http.StatusLocked || m.mustInfo(t, fresh.ID).HubUnlocked {
+		t.Fatal("Lock left the chat unlocked")
+	}
+	_, hub := c.do("GET", "/hub", "", nil)
+	_, act := c.do("GET", "/hub/activity", "", nil)
+	b, _ := json.Marshal([]any{hub, act})
+	if bytes.Contains(b, []byte("TOKEN-1")) || bytes.Contains(b, []byte("R2")) && bytes.Contains(b, []byte("\"R2\"")) {
+		t.Fatal("hub or activity shows a value")
+	}
+	if hub["store"].(map[string]any)["count"].(float64) != 2 {
+		t.Fatalf("hub store: %v", hub["store"])
+	}
+	if !bytes.Contains(b, []byte(`"wrong_pin"`)) || !bytes.Contains(b, []byte(`"read"`)) {
+		t.Fatalf("activity misses reads or wrong PINs: %s", b)
+	}
+}
+
+func TestSecretPromptTimesOut(t *testing.T) {
+	m, _ := newTestManager(t)
+	home := envValue(m.Launcher.environ(), "HOME")
+	c := &hubCall{t: t, h: m.Handler()}
+	c.do("POST", "/hub/store/setup", "", map[string]string{"pin": "135790"})
+	c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: entryNamed("a", "password"), Value: []byte("x")})
+	info, _ := m.Create(CreateRequest{Provider: "fake-acp", Cwd: home})
+	start := time.Now()
+	code, out := c.do("GET", "/hub/secrets/item?name=a&wait=1&chat="+info.ID, "", nil)
+	if code != http.StatusLocked || time.Since(start) < time.Second || !strings.Contains(out["message"].(string), "nobody entered") {
+		t.Fatalf("timeout: %d %v", code, out)
+	}
+	if i := m.mustInfo(t, info.ID); i.SecretWait != nil || i.Status == StatusWaiting {
+		t.Fatalf("prompt left open: %+v", i)
+	}
+}
+
+func entryNamed(name, kind string) hubEntry { return hubEntry{Name: name, Kind: kind} }
+
+func rotating(name string) hubEntry { return hubEntry{Name: name, Kind: "token", Rotating: true} }
+
+func (m *Manager) mustInfo(t *testing.T, id string) Info {
+	t.Helper()
+	s, err := m.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Info()
+}

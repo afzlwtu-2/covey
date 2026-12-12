@@ -1,6 +1,7 @@
 // The Agent Hub lists a device's rules, memories, guides, MCP servers, credential names and sessions, opens Markdown in the shared viewer, and the viewer renders task lists, front matter and an outline.
 import 'package:covey/features/chat/agent_hub.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/hub_secrets.dart';
 import 'package:covey/features/chat/markdown.dart';
 import 'package:covey/features/markdown_viewer.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -184,7 +185,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('hub-warnings')), findsOneWidget);
-      expect(find.text('1 SSH · 1 other'), findsOneWidget);
+      expect(find.text('1 SSH · 1 other · not encrypted'), findsOneWidget);
       expect(
         find.text('server-update · next: verify the backup'),
         findsOneWidget,
@@ -192,6 +193,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('hub-section-credentials')));
       await tester.pumpAndSettle();
+      expect(find.text('Stored as plain files'), findsOneWidget);
+      expect(find.byKey(const ValueKey('hub-setup')), findsOneWidget);
       expect(find.text('dev@192.0.2.14:2222'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('hub-kind-token')));
       await tester.pumpAndSettle();
@@ -252,4 +255,218 @@ void main() {
     expect(find.byKey(const ValueKey('hub-mcp-detail')), findsOneWidget);
     expect(find.text('Codex'), findsWidgets);
   });
+
+  testWidgets('encrypted store: locked list, Reveal behind the PIN', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _StoreClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentHubScreen(
+          client: client,
+          hosts: const [ChatHost(null, 'This device')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 SSH · 1 other · locked'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-section-credentials')));
+    await tester.pumpAndSettle();
+    expect(find.text('Encrypted · locked'), findsOneWidget);
+    await tester.tap(find.text('gymfi/appwrite/api-key'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hub-store-detail')), findsOneWidget);
+    expect(find.textContaining('••••••••'), findsOneWidget);
+    expect(
+      find.text('covey secret get gymfi/appwrite/api-key'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('hub-reveal')));
+    await tester.pumpAndSettle();
+    // Locked: the PIN sheet opens with durations.
+    expect(find.byKey(const ValueKey('hub-for-60')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('hub-pin')), '111111');
+    await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
+    await tester.pumpAndSettle();
+    expect(find.text('Wrong PIN'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('hub-pin')), '246810');
+    await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
+    await tester.pumpAndSettle();
+    expect(find.text('APPWRITE-KEY'), findsOneWidget);
+    expect(client.unlocks.last, {'pin': '246810', 'minutes': 5});
+  });
+
+  testWidgets('set-up wizard: PIN twice, recovery key typed back, import', (
+    tester,
+  ) async {
+    final client = _StoreClient()..exists = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HubSetupScreen(
+          client: client,
+          host: null,
+          hostName: 'laptop',
+          importFrom: '/home/u/.config/agent-secrets',
+          importCount: 2,
+        ),
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('hub-setup-pin')),
+      '246810',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('hub-setup-again')),
+      '246811',
+    );
+    await tester.tap(find.byKey(const ValueKey('hub-setup-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('The two PINs differ'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('hub-setup-again')),
+      '246810',
+    );
+    await tester.tap(find.byKey(const ValueKey('hub-setup-next')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('ABCD-EFGH-IJKL-MNOP-\nQRST-UVWX-YZ23-4567'),
+      findsOneWidget,
+    );
+    final next = find.byKey(const ValueKey('hub-recovery-next'));
+    expect(tester.widget<FilledButton>(next).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const ValueKey('hub-recovery-typed')),
+      'abcd efgh ijkl mnop qrst uvwx yz23 4567',
+    );
+    await tester.pump();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-import')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 imported'), findsOneWidget);
+    expect(client.calls, contains('POST /hub/secrets/import'));
+  });
+
+  testWidgets('a chat waiting for the PIN sends it for its own chat', (
+    tester,
+  ) async {
+    final client = _StoreClient();
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return SecretWaitCard(
+                wait: const {
+                  'name': 'cf/token',
+                  'device': 'vivo-id',
+                  'device_name': 'Vivo',
+                },
+                agent: 'Codex',
+                onEnter: () => unlockHubChat(
+                  ctx,
+                  client: client,
+                  host: 'lap',
+                  chat: 'c1',
+                  device: 'vivo-id',
+                  deviceName: 'Vivo',
+                  need: 'cf/token',
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Codex needs a credential'), findsOneWidget);
+    expect(find.text('cf/token on Vivo'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat-secret-pin')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter the PIN of Vivo'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hub-for-60')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('hub-pin')), '246810');
+    await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
+    await tester.pumpAndSettle();
+    expect(client.unlocks.last, {
+      'pin': '246810',
+      'chat': 'c1',
+      'device': 'vivo-id',
+    });
+    expect(client.calls, contains('POST lap/hub/store/unlock'));
+  });
+
+  test('ssh passwords and binary values', () {
+    expect(sshPasswordOf('pw\n'), 'pw');
+    expect(sshPasswordOf('user: a\npassword: p2'), 'p2');
+    expect(secretText([0x61, 0, 0x62]), isNull);
+    expect(secretText('héllo'.codeUnits.map((c) => c & 0xff).toList()), isNull);
+  });
+}
+
+class _StoreClient extends _HubClient {
+  bool exists = true;
+  bool open = false;
+  final unlocks = <Map>[];
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    switch (path) {
+      case '/hub':
+        final hub = Map<String, dynamic>.from(
+          await super.request(method, host, path) as Map,
+        );
+        hub['store'] = {'exists': exists, 'unlocked': open, 'count': 2};
+        return hub;
+      case '/hub/secrets':
+        calls.add('$method ${host ?? ''}$path');
+        return {
+          'entries': [
+            {
+              'name': 'ssh-creds/dev@192.0.2.14_2222',
+              'kind': 'ssh',
+              'user': 'dev',
+              'host': '192.0.2.14',
+              'port': '2222',
+              'size': 8,
+            },
+            {'name': 'gymfi/appwrite/api-key', 'kind': 'token', 'size': 12},
+          ],
+          'leases': [],
+        };
+      case '/hub/secrets/item' when method == 'GET':
+        if (!open) throw ChatError('hub_locked', 'locked');
+        return {
+          'entry': {'name': query?['name'], 'kind': 'token'},
+          'value': 'QVBQV1JJVEUtS0VZ', // APPWRITE-KEY
+        };
+      case '/hub/store/unlock':
+        calls.add('$method ${host ?? ''}$path');
+        final b = Map<String, dynamic>.from(body as Map);
+        unlocks.add(b);
+        if (b['pin'] != '246810') throw ChatError('wrong_pin', 'wrong PIN');
+        open = true;
+        return {'status': {}};
+      case '/hub/store/setup':
+        return {'recovery_key': 'ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567'};
+      case '/hub/secrets/import':
+        calls.add('$method ${host ?? ''}$path');
+        return {
+          'added': ['a', 'b'],
+          'skipped': [],
+        };
+    }
+    return super.request(method, host, path, body: body, query: query);
+  }
 }

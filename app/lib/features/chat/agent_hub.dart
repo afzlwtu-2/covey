@@ -1,12 +1,14 @@
 // The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail, list and detail panes on wide screens; Markdown opens in the shared viewer.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../markdown_viewer.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'hub_secrets.dart';
 
 enum HubSection { rules, memories, guides, mcp, credentials, sessions }
 
@@ -61,6 +63,10 @@ class AgentHubScreen extends StatefulWidget {
 class _AgentHubScreenState extends State<AgentHubScreen> {
   late String? _host = widget.host;
   Map<String, dynamic>? _hub;
+  Map<String, dynamic>? _secrets; // the encrypted store's entries and leases
+  final _rev = ValueNotifier<int>(
+    0,
+  ); // bumps at each load, so open pages refresh
   Object? _error;
   bool _loading = false;
   HubSection _section = HubSection.rules;
@@ -73,16 +79,30 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
     unawaited(_load());
   }
 
+  @override
+  void dispose() {
+    _rev.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
       final hub = await widget.client.hub(_host);
+      final st = hub['store'] is Map ? hub['store'] as Map : const {};
+      Map<String, dynamic>? secrets;
+      if (st['exists'] == true && st['needs_recovery'] != true) {
+        secrets = await widget.client.hubSecrets(_host);
+      }
       if (!mounted) return;
       setState(() {
         _hub = hub;
+        _secrets = secrets;
         _error = null;
         _loading = false;
+        _selected = _reselect(_selected);
       });
+      _rev.value++;
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -91,6 +111,34 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
         });
       }
     }
+  }
+
+  /// The same item after a reload (by name), so the wide detail stays on it.
+  Object? _reselect(Object? old) {
+    if (old is! Map) return old;
+    for (final it in _items(_section)) {
+      if (it['name'] != null && it['name'] == old['name'] ||
+          it['slug'] != null && it['slug'] == old['slug']) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  Map get _store => _hub?['store'] is Map ? _hub!['store'] as Map : const {};
+  bool get _encrypted =>
+      _store['exists'] == true && _store['needs_recovery'] != true;
+
+  List<Map> get _storeEntries => [
+    for (final e in (_secrets?['entries'] as List?) ?? const [])
+      if (e is Map) {...e, 'store': true},
+  ];
+
+  Map? _leaseOf(String name) {
+    for (final l in (_secrets?['leases'] as List?) ?? const []) {
+      if (l is Map && l['name'] == name) return l;
+    }
+    return null;
   }
 
   String get _hostName {
@@ -111,7 +159,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
     HubSection.guides => _list('guides'),
     HubSection.mcp => _mcpServers(),
     HubSection.credentials =>
-      _list('credentials')..sort((a, b) {
+      (_encrypted ? _storeEntries : _list('credentials'))..sort((a, b) {
         final k = _kindRank(a).compareTo(_kindRank(b));
         return k != 0 ? k : '${a['name']}'.compareTo('${b['name']}');
       }),
@@ -152,9 +200,14 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
             ? 'None registered'
             : items.map((m) => '${m['name']}').take(4).join(', ');
       case HubSection.credentials:
-        if (items.isEmpty) return 'None found';
+        final lock = !_encrypted
+            ? 'not encrypted'
+            : _store['unlocked'] == true
+            ? 'open'
+            : 'locked';
+        if (items.isEmpty) return 'None · $lock';
         final ssh = items.where((c) => c['kind'] == 'ssh').length;
-        return '$ssh SSH · ${items.length - ssh} other';
+        return '$ssh SSH · ${items.length - ssh} other · $lock';
       case HubSection.sessions:
         if (items.isEmpty) return 'None';
         final next = '${items.first['next'] ?? ''}';
@@ -208,7 +261,9 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
             title: s.title,
             subtitle: _hostName,
             section: s,
-            items: items,
+            items: () => _items(s),
+            rev: _rev,
+            header: s == HubSection.credentials ? _storeStrip : null,
             onOpen: (item) => _openItem(s, item),
           ),
         ),
@@ -228,11 +283,36 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                 title: '${item['slug']}',
                 subtitle: 'Session · $_hostName',
                 section: HubSection.guides,
-                items: [
+                items: () => [
                   for (final f in (item['files'] as List?) ?? const [])
                     if (f is Map) f,
                 ],
                 onOpen: _openFile,
+              ),
+            ),
+          ),
+        );
+      case HubSection.credentials when item['store'] == true:
+        final name = '${item['name']}';
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ValueListenableBuilder<int>(
+                valueListenable: _rev,
+                builder: (context, _, _) {
+                  final now = _storeEntries
+                      .where((e) => e['name'] == name)
+                      .firstOrNull;
+                  return Scaffold(
+                    appBar: AppBar(title: const Text('Credential')),
+                    body: now == null
+                        ? const SizedBox.shrink()
+                        : SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                            child: _storeDetail(now),
+                          ),
+                  );
+                },
               ),
             ),
           ),
@@ -428,7 +508,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Text(
-            'Read-only for now. Editing, the PIN-protected credential store and moving '
+            'Rules, memories and guides are read-only for now. Editing them and moving '
             'everything into one folder come in the next releases.',
             style: TextStyle(fontSize: 12, color: p.muted),
           ),
@@ -527,11 +607,19 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
         VerticalDivider(width: 1, color: p.border),
         SizedBox(
           width: 340,
-          child: _HubList(
-            section: _section,
-            items: items,
-            selected: _selected,
-            onOpen: (item) => setState(() => _selected = item),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_section == HubSection.credentials) _storeStrip(context),
+              Expanded(
+                child: _HubList(
+                  section: _section,
+                  items: items,
+                  selected: _selected,
+                  onOpen: (item) => setState(() => _selected = item),
+                ),
+              ),
+            ],
           ),
         ),
         VerticalDivider(width: 1, color: p.border),
@@ -606,10 +694,282 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       case HubSection.credentials:
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: _CredentialDetail(credential: item, host: _hostName),
+          child: item['store'] == true
+              ? _storeDetail(item)
+              : _CredentialDetail(credential: item, host: _hostName),
         );
     }
   }
+}
+
+extension on _AgentHubScreenState {
+  Widget _storeDetail(Map item) => StoreCredentialDetail(
+    key: ValueKey('hub-store-${item['name']}'),
+    client: widget.client,
+    host: _host,
+    hostName: _hostName,
+    entry: item,
+    lease: _leaseOf('${item['name']}'),
+    onChanged: () => unawaited(_load()),
+  );
+
+  int get _plainCount => _list('credentials').length;
+
+  Future<void> _setUp() async {
+    final ok = await openHubSetup(
+      context,
+      client: widget.client,
+      host: _host,
+      hostName: _hostName,
+      importFrom: '${_hub?['secrets_dir'] ?? ''}'.isEmpty
+          ? null
+          : '${_hub?['secrets_dir']}',
+      importCount: _plainCount,
+    );
+    if (ok || mounted) await _load();
+  }
+
+  Future<void> _storeMenu(String v) async {
+    switch (v) {
+      case 'import':
+        try {
+          final r = await widget.client.hubImport(_host);
+          final added = (r['added'] as List?)?.length ?? 0;
+          if (mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text(
+                  added == 0
+                      ? 'Nothing new to import'
+                      : '$added imported and encrypted; the originals are unchanged',
+                ),
+              ),
+            );
+          }
+        } catch (e) {
+          _snack(hubErrorText(e));
+        }
+        await _load();
+      case 'pin':
+        String? old;
+        final gotOld = await showHubPinSheet(
+          context,
+          title: 'Current PIN',
+          action: 'Next',
+          submit: (pin, _) async => old = pin,
+        );
+        if (!gotOld || !mounted) return;
+        final changed = await showHubPinSheet(
+          context,
+          title: 'New PIN',
+          subtitle: 'At least 6 digits.',
+          action: 'Change PIN',
+          submit: (pin, _) => widget.client.hubChangePin(_host, old!, pin),
+        );
+        if (changed) _snack('PIN changed');
+      case 'activity':
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => HubActivityPage(
+              client: widget.client,
+              host: _host,
+              hostName: _hostName,
+            ),
+          ),
+        );
+    }
+  }
+
+  void _snack(String text) =>
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+
+  /// The store's state and actions above the credential list.
+  Widget _storeStrip(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final local = _host == null;
+    final st = _store;
+    Widget strip({
+      required IconData icon,
+      required Color color,
+      required String title,
+      String? line,
+      List<Widget> actions = const [],
+    }) => Container(
+      key: const ValueKey('hub-store-strip'),
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: p.foreground,
+                  ),
+                ),
+                if (line != null)
+                  Text(
+                    line,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+              ],
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+    if (st['exists'] != true) {
+      return strip(
+        icon: Icons.lock_open,
+        color: p.warning,
+        title: _plainCount > 0
+            ? 'Stored as plain files'
+            : 'Keep credentials encrypted',
+        line: local
+            ? _plainCount > 0
+                  ? 'Encrypt them with a PIN; agents ask for it in their chat.'
+                  : 'Set a PIN; agents ask for it in their chat.'
+            : 'Set up encryption in Covey on $_hostName.',
+        actions: [
+          if (local)
+            TextButton(
+              key: const ValueKey('hub-setup'),
+              onPressed: () => unawaited(_setUp()),
+              child: Text(_plainCount > 0 ? 'Encrypt' : 'Set up'),
+            ),
+        ],
+      );
+    }
+    if (st['needs_recovery'] == true) {
+      return strip(
+        icon: Icons.key_off_outlined,
+        color: p.danger,
+        title: 'This device cannot open the store',
+        line: 'Its device key is missing. Use the recovery key.',
+        actions: [
+          if (local)
+            TextButton(
+              key: const ValueKey('hub-recover'),
+              onPressed: () async {
+                await showHubPinSheet(
+                  context,
+                  title: 'Recover the store',
+                  subtitle:
+                      'Enter the recovery key and a new PIN for this device.',
+                  submit: (_, _) async =>
+                      throw ChatError('', 'Use the recovery key below'),
+                  recover: (rec, pin, m) => widget.client.hubUnlock(
+                    _host,
+                    recovery: rec,
+                    newPin: pin,
+                    minutes: 5,
+                  ),
+                );
+                await _load();
+              },
+              child: const Text('Recover'),
+            ),
+        ],
+      );
+    }
+    final open = st['unlocked'] == true;
+    final until = (st['until'] as num?)?.toInt() ?? 0;
+    final chats = (st['chats'] as num?)?.toInt() ?? 0;
+    final plainLeft = _plainCount > 0;
+    return strip(
+      icon: open ? Icons.lock_open : Icons.lock_outline,
+      color: open ? p.warning : p.success,
+      title: open
+          ? until > 0
+                ? 'Open until ${_hhmm(until)}'
+                : 'Open until you lock'
+          : 'Encrypted · locked',
+      line: [
+        if (open) 'Agents read without asking',
+        if (!open && chats > 0)
+          '$chats ${chats == 1 ? 'chat' : 'chats'} unlocked',
+        if (!open && chats == 0) 'Agents ask for your PIN',
+        if (plainLeft && local)
+          '$_plainCount plain files still in ${markdownFolderLabel('${_hub?['secrets_dir'] ?? ''}')}',
+      ].join(' · '),
+      actions: [
+        if (local)
+          IconButton(
+            key: const ValueKey('hub-lock-toggle'),
+            tooltip: open || chats > 0 ? 'Lock now' : 'Unlock',
+            icon: Icon(
+              open || chats > 0 ? Icons.lock_outline : Icons.lock_open,
+            ),
+            onPressed: () async {
+              if (open || chats > 0) {
+                await widget.client.hubLock(_host);
+              } else {
+                await unlockHubDevice(
+                  context,
+                  client: widget.client,
+                  host: _host,
+                  hostName: _hostName,
+                  initialMinutes: 60,
+                );
+              }
+              await _load();
+            },
+          ),
+        if (local)
+          IconButton(
+            key: const ValueKey('hub-add'),
+            tooltip: 'Add a credential',
+            icon: const Icon(Icons.add),
+            onPressed: () async {
+              if (await showCredentialEditor(
+                context,
+                client: widget.client,
+                host: _host,
+              )) {
+                await _load();
+              }
+            },
+          ),
+        PopupMenuButton<String>(
+          key: const ValueKey('hub-store-menu'),
+          tooltip: 'More',
+          onSelected: (v) => unawaited(_storeMenu(v)),
+          itemBuilder: (_) => [
+            if (local && plainLeft)
+              PopupMenuItem(
+                value: 'import',
+                child: Text('Import $_plainCount plain files'),
+              ),
+            if (local)
+              const PopupMenuItem(value: 'pin', child: Text('Change PIN')),
+            const PopupMenuItem(value: 'activity', child: Text('Activity')),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+String _hhmm(int ms) {
+  final t = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
 String _folder(String path) {
@@ -881,13 +1241,17 @@ class _HubListPage extends StatelessWidget {
     required this.section,
     required this.items,
     required this.onOpen,
+    this.rev,
+    this.header,
   });
 
   final String title;
   final String subtitle;
   final HubSection section;
-  final List<Map> items;
+  final List<Map> Function() items;
   final ValueChanged<Map> onOpen;
+  final ValueListenable<int>? rev; // the hub reloaded: read items again
+  final Widget Function(BuildContext)? header;
 
   @override
   Widget build(BuildContext context) {
@@ -908,7 +1272,18 @@ class _HubListPage extends StatelessWidget {
           ],
         ),
       ),
-      body: _HubList(section: section, items: items, onOpen: onOpen),
+      body: ValueListenableBuilder<int>(
+        valueListenable: rev ?? ValueNotifier(0),
+        builder: (context, _, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (header != null) header!(context),
+            Expanded(
+              child: _HubList(section: section, items: items(), onOpen: onOpen),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

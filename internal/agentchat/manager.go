@@ -111,6 +111,8 @@ type Manager struct {
 	modeVal      string
 	hereMu       sync.Mutex
 	hereAt       time.Time // the last request from a Covey window in front on this device
+
+	hub hubState // the encrypted credential store (secrets.go)
 }
 
 // NewManager loads saved chats; Run must be started for saving and idle stops.
@@ -145,6 +147,7 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runBorrows(ctx)
 	go m.runKeeper(ctx)
 	go m.runQuotas(ctx)
+	go m.runSecrets(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -355,6 +358,9 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	m.mu.Lock()
 	m.sessions[info.ID] = s
 	m.mu.Unlock()
+	if req.HubTicket != "" {
+		m.claimTicket(s, req.HubTicket)
+	}
 	if req.Resume != "" && p.Protocol == ProtoClaude {
 		importClaudeHistory(s, envValue(m.Launcher.environ(), "HOME"))
 	}
@@ -932,6 +938,7 @@ func (m *Manager) Stop(id string) error {
 		return err
 	}
 	s.stopDriver()
+	m.endChatUnlock(s)
 	return nil
 }
 
@@ -964,6 +971,7 @@ func (m *Manager) Delete(id string) error {
 		return err
 	}
 	s.stopDriver()
+	m.endChatUnlock(s)
 	m.mu.Lock()
 	delete(m.sessions, id)
 	m.mu.Unlock()

@@ -1769,6 +1769,64 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Agent Hub credentials (encrypted)',
+                    badges: const [
+                      ('Android & Linux', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        'Agents tab → Hub → Credentials → Encrypt keeps API keys, passwords, SSH logins, env '
+                        'files and keystores in ~/.afzl-covey/secrets, encrypted with your PIN. Agents read '
+                        'them with `covey secret get|env|file|ssh NAME` through Covey, never by path, and '
+                        'ask for your PIN in their chat when they need it.',
+                    rows: const [
+                      (
+                        'Keys',
+                        'Each value is sealed to the store\'s key (X25519 + AES-256-GCM), so agents can add or '
+                            'replace credentials while it is locked. Opening it needs the PIN together with a '
+                            'device key in Covey\'s private state (scrypt + HKDF), or the recovery key shown '
+                            'once at set-up. Names, kinds, hosts and users are encrypted with the device key, so '
+                            'agents on this device list them without the PIN; values always need it.',
+                      ),
+                      (
+                        'Unlocking',
+                        'For the whole device (5 min, 1 hour, 8 hours or until Lock), for one chat (New chat → '
+                            'Unlock, or the chat menu) until it stops, or when an agent asks: the chat shows '
+                            'Enter PIN and followed devices get a notification. The PIN goes to Covey only, '
+                            'never into the conversation, the agent\'s input or the journal. Three wrong PINs '
+                            'start a wait that doubles each time (30 s up to an hour).',
+                      ),
+                      (
+                        'Other devices',
+                        '`covey secret get --device NAME` reads a credential another paired device keeps '
+                            '(it needs Terminal and commands there). That device decrypts it, so its key never '
+                            'travels; the chat asks for that device\'s PIN.',
+                      ),
+                      (
+                        'Rotating tokens',
+                        'Tokens that refresh (OAuth) are marked Rotating: one device holds a use lease '
+                            '(`covey secret lease`, 30 min), writes the new token back with `covey secret put` '
+                            'and releases it, so a refresh on one device never breaks another. SSH logins, API '
+                            'keys and passwords need no lease.',
+                      ),
+                      (
+                        'Files',
+                        '`covey secret file` and `covey secret ssh` put a value in a private file for 10 '
+                            'minutes: on Linux in tmpfs (\$XDG_RUNTIME_DIR/covey-secrets), on Android in '
+                            'Covey\'s private storage. Covey removes them when they expire and at every start. '
+                            'A file an agent drops in ~/.afzl-covey/secrets/inbox is encrypted and removed '
+                            'within 20 seconds.',
+                      ),
+                      (
+                        'Tiers',
+                        'Identical in Standard, Shizuku and Root: no permission or privilege is used. The '
+                            'Android device key is an app-private file for now; a hardware-backed Android '
+                            'Keystore key (and fingerprint unlock) comes later. Root adds nothing.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'tmux keys in Agents',
                     badges: const [
                       ('Hardware keyboard', false),

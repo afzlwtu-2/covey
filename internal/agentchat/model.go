@@ -254,6 +254,10 @@ type Info struct {
 	Origin string `json:"origin,omitempty"`
 	// Mine tells the device asking that it started the chat (set per reply, never saved).
 	Mine bool `json:"mine,omitempty"`
+	// SecretWait is an agent waiting for the owner's PIN to read a credential (secrets.go);
+	// HubUnlocked says the owner unlocked credentials for this chat. Neither survives a restart.
+	SecretWait  *SecretWait `json:"secret_wait,omitempty"`
+	HubUnlocked bool        `json:"hub_unlocked,omitempty"`
 }
 
 // Command is a slash command an agent offers.
@@ -292,7 +296,10 @@ type CreateRequest struct {
 	Account  string `json:"account,omitempty"`
 	Group    string `json:"group,omitempty"`
 	// Worktree runs the chat in a new git worktree of Cwd on its own branch.
-	Worktree    bool   `json:"worktree,omitempty"`
+	Worktree bool `json:"worktree,omitempty"`
+	// HubTicket is an unlock the owner gave at New chat (POST /hub/store/unlock with ticket);
+	// the chat may read credentials without asking.
+	HubTicket   string `json:"hub_ticket,omitempty"`
 	Loop        bool   `json:"loop,omitempty"`
 	Interaction string `json:"interaction,omitempty"`
 	Failover    bool   `json:"failover,omitempty"`
