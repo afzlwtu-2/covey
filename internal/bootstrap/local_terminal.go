@@ -1366,7 +1366,21 @@ func remoteTerminalCommand(ctx context.Context, stateDir, home string, env []str
 	if err != nil {
 		return "", nil, err
 	}
+	if target.Workspace {
+		// The device's own tmux workspace keeps the shell; a local tmux around it would nest
+		// the two, so every tmux key would need the prefix twice.
+		return directRemoteCommand(sshBin, sshArgs)
+	}
 	return tmuxRemoteWindow(ctx, home, env, target.Name, sshBin, sshArgs, reconnectSSHInPane)
+}
+
+// directRemoteCommand runs Agent SSH in the terminal itself, reconnecting as a tmux pane would.
+func directRemoteCommand(sshBin string, sshArgs []string) (string, []string, error) {
+	shell := "/bin/sh"
+	if runtime.GOOS == "android" {
+		shell = "/system/bin/sh"
+	}
+	return shell, append([]string{"-c", reconnectSSHInPane, "covey", shell, sshBin}, sshArgs...), nil
 }
 
 // agentSSHCommand is the OpenSSH invocation for a paired device's Agent SSH, through

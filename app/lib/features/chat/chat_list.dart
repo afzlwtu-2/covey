@@ -28,9 +28,13 @@ import 'tool_updates.dart';
 /// A chat to open, from a tapped notification: [host] is the paired device it runs on
 /// (null for this one).
 class ChatOpenRequest {
-  const ChatOpenRequest(this.host, this.id);
+  const ChatOpenRequest(this.host, this.id, {this.onBack});
   final String? host;
   final String id;
+
+  /// Called as a full-screen chat opened by this request is closed, so the screen that asked
+  /// (Home) can show itself again instead of the Agents list.
+  final VoidCallback? onBack;
 }
 
 /// Set when a chat's notification is tapped; the Agents tab opens that chat.
@@ -549,7 +553,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       );
       return;
     }
-    _open(host, {'id': r.id}, wide: _lastWide);
+    _open(host, {'id': r.id}, wide: _lastWide, onBack: r.onBack);
   }
 
   File? get _skipFile {
@@ -687,7 +691,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
-  void _open(String? host, Map<String, dynamic> info, {required bool wide}) {
+  void _open(
+    String? host,
+    Map<String, dynamic> info, {
+    required bool wide,
+    VoidCallback? onBack,
+  }) {
     final client = _client!;
     final id = '${info['id']}';
     final was = _currentKey;
@@ -754,6 +763,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _routeOpen = true;
     _routeThread = current;
     _chatRoute = route;
+    // As the pop starts, so the screen below is already the right one while it slides away.
+    if (onBack != null) unawaited(route.popped.then((_) => onBack()));
     unawaited(
       Navigator.of(context).push(route).whenComplete(() {
         _lastChat = '${current.value.host}|${current.value.id}';

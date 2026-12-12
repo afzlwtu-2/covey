@@ -40,6 +40,8 @@ class QuickTerminal {
     required this.connection,
     required this.onOpen,
     this.battery,
+    this.openTabs = 0,
+    this.onClose,
   });
 
   final String id;
@@ -47,6 +49,12 @@ class QuickTerminal {
   final String connection;
   final DeviceBattery? battery;
   final VoidCallback onOpen;
+
+  /// Terminal tabs to this device that are open now (tapping returns to them).
+  final int openTabs;
+
+  /// Ends those tabs; shown only while [openTabs] is above zero.
+  final VoidCallback? onClose;
 }
 
 /// Live traffic, SSH listener status, and alerts that need attention.
@@ -63,6 +71,7 @@ class HomeDashboard extends StatefulWidget {
     this.onOpenPermissions,
     this.quickTerminals = const [],
     this.onOpenWorkspace,
+    this.localTerminalTabs = 0,
     this.refreshDevices,
   });
 
@@ -78,6 +87,9 @@ class HomeDashboard extends StatefulWidget {
 
   /// Opens this device's terminal (the Workspace on Android), the first quick terminal.
   final VoidCallback? onOpenWorkspace;
+
+  /// Terminal tabs open on this device itself.
+  final int localTerminalTabs;
   final Future<void> Function({bool force})? refreshDevices;
 
   @override
@@ -610,6 +622,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             peers: widget.peers,
             selfId: widget.identity?['id'] as String?,
             onOpenAgents: () => widget.onGoToTab(3),
+            onBackHome: () => widget.onGoToTab(0),
           ),
           if (widget.quickTerminals.isNotEmpty ||
               widget.onOpenWorkspace != null)
@@ -638,7 +651,11 @@ class _HomeDashboardState extends State<HomeDashboard>
                       key: const ValueKey('home-open-terminal'),
                       leading: const Icon(Icons.terminal),
                       title: Text(localTerminalName),
-                      subtitle: const Text('This device'),
+                      subtitle: Text(switch (widget.localTerminalTabs) {
+                        0 => 'This device',
+                        1 => 'This device · 1 tab open',
+                        final n => 'This device · $n tabs open',
+                      }),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: open,
                     ),
@@ -651,12 +668,32 @@ class _HomeDashboardState extends State<HomeDashboard>
                         spacing: 12,
                         runSpacing: 4,
                         children: [
+                          if (terminal.openTabs > 0)
+                            Text(
+                              terminal.openTabs == 1
+                                  ? 'Open'
+                                  : '${terminal.openTabs} tabs open',
+                              style: TextStyle(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           Text(terminal.connection),
                           if (terminal.battery case final battery?)
                             DeviceBatteryLabel(battery),
                         ],
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing:
+                          terminal.openTabs > 0 && terminal.onClose != null
+                          ? IconButton(
+                              key: ValueKey(
+                                'home-quick-terminal-close-${terminal.id}',
+                              ),
+                              tooltip: 'Close this terminal',
+                              icon: const Icon(Icons.close),
+                              onPressed: terminal.onClose,
+                            )
+                          : const Icon(Icons.chevron_right),
                       onTap: terminal.onOpen,
                     ),
                 ],

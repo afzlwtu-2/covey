@@ -732,6 +732,38 @@ func run() error {
 		_ = conn.Close()
 		<-done
 		return nil
+	case "port-forward":
+		if len(a) != 3 {
+			return errors.New("port-forward PEER PORT")
+		}
+		peer, ok := matchAgentSSHPeer(s, a[1])
+		if !ok {
+			if p2, pErr := s.Peer(a[1]); pErr == nil && p2.Status == "paired" {
+				peer = p2
+				ok = true
+			}
+		}
+		if !ok {
+			return errors.New("paired peer not found for port forwarding")
+		}
+		// Race every allowed route, as agent-ssh-proxy does.
+		explicit := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		if !explicit["transport"] {
+			*transportID = ""
+		}
+		if !explicit["interface"] && !explicit["lan-cidr"] {
+			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
+				*iface, *cidr = savedIface, savedCIDR
+			}
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return portForwardCommand(ctx, func(ctx context.Context) (net.Conn, error) {
+			conn, _, err := dialAgentSSHStream(ctx, s, id, peer.ID, *state, *iface, *cidr, *controlSocket,
+				*tailnetMode, *wgBackend, *wgTunnelOnly, *transportID, *endpoint)
+			return conn, err
+		}, a[2], os.Stdin, os.Stdout)
 	case "agent-terminal":
 		if len(a) != 2 || a[1] != "-" {
 			return errors.New("agent-terminal - (reads JSON session request followed by terminal frames)")

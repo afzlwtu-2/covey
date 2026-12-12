@@ -33,6 +33,23 @@ class ChatPresence {
   @visibleForTesting
   static bool? debugActive;
 
+  /// The app is on screen (a desktop window out of focus still counts). A chat streams only
+  /// then; in the background its news arrives as notifications and questions.
+  static bool get shown {
+    if (debugShown != null) return debugShown!;
+    AppLifecycleState? state;
+    try {
+      state = WidgetsBinding.instance.lifecycleState;
+    } catch (_) {}
+    return state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+  }
+
+  /// Tests: overrides [shown].
+  @visibleForTesting
+  static bool? debugShown;
+
   static bool get active {
     if (debugActive != null) return debugActive!;
     AppLifecycleState? state;
@@ -88,6 +105,7 @@ class ChatPresence {
     _ping?.cancel();
     _installed = false;
     debugActive = null;
+    debugShown = null;
   }
 }
 
@@ -893,6 +911,11 @@ class ChatThread extends ChangeNotifier {
   Future<void> _loop() async {
     var backoff = 1;
     while (_running && !_disposed) {
+      if (!ChatPresence.shown) {
+        // Not on screen: no stream. Once shown again, one read catches up from _seq.
+        await Future<void>.delayed(const Duration(seconds: 2));
+        continue;
+      }
       try {
         final ev = await client.events(
           host,

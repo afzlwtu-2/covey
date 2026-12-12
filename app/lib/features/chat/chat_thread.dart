@@ -2,7 +2,7 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show File, Platform, Process, ProcessStartMode;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
@@ -13,6 +13,7 @@ import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
+import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
 import 'agents_style.dart';
@@ -26,6 +27,7 @@ import 'chat_usage_panel.dart';
 import 'diff_view.dart';
 import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
 import 'markdown.dart';
+import 'port_forward.dart';
 import 'provider_mark.dart';
 import 'working_line.dart';
 
@@ -290,31 +292,84 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void _openLink(String url) {
     final uri = Uri.tryParse(url);
     final web = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
-    if (!web && isMarkdownPath(url.split('#').first)) {
-      _openMarkdown(url);
+    if (!web) {
+      _openPath(url);
       return;
     }
-    if (!web || !browserSupported || widget.core == null) {
+    final core = widget.core;
+    if (core == null || (!browserSupported && !Platform.isLinux)) {
       unawaited(Clipboard.setData(ClipboardData(text: url)));
       _snack('Link copied: $url');
       return;
     }
-    final loopback =
-        uri.host == 'localhost' ||
-        uri.host.startsWith('127.') ||
-        uri.host == '0.0.0.0' ||
-        uri.host == '[::1]' ||
-        uri.host == '::1';
-    if (loopback && t.host != null) {
-      // The address is on the device the agent runs on, not on this phone.
-      unawaited(Clipboard.setData(ClipboardData(text: url)));
-      _snack(
-        '$url is on ${widget.hostName(t.host)}; link copied. '
-        'Open it there, or use that device\'s network address.',
-      );
+    final host = t.host;
+    if (isLoopbackUri(uri) && host != null) {
+      // The address is on the device the agent runs on: forward its port here.
+      unawaited(_openForwarded(core, host, uri));
       return;
     }
-    unawaited(_toggleBrowser(url: url));
+    unawaited(_openWeb(uri));
+  }
+
+  /// Opens [uri] in the in-app browser (Android) or the system browser (Linux).
+  Future<void> _openWeb(Uri uri) async {
+    if (browserSupported) {
+      await _toggleBrowser(url: uri.toString());
+    } else {
+      await Process.start('xdg-open', [
+        uri.toString(),
+      ], mode: ProcessStartMode.detached);
+    }
+  }
+
+  Future<void> _openForwarded(CoreBridge core, String host, Uri uri) async {
+    _snack('Opening ${uri.host}:${uri.port} on ${widget.hostName(host)}…');
+    try {
+      final local = await PortForwards.localUri(core, host, uri);
+      if (mounted) await _openWeb(local);
+    } catch (e) {
+      if (!mounted) return;
+      unawaited(Clipboard.setData(ClipboardData(text: uri.toString())));
+      _snack(
+        'Could not reach ${uri.host}:${uri.port} on ${widget.hostName(host)} '
+        '(${e is StateError ? e.message : e}); link copied.',
+      );
+    }
+  }
+
+  /// A path the chat names: Markdown opens in the viewer, anything else in Files at that folder
+  /// on the chat's device.
+  void _openPath(String raw) {
+    final clean = raw
+        .replaceFirst(RegExp(r'^file://'), '')
+        .split('#')
+        .first
+        .replaceFirst(RegExp(r':\d+(?::\d+)?$'), '');
+    if (isMarkdownPath(clean)) {
+      _openMarkdown(clean);
+      return;
+    }
+    final core = widget.core;
+    if (core == null) return;
+    var path = clean.trim();
+    if (!path.startsWith('/') && !path.startsWith('~')) {
+      final cwd = '${t.info['cwd'] ?? ''}'.replaceFirst(RegExp(r'/+$'), '');
+      path = '$cwd/${path.replaceFirst(RegExp(r'^\./'), '')}';
+    }
+    final host = t.host;
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FileManager(
+            core: core,
+            remotePeer: host == null
+                ? null
+                : {'id': host, 'name': widget.hostName(host)},
+            openPath: path,
+          ),
+        ),
+      ),
+    );
   }
 
   /// "Point at an element": the next tap on the page is sent to the composer.
@@ -945,7 +1000,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final out = <Widget>[];
     final next = '${info['next'] ?? ''}';
     final from = '${info['from'] ?? ''}';
-    final note = '${info['loop_note'] ?? ''}';
     final background = (info['background'] as num?)?.toInt() ?? 0;
     if (next.isNotEmpty) {
       out.add(
@@ -968,9 +1022,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         ),
       );
     }
-    if (info['loop'] != true && note.isNotEmpty) {
-      out.add(_banner(p, note, p.muted, p.subtle, Icons.all_inclusive));
-    }
+    // Why a loop stopped is a notice at the end of the chat; no second copy up here.
     final retrying = (info['retrying'] as num?)?.toInt() ?? 0;
     if (retrying > 0) {
       final at = (info['retry_at'] as num?)?.toInt() ?? 0;
@@ -1800,7 +1852,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             .join('\n\n'),
         selectable: false,
         onLinkTap: _openLink,
-        onPathTap: _openMarkdown,
+        onPathTap: _openPath,
+        anyPath: true,
       );
 
   /// Groups consecutive tool steps into one card and consecutive reply texts into one reply.
@@ -2075,13 +2128,36 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
+  /// Tool groups (keyed by their first step) the user expanded past the collapsed summary.
+  final Set<String> _expandedGroups = {};
+
+  /// More steps than this in a row fold into a summary line until tapped.
+  static const _foldAfter = 3;
+
+  static String _kindCount(String kind, int n) {
+    final (one, many) = switch (kind) {
+      'exec' => ('command', 'commands'),
+      'edit' => ('edit', 'edits'),
+      'read' => ('read', 'reads'),
+      'search' => ('search', 'searches'),
+      'fetch' => ('fetch', 'fetches'),
+      'agent' => ('subagent', 'subagents'),
+      _ => ('tool call', 'tool calls'),
+    };
+    return '$n ${n == 1 ? one : many}';
+  }
+
   Widget _toolGroup(AgentsPalette p, List<Map<String, dynamic>> tools) {
-    final running = tools
-        .where((t) => (t['tool'] as Map?)?['status'] == 'running')
-        .length;
+    String status(Map<String, dynamic> it) =>
+        '${(it['tool'] as Map?)?['status'] ?? ''}';
+    final running = tools.where((t) => status(t) == 'running').length;
+    final failed = tools.where((t) => status(t) == 'failed').length;
     final edits = <String>{};
     var added = 0, removed = 0;
+    final kinds = <String, int>{};
     for (final it in tools) {
+      final kind = '${(it['tool'] as Map?)?['kind'] ?? ''}';
+      kinds[kind] = (kinds[kind] ?? 0) + 1;
       for (final d in ((it['tool'] as Map?)?['diffs'] as List?) ?? const []) {
         if (d is Map) {
           edits.add(_base('${d['path']}'));
@@ -2090,29 +2166,95 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         }
       }
     }
+    final key = '${tools.first['id']}';
+    final foldable = tools.length > _foldAfter;
+    final expanded = !foldable || _expandedGroups.contains(key);
+    final selectedId = _sideBySide && _steps.isNotEmpty ? _steps.last : null;
+    // Folded, the group keeps what needs attention in view: the running step (or the
+    // last one), failures and the step open beside the chat.
+    final shown = expanded
+        ? tools
+        : [
+            for (final (i, it) in tools.indexed)
+              if (status(it) == 'running' ||
+                  status(it) == 'failed' ||
+                  '${it['id']}' == selectedId ||
+                  (running == 0 && i == tools.length - 1))
+                it,
+          ];
+    final sorted = kinds.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final summary = [
+      '${tools.length} step${tools.length == 1 ? '' : 's'}',
+      if (foldable && kinds.length > 1)
+        sorted.map((e) => _kindCount(e.key, e.value)).join(', ')
+      else if (foldable)
+        _kindCount(sorted.first.key, sorted.first.value),
+      if (running > 0) '$running running',
+      if (failed > 0) '$failed failed',
+      if (edits.isNotEmpty)
+        'edited ${edits.length} file${edits.length == 1 ? '' : 's'} (+$added −$removed)',
+    ].join(' · ');
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(14, foldable ? 8 : 6, 10, foldable ? 6 : 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              summary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: p.tertiary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (foldable)
+            Icon(
+              expanded ? Icons.unfold_less : Icons.unfold_more,
+              size: 16,
+              color: p.tertiary,
+            ),
+        ],
+      ),
+    );
     return AgentsCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tools.length > 2 || edits.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
-              child: Text(
-                [
-                  '${tools.length} step${tools.length == 1 ? '' : 's'}',
-                  if (running > 0) '$running running',
-                  if (edits.isNotEmpty)
-                    'edited ${edits.length} file${edits.length == 1 ? '' : 's'} (+$added −$removed)',
-                ].join(' · '),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: p.tertiary,
-                  fontWeight: FontWeight.w600,
+          if (foldable)
+            InkWell(
+              key: ValueKey('tool-group-$key'),
+              mouseCursor: SystemMouseCursors.click,
+              onTap: () => setState(() {
+                if (!_expandedGroups.remove(key)) _expandedGroups.add(key);
+              }),
+              child: SelectionContainer.disabled(child: header),
+            )
+          else if (tools.length > 2 || edits.isNotEmpty)
+            header,
+          for (final it in shown) _tool(p, it),
+          if (!expanded && shown.length < tools.length)
+            InkWell(
+              mouseCursor: SystemMouseCursors.click,
+              onTap: () => setState(() => _expandedGroups.add(key)),
+              child: SelectionContainer.disabled(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(38, 4, 14, 6),
+                  child: Text(
+                    'Show ${tools.length - shown.length} more',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
-          for (final it in tools) _tool(p, it),
         ],
       ),
     );

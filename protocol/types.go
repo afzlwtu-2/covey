@@ -190,6 +190,9 @@ type Root struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Writable bool   `json:"writable"`
+	// Path is the folder's absolute path on the device, for a folder on its own disk, so a
+	// path an agent printed there can be opened at the right place.
+	Path string `json:"path,omitempty"`
 }
 
 const TerminalFilesFeature = "terminal-files-v1"

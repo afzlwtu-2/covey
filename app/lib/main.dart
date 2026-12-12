@@ -2084,6 +2084,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           terminal?.selectRemoteWorkspace(target['peer'] as String) == true) {
         return;
       }
+      if (terminal?.selectRemote(target) == true) return;
       unawaited(terminal?.openRemote(target));
     });
   }
@@ -2187,6 +2188,9 @@ class _BridgeHomeState extends State<BridgeHome> {
     onGoToTab: _selectTab,
     quickTerminals: _quickTerminals(),
     onOpenWorkspace: _openWorkspace,
+    localTerminalTabs: LocalTerminalScreenState.openTabs(widget.core)
+        .where((tab) => tab == null)
+        .length,
     refreshDevices: _refreshDeviceReadings,
     permissionsStatus: _permissionsStatus,
     onOpenPermissions: () => unawaited(_openPermissionWizard()),
@@ -2212,6 +2216,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   }());
 
   List<QuickTerminal> _quickTerminals() {
+    final openTabs = LocalTerminalScreenState.openTabs(widget.core);
     final paired = <String, Map<String, dynamic>>{
       for (final peer in peers.whereType<Map>())
         if (peer['status'] == 'paired' && peer['id'] != identity?['id'])
@@ -2240,14 +2245,34 @@ class _BridgeHomeState extends State<BridgeHome> {
             if (recent > last) last = recent;
           }
           final reading = _deviceReadings[id];
+          final open = openTabs.where((tab) {
+            if (LocalTerminalScreenState.sameDevice(
+              tab,
+              isPeer ? {'peer': id} : {'ssh_host': id},
+            )) {
+              return true;
+            }
+            return isPeer &&
+                sshHosts.any(
+                  (host) =>
+                      host['agent_peer_id'] == id &&
+                      LocalTerminalScreenState.sameDevice(tab, {
+                        'ssh_host': host['id'],
+                      }),
+                );
+          }).length;
           return (
             target: target,
             isPeer: isPeer,
             reading: reading,
             count: count,
             last: last,
+            open: open,
           );
         }).toList()..sort((a, b) {
+          // Terminals that are open now come first, so they can be resumed or closed.
+          final open = (b.open > 0 ? 1 : 0).compareTo(a.open > 0 ? 1 : 0);
+          if (open != 0) return open;
           final count = b.count.compareTo(a.count);
           if (count != 0) return count;
           final last = b.last.compareTo(a.last);
@@ -2257,8 +2282,10 @@ class _BridgeHomeState extends State<BridgeHome> {
           }
           return '${a.target['name']}'.compareTo('${b.target['name']}');
         });
+    final openCount = ranked.where((item) => item.open > 0).length;
+    final shown = ranked.take(openCount > 2 ? openCount : 2);
     return [
-      for (final item in ranked.take(2))
+      for (final item in shown)
         QuickTerminal(
           id: item.target['id'] as String,
           name: '${item.target['name']}',
@@ -2277,10 +2304,32 @@ class _BridgeHomeState extends State<BridgeHome> {
                   _ => 'SSH',
                 },
           battery: _peerBattery(item.target['id']),
+          openTabs: item.open,
           onOpen: () =>
               unawaited(_openQuickTerminal(item.target, isPeer: item.isPeer)),
+          onClose: () =>
+              unawaited(_closeQuickTerminal(item.target, item.isPeer)),
         ),
     ];
+  }
+
+  /// Ends the open terminal tabs to a Quick terminals device.
+  Future<void> _closeQuickTerminal(
+    Map<String, dynamic> target,
+    bool isPeer,
+  ) async {
+    final terminal = _terminalKey.currentState;
+    if (terminal == null) return;
+    final id = target['id'] as String;
+    await terminal.closeRemote(isPeer ? {'peer': id} : {'ssh_host': id});
+    if (isPeer) {
+      for (final host in sshHosts) {
+        if (host['agent_peer_id'] == id) {
+          await terminal.closeRemote({'ssh_host': host['id']});
+        }
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   /// A quick terminal opens the terminal itself, the way the device page's Terminal button
@@ -2330,8 +2379,18 @@ class _BridgeHomeState extends State<BridgeHome> {
   }) async {
     void openHost(Map host) =>
         _openRemoteTerminal({'ssh_host': host['id'], 'name': host['name']});
-    if (!isPeer) return openHost(target);
     final id = target['id'] as String;
+    // A terminal to this device is already open: go back to it instead of a second one.
+    final open = LocalTerminalScreenState.openTabs(widget.core)
+        .where(
+          (tab) => LocalTerminalScreenState.sameDevice(
+            tab,
+            isPeer ? {'peer': id} : {'ssh_host': id},
+          ),
+        )
+        .firstOrNull;
+    if (open != null) return _openRemoteTerminalHere(open);
+    if (!isPeer) return openHost(target);
     var method = 'auto';
     try {
       final saved = await widget.core.run(['peer-ssh-method', id]);
@@ -2376,6 +2435,12 @@ class _BridgeHomeState extends State<BridgeHome> {
       return;
     }
     if (method == 'auto' && hosts.length == 1) return openHost(hosts.single);
+    if (reading == null) {
+      // No answer right now: open the terminal on the saved route anyway; it shows its own
+      // connection progress and reconnects, instead of a detour through the device page.
+      _openRemoteTerminal({'peer': id, 'name': '${target['name']}'});
+      return;
+    }
     await _openPeerDetails(target, initialAction: 'terminal');
   }
 

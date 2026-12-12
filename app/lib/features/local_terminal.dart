@@ -1267,6 +1267,70 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         : null;
   }
 
+  /// The open terminal tabs of [core]'s workspace: null for a tab on this device, else the
+  /// remote target (`peer` or `ssh_host`). Empty before the terminal has been opened.
+  static List<Map<String, dynamic>?> openTabs(CoreBridge core) => [
+    for (final entry
+        in _workspaces[core]?.sessions ?? const <_TerminalSessionEntry>[])
+      if (!entry.closing) entry.remote,
+  ];
+
+  /// True when [remote] (a terminal target) and [target] reach the same device.
+  static bool sameDevice(Map? remote, Map target) {
+    if (remote == null) return false;
+    if (target['ssh_host'] case final String host when host.isNotEmpty) {
+      return remote['ssh_host'] == host;
+    }
+    if (target['guest_session'] != null) return false;
+    return target['peer'] is String &&
+        remote['peer'] == target['peer'] &&
+        remote['ssh_host'] == null &&
+        remote['guest_session'] == null;
+  }
+
+  /// Shows the open tab to [target]'s device instead of opening a second one; false when
+  /// there is none.
+  bool selectRemote(Map<String, dynamic> target) {
+    final index = _workspace.sessions.indexWhere(
+      (entry) => !entry.closing && sameDevice(entry.remote, target),
+    );
+    if (index < 0) return false;
+    setState(() => _workspace.currentIndex = index);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
+    return true;
+  }
+
+  /// Ends the open tabs to [target]'s device: their SSH connections stop (the device's own
+  /// tmux workspace, if any, keeps running there). Returns how many closed.
+  Future<int> closeRemote(Map<String, dynamic> target) async {
+    final doomed = [
+      for (final entry in _workspace.sessions)
+        if (!entry.closing && sameDevice(entry.remote, target)) entry,
+    ];
+    if (doomed.isEmpty) return 0;
+    for (final entry in doomed) {
+      entry.closing = true;
+    }
+    setState(() {
+      _workspace.sessions.removeWhere(doomed.contains);
+      _workspace.currentIndex = _workspace.sessions.isEmpty
+          ? 0
+          : _workspace.currentIndex.clamp(0, _workspace.sessions.length - 1);
+    });
+    for (final entry in doomed) {
+      await entry.close();
+      entry.disposeResources();
+    }
+    if (mounted && _workspace.sessions.isEmpty) {
+      if (widget.onTerminalExited case final exited?) {
+        exited();
+      } else {
+        unawaited(_createNewSession());
+      }
+    }
+    return doomed.length;
+  }
+
   bool selectRemoteWorkspace(String peer) {
     final index = _workspace.sessions.indexWhere(
       (entry) =>

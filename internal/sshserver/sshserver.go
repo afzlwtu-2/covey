@@ -19,9 +19,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -517,6 +519,10 @@ func HandleMTLSConn(ctx context.Context, nc net.Conn, varRoot string, peerID str
 
 	shellPath, homeDir := ResolveShell(varRoot)
 	for newChan := range chans {
+		if newChan.ChannelType() == "direct-tcpip" {
+			go forwardLoopback(sessCtx, newChan)
+			continue
+		}
 		if newChan.ChannelType() != "session" {
 			_ = newChan.Reject(ssh.UnknownChannelType, "unknown channel type")
 			continue
@@ -529,4 +535,60 @@ func HandleMTLSConn(ctx context.Context, nc net.Conn, varRoot string, peerID str
 		go ServeSessionChannel(ctx, ch, requests, shellPath, homeDir, nil, true)
 	}
 	return nil
+}
+
+// forwardLoopback serves an SSH "direct-tcpip" channel to a port on this device's own loopback
+// (a dev server an agent started, for example), so a paired device can view it. Only loopback
+// destinations are allowed: a peer with SSH access can already reach those through a shell,
+// while other hosts would turn the device into a proxy into its network.
+func forwardLoopback(ctx context.Context, newChan ssh.NewChannel) {
+	var req struct {
+		Host     string
+		Port     uint32
+		OrigHost string
+		OrigPort uint32
+	}
+	if err := ssh.Unmarshal(newChan.ExtraData(), &req); err != nil || req.Port == 0 || req.Port > 65535 {
+		_ = newChan.Reject(ssh.ConnectionFailed, "bad forward request")
+		return
+	}
+	host := strings.Trim(req.Host, "[]")
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		_ = newChan.Reject(ssh.Prohibited, "only this device's loopback ports can be forwarded")
+		return
+	}
+	var d net.Dialer
+	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	target, err := d.DialContext(dctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(int(req.Port))))
+	cancel()
+	if err != nil {
+		_ = newChan.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := newChan.Accept()
+	if err != nil {
+		_ = target.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(target, ch); closeWrite(target); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(ch, target); _ = ch.CloseWrite(); done <- struct{}{} }()
+	select {
+	case <-done:
+		<-done
+	case <-ctx.Done():
+	}
+	_ = ch.Close()
+	_ = target.Close()
+}
+
+func closeWrite(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
 }

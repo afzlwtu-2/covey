@@ -34,6 +34,15 @@ func (n *Native) Scope() Scope {
 func (n *Native) Close() error { return n.root.Close() }
 
 // RelativeDirectory maps a canonical native path into this provider's live root.
+// Base is the folder's absolute path with symbolic links resolved, or "" when unreadable.
+func (n *Native) Base() string {
+	base, err := filepath.EvalSymlinks(n.root.Name())
+	if err != nil {
+		return ""
+	}
+	return base
+}
+
 func (n *Native) RelativeDirectory(ctx context.Context, absolute string) (string, bool) {
 	base, err := filepath.EvalSymlinks(n.root.Name())
 	if err != nil {

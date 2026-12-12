@@ -1,4 +1,4 @@
-// Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the chat on the Agents tab.
+// Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the chat, and Back from it returns to Home.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +16,7 @@ class QuickAgentChats extends StatefulWidget {
     required this.core,
     required this.peers,
     required this.onOpenAgents,
+    this.onBackHome,
     this.selfId,
     this.client,
     this.count = 3,
@@ -27,6 +28,9 @@ class QuickAgentChats extends StatefulWidget {
 
   /// Shows the Agents tab (a chat opens there through [chatOpenRequests]).
   final VoidCallback onOpenAgents;
+
+  /// Shows Home again when a chat opened from here is closed.
+  final VoidCallback? onBackHome;
   final ChatClient? client;
   final int count;
 
@@ -240,7 +244,11 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   }
 
   void _open(String? host, String id) {
-    chatOpenRequests.value = ChatOpenRequest(host, id);
+    chatOpenRequests.value = ChatOpenRequest(
+      host,
+      id,
+      onBack: widget.onBackHome,
+    );
     widget.onOpenAgents();
   }
 

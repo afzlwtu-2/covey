@@ -666,7 +666,11 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Terminal and Files',
-                        'Paired Agent SSH and saved SSH devices open named windows in the main Termux workspace and share its font and keyboard. The Android SSH server uses the app user’s initialized Termux shell and Home. Use termux as the SSH username, for example ssh termux@termux when that is the node’s hostname. Host keys and the target’s Tailscale SSH or OpenSSH access policy still apply. Open Termux on the receiving Android device first if its shell runtime needs setup. Standard, Shizuku and Root use the same unprivileged SSH session and have the same efficiency. Files opens the paired device’s Home when its file permissions allow it.',
+                        'Saved SSH devices open named windows in the main Termux workspace and share its font and keyboard. A paired device with its own tmux workspace opens straight into it, without a second local tmux around it, so tmux keys need the prefix once; Home’s Quick terminals returns to a terminal that is already open. The Android SSH server uses the app user’s initialized Termux shell and Home. Use termux as the SSH username, for example ssh termux@termux when that is the node’s hostname. Host keys and the target’s Tailscale SSH or OpenSSH access policy still apply. Open Termux on the receiving Android device first if its shell runtime needs setup. Standard, Shizuku and Root use the same unprivileged SSH session and have the same efficiency. Files opens the paired device’s Home when its file permissions allow it.',
+                      ),
+                      (
+                        'Port forwarding from chats',
+                        'A localhost link that an agent prints on another device (a dev server on the laptop, say) opens in Covey’s browser through covey-core port-forward PEER PORT: a local port on this device carries the connection over the paired Agent SSH link, on whatever route it uses. The receiving device forwards only to its own loopback ports and needs Terminal and commands allowed for this device. Standard, Shizuku and Root work the same way with the same efficiency.',
                       ),
                       (
                         'SSH names',

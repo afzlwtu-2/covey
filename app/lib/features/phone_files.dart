@@ -32,6 +32,7 @@ class FileManager extends StatefulWidget {
     this.terminalDirectories,
     this.terminalPeer,
     this.appBarBuilder,
+    this.openPath,
   });
   final CoreBridge core;
   final Map<String, dynamic>? remotePeer;
@@ -41,6 +42,9 @@ class FileManager extends StatefulWidget {
   final Future<TerminalDirectories>? terminalDirectories;
   final Map<String, dynamic>? terminalPeer;
   final PreferredSizeWidget Function(List<Widget>)? appBarBuilder;
+
+  /// A path on the device (absolute or `~/…`) to show first; a file shows its folder.
+  final String? openPath;
   @override
   State<FileManager> createState() => _FileManagerState();
 }
@@ -73,6 +77,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
   int? hoverPaneIndex;
   List<Map> syncFolders = [];
   List<Map> syncPairs = [];
+  String? _pendingOpen;
   @override
   void initState() {
     super.initState();
@@ -84,6 +89,7 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
     } else if (widget.terminalPeer case final Map<String, dynamic> target) {
       panes[0].device = target['peer'] as String;
     }
+    _pendingOpen = widget.openPath;
     initialize();
     PublicShareState.data.addListener(_sharesChanged);
     PublicShareState.refresh(widget.core);
@@ -968,6 +974,16 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
             : (await _remoteFileCommand(pane, 'roots') as List)
                   .map((e) => Map<String, dynamic>.from(e as Map))
                   .toList();
+        if (identical(pane, panes[0]) && _pendingOpen != null) {
+          final place = folderInRoots(_pendingOpen!, pane.roots);
+          _pendingOpen = null;
+          if (place != null) {
+            pane.root = place.root;
+            pane.path = place.path;
+          } else {
+            notice = 'That folder is outside the folders Files can show.';
+          }
+        }
         if (!pane.roots.any((r) => r['id'] == pane.root)) {
           if (pane.device != 'local' &&
               pane.root == widget.remoteRoot &&
@@ -2829,4 +2845,64 @@ class _CompressDialogState extends State<_CompressDialog> {
       ),
     ],
   );
+}
+
+/// The Files root and folder for [path], a folder or file an agent named on a device whose
+/// [roots] are listed: the root with the longest matching absolute path wins, `~/…` goes to
+/// the home root, and a file opens its folder. Null when no root holds it.
+({String root, String path})? folderInRoots(
+  String path,
+  List<Map<String, dynamic>> roots,
+) {
+  var target = path.trim().replaceFirst(RegExp(r'/+$'), '');
+  final last = target.split('/').last;
+  final isFile =
+      last.isNotEmpty && last.lastIndexOf('.') > 0 && !last.endsWith('.');
+  if (isFile) {
+    final cut = target.lastIndexOf('/');
+    target = cut <= 0
+        ? (target.startsWith('/') ? '/' : '~')
+        : target.substring(0, cut);
+  }
+  String clean(String rel) =>
+      rel.split('/').where((p) => p.isNotEmpty && p != '.').join('/');
+  bool safe(String rel) => !rel.split('/').contains('..');
+  if (target == '~' || target.startsWith('~/')) {
+    final rel = clean(target.substring(1));
+    for (final id in const ['home', 'termux_home']) {
+      if (roots.any((r) => r['id'] == id) && safe(rel)) {
+        return (root: id, path: rel);
+      }
+    }
+    return null;
+  }
+  if (!target.startsWith('/')) return null;
+  final candidates = <String>{target};
+  if (target == '/sdcard' || target.startsWith('/sdcard/')) {
+    candidates.add('/storage/emulated/0${target.substring(7)}');
+  }
+  ({String root, String path})? best;
+  var bestLength = -1;
+  for (final candidate in candidates) {
+    for (final root in roots) {
+      final base = '${root['native_path'] ?? root['path'] ?? ''}'.replaceFirst(
+        RegExp(r'/+$'),
+        '',
+      );
+      if (root['native_path'] == null && root['path'] == null) continue;
+      final inside = base.isEmpty
+          ? candidate.startsWith('/')
+          : candidate == base || candidate.startsWith('$base/');
+      if (!inside || base.length <= bestLength) continue;
+      final rel = clean(candidate.substring(base.length));
+      if (!safe(rel)) continue;
+      best = (root: '${root['id']}', path: rel);
+      bestLength = base.length;
+    }
+  }
+  if (best != null) return best;
+  if (roots.any((r) => r['id'] == 'filesystem') && safe(target)) {
+    return (root: 'filesystem', path: clean(target));
+  }
+  return null;
 }

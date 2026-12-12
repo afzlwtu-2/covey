@@ -1381,6 +1381,53 @@ void main() {
     expect(picked, '/home/u/@Projects/mine/covey');
   });
 
+  testWidgets('a long run of steps folds into a summary until tapped', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    client.items = [
+      {'id': 'u1', 'kind': 'user', 'text': 'Look around'},
+      for (var i = 0; i < 6; i++)
+        {
+          'id': 's$i',
+          'kind': 'tool',
+          'tool': {
+            'name': i < 4 ? 'Bash' : 'Read',
+            'title': 'Step $i',
+            'kind': i < 4 ? 'exec' : 'read',
+            'status': i == 2 ? 'failed' : 'done',
+            'input': 'echo $i',
+          },
+        },
+    ];
+    await tester.pumpWidget(_app(client));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.text('6 steps · 4 commands, 2 reads · 1 failed'),
+      findsOneWidget,
+    );
+    // Folded: only the failed step and the last one show.
+    expect(find.byKey(const ValueKey('tool-s0')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-s2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-s5')), findsOneWidget);
+    expect(find.text('Show 4 more'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tool-group-s0')));
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      expect(find.byKey(ValueKey('tool-s$i')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('tool-group-s0')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tool-s0')), findsNothing);
+  });
+
   testWidgets('queued messages: edit, send now, Ctrl+Enter; running shells', (
     tester,
   ) async {

@@ -94,6 +94,21 @@ bool isMarkdownPath(String text) => RegExp(
   caseSensitive: false,
 ).hasMatch(text.trim());
 
+/// Inline code that reads as a file or folder path: `/etc/hosts`, `~/notes`, `./run.sh`,
+/// `lib/main.dart:42`. URLs, commands with spaces and bare words are not paths.
+bool looksLikePath(String text) {
+  final t = text.trim();
+  if (t.length < 2 ||
+      t.contains('://') ||
+      RegExp(r'''[\s`'"<>|;*?$(){}]''').hasMatch(t)) {
+    return false;
+  }
+  if (t == '~' || t == '/') return false;
+  return RegExp(
+    r'^(?:~|\.{1,2})?/[\w.@+\-~/]*$|^[\w.@+\-]+(?:/[\w.@+\-]+)+/?(?::\d+(?::\d+)?)?$',
+  ).hasMatch(t.replaceFirst(RegExp(r':\d+(?::\d+)?$'), ''));
+}
+
 final _fenceRe = RegExp(r'^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)');
 final _headingRe = RegExp(r'^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$');
 final _ruleRe = RegExp(r'^ {0,3}([-*_])(?:\s*\1){2,}\s*$');
@@ -519,9 +534,13 @@ class MarkdownView extends StatefulWidget {
     this.selectable = true,
     this.headingKey,
     this.onPathTap,
+    this.anyPath = false,
   });
 
   final String data;
+
+  /// Inline code naming any file or folder (not only Markdown) is tappable too.
+  final bool anyPath;
 
   /// A key for the heading at a block index, so an outline can scroll to it.
   final GlobalKey Function(int index)? headingKey;
@@ -595,7 +614,8 @@ class _MarkdownViewState extends State<MarkdownView> {
     if (run.link == null &&
         run.code &&
         widget.onPathTap != null &&
-        isMarkdownPath(run.text)) {
+        (isMarkdownPath(run.text) ||
+            (widget.anyPath && looksLikePath(run.text)))) {
       style = style.copyWith(
         color: p.primary,
         decoration: TextDecoration.underline,

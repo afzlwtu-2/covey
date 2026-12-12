@@ -596,9 +596,13 @@ func (s *Server) roots(w http.ResponseWriter, r *http.Request) {
 			case "termux_home":
 				name = "Termux Home"
 			}
-			_, native := p.(*filesproviders.Native)
+			n, native := p.(*filesproviders.Native)
 			writable := native && s.termuxFilesAllowed(peerID(r), p.ID(), 0) == nil
-			roots = append(roots, protocol.Root{ID: p.ID(), Name: name, Writable: writable})
+			root := protocol.Root{ID: p.ID(), Name: name, Writable: writable}
+			if native {
+				root.Path = n.Base()
+			}
+			roots = append(roots, root)
 		}
 	}
 	send(w, 200, roots)
