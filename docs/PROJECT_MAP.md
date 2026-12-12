@@ -318,7 +318,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
 - `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +6
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
-- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatResolved, showChatAlert, chatNotice, chatLauncher, termuxShell, loginEnvironment, withUserBins +5
+- `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatResolved, showChatAlert, chatNotice, chatLauncher, termuxShell, loginEnvironment, withUserBins +6
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint
 - `ai_cmd.go` — `covey ai`: a picker sized for a phone's tmux pane (40 columns or fewer) that starts Claude Code, Codex, Antigravity, Qwen and other agents' own CLIs under any Covey sig… · aiOverview, aiUI, aiCommand, aiRun, terminalAgents, findAgent, oneLine, shortAge
 - `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopAlert, desktopAttentionSound
@@ -341,6 +341,7 @@ first comment does not describe it yet; adding one improves this map.
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
 - `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
+- `live_lan.go` — Live LAN: the agent publishes its current interface and address so commands started earlier (terminal reconnects, transfers) follow a network change. · liveLAN, onLANChange, writeLiveLAN, readLiveLAN, addressHere, currentLAN
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
 - `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
@@ -385,7 +386,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `main_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -967,4 +968,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_751 files indexed, 98 without a descriptive header._
+_753 files indexed, 98 without a descriptive header._

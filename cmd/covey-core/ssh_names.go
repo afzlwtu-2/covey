@@ -444,6 +444,9 @@ func coveySSHExec(store *storage.Store, state string, a []string) error {
 func savedLANContext(state string) (string, string) {
 	data, err := os.ReadFile(filepath.Join(state, "network.json"))
 	if err != nil {
+		if l, ok := readLiveLAN(state); ok {
+			return l.Interface, l.CIDR
+		}
 		return "", ""
 	}
 	var network struct {
@@ -451,7 +454,10 @@ func savedLANContext(state string) (string, string) {
 		CIDR      string `json:"cidr"`
 	}
 	if json.Unmarshal(data, &network) != nil || network.Interface == "" || network.CIDR == "" {
+		if l, ok := readLiveLAN(state); ok {
+			return l.Interface, l.CIDR
+		}
 		return "", ""
 	}
-	return network.Interface, network.CIDR
+	return currentLAN(state, network.Interface, network.CIDR)
 }

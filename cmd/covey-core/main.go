@@ -292,6 +292,11 @@ func run() error {
 	if *state == "" || len(a) == 0 {
 		return errors.New("usage: covey-core --state DIR [--interface wlan0 --lan-cidr LOCAL/24] init|identity|export|invite|peers|approve|revoke|discover|pair|finish|roots|list|stat|pull|resolve")
 	}
+	if a[0] != "agent" {
+		// A command started before a network change (a terminal's reconnect, a resumed
+		// transfer) follows the agent to the network it is on now.
+		*iface, *cidr = currentLAN(*state, *iface, *cidr)
+	}
 	if a[0] == "checksum" {
 		if len(a) != 2 {
 			return errors.New("checksum FILE (or - for stdin)")

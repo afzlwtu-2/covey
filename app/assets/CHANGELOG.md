@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A terminal to another device reconnects after this phone or laptop moves to another network (for example from one hotspot to another). It used to keep retrying the old address with "endpoint is not on this LAN"; reconnects now try the current network and the Covey relay.
+- File transfers and other device commands started before a network change follow it too, and a connection whose network is gone is noticed in about 30 seconds instead of minutes.
+- An open chat with another device resumes right after a network change instead of minutes later.
+- The chat screen shows its route (LAN or Covey relay) like Terminal and Files. On phones, context and plan limits move from the title bar to a slim strip under it.
+- The Codex "Ignored unsupported project-local config keys" notice no longer reappears in chats using a Covey sign-in.
+
 ## 0.2.6
 
 - Leaving a device's terminal opened from Home (ctrl-b d, or its shell ending) returns to Home. It no longer drops you into a local terminal you never opened: a terminal opened for another device no longer starts a local tab beside it, and Workspace still opens (or reattaches) this device's own tabs.

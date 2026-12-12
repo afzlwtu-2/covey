@@ -1400,8 +1400,14 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 		sshBin = filepath.Join(filepath.Dir(home), "usr", "bin", "ssh")
 	}
 	proxy := []string{cli, "--state", stateDir}
+	routeTransport := target.Transport
+	if routeTransport == "lan" {
+		// The LAN route seen when the tab opened is only a first guess: a reconnect after a
+		// network change races every allowed route again (current LAN, then covey-relay).
+		routeTransport = ""
+	}
 	for _, arg := range [][2]string{
-		{"--transport", target.Transport}, {"--endpoint", target.Endpoint},
+		{"--transport", routeTransport}, {"--endpoint", target.Endpoint},
 		{"--interface", target.Interface}, {"--lan-cidr", target.CIDR},
 	} {
 		if arg[1] != "" {

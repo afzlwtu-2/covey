@@ -274,6 +274,10 @@ func (options pullRoutes) recoveryLAN() (*direct.Provider, error) {
 		return p, nil
 	}
 
+	if !options.manualLAN {
+		// After a network change, follow the agent to the network it chose under the LAN policy.
+		options.iface, options.cidr = currentLAN(options.stateDir, options.iface, options.cidr)
+	}
 	p, err := direct.NewCIDR(options.iface, options.cidr)
 	if err != nil || runtime.GOOS != "linux" || options.manualLAN {
 		return p, err

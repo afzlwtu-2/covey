@@ -67,7 +67,11 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if c.Cost.Internet || c.Cost.Relayed {
 		return nil, errors.New("route policy denies bulk connection")
 	}
-	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl}
+	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl,
+		// A link that vanished (Wi-Fi to a hotspot, the peer left) fails in about 30 s instead
+		// of Go's default 2.5 minutes, so terminals, chats and transfers reconnect; a healthy
+		// idle link sends no more probes than before.
+		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3}}
 	conn, err := d.DialContext(ctx, "tcp4", c.Endpoint)
 	if err != nil {
 		return nil, err

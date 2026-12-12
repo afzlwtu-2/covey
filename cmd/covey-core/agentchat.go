@@ -308,6 +308,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		return dial(withLinkRecorder(ctx, chatLinks), id)
 	}
 	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	proxies.followNetwork()
 	snap := newChatSnapshot(state)
 	paired := func(id string) bool {
 		p, err := s.Peer(id)
@@ -351,6 +352,63 @@ type peerProxies struct {
 	store *storage.Store
 	mu    sync.Mutex
 	m     map[string]*httputil.ReverseProxy
+	conns map[*proxyConn]struct{}
+}
+
+// proxyConn is a connection to a peer's chat API that a network change can close.
+type proxyConn struct {
+	net.Conn
+	p    *peerProxies
+	once sync.Once
+}
+
+func (c *proxyConn) Close() error {
+	c.once.Do(func() {
+		c.p.mu.Lock()
+		delete(c.p.conns, c)
+		c.p.mu.Unlock()
+	})
+	return c.Conn.Close()
+}
+
+func (p *peerProxies) dialTracked(ctx context.Context, id string) (net.Conn, error) {
+	conn, err := p.dial(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c := &proxyConn{Conn: conn, p: p}
+	p.mu.Lock()
+	if p.conns == nil {
+		p.conns = map[*proxyConn]struct{}{}
+	}
+	p.conns[c] = struct{}{}
+	p.mu.Unlock()
+	return c, nil
+}
+
+// dropConnections closes every peer chat connection, so the next request dials the
+// network this device is on now instead of waiting on a link that is gone.
+func (p *peerProxies) dropConnections() int {
+	p.mu.Lock()
+	conns := make([]*proxyConn, 0, len(p.conns))
+	for c := range p.conns {
+		conns = append(conns, c)
+	}
+	p.mu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	return len(conns)
+}
+
+// followNetwork drops the peer chat connections when the agent moves to another LAN, so
+// a request in flight fails at once and the app asks again over the new route.
+func (p *peerProxies) followNetwork() {
+	onLANChange(func(now liveLAN) {
+		if n := p.dropConnections(); n > 0 {
+			fmt.Fprintf(os.Stderr, "{\"chat_network_change\":%q,\"dropped\":%d}\n", now.CIDR, n)
+		}
+	})
 }
 
 func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path string) {
@@ -375,7 +433,7 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 				pr.Out.Header.Set("X-Covey-Version", "1")
 			},
 			Transport: &http.Transport{
-				DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, id) },
+				DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dialTracked(ctx, id) },
 				// Under the peer server's 30-second IdleTimeout, so a request never goes out
 				// on a connection the other device just closed.
 				IdleConnTimeout: 20 * time.Second, MaxIdleConnsPerHost: 4,

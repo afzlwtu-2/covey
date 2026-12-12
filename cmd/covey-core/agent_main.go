@@ -312,6 +312,7 @@ func runAgent() error {
 		activeIface = newIface
 		activeCIDR = newCIDR
 		primaryMu.Unlock()
+		writeLiveLAN(*state, newIface, newCIDR)
 		okDisc, errDisc := startPrimaryDiscoveryFor(pctx, dp, newLn.Addr().(*net.TCPAddr).Port)
 		return newLn, dp, okDisc, errDisc, nil
 	}
