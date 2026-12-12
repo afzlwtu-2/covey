@@ -367,6 +367,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `docs/`
 
+- `AGENT_HUB_PLAN.md` — Agent Hub plan (draft for owner review, 2026-12-12)
 - `ALERTS_AND_BATTERY_PLAN.md` — Agent alerts, prompt box and wake-on-demand plan
 - `ARCHITECTURE.md` — Covey implementation
 - `CONNECTION_STRATEGY.md` — Device connection workflow
@@ -912,4 +913,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `relay_offer_test.go`, `remote_files_test.go`
 
-_702 files indexed, 100 without a descriptive header._
+_703 files indexed, 100 without a descriptive header._

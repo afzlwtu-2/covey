@@ -1,0 +1,198 @@
+# Agent Hub plan (draft for owner review, 2026-12-12)
+
+One Covey-managed home for everything the coding agents share on a device: the shared rules
+(`AGENTS.md`), memories, topic guides, MCP servers, temporary agent sessions and credentials.
+Credentials are encrypted on disk and opened only through Covey. Covey shows the hub in the
+Agents tab of every device, and a paired device the owner trusts can browse another device's hub.
+
+Nothing moves until the owner approves this plan. The visual design (phone and desktop screens,
+flows) is published as the "Agent Hub design" artifact.
+
+## What exists today (laptop)
+
+| Today | Role | Read by |
+|---|---|---|
+| `~/AGENTS.md` | shared rules | Claude Code (walks up from the project), `~/.codex/AGENTS.md` and `~/.qwen/QWEN.md` symlinks, `~/.claude/CLAUDE.md` pointer |
+| `~/AGENTSMD/*.md` | owner memories (`MEMORIES.md`), credentials index, topic guides | agents, by path from `AGENTS.md` |
+| `~/.config/agent-secrets/` | plaintext secrets (0600 files, sub-folders per service, `ssh-creds/<user>@<ip>`, keystores, env files, two symlinks) | agents and wrappers such as `~/.local/bin/mcp-appwrite`, by path |
+| `~/@TempAgentSessions/<slug>/` | resumable non-project sessions | agents, on request |
+| per-agent MCP config (`~/.claude.json`, `~/.codex/config.toml`, `~/.qwen/settings.json`, agy) | MCP servers, registered once per agent | each CLI |
+
+The phones carry their own `~/AGENTS.md` and `~/AGENTSMD/` in Covey's Termux, updated by hand over SSH.
+
+## Layout after migration
+
+```
+~/.afzl-covey/                 (0700; path is a Covey setting, default ~/.covey-hub on other machines)
+  AGENTS.md                    shared rules
+  memories/MEMORIES.md         owner memories
+  guides/*.md                  topic guides (flutter, android-testing, network-data, …)
+  sessions/<slug>/             was ~/@TempAgentSessions
+  mcp/servers.json             one MCP registry; Covey writes each agent's own config from it
+  secrets/                     encrypted store (below); no plaintext ever
+  hub.json                     index: entries, kinds, tags, which agents link where
+```
+
+Links Covey owns and repairs (Settings → Agent Hub → Links):
+
+- `~/.claude/CLAUDE.md` imports `@~/.afzl-covey/AGENTS.md` (Claude Code no longer finds a
+  `~/AGENTS.md` by walking up, so the import replaces it).
+- `~/.codex/AGENTS.md`, `~/.qwen/QWEN.md`, `~/.gemini/GEMINI.md` and agy's rules file are symlinks to it.
+- Paths inside `AGENTS.md` are rewritten (`~/AGENTSMD/x.md` → `~/.afzl-covey/guides/x.md`,
+  secret paths → `covey secret …` commands).
+- Covey-held sign-ins (`STATE/agentchat/signins/…`) keep sharing the device config, so they
+  see the same rules and MCP servers.
+
+## Credentials: encrypted store
+
+- **Keys.** A random 256-bit master key encrypts every secret (AES-256-GCM, one nonce per
+  write, the entry name as associated data). The master key is stored only wrapped twice:
+  by the unlock key and by a recovery key.
+- **Unlock key** = scrypt(PIN or passphrase) combined with a device key that never leaves the
+  device: Android Keystore (hardware-backed, rate-limited) on phones, a key in the agent's
+  private state (0600) on Linux, later the Secret Service or a TPM. A short PIN copied off the
+  device with the store is useless without the device key; on the device, five wrong PINs
+  add growing delays.
+- **Recovery key.** 24 words / 32 base32 characters, shown once at setup, typed back to
+  confirm. It opens the store on any device (new laptop, reset phone) and sets a new PIN.
+- **Format.** `secrets/index.enc` (names, kinds, hosts, users, URLs, notes, tags) and
+  `secrets/blobs/<id>.enc` (values, files such as `.jks`, `.p12`, `.env`). Index and blobs are
+  both encrypted; names can optionally be readable without unlock (decision below).
+- **Kinds.** SSH login (host, port, user, password or key), API token, password, env file,
+  keystore or certificate, URL with basic auth, free note. Each kind has its own fields and
+  actions.
+- **Agents read secrets through Covey, never by path.**
+  - `covey secret get <name>` prints a value on stdout.
+  - `covey secret env <name> -- cmd` runs `cmd` with an env file applied.
+  - `covey secret file <name>` puts a file on a RAM-only lease and prints its path.
+  - `covey secret ssh <name>` connects using the stored password or key.
+
+  All four go through the agent's private socket (`STATE/chat.sock`, same uid only), work
+  only while the hub is unlocked, and every read lands in the activity log (time, device,
+  agent, chat, entry).
+- **File leases.** Files a tool needs by path go to `$XDG_RUNTIME_DIR/covey-secrets/<lease>/`
+  (tmpfs, 0700) or the app's no-backup cache on Android. They are removed when the lease ends
+  (default 10 min), on Lock and at agent start, and tmpfs is gone after a reboot anyway.
+  Nothing decrypted is written to normal disk.
+- **Recovery after a crash, and stray plaintext.** At start and at each chat's turn end Covey:
+  - wipes expired or leftover leases;
+  - encrypts anything an agent dropped into `secrets/inbox/` (the one place an agent may write
+    a new credential), then removes the plaintext;
+  - flags plaintext secret files in known places: the old `~/.config/agent-secrets`, `*.bak`
+    copies, world-readable files.
+
+  On SSDs a removed plaintext file cannot be guaranteed erased, and the plan says so in the UI.
+- **Locked requests.** When an agent asks while the hub is locked:
+  - attended mode: Covey shows a notification with **Unlock** on the device and on followed
+    phones, and the agent waits up to 2 minutes;
+  - unattended mode: the read fails with a clear message.
+
+  The owner can keep the hub unlocked for a working session (1 h, 8 h or until Lock).
+- **MCP wrappers** (`mcp-appwrite`, …) switch from key files to `covey secret get`; the MCP
+  registry can name `covey-secret://<name>` in an env value and Covey resolves it at launch.
+
+## Remote access (from another Covey device)
+
+- A new per-device grant, **Agent Hub**, off by default, with three levels:
+  - *names only*: entries, hosts and users, no values;
+  - *read*: values after unlock;
+  - *manage*: add, edit and delete.
+- The remote device sends the PIN over the existing mTLS peer channel. The owning device
+  unwraps with its own device key, so the key never travels.
+- Reveal asks for the phone's biometric or screen lock each time. Copy clears the clipboard
+  after 30 s, and every remote read is logged with the reading device's name.
+- Markdown files (rules, memories, guides, session notes) follow the same grant: *names only*
+  lists them, *read* opens them, *manage* edits them.
+
+## Screens (phone and desktop)
+
+Agents tab → **Hub** (icon beside history, accounts and devices). A device picker at the top
+works like the rest of the Agents tab (this device, or a paired device with the grant).
+
+- **Hub home**:
+  - phone: a list with counts;
+  - desktop: a left rail with Rules, Memories, Guides, MCP servers, Credentials (lock state),
+    Sessions and Activity, plus a list pane and a detail pane;
+  - a status strip for lock state with its timer, plaintext warnings and broken links.
+- **Markdown viewer and editor**, shared by the hub, the chat screen (tap a `.md` path or an
+  attached `.md`) and the file manager (open a `.md`):
+  - rendered by default, with a Source toggle and an outline sheet that jumps to headings;
+  - find in page;
+  - Edit opens the source with the Covey keyboard on phones, and a side-by-side preview on
+    desktop;
+  - saves are atomic, the next agent turn picks them up, and there is a conflict banner when
+    an agent changed the file meanwhile.
+
+  The renderer extends `chat/markdown.dart` with tables, task lists, links, heading anchors,
+  front matter and `@` imports shown as links.
+- **Credentials**:
+  - search and filter chips by kind;
+  - SSH logins show `user@host:port` and an actions row: Open terminal, Copy `ssh` command,
+    Copy password;
+  - values stay masked until Reveal;
+  - an entry's page shows its fields, notes, which agents read it lately, and a Rotate/Replace
+    action.
+- **MCP servers**: one list across agents:
+  - each server has a switch per agent (Claude Code, Codex, Qwen, Antigravity) and a health
+    dot;
+  - Add takes a command or URL, env values and secret references;
+  - Covey writes every agent's config and shows a diff first.
+- **Sessions**:
+  - each card shows the slug, agent, created and updated times, and the next step from its
+    `PROGRESS.md`;
+  - actions: Resume in a chat (uses the stored resume command or session ID), Open notes,
+    Archive.
+- **Activity**: secret reads, edits, unlocks, failed PINs and link repairs.
+
+## Migration flow (one wizard, reversible for 7 days)
+
+1. **Scan**:
+   - shows what will move and what links change;
+   - counts files and checks each with XXH64;
+   - names plaintext risks.
+2. **Choose PIN or passphrase**:
+   - biometric unlock on phones;
+   - shows the recovery key, which must be typed back.
+3. **Move and encrypt**:
+   - copy into `~/.afzl-covey`;
+   - verify XXH64;
+   - encrypt credentials into the store;
+   - rewrite links and `AGENTS.md` paths;
+   - restart nothing: running agents keep their open files.
+4. **Check**: a fresh Claude Code, Codex and Qwen each report that they loaded the rules, and
+   `covey secret get` works for a test entry.
+5. **Clean up**:
+   - originals go into an encrypted rollback archive;
+   - plaintext originals are removed;
+   - Undo migration stays available for 7 days.
+6. **Phones**: the same wizard runs on each phone, and can copy shared rules and guides from
+   the laptop over LAN. Credentials are never copied unless the owner picks them.
+
+## Phases
+
+1. **Markdown viewer** in chat, file manager and a read-only hub over today's files (no moves).
+2. **Encrypted store**:
+   - `covey secret` CLI, leases, activity log;
+   - import from `~/.config/agent-secrets`, keeping the originals until the owner confirms.
+3. **Migration wizard** to `~/.afzl-covey`, link repair, `AGENTS.md` path rewrite, phone rollout.
+4. **Remote hub** grant and screens.
+5. **Central MCP registry** writing each agent's config.
+
+Each phase ships as its own release, with tests for:
+
+- wrong PIN, recovery and revocation;
+- lease cleanup after a crash;
+- path escapes and no-overwrite;
+- remote reads without the grant.
+
+## Decisions for the owner
+
+1. Folder name `~/.afzl-covey` (as asked) on every device, or that name on the laptop and
+   `~/.covey-hub` elsewhere?
+2. Unlock with a 6-digit PIN + device key (recommended), or a passphrase?
+3. While locked, may agents ask through a notification (recommended), or must the hub stay
+   unlocked for a session?
+4. May entry names, hosts and users be listed without unlock, like today's `credentials.md`
+   (recommended for agents on this device), or only after unlock?
+5. Keep `~/AGENTS.md` as a symlink for tools outside Covey's list, or remove it entirely as
+   asked?
