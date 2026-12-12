@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.5
+
+- Long runs of tool calls fold into one tappable line; paths and `localhost` links in chats open Files and Covey's browser (with port forwarding from other devices).
+- Quick terminals and Quick agent chats open directly, reuse an open terminal, and list open ones with Close; no nested tmux for remote terminals.
+- Chats stop streaming in the background and catch up when you return.
+
 ## What's new in 0.2.4
 
 - No more false "ignored project-local config keys" warning in Codex chats started in the home folder.

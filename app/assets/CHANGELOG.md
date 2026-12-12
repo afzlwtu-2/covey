@@ -3,6 +3,17 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.5
+
+- A run of more than three tool calls in a chat folds into one line ("28 steps · 20 commands, 8 reads") that shows the running or last step and any failures; tap it to see every step.
+- Links in chats open in Covey's browser. A `localhost` link from an agent on another device opens through a forwarded port, so a dev server on the laptop can be viewed on the phone (this needs Terminal and commands access to that device).
+- Tapping a file or folder path in a chat opens Files at that folder on the chat's device; Markdown files still open in the viewer.
+- An open chat stops streaming while Covey is in the background and catches up when you come back; notifications and questions still arrive.
+- Home's Quick agent chats and Quick terminals open the chat or terminal directly, and Back from a chat opened there returns to Home.
+- Quick terminals goes back to a terminal that is already open instead of opening a second one, lists open terminals first with a Close button, and shows how many Workspace tabs are open.
+- A terminal to another device no longer runs inside a second, local tmux, so tmux keys need the prefix only once.
+- The "loop stopped" note appears once, at the end of the chat, not also under the title bar.
+
 ## 0.2.4
 
 - Codex chats in your home folder no longer show "Ignored unsupported project-local config keys in ~/.codex/config.toml: notify". With a Covey sign-in, that file is also the sign-in's own config (linked), so Codex applies it anyway; Covey drops the warning only in that case.
