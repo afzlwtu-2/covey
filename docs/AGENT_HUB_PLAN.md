@@ -193,6 +193,32 @@ works like the rest of the Agents tab (this device, or a paired device with the 
 - Not yet: Android Keystore device key and fingerprint unlock, the Agent Hub grant, moving
   `AGENTS.md` (phase 3), and telling agents about `covey secret` in the rules.
 
+## Phase 3 as built (0.2.7)
+
+- `internal/hubmigrate`: `ScanHome` lists every file of `~/AGENTS.md`, `~/AGENTSMD/` and
+  `~/@TempAgentSessions/` with its XXH64 and the target (`AGENTS.md`, `memories/MEMORIES.md`,
+  `guides/…`, `sessions/…`); a different file already in the hub is a conflict and nothing
+  moves. `Apply` copies each file without replacing one (`.part` + hard link), checks XXH64,
+  rewrites `~/AGENTSMD/…`, `~/@TempAgentSessions` and `~/AGENTS.md` in the rules, memories and
+  guides (session notes stay as written), moves the originals into
+  `~/.afzl-covey/.rollback/<id>/files/` and records every link's previous state there.
+- Links (`CheckLinks`, `RepairLinks`): `~/.claude/CLAUDE.md` gets `@~/.afzl-covey/AGENTS.md`
+  (the old pointer's path and its "loads it on its own" claim are rewritten); `~/.codex`,
+  `~/.codex-*`, `~/.aisw/profiles/codex/*`, `~/.qwen/QWEN.md`, `~/.gemini/GEMINI.md` (and an
+  existing `~/.gemini/AGENTS.md`) and `~/.config/opencode/AGENTS.md` become symlinks. An
+  agent's own rules file (other content, or an `AGENTS.override.md`) is left and shown as
+  custom.
+- Old paths: `~/AGENTS.md` is removed (decision 5); `~/AGENTSMD/` becomes a folder of links to
+  the moved files and `~/@TempAgentSessions` a link to `sessions/`, until the rollback ends.
+  `Undo` restores links, originals and old paths, keeping the hub's copies aside; `Cleanup`
+  ends rollbacks after 7 days (run at most hourly from `GET /hub`).
+- API (this device only): `GET|POST /hub/migrate`, `POST /hub/migrate/undo`,
+  `POST /hub/links/repair`; `GET /hub` carries `migration` (links, old paths, rollbacks).
+  CLI: `covey hub status|scan|migrate|undo ID|repair`. App: the Hub screen's card and review
+  sheet (`app/lib/features/chat/hub_migrate.dart`).
+- Not moved: credentials (the encrypted store's own import needs the owner's PIN). Secret
+  paths in the rules are rewritten to `covey secret` only after that import.
+
 ## Phases
 
 1. **Markdown viewer** in chat, file manager and a read-only hub over today's files (no moves).

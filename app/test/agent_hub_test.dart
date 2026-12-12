@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 class _HubClient extends ChatClient {
   _HubClient() : super('/nonexistent/chat.sock');
   final calls = <String>[];
+  bool migrated = false;
 
   @override
   Future<dynamic> request(
@@ -96,7 +97,64 @@ class _HubClient extends ChatClient {
           {'name': 'cloudflare/dns-api-token', 'kind': 'token', 'updated': 1},
         ],
         'warnings': ['Readable by other users: cloudflare/dns-api-token'],
+        'migration': {
+          'migrated': migrated,
+          'hub': '/home/u/.afzl-covey',
+          'links': [
+            {
+              'agent': 'Codex',
+              'path': '/home/u/.codex/AGENTS.md',
+              'kind': 'symlink',
+              'state': migrated ? 'ok' : 'old',
+            },
+          ],
+          if (migrated)
+            'rollbacks': [
+              {
+                'id': 'r1',
+                'created': 1,
+                'expires':
+                    DateTime.now().millisecondsSinceEpoch + 86400000,
+              },
+            ],
+        },
       };
+    }
+    if (path == '/hub/migrate' && method == 'GET') {
+      return {
+        'hub': '/home/u/.afzl-covey',
+        'files': 4,
+        'bytes': 4096,
+        'moves': [
+          {'kind': 'rules', 'from': '/home/u/AGENTS.md'},
+          {'kind': 'memories', 'from': '/home/u/AGENTSMD/MEMORIES.md'},
+          {'kind': 'guides', 'from': '/home/u/AGENTSMD/flutter.md'},
+          {'kind': 'sessions', 'from': '/home/u/@TempAgentSessions/s/P.md'},
+        ],
+        'links': [
+          {
+            'agent': 'Codex',
+            'kind': 'symlink',
+            'state': 'old',
+            'want': '../.afzl-covey/AGENTS.md',
+          },
+          {
+            'agent': 'Claude Code',
+            'kind': 'import',
+            'state': 'old',
+            'want': '@~/.afzl-covey/AGENTS.md',
+          },
+        ],
+        'plaintext': ['/home/u/.config/agent-secrets'],
+      };
+    }
+    if (path == '/hub/migrate' && method == 'POST') {
+      migrated = true;
+      return {'rollback': 'r1', 'scan': {}};
+    }
+    if (path == '/hub/migrate/undo') {
+      migrated = false;
+      return {'status': 'undone'};
     }
     if (path == '/hub/file') {
       return {
@@ -227,6 +285,40 @@ void main() {
       expect(client.calls, contains('GET lap/hub'));
     },
   );
+
+  testWidgets('move into one folder: review, move, then undo', (tester) async {
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _HubClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentHubScreen(
+          client: client,
+          hosts: const [ChatHost(null, 'This device')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hub-migration')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-migration-review')));
+    await tester.pumpAndSettle();
+    expect(find.text('Move into ~/.afzl-covey'), findsOneWidget);
+    expect(find.text('Session files · 1'), findsOneWidget);
+    expect(find.text('imports @~/.afzl-covey/AGENTS.md'), findsOneWidget);
+    expect(find.textContaining('Credentials in ~/.config/agent-secrets'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-migrate-move')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /hub/migrate'));
+    // Moved: the card offers Undo for the week.
+    expect(find.text('Agents\' files are in ~/.afzl-covey'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-migration-undo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-migration-undo-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /hub/migrate/undo'));
+    expect(find.byKey(const ValueKey('hub-migration-review')), findsOneWidget);
+  });
 
   testWidgets('wide: rail, list and the guide beside it', (tester) async {
     tester.view.physicalSize = const Size(1300, 800);

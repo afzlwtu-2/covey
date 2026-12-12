@@ -66,6 +66,8 @@ type Hub struct {
 	// Store is the encrypted credential store (secrets.go).
 	Store    hubstore.Status `json:"store"`
 	Warnings []string        `json:"warnings,omitempty"`
+	// Migration is whether the rules moved into ~/.afzl-covey and each agent's rules link.
+	Migration HubMigration `json:"migration"`
 }
 
 // hubPlaces are the folders and files the hub reads under home; the managed folder
@@ -175,6 +177,7 @@ func (m *Manager) Hub() Hub {
 		hub.Credentials, hub.Warnings = hubCredentials(h.secrets)
 	}
 	hub.Store = m.Secrets().Status()
+	hub.Migration = m.hubMigration()
 	return hub
 }
 

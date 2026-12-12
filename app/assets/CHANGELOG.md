@@ -11,6 +11,7 @@ these notes after an update and when a newer release is offered.
 - The chat screen shows its route (LAN or Covey relay) like Terminal and Files. On phones, context and plan limits move from the title bar to a slim strip under it.
 - The Codex "Ignored unsupported project-local config keys" notice no longer reappears in chats using a Covey sign-in.
 - Permissions are chosen in New chat (a Permissions chip next to the model) or with `/permissions` in the chat; the mode button in the chat is gone, and a red YOLO label shows while full access is on. Claude Code switches at once. Codex fixes a turn's permissions when the turn starts, so a change there applies from its next turn and no longer stops the running turn.
+- Agent Hub: move the agents' rules, memories, guides and sessions into one folder (`~/.afzl-covey`) from the Hub screen, or with `covey hub migrate`. Covey shows what moves and checks every file after the copy, points Claude Code, Codex, Qwen, Gemini, Antigravity and opencode at the same rules, and keeps Undo for 7 days (the old paths keep working until then). A Repair button fixes any agent that stops reading the rules.
 - The chat list on wide screens keeps its order while chats work: chats are listed by when they started, and a chat that needs you stays in place and says "Needs you" instead of jumping to the top.
 
 ## 0.2.6

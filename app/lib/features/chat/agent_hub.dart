@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../markdown_viewer.dart';
+import 'hub_migrate.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'hub_secrets.dart';
@@ -435,6 +436,21 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
     return wide ? _wide(p) : _phone(p);
   }
 
+  Map? get _migration =>
+      _hub?['migration'] is Map ? _hub!['migration'] as Map : null;
+
+  /// Moving into one folder is this device's own business, so a paired device's hub
+  /// shows no card.
+  bool get _migrationShows =>
+      _host == null && HubMigrationCard.shows(_migration);
+
+  Widget _migrationCard() => HubMigrationCard(
+    migration: _migration!,
+    client: widget.client,
+    host: _host,
+    onChanged: () => unawaited(_load()),
+  );
+
   List<String> get _warnings => [
     for (final w in (_hub?['warnings'] as List?) ?? const []) '$w',
   ];
@@ -489,6 +505,10 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       key: const ValueKey('hub-sections'),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
       children: [
+        if (_migrationShows) ...[
+          _migrationCard(),
+          const SizedBox(height: 10),
+        ],
         if (_warnings.isNotEmpty) ...[
           _warningCard(p),
           const SizedBox(height: 10),
@@ -502,15 +522,6 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                 _sectionRow(p, s, () => _openSection(s)),
               ],
             ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            'Rules, memories and guides are read-only for now. Editing them and moving '
-            'everything into one folder come in the next releases.',
-            style: TextStyle(fontSize: 12, color: p.muted),
           ),
         ),
       ],
@@ -595,6 +606,11 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                   }),
                   selected: s == _section,
                   compact: true,
+                ),
+              if (_migrationShows)
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: _migrationCard(),
                 ),
               if (_warnings.isNotEmpty)
                 Padding(

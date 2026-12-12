@@ -568,6 +568,42 @@ class ChatClient {
             as Map,
       );
 
+  /// What moving into the hub would do: `{moves, files, bytes, links, conflicts, plaintext}`.
+  Future<Map<String, dynamic>> hubMigrateScan(String? host) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'GET',
+          host,
+          '/hub/migrate',
+          timeout: const Duration(seconds: 60),
+        ) as Map,
+      );
+
+  /// Moves rules, memories, guides and sessions into the hub: `{scan, rollback}`.
+  Future<Map<String, dynamic>> hubMigrate(String? host) async =>
+      Map<String, dynamic>.from(
+        await request(
+          'POST',
+          host,
+          '/hub/migrate',
+          timeout: const Duration(seconds: 120),
+        ) as Map,
+      );
+
+  Future<void> hubMigrateUndo(String? host, String id) async => request(
+    'POST',
+    host,
+    '/hub/migrate/undo',
+    body: {'id': id},
+    timeout: const Duration(seconds: 60),
+  );
+
+  /// Points every agent's rules file at the hub's AGENTS.md: `{links}`.
+  Future<Map<String, dynamic>> hubRepairLinks(String? host) async =>
+      Map<String, dynamic>.from(
+        await request('POST', host, '/hub/links/repair') as Map,
+      );
+
   /// A Markdown file the hub lists: `{text, truncated, path, updated}`.
   Future<Map<String, dynamic>> hubFile(String? host, String path) async =>
       Map<String, dynamic>.from(

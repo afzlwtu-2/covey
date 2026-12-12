@@ -561,6 +561,10 @@ func run() error {
 		// Starts an agent's own CLI on this terminal, through the running agent.
 		return aiCommand(*state, a[1:])
 	}
+	if a[0] == "hub" {
+		// The Agent Hub migration (~/.afzl-covey) and the agents' rules links on this device.
+		return hubCommand(a[1:])
+	}
 	if a[0] == "secret" {
 		// The Agent Hub's credentials, through the running agent; no store access.
 		return secretCommand(*state, a[1:], os.Stdin)
