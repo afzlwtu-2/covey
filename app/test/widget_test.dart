@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Process;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -245,6 +246,9 @@ class FakeCore implements CoreBridge {
   Future<String?> mediaBaseUrl() async => null;
   @override
   Future<void> mediaCommand(Map<String, dynamic> command) async {}
+  @override
+  Future<Process> startCliProcess(List<String> arguments) =>
+      throw UnsupportedError('no CLI in widget tests');
 
   @override
   Future<Map<String, dynamic>> runtimeStatus({

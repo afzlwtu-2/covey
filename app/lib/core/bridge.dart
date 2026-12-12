@@ -132,6 +132,10 @@ abstract interface class CoreBridge {
 
   /// Sends a control line (vault unlock/lock) to the media stream server.
   Future<void> mediaCommand(Map<String, dynamic> command) async {}
+
+  /// Starts a long-lived CLI process with the same routing arguments as
+  /// [run] (for example `stream-serve PEER`).
+  Future<Process> startCliProcess(List<String> arguments);
   Future<void> shutdown();
 }
 
@@ -1253,7 +1257,8 @@ class LocalCore implements CoreBridge {
     return args.isEmpty ? 'core' : args.first;
   }
 
-  /// Starts a long-lived CLI process with full routing arguments (desktop).
+  /// Starts a long-lived CLI process with full routing arguments.
+  @override
   Future<Process> startCliProcess(List<String> arguments) async =>
       Process.start(_binary, await cliArguments(arguments), runInShell: false);
 

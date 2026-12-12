@@ -2386,6 +2386,8 @@ func run() error {
 		default:
 			return errors.New("terminal-files PEER [ROOT PATH]")
 		}
+	case "stream-serve":
+		return streamServeCommand(ctx, *state, cl, peer.ID, a)
 	case "preview":
 		if len(a) != 4 {
 			return errors.New("preview PEER ROOT PATH")
@@ -2397,15 +2399,15 @@ func run() error {
 		if meta.Kind != "file" {
 			return errors.New("select a regular file")
 		}
-		data, e := cl.ReadRange(ctx, a[2], a[3], 0, min(meta.Size, 65536))
+		data, e := cl.ReadRange(ctx, a[2], a[3], 0, min(meta.Size, textPreviewLimit))
 		if e != nil {
 			return e
 		}
-		text := strings.ToValidUTF8(string(data), "�")
+		text := strings.ToValidUTF8(string(trimPartialRune(data, meta.Size > textPreviewLimit)), "�")
 		if strings.ContainsRune(text, 0) {
 			text = "Binary file. Download to open with another application."
 		}
-		return output(map[string]any{"name": meta.Name, "text": text, "truncated": meta.Size > 65536})
+		return output(map[string]any{"name": meta.Name, "text": text, "truncated": meta.Size > textPreviewLimit, "limit": textPreviewLimit})
 	case "list", "stat":
 		if len(a) < 3 || len(a) > 5 {
 			return errors.New("list|stat PEER ROOT [RELATIVE_PATH] [PAGE]")

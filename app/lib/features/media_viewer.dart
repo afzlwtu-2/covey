@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'remote_stream.dart';
 
 enum MediaKind { image, video, audio, pdf, other }
 
@@ -77,10 +78,15 @@ class MediaUrls {
 }
 
 class MediaItem {
-  MediaItem({required this.name, required this.url}) : kind = mediaKindOf(name);
+  MediaItem({required this.name, required this.url, this.remote})
+    : kind = mediaKindOf(name);
   final String name;
   final MediaKind kind;
   final Future<String> Function() url;
+
+  /// Set for a paired device's file: it streams through `stream-serve`, so
+  /// the player can buffer and keep the whole file.
+  final Future<RemoteFile> Function()? remote;
 }
 
 /// Opens [items][index] in the matching built-in viewer. Photos can be swiped.
@@ -101,15 +107,34 @@ Future<void> openMedia(
         ),
       );
     case MediaKind.video || MediaKind.audio:
-      final url = await item.url();
+      final remote = await item.remote?.call();
+      final url = remote?.url ?? await item.url();
       if (Platform.isAndroid) {
         await LocalCore.channel.invokeMethod('playMedia', {
           'url': url,
           'title': item.name,
           'audio': item.kind == MediaKind.audio,
+          if (remote != null) ...{
+            'statusUrl': remote.control.controlUrl(
+              'status',
+              remote.root,
+              remote.path,
+            ),
+            'keepUrl': remote.control.controlUrl(
+              'keep',
+              remote.root,
+              remote.path,
+            ),
+          },
         });
+      } else if (remote != null) {
+        if (!context.mounted) return;
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => StreamPlayerScreen(file: remote)),
+        );
       } else {
-        await _openExternally(url);
+        await launchDesktopPlayer(url, item.name);
       }
     case MediaKind.pdf:
       if (Platform.isAndroid) {
