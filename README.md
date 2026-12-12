@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.1
+
+- Switching a running Codex chat to YOLO takes effect at once (Covey restarts the turn), so network and full disk access work.
+- Every agent's working line shows a verb with time and tokens, and the running command on its own line.
+- New chat lists each account once; the phone's chat header shows the 5-hour and weekly windows.
+
 ## What's new in 0.2.0
 
 - Stream video and audio from paired devices with seeking and a small buffer; "Keep whole file" saves it during playback, checked with XXH64.

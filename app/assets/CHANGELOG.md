@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.1
+
+- Codex chats switched to YOLO while a turn runs now get full access at once: Codex fixes a turn's sandbox when the turn starts, so Covey stops the turn and continues it under the new mode. Before, every command of that turn ran without network or write access outside the folder, and ssh, DNS, Gradle and MCP tools failed.
+- The working line reads the same for every agent: a spinner verb with the turn's time and tokens, and Codex's or Antigravity's current command on its own line without the `bash -lc` wrapper, so a long command no longer hides the time and tokens.
+- The chat header on a phone shows two limit windows (5-hour and weekly) instead of only the tightest one.
+- New chat and the Agents tab list each account once: an agent's default sign-in is left out when it is the same account as one Covey holds (Codex's `~/.codex` and an aisw copy, Antigravity's desktop keyring) or holds no sign-in, and the Claude ACP adapter no longer repeats Claude Code's sign-ins while Claude Code is installed.
+
 ## 0.2.0
 
 - Files on paired devices stream: video and audio play with seeking and only a small buffer instead of stopping at a 64 KiB preview, and "Keep whole file" saves the file to Downloads during playback, checked with XXH64. Text previews show up to 1 MiB.
