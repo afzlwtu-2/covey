@@ -719,8 +719,9 @@ func TestNewChatKnowsEachSignInsModels(t *testing.T) {
 	}
 }
 
-// Codex fixes a turn's sandbox when the turn starts: YOLO chosen mid-turn restarts the turn.
-func TestCodexModeChangeRestartsTheTurn(t *testing.T) {
+// Codex fixes a turn's sandbox when the turn starts: YOLO chosen mid-turn applies from the next
+// turn and never interrupts the running one.
+func TestCodexModeChangeAppliesNextTurn(t *testing.T) {
 	m, _ := newTestManager(t)
 	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "list files"})
 	if err != nil {
@@ -731,17 +732,19 @@ func TestCodexModeChangeRestartsTheTurn(t *testing.T) {
 	if _, err := m.Configure(info.ID, ConfigRequest{Mode: &yolo}); err != nil {
 		t.Fatal(err)
 	}
-	_, items := waitFor(t, m, info.ID, "restarted turn", func(i Info, items []Item) bool {
-		return i.Status == StatusIdle && findText(items, KindText, "full access now")
-	})
-	note := false
-	for _, it := range items {
-		if it.Kind == KindNotice && strings.Contains(it.Text, "restarts this turn in YOLO") {
-			note = true
+	_, items := waitFor(t, m, info.ID, "notice", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Kind == KindNotice && strings.Contains(it.Text, "from Codex's next turn") {
+				return true
+			}
 		}
-	}
-	if !note {
-		t.Fatalf("no notice: %+v", items)
+		return false
+	})
+	time.Sleep(300 * time.Millisecond)
+	s, _ := m.Get(info.ID)
+	ev := s.Events(context.Background(), 0, 0)
+	if !ev.Info.busy() || openRequest(ev.Items) == nil {
+		t.Fatalf("the running turn was interrupted: %+v %+v", *ev.Info, items)
 	}
 }
 

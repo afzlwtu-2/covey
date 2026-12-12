@@ -10,7 +10,7 @@ import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
-import 'chat_thread.dart' show ModelSheet;
+import 'chat_thread.dart' show ModeSheet, ModelSheet;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
@@ -68,6 +68,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   /// Model and effort per picked sign-in (key provider/account); missing is the agent's default.
   final choices = <String, Map<String, String>>{};
+
+  /// The permission mode for a single-agent chat; empty is the agent's default. Changed later
+  /// only with /permissions in the chat.
+  String mode = '';
   late List<Map<String, dynamic>> quotas = widget.quotas;
   bool busy = false;
   String? error;
@@ -302,6 +306,57 @@ class _NewChatSheetState extends State<NewChatSheet> {
     });
   }
 
+  /// The permission modes [id] offers (Claude Code's and Codex's always; an ACP agent's
+  /// from its last chat on that device).
+  List<Map> _modes(String? id) => [
+    for (final m in ((overview?['modes'] as Map?)?[id] as List?) ?? const [])
+      if (m is Map) m,
+  ];
+
+  /// The chosen mode if the picked agent offers it, else empty (the agent's default).
+  String get _mode =>
+      _modes(provider).any((m) => m['id'] == mode) ? mode : '';
+
+  Future<void> _pickMode() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => ModeSheet(modes: _modes(provider), mode: _mode),
+    );
+    if (picked != null && mounted) setState(() => mode = picked);
+  }
+
+  Widget? _modeChip(AgentsPalette p) {
+    final modes = _modes(provider);
+    if (planOn || modes.isEmpty) return null;
+    final current = _mode;
+    final m = modes.firstWhere(
+      (m) => m['id'] == current,
+      orElse: () => const {},
+    );
+    final name = '${m['name'] ?? ''}';
+    final yolo =
+        current == 'covey-yolo' ||
+        current == 'yolo' ||
+        current == 'bypassPermissions' ||
+        name.toLowerCase().contains('yolo');
+    return ActionChip(
+      key: const ValueKey('new-chat-mode'),
+      visualDensity: VisualDensity.compact,
+      avatar: Icon(
+        yolo ? Icons.bolt : Icons.shield_outlined,
+        size: 16,
+        color: yolo ? p.danger : null,
+      ),
+      tooltip: 'What the agent may do without asking',
+      label: Text(
+        current.isEmpty ? 'Default permissions' : name,
+        style: yolo ? TextStyle(color: p.danger) : null,
+      ),
+      onPressed: () => unawaited(_pickMode()),
+    );
+  }
+
   /// One chip per agent in the line: its model and effort, tap to change.
   Widget _modelRow(AgentsPalette p) {
     final line = [...plan, ?fallback];
@@ -326,6 +381,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
               ),
               onPressed: () => unawaited(_pickModel(t)),
             ),
+          ?_modeChip(p),
         ],
       ),
     );
@@ -351,6 +407,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
         if (text.isNotEmpty) 'prompt': text,
         'hub_ticket': ?hubTicket,
         if (account.isNotEmpty && !planOn) 'account': account,
+        if (!planOn && _mode.isNotEmpty) 'mode': _mode,
         if (!planOn) ...{
           for (final e in _target(
             plan.isNotEmpty ? plan.first : fallback!,

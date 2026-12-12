@@ -290,6 +290,13 @@ class _FakeClient extends ChatClient {
                   },
                 ],
           'recent': ['/home/u/proj', '/home/u'],
+          'modes': {
+            'claude': [
+              {'id': 'default', 'name': 'Ask'},
+              {'id': 'acceptEdits', 'name': 'Accept edits'},
+              {'id': 'bypassPermissions', 'name': 'YOLO'},
+            ],
+          },
           'known_models': {
             'claude': {
               'models': [
@@ -542,18 +549,37 @@ void main() {
       },
     });
 
-    // Switch to YOLO from the mode pill.
-    await tester.tap(find.text('Ask'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('YOLO').last);
-    await tester.pumpAndSettle();
-    expect(client.bodies['POST /sessions/c1/config'], {
-      'mode': 'bypassPermissions',
-    });
+    // Permissions have no button in a chat: /permissions or New chat sets them.
+    expect(find.byKey(const ValueKey('pill-mode')), findsNothing);
 
     // The question is still open in this fake, so the composer stays blocked.
     expect(find.text('Answer the agent above first'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('wide: sidebar keeps chats in start order while they work', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    // Fruit chat started first but is the one working now (newest activity).
+    client.extra = {'created': 100};
+    await tester.pumpWidget(_app(client));
+    await tester.pumpAndSettle();
+    final fruit = tester.getTopLeft(find.byKey(const ValueKey('chat-row-c1')));
+    final old = tester.getTopLeft(find.byKey(const ValueKey('chat-row-c2')));
+    expect(old.dy, lessThan(fruit.dy));
+    // A chat that needs you stays in its place and says so.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('chat-row-c1')),
+        matching: find.textContaining('Needs you'),
+      ),
+      findsWidgets,
+    );
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -833,6 +859,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chat-send')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /sessions/c1/prompt'], {'text': 'Use Go'});
+    // /permissions opens the modes instead of going to the agent; YOLO then shows.
+    client.bodies.remove('POST /sessions/c1/prompt');
+    await tester.enterText(
+      find.byKey(const ValueKey('chat-input')),
+      '/permissions',
+    );
+    await tester.tap(find.byKey(const ValueKey('chat-send')));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions/c1/prompt'], isNull);
+    await tester.tap(find.text('YOLO').last);
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /sessions/c1/config'], {
+      'mode': 'bypassPermissions',
+    });
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Old chat'), findsOneWidget);
@@ -910,6 +950,18 @@ void main() {
       find.descendant(of: chip, matching: find.text('Sonnet · high')),
       findsOneWidget,
     );
+    // Permissions are chosen here, before the chat starts.
+    await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Accept edits'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('new-chat-mode')),
+        matching: find.text('Accept edits'),
+      ),
+      findsOneWidget,
+    );
     await tester.enterText(find.byKey(const ValueKey('new-chat-prompt')), 'Go');
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
@@ -917,6 +969,7 @@ void main() {
       'provider': 'claude',
       'cwd': '/home/u/proj',
       'prompt': 'Go',
+      'mode': 'acceptEdits',
       'model': 'sonnet',
       'effort': 'high',
     });

@@ -15,7 +15,9 @@ type KnownModels struct {
 	// Model and Effort are what that chat used last (the agent's default when not chosen).
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
-	At     int64  `json:"at"`
+	// Modes are the permission modes the agent offered, for New chat's Permissions choice.
+	Modes []Option `json:"modes,omitempty"`
+	At    int64    `json:"at"`
 }
 
 var knownMu sync.Mutex
@@ -70,14 +72,39 @@ func (m *Manager) rememberModels(info Info) {
 		}
 	}
 	info.Models = models
-	if reflect.DeepEqual(old.Models, info.Models) && old.Model == info.Model && old.Effort == info.Effort {
+	if reflect.DeepEqual(old.Models, info.Models) && old.Model == info.Model && old.Effort == info.Effort &&
+		(len(info.Modes) == 0 || reflect.DeepEqual(old.Modes, info.Modes)) {
 		return
 	}
-	all[key] = KnownModels{Models: info.Models, Model: info.Model, Effort: info.Effort, At: nowMS()}
+	modes := info.Modes
+	if len(modes) == 0 {
+		modes = old.Modes
+	}
+	all[key] = KnownModels{Models: info.Models, Model: info.Model, Effort: info.Effort, Modes: modes, At: nowMS()}
 	b, err := json.MarshalIndent(all, "", " ")
 	if err != nil {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(m.knownPath()), 0o700)
 	_ = writeAtomic(m.knownPath(), b)
+}
+
+// providerModes are the permission modes New chat offers per agent: Claude Code's and Codex's
+// are fixed, an ACP agent's are the ones it reported in its last chat here.
+func (m *Manager) providerModes() map[string][]Option {
+	out := map[string][]Option{}
+	known := m.Known()
+	for _, p := range m.Providers() {
+		switch {
+		case p.Protocol == ProtoClaude:
+			out[p.ID] = claudeModes
+		case p.Protocol == ProtoCodex:
+			out[p.ID] = codexModes
+		default:
+			if k, ok := known[p.ID]; ok && len(k.Modes) > 0 {
+				out[p.ID] = k.Modes
+			}
+		}
+	}
+	return out
 }

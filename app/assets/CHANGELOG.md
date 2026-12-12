@@ -10,6 +10,8 @@ these notes after an update and when a newer release is offered.
 - An open chat with another device resumes right after a network change instead of minutes later.
 - The chat screen shows its route (LAN or Covey relay) like Terminal and Files. On phones, context and plan limits move from the title bar to a slim strip under it.
 - The Codex "Ignored unsupported project-local config keys" notice no longer reappears in chats using a Covey sign-in.
+- Permissions are chosen in New chat (a Permissions chip next to the model) or with `/permissions` in the chat; the mode button in the chat is gone, and a red YOLO label shows while full access is on. Claude Code switches at once. Codex fixes a turn's permissions when the turn starts, so a change there applies from its next turn and no longer stops the running turn.
+- The chat list on wide screens keeps its order while chats work: chats are listed by when they started, and a chat that needs you stays in place and says "Needs you" instead of jumping to the top.
 
 ## 0.2.6
 

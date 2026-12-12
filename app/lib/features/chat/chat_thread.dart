@@ -805,6 +805,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       return;
     }
     if (text.isEmpty && _files.isEmpty) return;
+    if (text == '/permissions' || text == '/approvals') {
+      _input.clear();
+      await _openPermissions();
+      return;
+    }
     setState(() => _sending = true);
     final files = [..._files];
     await _run(() async {
@@ -3173,22 +3178,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 ? null
                 : () => unawaited(_pickModel(models, model, effort)),
           ),
-          _chip(
-            p,
-            key: const ValueKey('pill-mode'),
-            icon: yolo ? Icons.bolt : Icons.shield_outlined,
-            label: yolo
-                ? 'YOLO'
-                : wide
-                ? ('$modeName'.isEmpty ? 'Mode' : '$modeName')
-                : null,
-            tooltip:
-                'Permissions: ${'$modeName'.isEmpty ? 'default' : modeName}',
-            color: yolo ? p.danger : null,
-            onTap: modes.isEmpty
-                ? null
-                : () => unawaited(_pickMode(modes, mode)),
-          ),
+          // Permissions are chosen when the chat starts or with /permissions, not from
+          // a button; full access stays visible.
+          if (yolo)
+            _chip(
+              p,
+              key: const ValueKey('pill-yolo'),
+              icon: Icons.bolt,
+              label: 'YOLO',
+              tooltip: 'Full access. Type /permissions to change it.',
+              color: p.danger,
+              onTap: null,
+            ),
           _chip(
             p,
             key: const ValueKey('pill-answers'),
@@ -3499,8 +3500,17 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
     final q = text.substring(1).toLowerCase();
     final cmds = [
+      if ('permissions'.startsWith(q) &&
+          ((t.info['modes'] as List?) ?? const []).isNotEmpty)
+        const {
+          'name': 'permissions',
+          'description': 'Choose what the agent may do without asking (Covey)',
+        },
       for (final c in (t.info['commands'] as List?) ?? const [])
-        if (c is Map && '${c['name']}'.toLowerCase().startsWith(q)) c,
+        if (c is Map &&
+            '${c['name']}' != 'permissions' &&
+            '${c['name']}'.toLowerCase().startsWith(q))
+          c,
     ];
     if (cmds.isEmpty) return const SizedBox.shrink();
     return ConstrainedBox(
@@ -3528,6 +3538,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         overflow: TextOverflow.ellipsis,
                       ),
                 onTap: () {
+                  if (c['name'] == 'permissions') {
+                    _input.clear();
+                    unawaited(_openPermissions());
+                    return;
+                  }
                   _input.text = '/${c['name']} ';
                   _input.selection = TextSelection.collapsed(
                     offset: _input.text.length,
@@ -3654,6 +3669,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       if ((r['effort'] ?? '') != effort && (r['effort'] ?? '').isNotEmpty)
         'effort': r['effort'],
     });
+  }
+
+  /// /permissions: the chat's permission mode. Claude Code switches at once; Codex fixes a
+  /// turn's permissions when it starts, so a change there applies from its next turn.
+  Future<void> _openPermissions() async {
+    final modes = [
+      for (final m in (t.info['modes'] as List?) ?? const [])
+        if (m is Map) m,
+    ];
+    if (modes.isEmpty) {
+      _snack('This agent has no permission modes to choose from.');
+      return;
+    }
+    await _pickMode(modes, '${t.info['mode'] ?? ''}');
   }
 
   Future<void> _pickMode(List<Map> modes, String mode) async {

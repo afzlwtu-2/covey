@@ -417,7 +417,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false})
 		}
 	}
-	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "sessions": mine(m.List(), r.Header.Get(PeerHeader)), "recent": m.recentDirs(home),
+	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": mine(m.List(), r.Header.Get(PeerHeader)), "recent": m.recentDirs(home),
 		"mode": mode, "accounts": accts})
 }
 

@@ -594,11 +594,11 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 	return nil
 }
 
-// restartCodexTurn applies a new sandbox to a Codex turn that is running: Codex fixes a turn's
-// sandbox when the turn starts, so YOLO chosen mid-turn would otherwise leave every command of
-// that turn without network or write access outside the folder. The turn stops and goes on at
-// once under the new policy, with the conversation intact.
-func (m *Manager) restartCodexTurn(s *Session, before Info) {
+// noteCodexNextTurn says when a new mode takes effect in a running Codex turn: Codex fixes a
+// turn's sandbox and approvals at turn/start (its app-server has no request to change them
+// mid-turn, and its own /permissions also applies from the next turn), so the running turn
+// keeps its permissions and is never interrupted for a mode change.
+func (m *Manager) noteCodexNextTurn(s *Session, before Info) {
 	after := s.Info()
 	p, err := m.provider(after.Provider)
 	if err != nil || p.Protocol != ProtoCodex || !after.busy() || s.driver() == nil {
@@ -615,23 +615,8 @@ func (m *Manager) restartCodexTurn(s *Session, before Info) {
 			name = o.Name
 		}
 	}
-	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex applies a new mode when a turn starts, so Covey restarts this turn in " + name + "."})
-	go func() {
-		if err := m.Cancel(after.ID); err != nil {
-			return
-		}
-		for range 60 {
-			time.Sleep(500 * time.Millisecond)
-			if !s.Info().busy() {
-				break
-			}
-		}
-		if s.Info().busy() {
-			return
-		}
-		_ = m.Prompt(after.ID, "Continue the task from where you stopped. Your permissions changed to "+name+
-			" ("+newBox+"), so retry what failed because of the sandbox or the network.")
-	}()
+	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Permissions change to " + name +
+		" from Codex's next turn; this turn finishes with the permissions it started with."})
 }
 
 // Cancel stops the running turn.
@@ -876,7 +861,7 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		return Info{}, err
 	}
 	if req.Mode != nil {
-		m.restartCodexTurn(s, before)
+		m.noteCodexNextTurn(s, before)
 	}
 	if req.Interaction != nil {
 		switch *req.Interaction {

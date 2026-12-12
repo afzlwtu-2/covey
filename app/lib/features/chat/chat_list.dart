@@ -1357,22 +1357,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// The wide screen's sidebar: one New chat, the device filter, chats that need you, then
   /// chats grouped by project folder, and the tab's tools in a footer.
   Widget _sidebar(AgentsPalette p) {
-    final chats = _chats;
-    final waiting = chats.where((c) => c.status == 'waiting').toList();
+    // Rows keep their place while chats work: newest started first, never by last
+    // activity, so two working chats do not swap places under the pointer. A chat that
+    // needs you stays where it is and says so.
+    final chats = _chatsByStart.reversed.toList();
+    final waiting = chats.where((c) => c.status == 'waiting').length;
     final groups = <String, List<_Chat>>{};
     for (final c in chats) {
-      if (waiting.contains(c)) continue;
       groups
           .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
           .add(c);
     }
-    final order = groups.keys.toList()
-      ..sort(
-        (a, b) => groups[b]!
-            .map((c) => c.updated)
-            .reduce(max)
-            .compareTo(groups[a]!.map((c) => c.updated).reduce(max)),
-      );
+    // Groups in order of their newest chat, which is the first one listed.
+    final order = groups.keys.toList();
     final hosts = _hosts;
     final localError = _errors[null];
     final error =
@@ -1445,14 +1442,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 key: const ValueKey('agent-chats'),
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  if (waiting.isNotEmpty) ...[
-                    AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
-                    for (final c in waiting) _row(p, c, wide: true),
-                  ],
+                  if (waiting > 0)
+                    AgentsSectionHeader(
+                      key: const ValueKey('chats-need-you'),
+                      label: 'Needs you · $waiting',
+                    ),
                   for (final k in order) ...[
                     _projectHeader(p, k, groups[k]!),
-                    if (!_folded.contains(k))
-                      for (final c in groups[k]!) _row(p, c, wide: true),
+                    // A folded folder still shows a chat that needs you.
+                    for (final c in groups[k]!)
+                      if (!_folded.contains(k) || c.status == 'waiting')
+                        _row(p, c, wide: true),
                   ],
                   if (chats.isEmpty && _client != null)
                     Padding(
@@ -2215,7 +2215,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      status == 'working' && activity.isNotEmpty
+                      status == 'waiting'
+                          ? 'Needs you${activity.isEmpty ? '' : ' · $activity'}'
+                          : status == 'working' && activity.isNotEmpty
                           ? activity
                           : status == 'error' && error.isNotEmpty
                           ? error
@@ -2226,6 +2228,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         fontSize: 12,
                         color: status == 'error'
                             ? p.danger
+                            : status == 'waiting'
+                            ? p.warning
                             : (running ? p.working : p.muted),
                       ),
                     ),
