@@ -39,8 +39,9 @@ func TestClaudeUsageCountsCacheContextAndCost(t *testing.T) {
 	feed(claudeSubAssistant)
 	feed(claudeTurn2Result)
 	u := s.Info().Usage
+	// Every request counts, the subagent's too; the larger of streamed and final output wins.
 	want := Usage{
-		InputTokens: 2 + 3292 + 4 + 351 + 2955, OutputTokens: 8,
+		InputTokens: 2 + 3292 + 4 + 351 + 2955 + 90000, OutputTokens: 4 + max(3+5, 4),
 		CacheReadTokens: 2955, CacheWriteTokens: 3292 + 351,
 		ContextUsed: 4 + 351 + 2955 + 3, ContextSize: 1000000, CostUSD: 1 + 0.000489525,
 	}

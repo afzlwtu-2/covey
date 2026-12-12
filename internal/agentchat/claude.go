@@ -27,23 +27,26 @@ type claudeDriver struct {
 	closed chan struct{}
 	stderr *tailBuffer
 
-	mu         sync.Mutex
-	next       int
-	waiting    map[string]chan claudeControl // our control requests
-	requests   map[string]claudeRequest      // item ID → agent's can_use_tool request
-	tools      map[string]string             // tool_use_id → item ID
-	streamID   string                        // current streamed text/thought item
-	blocks     map[int]string                // content block index → item ID while streaming
-	msgSeq     int
-	curMsg     string
-	streamed   map[string]bool  // message IDs whose text arrived as partial messages
-	turnOut    map[string]int64 // output tokens per message of the running turn
-	turnEst    map[string]int   // characters streamed per message, until its usage arrives
-	netFail    string           // why Covey ended the turn: Claude's API could not be reached
-	shownOut   int64            // the turn's tokens last shown
-	costBase   float64          // the chat's cost before this process (Claude's total starts at 0)
-	model      string           // the main conversation's model, from its last reply
-	compactFor string           // the model whose auto-compact point Covey last read
+	mu       sync.Mutex
+	next     int
+	waiting  map[string]chan claudeControl // our control requests
+	requests map[string]claudeRequest      // item ID → agent's can_use_tool request
+	tools    map[string]string             // tool_use_id → item ID
+	streamID string                        // current streamed text/thought item
+	blocks   map[int]string                // content block index → item ID while streaming
+	msgSeq   int
+	curMsg   string
+	streamed map[string]bool  // message IDs whose text arrived as partial messages
+	turnOut  map[string]int64 // output tokens per message of the running turn
+	// turnUse is every request's usage in the running turn, by message ID (subagents'
+	// included). The result's own usage misses most cache reads of multi-request turns.
+	turnUse    map[string]claudeUsage
+	turnEst    map[string]int // characters streamed per message, until its usage arrives
+	netFail    string         // why Covey ended the turn: Claude's API could not be reached
+	shownOut   int64          // the turn's tokens last shown
+	costBase   float64        // the chat's cost before this process (Claude's total starts at 0)
+	model      string         // the main conversation's model, from its last reply
+	compactFor string         // the model whose auto-compact point Covey last read
 	// Messages sent during a turn (gatherer): handed to Claude Code, not yet read.
 	pend     []queuedMsg
 	lateAcks int // messages Claude read since its last reply (it answers them next)
@@ -615,7 +618,8 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.mu.Lock()
 		d.blocks = map[int]string{}
 		d.streamed = map[string]bool{}
-		d.turnOut, d.turnEst, d.shownOut = nil, nil, 0
+		used := d.turnUse
+		d.turnOut, d.turnEst, d.shownOut, d.turnUse = nil, nil, 0, nil
 		netFail := d.netFail
 		d.netFail = ""
 		// Messages Claude read but has not answered, or has not read yet, start its next turn.
@@ -623,13 +627,22 @@ func (d *claudeDriver) handle(l claudeLine) {
 		d.lateAcks = 0
 		d.mu.Unlock()
 		d.clearAgentRetry()
-		var u struct {
-			In    int64 `json:"input_tokens"`
-			Out   int64 `json:"output_tokens"`
-			Cache int64 `json:"cache_read_input_tokens"`
-			New   int64 `json:"cache_creation_input_tokens"`
-		}
+		var u claudeUsage
 		_ = json.Unmarshal(l.Usage, &u)
+		if len(used) > 0 {
+			// Count what each request used: the result's input misses most cache reads of a
+			// turn with several requests. Streamed output counts can stop short of the final
+			// one, so the larger output wins.
+			var sum claudeUsage
+			for _, x := range used {
+				sum.In += x.In
+				sum.Cache += x.Cache
+				sum.New += x.New
+				sum.Out += x.Out
+			}
+			sum.Out = max(sum.Out, u.Out)
+			u = sum
+		}
 		d.mu.Lock()
 		cost, model := d.costBase+l.Cost, d.model
 		d.mu.Unlock()
@@ -951,22 +964,35 @@ func localCommand(l claudeLine) bool {
 	return v != "" && v != "null" && v != "false"
 }
 
+// claudeUsage is one request's tokens (or a sum of them).
+type claudeUsage struct {
+	In    int64 `json:"input_tokens"`
+	Cache int64 `json:"cache_read_input_tokens"`
+	New   int64 `json:"cache_creation_input_tokens"`
+	Out   int64 `json:"output_tokens"`
+}
+
 func (d *claudeDriver) assistant(l claudeLine) {
 	var msg struct {
 		ID      string          `json:"id"`
 		Content []claudeContent `json:"content"`
 		Model   string          `json:"model"`
-		Usage   struct {
-			In    int64 `json:"input_tokens"`
-			Cache int64 `json:"cache_read_input_tokens"`
-			New   int64 `json:"cache_creation_input_tokens"`
-			Out   int64 `json:"output_tokens"`
-		} `json:"usage"`
+		Usage   claudeUsage     `json:"usage"`
 	}
 	if json.Unmarshal(l.Message, &msg) != nil {
 		return
 	}
 	sub := l.Parent != nil && *l.Parent != ""
+	if u := msg.Usage; msg.ID != "" && u.In+u.Cache+u.New+u.Out > 0 {
+		// A message comes once per content block; its usage only grows.
+		d.mu.Lock()
+		if d.turnUse == nil {
+			d.turnUse = map[string]claudeUsage{}
+		}
+		was := d.turnUse[msg.ID]
+		d.turnUse[msg.ID] = claudeUsage{In: max(was.In, u.In), Cache: max(was.Cache, u.Cache), New: max(was.New, u.New), Out: max(was.Out, u.Out)}
+		d.mu.Unlock()
+	}
 	if u := msg.Usage; !sub && u.In+u.Cache+u.New > 0 {
 		// The context is what the latest request sent plus what it wrote.
 		d.mu.Lock()

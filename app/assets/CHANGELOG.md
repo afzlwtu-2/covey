@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Claude Code chats count cached input from each request, so the cache rate shows what Claude reports (95% on a long chat that showed 3%). Subagents' requests count too. Totals from earlier turns stay as they were.
+
 ## 0.1.42
 
 - Saved Claude Code sessions show Claude's own title (or your /rename), the latest one even in very long sessions, instead of the first prompt.
