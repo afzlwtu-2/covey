@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
+import 'working_line.dart';
 
 /// The chat's messages the agent has not read yet, oldest first.
 List<Map<String, dynamic>> queuedItems(List<Map<String, dynamic>> items) => [
@@ -27,7 +28,7 @@ String runningLabel(Map<String, dynamic> it) {
   final tool = (it['tool'] as Map?) ?? const {};
   final input = '${tool['input'] ?? ''}'.trim();
   if (tool['kind'] == 'exec' && input.isNotEmpty) {
-    return input.split('\n').first;
+    return bareCommand(input).split('\n').first;
   }
   final title = '${tool['title'] ?? tool['name'] ?? 'Step'}';
   return input.isEmpty ? title : '$title · ${input.split('\n').first}';

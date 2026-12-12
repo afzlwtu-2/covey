@@ -210,7 +210,18 @@ func fakeCodex() {
 				"secondary": map[string]any{"usedPercent": 12, "windowDurationMins": 10080, "resetsAt": 1800500000}}})
 		case "thread/list":
 			reply(map[string]any{"data": []map[string]any{{"id": "thread-old", "preview": "fix the bug", "cwd": "/tmp", "updatedAt": 1796000000}}})
+		case "turn/interrupt":
+			reply(map[string]any{})
+			note("turn/completed", map[string]any{"turn": map[string]any{"id": "turn-1", "status": "interrupted"}})
 		case "turn/start":
+			if strings.Contains(string(m.Params), `"dangerFullAccess"`) {
+				// A turn without the sandbox just answers.
+				reply(map[string]any{"turn": map[string]any{"id": "turn-2", "status": "inProgress"}})
+				note("turn/started", map[string]any{"turn": map[string]any{"id": "turn-2"}})
+				note("item/completed", map[string]any{"item": map[string]any{"type": "agentMessage", "id": "m2", "text": "full access now"}})
+				note("turn/completed", map[string]any{"turn": map[string]any{"id": "turn-2", "status": "completed"}})
+				continue
+			}
 			reply(map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
 			note("turn/started", map[string]any{"turn": map[string]any{"id": "turn-1"}})
 			note("item/started", map[string]any{"item": map[string]any{"type": "agentMessage", "id": "m1", "text": ""}})

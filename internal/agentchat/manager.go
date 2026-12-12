@@ -584,6 +584,46 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 	return nil
 }
 
+// restartCodexTurn applies a new sandbox to a Codex turn that is running: Codex fixes a turn's
+// sandbox when the turn starts, so YOLO chosen mid-turn would otherwise leave every command of
+// that turn without network or write access outside the folder. The turn stops and goes on at
+// once under the new policy, with the conversation intact.
+func (m *Manager) restartCodexTurn(s *Session, before Info) {
+	after := s.Info()
+	p, err := m.provider(after.Provider)
+	if err != nil || p.Protocol != ProtoCodex || !after.busy() || s.driver() == nil {
+		return
+	}
+	_, oldBox, _ := codexPolicy(firstNonEmpty(before.Mode, "auto"))
+	_, newBox, _ := codexPolicy(firstNonEmpty(after.Mode, "auto"))
+	if oldBox == newBox {
+		return
+	}
+	name := after.Mode
+	for _, o := range after.Modes {
+		if o.ID == after.Mode && o.Name != "" {
+			name = o.Name
+		}
+	}
+	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex applies a new mode when a turn starts, so Covey restarts this turn in " + name + "."})
+	go func() {
+		if err := m.Cancel(after.ID); err != nil {
+			return
+		}
+		for range 60 {
+			time.Sleep(500 * time.Millisecond)
+			if !s.Info().busy() {
+				break
+			}
+		}
+		if s.Info().busy() {
+			return
+		}
+		_ = m.Prompt(after.ID, "Continue the task from where you stopped. Your permissions changed to "+name+
+			" ("+newBox+"), so retry what failed because of the sandbox or the network.")
+	}()
+}
+
 // Cancel stops the running turn.
 func (m *Manager) Cancel(id string) error {
 	s, err := m.Get(id)
@@ -821,8 +861,12 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if err := apply("effort", req.Effort, func(i *Info, v string) { i.Effort = v }); err != nil {
 		return Info{}, err
 	}
+	before := s.Info()
 	if err := apply("mode", req.Mode, func(i *Info, v string) { i.Mode = v }); err != nil {
 		return Info{}, err
+	}
+	if req.Mode != nil {
+		m.restartCodexTurn(s, before)
 	}
 	if req.Interaction != nil {
 		switch *req.Interaction {

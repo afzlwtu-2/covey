@@ -196,8 +196,15 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// Every sign-in a plan can use: each agent's accounts, or its default sign-in.
   List<Map<String, dynamic>> get _targets {
     final out = <Map<String, dynamic>>[];
+    final installed = {
+      for (final pr in _providers(overview ?? const {}))
+        if (pr['available'] == true) '${pr['id']}',
+    };
     for (final pr in _providers(overview ?? const {})) {
       if (pr['available'] != true) continue;
+      // The Claude ACP adapter runs Claude Code's own sign-ins; with Claude Code installed it
+      // would only repeat them.
+      if (pr['id'] == 'claude-acp' && installed.contains('claude')) continue;
       final accts = [
         for (final a in (overview?['accounts'] as List?) ?? const [])
           if (a is Map && a['provider'] == pr['id']) a,

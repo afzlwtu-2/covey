@@ -302,7 +302,7 @@ first comment does not describe it yet; adding one improves this map.
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
 - `quick_chats.dart` — Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the cha… · QuickAgentChats
 - `tool_updates.dart` — Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on… · ToolUpdates, ToolUpdatesStrip, ToolUpdatesSheet
-- `working_line.dart` — The live line under a working chat, like a terminal agent's status: the agent's own animated glyph, what it is doing (Claude: its terminal's verbs), the turn's elapsed t… · WorkingLine
+- `working_line.dart` — The live line under a working chat, like Claude Code's status: the agent's own animated glyph, a spinner verb, the turn's elapsed time and the output tokens so far, with… · WorkingLine
 
 ### `app/test/`
 
@@ -425,6 +425,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, codexCompactPoint, firstOptionID, isClosed, codexAgentState, codexLimits +1
 - `compact.go` — Context compaction Covey starts itself: before the owner's next message when asked (CompactNext), or when a turn ends with the context past the chat's limit (CompactAt,… · contextPercent
 - `compactpoints.go` — Remembers where each agent compacts a chat by itself (STATE/agentchat/compact.json, by provider and context size), so a chat shows its context against that point before… · compactKey, defaultCompactPoint
+- `defaultsignin.go` — An agent's own default sign-in is left out of the account lists when it is the same account as a sign-in Covey holds (aisw copies, the terminal's keyring item) or holds… · defaultSignin, codexIdentity, jwtEmail, claudeRefresh, agyEmail
 - `diff.go` — Unified diffs for agents that report a file edit as its old and new text (ACP), so every agent's edits render the same way. · unifiedDiff, splitLines, diffOp, diffLines, writeHunks
 - `folders.go` — Finding a folder for a new chat by typing part of its name, as zoxide does: zoxide's own scores where it is installed, the folders of earlier chats, and a bounded walk o… · FolderHit
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
@@ -964,4 +965,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_743 files indexed, 98 without a descriptive header._
+_744 files indexed, 98 without a descriptive header._

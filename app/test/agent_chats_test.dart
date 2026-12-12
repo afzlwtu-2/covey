@@ -247,6 +247,11 @@ class _FakeClient extends ChatClient {
           'home': '/home/u',
           'providers': [
             {'id': 'claude', 'name': 'Claude Code', 'available': true},
+            {
+              'id': 'claude-acp',
+              'name': 'Claude Code (ACP adapter)',
+              'available': true,
+            },
             {'id': 'codex', 'name': 'Codex', 'available': true, 'yolo': 'yolo'},
             {'id': 'gemini', 'name': 'Gemini CLI', 'available': false},
           ],
@@ -513,6 +518,11 @@ void main() {
     // Nothing open: the agents to start a chat with show at once, not behind a button.
     expect(find.byKey(const ValueKey('agents-overview')), findsOneWidget);
     expect(find.byKey(const ValueKey('new-chat-agent-claude')), findsOneWidget);
+    // The ACP adapter only repeats Claude Code's sign-ins while Claude Code is installed.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-claude-acp')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('new-chat-close')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('chat-row-c1')));

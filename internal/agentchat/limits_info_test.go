@@ -2,6 +2,11 @@
 package agentchat
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -94,5 +99,56 @@ func TestRememberedCompactPoint(t *testing.T) {
 	c.update(func(i *Info) { i.Usage = &Usage{ContextSize: 1000000} })
 	if got := c.Info().Usage.ContextCompactAt; got != 0 {
 		t.Fatalf("another provider: %d", got)
+	}
+}
+
+// fakeIDToken is an unsigned JWT whose payload carries email.
+func fakeIDToken(email string) string {
+	b, _ := json.Marshal(map[string]string{"email": email})
+	return "e30." + base64.RawURLEncoding.EncodeToString(b) + ".x"
+}
+
+func TestDefaultSigninHiddenWhenRepeatedOrSignedOut(t *testing.T) {
+	m, _ := newTestManager(t)
+	home := m.home()
+	auth := func(acct, email string) string {
+		return `{"tokens":{"account_id":"` + acct + `","id_token":"` + fakeIDToken(email) + `"}}`
+	}
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), auth("a1", "gem@example.com"))
+	writeFile(t, filepath.Join(m.signinDir("codex", "gem"), "auth.json"), auth("a1", "gem@example.com"))
+	writeFile(t, filepath.Join(m.signinDir("codex", "osama"), "auth.json"), auth("a2", "osama@example.com"))
+	writeFile(t, filepath.Join(m.signinDir("claude", "team"), ".credentials.json"), `{"claudeAiOauth":{"refreshToken":"r1"}}`)
+
+	list := func() []string {
+		var out []string
+		for _, a := range m.accountList(context.Background()) {
+			out = append(out, a.Provider+"/"+a.Account)
+		}
+		return out
+	}
+	got := list()
+	// Codex's default is the gem account; Claude Code's default holds no sign-in.
+	for _, gone := range []string{"codex/", "claude/"} {
+		if slices.Contains(got, gone) {
+			t.Fatalf("%s listed: %v", gone, got)
+		}
+	}
+	for _, want := range []string{"codex/gem", "codex/osama", "claude/team"} {
+		if !slices.Contains(got, want) {
+			t.Fatalf("%s missing: %v", want, got)
+		}
+	}
+
+	// Another account in the default folder, and a signed-in Claude Code: both listed again.
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), auth("a3", "other@example.com"))
+	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"refreshToken":"r9"}}`)
+	defaultSigninMu.Lock()
+	clear(defaultSigninCache)
+	defaultSigninMu.Unlock()
+	got = list()
+	for _, want := range []string{"codex/", "claude/"} {
+		if !slices.Contains(got, want) {
+			t.Fatalf("%s missing: %v", want, got)
+		}
 	}
 }

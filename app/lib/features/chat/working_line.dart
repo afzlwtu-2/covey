@@ -1,4 +1,4 @@
-/// The live line under a working chat, like a terminal agent's status: the agent's own animated glyph, what it is doing (Claude: its terminal's verbs), the turn's elapsed time and the output tokens so far.
+/// The live line under a working chat, like Claude Code's status: the agent's own animated glyph, a spinner verb, the turn's elapsed time and the output tokens so far, with the command an agent runs on a second line.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -17,7 +17,7 @@ const Map<String, List<String>> workingFrames = {
 const _defaultFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
 /// Claude Code's own spinner verbs (from its 2.1.345 build), one per turn as its terminal picks
-/// one; Claude's activity ("Thinking", "Run a command") is too generic to show instead.
+/// one. Every agent's line uses them, so Codex and Antigravity read like Claude.
 const claudeVerbs = [
   'Actioning',
   'Architecting',
@@ -145,11 +145,6 @@ const claudeVerbs = [
   'Zigzagging',
 ];
 
-const _verbs = {
-  'claude': claudeVerbs,
-  'codex': ['Working'],
-};
-
 List<String> framesFor(String provider) =>
     workingFrames[provider == 'claude-acp' ? 'claude' : provider] ??
     _defaultFrames;
@@ -161,19 +156,39 @@ String tokenCount(int n) {
   return '$n';
 }
 
-/// The text after the glyph: "Noodling… (16m 19s · ↓ 84.3k tokens)".
-String workingText(Map info, DateTime now) {
+final _shellWrapper = RegExp(
+  r'''^(?:/usr)?(?:/bin/)?(?:ba|z)?sh -l?c (["'])(.*)$''',
+  dotAll: true,
+);
+
+/// A command without the shell that runs it: Codex reports `/usr/bin/bash -lc "sed -n …"`.
+String bareCommand(String activity) {
+  final m = _shellWrapper.firstMatch(activity);
+  if (m == null) return activity;
+  final quote = m.group(1)!;
+  final body = m.group(2)!;
+  return body.endsWith(quote) ? body.substring(0, body.length - 1) : body;
+}
+
+/// The spinner verb for this turn: "Noodling…".
+String workingVerb(Map info) {
+  final started = (info['turn_started'] as num?)?.toInt() ?? 0;
+  return '${claudeVerbs[(started ~/ 1000) % claudeVerbs.length]}…';
+}
+
+/// What the agent runs right now (Codex's command, an ACP agent's tool), on its own line; ""
+/// for Claude, whose activity ("Thinking", "Run a command") the verb already covers.
+String workingActivity(Map info) {
   final provider = '${info['provider'] ?? ''}';
-  final activity = '${info['activity'] ?? ''}'.trim();
+  if (provider == 'claude' || provider == 'claude-acp') return '';
+  final activity = bareCommand('${info['activity'] ?? ''}'.trim());
+  return activity.split('\n').first.trim();
+}
+
+/// The turn's time and tokens: "(16m 19s · ↓ 84.3k tokens)", or "".
+String workingStats(Map info, DateTime now) {
   final started = (info['turn_started'] as num?)?.toInt() ?? 0;
   final tokens = (info['turn_tokens'] as num?)?.toInt() ?? 0;
-  final verbs =
-      _verbs[provider == 'claude-acp' ? 'claude' : provider] ??
-      const ['Working'];
-  final claude = provider == 'claude' || provider == 'claude-acp';
-  final verb = activity.isNotEmpty && !claude
-      ? activity
-      : verbs[(started ~/ 1000) % verbs.length];
   final parts = [
     if (started > 0)
       agentsElapsed(
@@ -181,8 +196,14 @@ String workingText(Map info, DateTime now) {
       ),
     if (tokens > 0) '↓ ${tokenCount(tokens)} tokens',
   ];
-  final head = verb.endsWith('…') ? verb : '$verb…';
-  return parts.isEmpty ? head : '$head (${parts.join(' · ')})';
+  return parts.isEmpty ? '' : '(${parts.join(' · ')})';
+}
+
+/// The first line after the glyph: "Noodling… (16m 19s · ↓ 84.3k tokens)".
+String workingText(Map info, DateTime now) {
+  final stats = workingStats(info, now);
+  final head = workingVerb(info);
+  return stats.isEmpty ? head : '$head $stats';
 }
 
 /// Shows [workingText] with the agent's glyph animating; the time ticks each second.
@@ -232,28 +253,62 @@ class _WorkingLineState extends State<WorkingLine>
               frames[(_spin.value * frames.length).floor() % frames.length];
           // A soft pulse, like the terminal's shimmer.
           final glow = 0.55 + 0.45 * (1 - (2 * _spin.value - 1).abs());
-          return Row(
+          final activity = workingActivity(widget.info);
+          final stats = workingStats(widget.info, DateTime.now());
+          final style = TextStyle(fontSize: 13, color: p.working);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 18,
-                child: Text(
-                  frame,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: p.working.withValues(alpha: glow),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 18,
+                    child: Text(
+                      frame,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: p.working.withValues(alpha: glow),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    workingVerb(widget.info),
+                    key: const ValueKey('chat-working-text'),
+                    maxLines: 1,
+                    style: style,
+                  ),
+                  if (stats.isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        stats,
+                        key: const ValueKey('chat-working-stats'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              // A long command is cut short on its own line; the verb, time and tokens stay.
+              if (activity.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 24, top: 1),
+                  child: Text(
+                    activity,
+                    key: const ValueKey('chat-working-activity'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                      color: p.muted,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  workingText(widget.info, DateTime.now()),
-                  key: const ValueKey('chat-working-text'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: p.working),
-                ),
-              ),
             ],
           );
         },

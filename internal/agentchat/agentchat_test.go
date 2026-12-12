@@ -717,3 +717,29 @@ func TestNewChatKnowsEachSignInsModels(t *testing.T) {
 		t.Fatal("key per sign-in")
 	}
 }
+
+// Codex fixes a turn's sandbox when the turn starts: YOLO chosen mid-turn restarts the turn.
+func TestCodexModeChangeRestartsTheTurn(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "list files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "approval", func(i Info, items []Item) bool { return openRequest(items) != nil })
+	yolo := "yolo"
+	if _, err := m.Configure(info.ID, ConfigRequest{Mode: &yolo}); err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "restarted turn", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "full access now")
+	})
+	note := false
+	for _, it := range items {
+		if it.Kind == KindNotice && strings.Contains(it.Text, "restarts this turn in YOLO") {
+			note = true
+		}
+	}
+	if !note {
+		t.Fatalf("no notice: %+v", items)
+	}
+}

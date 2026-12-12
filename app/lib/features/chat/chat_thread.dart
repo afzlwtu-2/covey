@@ -1347,15 +1347,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       for (final l in limits)
         '${chatWindowTitle('${l['window'] ?? ''}')}: ${chatLimitLeft(l).round()}% left',
     ].join('\n');
-    // On a phone the header keeps the context and the tightest window; the sheet has the rest.
-    final shown = wide || windows.length <= 1
+    // On a phone the header keeps the context and two windows (5h and week), the tightest
+    // one always among them; the card has the rest.
+    final tightest = windows.isEmpty
+        ? null
+        : windows.reduce(
+            (a, b) => chatLimitLeft(main[b]!) < chatLimitLeft(main[a]!) ? b : a,
+          );
+    final shown = wide || windows.length <= 2
         ? windows
-        : [
-            windows.reduce(
-              (a, b) =>
-                  chatLimitLeft(main[b]!) < chatLimitLeft(main[a]!) ? b : a,
-            ),
-          ];
+        : windows.take(2).contains(tightest)
+        ? windows.take(2).toList()
+        : [windows.first, tightest!];
     return Tooltip(
       message: tip,
       child: Semantics(
@@ -2150,7 +2153,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final id = '${it['id']}';
     final tool = Map<String, dynamic>.from(it['tool'] as Map? ?? const {});
     final status = '${tool['status'] ?? ''}';
-    final input = '${tool['input'] ?? ''}';
+    // A command's row shows it without the shell wrapper; the step keeps it whole.
+    final input = tool['kind'] == 'exec'
+        ? bareCommand('${tool['input'] ?? ''}')
+        : '${tool['input'] ?? ''}';
     final diffs = [
       for (final d in (tool['diffs'] as List?) ?? const [])
         if (d is Map) d,

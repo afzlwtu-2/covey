@@ -110,6 +110,7 @@ func TestSigninsShareEverythingButCredentials(t *testing.T) {
 		t.Fatal("an unknown sign-in ran")
 	}
 
+	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"default":true}`)
 	accts := m.accountList(context.Background())
 	var names []string
 	for _, a := range accts {

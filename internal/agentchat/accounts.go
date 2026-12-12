@@ -231,7 +231,14 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				borrowedFrom[b.Local] = firstNonEmpty(b.PeerName, b.Peer)
 			}
 		}
-		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) == 1 {
+		// The default sign-in is left out when it repeats a listed one or holds none.
+		if m.hideDefault(p.ID, names[1:]) {
+			if same := m.defaultSignin(p.ID).same; same != "" && term[loginFamily(p.ID)] == "" && p.ID != "agy" {
+				term[loginFamily(p.ID)] = same // the terminal runs that account
+			}
+			names = names[1:]
+		}
+		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) <= 1 && (len(names) == 0 || names[0] == "") {
 			// An agent without usage limits or accounts: nothing to show.
 			continue
 		}

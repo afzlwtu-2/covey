@@ -395,9 +395,14 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
 	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
+	avail := map[string]bool{}
+	for _, ps := range m.Providers() {
+		avail[ps.ID] = ps.Available
+	}
 	for _, ps := range m.Providers() {
 		fam := loginFamily(ps.ID)
-		if !ps.Available || fam == ps.ID {
+		if !ps.Available || fam == ps.ID || avail[fam] {
+			// With the agent itself installed, its adapter would only repeat each sign-in.
 			continue
 		}
 		first := true
