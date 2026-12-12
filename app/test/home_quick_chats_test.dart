@@ -1,4 +1,4 @@
-// Tests Home's Quick agent chats (shown at once from the agent's snapshot, newest first, only listed devices' chats, a tap opens the chat) and PathText keeping the last folder of a long path.
+// Tests Home's Quick agent chats (shown at once from the agent's snapshot, newest first, only listed devices' chats, followed devices read again by Home, stale ones not shown as working, a tap opens the chat) and PathText keeping the last folder of a long path.
 
 import 'dart:convert';
 import 'dart:io';
@@ -15,6 +15,10 @@ class _Client extends ChatClient {
   _Client() : super('/nonexistent/chat.sock');
 
   int overviews = 0;
+
+  /// The laptop's own answers: its chat finished, or it cannot be reached.
+  int laptopReads = 0;
+  bool laptopDown = false;
 
   Map<String, dynamic> session(
     String id,
@@ -85,6 +89,17 @@ class _Client extends ChatClient {
         'sessions': [session('new', 'Fresh local chat', 400)],
       };
     }
+    if (path == '' && host == 'laptop') {
+      laptopReads++;
+      if (laptopDown) throw ChatError('unreachable', 'no route');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      return {
+        'sessions': [
+          session('l1', 'Laptop refactor', 300),
+          session('l2', 'Laptop docs', 200, status: 'waiting'),
+        ],
+      };
+    }
     return {};
   }
 }
@@ -124,7 +139,11 @@ class _StartingClient extends _Client {
         'started': [],
       };
     }
-    return {'sessions': []};
+    return {
+      'sessions': [
+        if (host == 'laptop') session('l9', 'Laptop live chat', 500),
+      ],
+    };
   }
 }
 
@@ -176,6 +195,60 @@ void main() {
       expect(chatOpenRequests.value?.host, 'laptop');
       expect(chatOpenRequests.value?.id, 'l1');
       chatOpenRequests.value = null;
+      // Home's own read of the laptop finishes.
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Quick agent chats: Home reads followed devices itself, and an unreachable one stops showing work',
+    (tester) async {
+      Future<void> show(_Client client) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: QuickAgentChats(
+                core: LocalCore(),
+                client: client,
+                selfId: 'me',
+                peers: const [
+                  {'id': 'laptop', 'name': 'Laptop', 'status': 'paired'},
+                ],
+                onOpenAgents: () {},
+              ),
+            ),
+          ),
+        );
+        await _settleIo(tester);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+          await _settleIo(tester);
+        }
+      }
+
+      String detail(String id) =>
+          (tester
+                      .widget<ListTile>(
+                        find.byKey(ValueKey('home-quick-chat-$id')),
+                      )
+                      .subtitle!
+                  as Text)
+              .data!;
+
+      // The snapshot (read long ago) says working; the laptop says the chat finished.
+      final client = _Client();
+      await show(client);
+      expect(client.laptopReads, 1);
+      expect(detail('l1'), contains('Claude Code'));
+      expect(detail('l2'), contains('Needs you'));
+
+      // The laptop cannot be reached: its old "working" is not shown as work.
+      await tester.pumpWidget(const SizedBox());
+      final down = _Client()..laptopDown = true;
+      await show(down);
+      expect(down.laptopReads, 1);
+      expect(detail('l1'), startsWith('Not heard from for'));
       await tester.pumpWidget(const SizedBox());
     },
   );

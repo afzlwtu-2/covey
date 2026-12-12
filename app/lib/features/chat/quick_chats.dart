@@ -39,6 +39,16 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
   ChatClient? _client;
   ChatSnapshot? _snap;
   Map<String, dynamic>? _local;
+
+  /// Other devices' overviews Home read itself, with when: the snapshot only follows them
+  /// while the Agents tab is open, so on its own Home kept a finished chat "working".
+  final Map<String, ({DateTime at, Map<String, dynamic> body})> _remote = {};
+
+  /// How old another device's chats may be before Home reads them again.
+  static const _refreshAfter = Duration(seconds: 45);
+
+  /// Past this, a device's chats are shown as last seen, never as working.
+  static const _staleAfter = Duration(minutes: 2);
   Timer? _poll;
 
   /// Paired devices whose chats this device hides (Chats from devices → Hidden).
@@ -125,11 +135,59 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     } catch (_) {
       live = false;
     }
+    await _refreshRemote(client);
     if (live) {
       _retries = 0;
     } else if (_retries < 45 && !(_retry?.isActive ?? false)) {
       _retries++;
       _retry = Timer(const Duration(seconds: 2), () => unawaited(_load()));
+    }
+  }
+
+  /// Reads again the overviews of listed devices that are older than [_refreshAfter].
+  Future<void> _refreshRemote(ChatClient client) async {
+    final now = DateTime.now();
+    final due = [
+      for (final host in _listedHosts())
+        if (_at(host) case final at
+            when at == null || now.difference(at) > _refreshAfter)
+          host,
+    ];
+    await Future.wait([
+      for (final host in due)
+        client
+            .overview(host)
+            .then((o) {
+              if (mounted) {
+                setState(() => _remote[host] = (at: DateTime.now(), body: o));
+              }
+            })
+            .catchError((_) {}),
+    ]);
+  }
+
+  /// When [host]'s chats were last read, by Home or through the snapshot.
+  DateTime? _at(String host) {
+    final a = _snap?.overviewAt(host);
+    final b = _remote[host]?.at;
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
+  /// The paired devices whose chats Home lists: followed ones, and ones this device started
+  /// chats on.
+  Iterable<String> _listedHosts() sync* {
+    final paired = {
+      for (final p in widget.peers.whereType<Map>())
+        if (p['status'] == 'paired' && p['id'] != widget.selfId) '${p['id']}',
+    };
+    final following = _snap?.following ?? const {};
+    final started = _snap?.started ?? const {};
+    for (final host in paired) {
+      if (_hidden.contains(host)) continue;
+      final f = following[host];
+      if (f == 'on' || f == 'paused' || started.contains(host)) yield host;
     }
   }
 
@@ -151,6 +209,10 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     final snap = _snap;
     final overviews = <String?, Map<String, dynamic>>{
       ...?snap?.overviews,
+      for (final e in _remote.entries)
+        if (snap?.overviewAt(e.key) case final at
+            when at == null || e.value.at.isAfter(at))
+          e.key: e.value.body,
       null: ?_local,
     };
     final following = snap?.following ?? const {};
@@ -228,8 +290,11 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     DateTime now,
     bool manyHosts,
   ) {
+    final at = host == null ? null : _at(host);
+    // A device not heard from lately: its chat may have finished long ago.
+    final stale = at != null && now.difference(at) > _staleAfter;
     final status = '${info['status'] ?? ''}';
-    final running = status == 'working' || status == 'starting';
+    final running = !stale && (status == 'working' || status == 'starting');
     final title = '${info['title'] ?? ''}'.isEmpty
         ? 'New chat'
         : '${info['title']}';
@@ -237,6 +302,8 @@ class _QuickAgentChatsState extends State<QuickAgentChats>
     final updated = (info['updated'] as num?)?.toInt() ?? 0;
     final detail = [
       switch (status) {
+        _ when stale && (status == 'working' || status == 'starting') =>
+          'Not heard from for ${agentsRelativeTime(at, now)}',
         'waiting' => 'Needs you',
         'error' => 'Stopped with an error',
         _ when running && activity.isNotEmpty => activity,
