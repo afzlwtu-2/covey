@@ -307,18 +307,18 @@ func TestWindows(t *testing.T) {
 		// A reboot 10 hours ago: counts restart.
 		{At: h(9), Boot: "b2", Since: h(10), Records: rec(300)},
 	}
-	day := window(samples, "b2", h(10), h(10), rec(800), now, 24*time.Hour)
+	day := window(samples, "b2", h(10), h(10), 0, rec(800), now, 24*time.Hour)
 	// b1: 6000 - 5000 (the sample before the day began); b2: everything since boot.
 	if len(day.Records) != 1 || day.Records[0].Rx != 1000+800 {
 		t.Fatalf("day = %+v", day)
 	}
-	week := window(samples, "b2", h(10), h(10), rec(800), now, 7*24*time.Hour)
+	week := window(samples, "b2", h(10), h(10), 0, rec(800), now, 7*24*time.Hour)
 	// The week started before the first sample of b1: from that sample on.
 	if week.Records[0].Rx != 5000+800 || week.Since != h(30) {
 		t.Fatalf("week = %+v (since %d, want %d)", week, week.Since, h(30))
 	}
 	// Counting started an hour ago, after an update, with no samples yet.
-	fresh := window(nil, "b3", h(100), h(1), rec(50), now, 24*time.Hour)
+	fresh := window(nil, "b3", h(100), h(1), 0, rec(50), now, 24*time.Hour)
 	if fresh.Records[0].Rx != 50 || fresh.Since != h(1) {
 		t.Fatalf("fresh = %+v", fresh)
 	}
@@ -328,17 +328,83 @@ func TestHistorySamplesHourly(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 	k := []Record{{Key: Key{Service: ServiceSSH}, Rx: 1}}
-	if s := sampleHistory(dir, "b", 1, k, now, false); len(s) != 0 {
+	if s := sampleHistory(dir, "b", 1, k, now, false); len(s.Samples) != 0 {
 		t.Fatal("sampled without the terminal's share")
 	}
 	sampleHistory(dir, "b", 1, k, now, true)
-	if s := sampleHistory(dir, "b", 1, k, now.Add(10*time.Minute), true); len(s) != 1 {
+	if s := sampleHistory(dir, "b", 1, k, now.Add(10*time.Minute), true).Samples; len(s) != 1 {
 		t.Fatalf("sampled again within the hour: %d", len(s))
 	}
-	if s := sampleHistory(dir, "b", 1, k, now.Add(time.Hour), true); len(s) != 2 {
+	if s := sampleHistory(dir, "b", 1, k, now.Add(time.Hour), true).Samples; len(s) != 2 {
 		t.Fatalf("no hourly sample: %d", len(s))
 	}
-	if s := sampleHistory(dir, "b", 1, k, now.Add(9*24*time.Hour), true); len(s) != 1 {
+	if s := sampleHistory(dir, "b", 1, k, now.Add(9*24*time.Hour), true).Samples; len(s) != 1 {
 		t.Fatalf("old samples kept: %d", len(s))
+	}
+}
+
+func TestResetZeroesWindowsAndKeepsBootCounts(t *testing.T) {
+	reset()
+	state := t.TempDir()
+	k := Key{ServiceCovey, TransportRelay, "wlan0", false}
+	Add(k, 1000, 100)
+	_ = Flush(state)
+	uid := &[2]int64{1000, 100} // the UID moved only what Covey carried: no terminal share
+	snap, err := ReadUID(state, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := find(snap.Windows["day"].Records, k); r.Rx != 1000 || snap.Reset != 0 {
+		t.Fatalf("before reset: day %+v, reset %d", r, snap.Reset)
+	}
+	before := time.Now().UnixMilli()
+	snap, err = ResetTotals(state, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, w := range snap.Windows {
+		if len(w.Records) != 0 || w.Since < before {
+			t.Fatalf("%s after reset = %+v (since %d, reset at or after %d)", name, w, w.Since, before)
+		}
+	}
+	// The counts since boot, which the live rates come from, are kept.
+	if r := find(snap.Records, k); r.Rx != 1000 || snap.Reset < before {
+		t.Fatalf("boot counts lost: %+v, reset %d", r, snap.Reset)
+	}
+	// New bytes count from the reset, and the reset survives a fresh read (another process).
+	time.Sleep(5 * time.Millisecond) // reads are seconds apart; not within the reset's millisecond
+	Add(k, 50, 5)
+	_ = Flush(state)
+	uid = &[2]int64{1050, 105}
+	snap, err = ReadUID(state, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"day", "week"} {
+		if r := find(snap.Windows[name].Records, k); r.Rx != 50 || r.Tx != 5 {
+			t.Fatalf("%s after reset = %+v, want 50/5", name, r)
+		}
+	}
+	if snap.Reset < before {
+		t.Fatalf("reset not kept: %d", snap.Reset)
+	}
+}
+
+func TestWindowStartsAtReset(t *testing.T) {
+	k := Key{ServiceFiles, TransportLAN, "wlan0", false}
+	rec := func(rx int64) []Record { return []Record{{Key: k, Rx: rx}} }
+	now := time.Now()
+	h := func(hours float64) int64 { return now.Add(-time.Duration(hours * float64(time.Hour))).UnixMilli() }
+	samples := []historySample{
+		{At: h(30), Boot: "b1", Since: h(100), Records: rec(1000)},
+		{At: h(20), Boot: "b1", Since: h(100), Records: rec(4000)},
+		// Reset in the previous boot, 15 hours ago: its sample holds the counts then.
+		{At: h(15), Boot: "b1", Since: h(100), Records: rec(4500)},
+		{At: h(12), Boot: "b1", Since: h(100), Records: rec(4700)},
+		{At: h(9), Boot: "b2", Since: h(10), Records: rec(300)},
+	}
+	day := window(samples, "b2", h(10), h(10), h(15), rec(800), now, 24*time.Hour)
+	if r := find(day.Records, k); r.Rx != 200+800 || day.Since != h(15) {
+		t.Fatalf("day = %+v (since %d, want %d)", day, day.Since, h(15))
 	}
 }

@@ -1,4 +1,4 @@
-// Tests the Home traffic card: Covey-only rows by service, transport and link, and the filter.
+// Tests the Home traffic card: Covey-only rows by service, transport and link, the filter, the totals reset and the relay warning.
 import 'package:covey/features/covey_traffic_card.dart';
 import 'package:covey/features/terminal_traffic.dart';
 import 'package:flutter/rendering.dart';
@@ -366,5 +366,106 @@ void main() {
     }
     expect(edges.length, greaterThan(2));
     expect(edges.values.toSet(), hasLength(1), reason: '$edges');
+  });
+
+  testWidgets('reset asks first and fits a 360 dp card', (tester) async {
+    tester.view.physicalSize = const Size(560, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var resets = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(
+            snapshot: _snapshot,
+            terminalMeasured: true,
+            onOpenTerminal: () {},
+            onOpenDetails: () {},
+            onReset: () async => resets++,
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('home-traffic-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reset Covey traffic totals?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(resets, 0);
+    await tester.tap(find.byKey(const ValueKey('home-traffic-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-traffic-reset-confirm')));
+    await tester.pumpAndSettle();
+    expect(resets, 1);
+    expect(find.text('Reset Covey traffic totals?'), findsNothing);
+  });
+
+  testWidgets('heavy relay traffic on metered data turns the card red', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(560, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final t0 = DateTime(2026, 12, 12, 10);
+    var now = t0;
+    Map snap(int relayBytes, {bool metered = true}) => {
+      'since': 0,
+      'metered': metered,
+      'records': [
+        {
+          'service': 'covey',
+          'transport': 'relay',
+          'link': 'rmnet_data2',
+          'rx': relayBytes,
+          'tx': 0,
+        },
+      ],
+    };
+    Widget card(Map s) => MaterialApp(
+      home: Scaffold(
+        body: CoveyTrafficCard(
+          snapshot: s,
+          terminalMeasured: true,
+          clock: () => now,
+        ),
+      ),
+    );
+    final warning = find.byKey(const ValueKey('home-traffic-relay-warning'));
+    Future<void> at(int secs, int bytes, {bool metered = true}) async {
+      now = t0.add(Duration(seconds: secs));
+      await tester.pumpWidget(card(snap(bytes, metered: metered)));
+    }
+
+    // 2 MiB every 3 s is 683 KiB/s; one interval is not enough to warn.
+    const step = 2 << 20;
+    await at(0, 0);
+    await at(3, step);
+    expect(warning, findsNothing);
+    await at(6, 2 * step);
+    expect(warning, findsOneWidget);
+    expect(find.text('Relay 683 KiB/s on metered data'), findsOneWidget);
+    final red = tester.widget<Card>(
+      find.byKey(const ValueKey('home-covey-traffic')),
+    );
+    expect(red.color, isNotNull);
+    expect(
+      (red.shape as RoundedRectangleBorder).side.color,
+      const Color(0xffb91c1c),
+    );
+    expect(tester.takeException(), isNull);
+    // The same rate on an unmetered network is fine.
+    await at(9, 3 * step, metered: false);
+    expect(warning, findsNothing);
+    // The rate drops: the warning clears once the window has moved past the burst.
+    await at(12, 3 * step);
+    await at(15, 3 * step);
+    await at(18, 3 * step);
+    await at(21, 3 * step);
+    expect(warning, findsNothing);
+    final calm = tester.widget<Card>(
+      find.byKey(const ValueKey('home-covey-traffic')),
+    );
+    expect(calm.color, isNull);
   });
 }

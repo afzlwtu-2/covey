@@ -45,3 +45,12 @@ func (n Network) Why(s Settings) string {
 	}
 	return "metered network"
 }
+
+// MeteredNow reports whether this device's network costs data now, decided as for updates
+// (the owner's free Wi-Fi list, else the system's flag), and why in a few words. Offline is
+// not metered: nothing can be spent.
+func MeteredNow(state string) (bool, string) {
+	n := networkFromState(state)
+	s := (&Manager{State: state}).Settings()
+	return n.Online && !n.Free(s), n.Why(s)
+}
