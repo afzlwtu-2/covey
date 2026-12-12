@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.1.41
+
+- Saved sessions that began with "continue" get a real title.
+
 ## What's new in 0.1.40
 
 - `covey ai` in any terminal, sized for a phone's tmux pane: pick an agent, a sign-in and a new or saved session, and it runs that agent's own CLI with its usual rules.

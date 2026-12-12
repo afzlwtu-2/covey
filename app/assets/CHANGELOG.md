@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.1.41
+
+- Saved sessions that began with "continue" (or "yes", "go on") are titled by the next real prompt, in New chat's history and in `covey ai`.
+
 ## 0.1.40
 
 - `covey ai` in any terminal: pick Claude Code, Codex, Antigravity, Qwen or another agent, one of its sign-ins, and a new or saved session (this folder or all folders), and it runs that agent's own CLI there with its usual rules, offering to unlock credentials first. Built for a phone's tmux pane of 40 columns or fewer. `covey ai codex --last` skips the questions.
