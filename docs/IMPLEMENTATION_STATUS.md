@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-12T11:48Z — 0.2.3: chat times are last activity (laptop and physical POCO evidence, GitHub v0.2.3).**
+
+- Home showed long-finished laptop chats as "1m" and "2m". Every info change set `updated`: a limits readout attached to each chat on that sign-in (after an agent restart), the agent starting, or an idle agent going to sleep. The saved `info.json` files still had the real times (54 min, 17 h, 28 h). These changes now keep the time (`updateQuiet`, `TestQuietChangesKeepTheChatTime`); a turn stopped or an agent dying mid-turn still moves it.
+- Laptop 0.2.3 (rollback `.release-0.2.3.rollback.GYkk`): the overview lists 60 min, 89 min, 17 h, 27 h and 28 h right after the restart. Physical POCO (adb over its own hotspot, versionCode 2002003, signer `RELEASE_SIGNER`, APK XXH64 `c6cb701e6272718d`, power settings unchanged), through `covey dev --peer`: Home's Quick agent chats show 1h, 1h, 17h, and Quick terminals shows probook on "Wi-Fi hotspot" and the Vivo on "Covey relay".
+- Vivo: still 0.2.2. It is reachable only over the relay now, so the update waits for the owner (relay data, or LAN/USB).
+
 **2026-12-12T11:37Z — 0.2.2: Home's Quick agent chats stay current (physical Vivo cause, all three devices installed, GitHub v0.2.2).**
 
 - The Vivo's Home showed the laptop's Codex chat as working 51 minutes after the laptop's agent had put it to sleep. Home showed the agent's snapshot, which only the Agents tab refreshes. Opening Agents on the Vivo corrected it at once. Home now reads followed devices itself every 45 s while visible and shows "Not heard from for …" after two minutes without an answer (`home_quick_chats_test.dart`). Quick terminals already re-probe from Home (at most every 45 s or on a network change).
