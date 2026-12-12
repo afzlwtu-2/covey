@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.4
+
+- Codex chats in your home folder no longer show "Ignored unsupported project-local config keys in ~/.codex/config.toml: notify". With a Covey sign-in, that file is also the sign-in's own config (linked), so Codex applies it anyway; Covey drops the warning only in that case.
+
 ## 0.2.3
 
 - Chat lists and Home show when a chat last did something: a usage-limits readout, the agent starting, or an idle agent going to sleep no longer moves a finished chat to "1m".

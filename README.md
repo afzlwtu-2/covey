@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.4
+
+- No more false "ignored project-local config keys" warning in Codex chats started in the home folder.
+
 ## What's new in 0.2.3
 
 - Chat times show when the chat last did something, not when its limits were last read.
