@@ -100,15 +100,24 @@ class TrafficLightPill extends StatelessWidget {
   }
 }
 
+/// Bytes in at most three significant digits, so a total keeps one short line: 980 B,
+/// 2.0 KiB, 761 MiB, 0.99 GiB.
 String formatBytesCompact(num bytes) {
-  final b = bytes.toDouble();
+  var b = bytes.toDouble();
   if (b <= 0) return '0 B';
-  if (b < 1024) return '${b.toInt()} B';
-  if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KiB';
-  if (b < 1024 * 1024 * 1024) {
-    return '${(b / (1024 * 1024)).toStringAsFixed(2)} MiB';
+  if (b < 1000) return '${b.toInt()} B';
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+  var unit = -1;
+  while (b >= 1000 && unit < units.length - 1) {
+    b /= 1024;
+    unit++;
   }
-  return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB';
+  final digits = b < 10
+      ? (unit == 0 ? 1 : 2)
+      : b < 100
+      ? 1
+      : 0;
+  return '${b.toStringAsFixed(digits)} ${units[unit]}';
 }
 
 String formatRateCompact(double bytesPerSec) {

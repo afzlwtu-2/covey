@@ -11,6 +11,7 @@ these notes after an update and when a newer release is offered.
 - The chat header's usage is one small button with tiny rings: context used, then what the 5-hour, weekly and monthly windows have left (on a phone, the tightest one). It opens the usage card.
 - `termux-open`, `xdg-open` and `termux-open-url` work in the built-in Termux, as in the Termux app (APKs open the system Package Installer, not archive apps). "Open with" works for Termux Home files, and paired devices with Termux files access can copy files into a phone's Termux Home.
 - Terminal and Files show which link they use (LAN, Tailscale, DERP, Relay, WireGuard), colour-coded and updated live; long-press for the address and interface. `covey link PEER` prints the same.
+- Traffic totals keep three significant digits (761 MiB, 0.99 GiB), so a large total no longer wraps onto two lines.
 - File manager panes on a phone keep the current folder's name and the target's place visible.
 - Home's Covey traffic card can reset its 24 h and 7 day totals (kept by the agent, so every view agrees and it survives restarts), and turns red with "Relay N KiB/s on metered data" when relay traffic stays above 500 KiB/s on a metered network.
 - Claude Code chats count cached input from each request, so the cache rate shows what Claude reports (95% on a long chat that showed 3%). Subagents' requests count too. Totals from earlier turns stay as they were.

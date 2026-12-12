@@ -700,10 +700,15 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                 width: 72,
                 child: Tooltip(
                   message: row.measured ? '' : 'SSH only: Linux keeps no per-program totals for the terminal without root. Tap to see the programs using the network now.',
-                  child: Text(
-                    '${formatBytesCompact(row.total)}${row.measured ? '' : '+'}',
-                    textAlign: TextAlign.end,
-                    style: small?.copyWith(fontWeight: FontWeight.w600),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${formatBytesCompact(row.total)}${row.measured ? '' : '+'}',
+                      maxLines: 1,
+                      textAlign: TextAlign.end,
+                      style: small?.copyWith(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ),

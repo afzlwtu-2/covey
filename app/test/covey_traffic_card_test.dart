@@ -1,6 +1,7 @@
 // Tests the Home traffic card: Covey-only rows by service, transport and link, the filter, the totals reset and the relay warning.
 import 'package:covey/features/covey_traffic_card.dart';
 import 'package:covey/features/terminal_traffic.dart';
+import 'package:covey/features/traffic_light.dart' show formatBytesCompact;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -467,5 +468,14 @@ void main() {
       find.byKey(const ValueKey('home-covey-traffic')),
     );
     expect(calm.color, isNull);
+  });
+
+  test('totals keep three significant digits on one short line', () {
+    expect(formatBytesCompact(0), '0 B');
+    expect(formatBytesCompact(980), '980 B');
+    expect(formatBytesCompact(2048), '2.0 KiB');
+    expect(formatBytesCompact(797835182), '761 MiB');
+    expect(formatBytesCompact(1057665679), '0.99 GiB');
+    expect(formatBytesCompact(1024 * 1024), '1.00 MiB');
   });
 }
