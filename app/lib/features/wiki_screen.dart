@@ -1832,6 +1832,14 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Moving files and repairing links work only on the device itself.',
                       ),
                       (
+                        'MCP servers',
+                        'One list in ~/.afzl-covey/mcp/servers.json, filled from the servers Claude Code, '
+                            'Codex, Qwen, Gemini and Antigravity already have, with a switch per agent. Apply '
+                            'rewrites only the MCP servers in each agent\'s config and keeps the old file for '
+                            '7 days in ~/.afzl-covey/.rollback. Keys already in an agent\'s config stay there; '
+                            'a server can take its keys from the credential store instead (covey secret env).',
+                      ),
+                      (
                         'Privilege',
                         'Everything here is ordinary file and socket work in the app\'s own Termux home: '
                             'the same in Standard, Shizuku and Root, with no speed or battery difference.',
@@ -1851,6 +1859,17 @@ class _WikiScreenState extends State<WikiScreen> {
                         'them with `covey secret get|env|file|ssh NAME` through Covey, never by path, and '
                         'ask for your PIN in their chat when they need it.',
                     rows: const [
+                      (
+                        'Android Keystore and fingerprint',
+                        'On a phone the store\'s device key is kept wrapped by a hardware-backed Android '
+                            'Keystore key, so a copy of the app\'s files cannot open the store; the app hands '
+                            'the key to the agent in memory when it starts. After a PIN unlock you can tick '
+                            '"Unlock with fingerprint next time": the PIN is then kept under a Keystore key that '
+                            'only a strong fingerprint opens, and adding a new fingerprint to the phone turns it '
+                            'off until the PIN is entered again. Both are standard Android features: the same in '
+                            'Standard, Shizuku and Root, with no speed or battery difference. The laptop keeps '
+                            'its device key in the agent\'s private state (0600).',
+                      ),
                       (
                         'Keys',
                         'Each value is sealed to the store\'s key (X25519 + AES-256-GCM), so agents can add or '

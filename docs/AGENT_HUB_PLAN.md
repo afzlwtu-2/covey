@@ -262,6 +262,25 @@ works like the rest of the Agents tab (this device, or a paired device with the 
   apply sheet. A device without the registry keeps the read-only list.
 - Not done: a health dot per server (needs each agent's live MCP status).
 
+## Android Keystore and fingerprint (0.2.7)
+
+- Device key: `HubKeystore.kt` wraps it with the AES-256-GCM Keystore key
+  `covey-hub-device-v1` in `files/covey/hub-device.key.ks`. The first start wraps the old
+  `hub-device.key` (or a new random key), checks that the wrapped copy opens to the same bytes,
+  then deletes the plain file.
+- The Android main agent asks on stderr (`{"hub_device_key":"want"}`), and the app answers on
+  stdin (`{"hub_device_key":"<base64>"}` or `{"hub_device_key_error":…}`).
+- `hubstore.HeldKey` is the store's `KeySource`. Reads wait up to 3 s for it, then
+  `ErrKeyPending` (`status.key_pending`); a failed unwrap reads as `needs_recovery`. The direct
+  agent has no chats or store. Linux keeps the 0600 key file. `COVEY_KEYSTORE_KEY=0` turns
+  this off.
+- Fingerprint: after a PIN unlock of this phone's own store, "Unlock with fingerprint next time"
+  encrypts the PIN with `covey-hub-fingerprint-v1` (user authentication required, BIOMETRIC_STRONG,
+  invalidated by a new enrolment) via the framework `BiometricPrompt` with a CryptoObject.
+- The PIN sheet starts the prompt itself when one is saved, and shows "Use fingerprint".
+- A wrong PIN after the fingerprint, a new enrolment or a PIN change forgets the saved PIN.
+- The Go side still checks the PIN with scrypt plus the device key.
+
 ## Phases
 
 1. **Markdown viewer** in chat, file manager and a read-only hub over today's files (no moves).

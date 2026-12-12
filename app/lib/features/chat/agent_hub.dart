@@ -827,7 +827,10 @@ extension on _AgentHubScreenState {
           title: 'New PIN',
           subtitle: 'At least 6 digits.',
           action: 'Change PIN',
-          submit: (pin, _) => widget.client.hubChangePin(_host, old!, pin),
+          submit: (pin, _) async {
+            await widget.client.hubChangePin(_host, old!, pin);
+            if (_host == null) await hubForgetFingerprint();
+          },
         );
         if (changed) _snack('PIN changed');
       case 'activity':

@@ -421,6 +421,7 @@ func runAgent() error {
 	// Records when counting started this boot, so the terminal's share starts from here.
 	_, _ = netstats.Read(*state)
 	netstats.AutoFlush(*state)
+	deviceKey := startDeviceKey()
 	startTrafficHistory(ctx, *state)
 	writeAgentStatus(true)
 	stopStatus, statusDone := make(chan struct{}), make(chan struct{})
@@ -468,6 +469,7 @@ func runAgent() error {
 	var tools *toolupdate.Manager
 	if os.Getenv("COVEY_DIRECT_AGENT") != "1" {
 		chatMgr = newChatManager(*state)
+		chatMgr.DeviceKey = deviceKey
 		tools = newToolUpdater(*state, chatMgr)
 		chatHandler = tools.Mount(chatMgr.Handler())
 		go chatMgr.Run(ctx)

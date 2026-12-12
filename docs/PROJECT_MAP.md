@@ -137,6 +137,7 @@ first comment does not describe it yet; adding one improves this map.
 - `DirectLinkController.kt` — Manages 5GHz/6GHz Wi-Fi 6 LocalOnlyHotspot and Wi-Fi Direct (P2P GO) setup on Android, cleanly respecting Root -> Shizuku -> Standard Android API privilege tiers, plus a… · DirectLinkController
 - `DocumentsGateway.kt` — Authenticated, read-only loopback adapter for the packaged Go file provider. · DocumentsGateway
 - `GoBinaryManager.kt` — Resolves, hot-swaps, verifies (XXH64 + version probe), and cleans up superseded Go core binaries on Android so debug builds can swap Go binaries cleanly. · GoBinaryManager
+- `HubKeystore.kt` — The Agent Hub credential store's Android Keystore keys: the device key kept wrapped by a hardware-backed Keystore key and handed to the agent on stdin, and the fingerpri… · HubKeystore
 - `InputServer.kt` — Remote desktop input injector for the Root and Shizuku tiers. · InputServer
 - `KeepAwake.kt` — Holds a partial wake lock while Wake on demand has the phone awake, or while "Stay reachable offline" serves a LAN without internet. · KeepAwake
 - `LanCoordinator.kt` — Keeps the LAN listener on the best available link while the app or Terminal service is active. · LanCoordinator
@@ -337,6 +338,7 @@ first comment does not describe it yet; adding one improves this map.
 - `desktop_render_other.go` — (no header) · newFrameRenderer
 - `detached_terminal.go` — (no header) · detachedTerminalCommand
 - `dev_cmd.go` — `covey dev`: Developer Mode from the command line — switch it, read the app's logs and errors, inspect and drive its screens and take screenshots, on this device or on a… · devTarget, devPoint, parseDevRequest, devCommand, peerDeveloper, saveDevScreenshot
+- `device_key.go` — The Android main agent's credential-store device key: the app unwraps it from the Android Keystore and writes it on the agent's stdin ({"hub_device_key":"<base64>"}), an… · startDeviceKey, takeDeviceKey
 - `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
@@ -583,9 +585,10 @@ Package firewall opens (and closes) Covey's agent port in the Linux firewall.
 
 Package hubstore is the Agent Hub's encrypted credential store: entry names readable with the device key alone, values sealed to a key that only the owner's PIN (with th…
 
+- `devicekey.go` — The device key held in memory when the platform keeps it (Android Keystore): the app unwraps it and hands it to the agent, so it is never stored in the clear. · HeldKey, NewHeldKey
 - `leases.go` — Use leases for rotating credentials, the activity log, RAM-only file leases, the import from a plaintext secrets folder and the inbox sweep that encrypts credentials age… · Activity, WriteLeaseFile, SweepFiles, ReleaseFile, ImportResult, Guess
 - `store.go` — WaitError says how long to wait before the next PIN attempt. · WaitError, InUseError, Entry, Lease, Status, Store, Open, CheckPIN, ValidName
-- tests: `store_test.go`
+- tests: `devicekey_test.go`, `store_test.go`
 
 ### `internal/linkctl/`
 
@@ -987,4 +990,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_767 files indexed, 98 without a descriptive header._
+_771 files indexed, 98 without a descriptive header._

@@ -1,6 +1,7 @@
 // The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page with Reveal and Copy (the clipboard clears after 30 s), the editor, the activity log and the card a chat shows while its agent waits for the PIN.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +56,27 @@ Future<void> copySecret(BuildContext context, String text, String what) async {
   });
 }
 
+const _core = MethodChannel('dev.covey/core');
+
+/// Fingerprint unlock of this phone's own store (Android Keystore; see HubKeystore.kt):
+/// `{state: ready|none_enrolled|no_hardware, saved}`, or null where there is none.
+Future<Map?> hubFingerprint() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await _core.invokeMethod<Map>('hubFingerprint');
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Forgets the fingerprint unlock (the PIN changed).
+Future<void> hubForgetFingerprint() async {
+  if (!Platform.isAndroid) return;
+  try {
+    await _core.invokeMethod('hubFingerprintForget');
+  } catch (_) {}
+}
+
 /// How long an unlock of the whole device lasts.
 const hubDurations = <(int, String)>[
   (5, '5 min'),
@@ -74,6 +96,7 @@ Future<bool> showHubPinSheet(
   String action = 'Unlock',
   required Future<void> Function(String pin, int minutes) submit,
   Future<void> Function(String recovery, String newPin, int minutes)? recover,
+  bool fingerprint = false,
 }) async {
   final ok = await showModalBottomSheet<bool>(
     context: context,
@@ -87,6 +110,7 @@ Future<bool> showHubPinSheet(
       action: action,
       submit: submit,
       recover: recover,
+      fingerprint: fingerprint,
     ),
   );
   return ok == true;
@@ -101,8 +125,11 @@ class _PinSheet extends StatefulWidget {
     required this.action,
     required this.submit,
     required this.recover,
+    this.fingerprint = false,
   });
 
+  /// The PIN opens this phone's own store: offer the fingerprint.
+  final bool fingerprint;
   final String title;
   final String? subtitle;
   final bool durations;
@@ -124,6 +151,71 @@ class _PinSheetState extends State<_PinSheet> {
   bool _useRecovery = false;
   bool _busy = false;
   String? _error;
+  Map? _finger; // hubFingerprint()
+  bool _saveFinger = true;
+
+  bool get _fingerSaved =>
+      _finger?['state'] == 'ready' && _finger?['saved'] == true;
+  bool get _fingerOffer =>
+      _finger?['state'] == 'ready' && _finger?['saved'] != true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.fingerprint) {
+      unawaited(
+        hubFingerprint().then((f) {
+          if (!mounted || f == null) return;
+          setState(() => _finger = f);
+          if (_fingerSaved) unawaited(_withFinger());
+        }),
+      );
+    }
+  }
+
+  /// Opens the store with the PIN the fingerprint unwraps.
+  Future<void> _withFinger() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? pin;
+    try {
+      pin = await _core.invokeMethod<String>('hubFingerprintUnlock');
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        if (e.message == 'changed') {
+          _finger = {..._finger!, 'saved': false};
+          _error =
+              'A fingerprint was added to this phone, so enter the PIN once.';
+        } else if (e.message != 'cancelled') {
+          _error = e.message;
+        }
+      });
+      return;
+    }
+    if (pin == null) {
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    try {
+      await widget.submit(pin, _minutes);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      // The saved PIN is out of date (changed elsewhere): forget it.
+      if (e is ChatError && e.code == 'wrong_pin') await hubForgetFingerprint();
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _finger = {..._finger!, 'saved': false};
+          _error = hubErrorText(e);
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -153,6 +245,13 @@ class _PinSheetState extends State<_PinSheet> {
         await widget.recover!(_recovery.text, _newPin.text.trim(), _minutes);
       } else {
         await widget.submit(pin, _minutes);
+        if (_fingerOffer && _saveFinger) {
+          try {
+            await _core.invokeMethod('hubFingerprintSave', {'pin': pin});
+          } catch (_) {
+            // Cancelled or unavailable: the PIN still works; offer again next time.
+          }
+        }
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -232,6 +331,15 @@ class _PinSheetState extends State<_PinSheet> {
                 const SizedBox(height: 10),
                 _pinField(_newPin, 'New PIN', const ValueKey('hub-new-pin')),
               ],
+              if (!_useRecovery && _fingerOffer)
+                CheckboxListTile(
+                  key: const ValueKey('hub-finger-save'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _saveFinger,
+                  onChanged: (v) => setState(() => _saveFinger = v ?? false),
+                  title: const Text('Unlock with fingerprint next time'),
+                ),
               if (widget.durations) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -274,6 +382,13 @@ class _PinSheetState extends State<_PinSheet> {
                         _useRecovery ? 'Set new PIN and unlock' : widget.action,
                       ),
               ),
+              if (!_useRecovery && _fingerSaved)
+                TextButton.icon(
+                  key: const ValueKey('hub-finger-go'),
+                  onPressed: _busy ? null : () => unawaited(_withFinger()),
+                  icon: const Icon(Icons.fingerprint),
+                  label: const Text('Use fingerprint'),
+                ),
               if (widget.recover != null)
                 TextButton(
                   key: const ValueKey('hub-use-recovery'),
@@ -311,6 +426,7 @@ Future<bool> unlockHubDevice(
   durations: true,
   initialMinutes: initialMinutes,
   submit: (pin, m) => client.hubUnlock(host, pin: pin, minutes: m),
+  fingerprint: host == null,
   recover: host == null
       ? (rec, pin, m) =>
             client.hubUnlock(host, recovery: rec, newPin: pin, minutes: m)
@@ -339,6 +455,7 @@ Future<bool> unlockHubChat(
   ].join(' '),
   submit: (pin, _) =>
       client.hubUnlock(host, pin: pin, chat: chat, device: device),
+  fingerprint: host == null && device == null,
 );
 
 /// The set-up wizard: PIN twice, the recovery key (typed back), then the import offer.

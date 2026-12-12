@@ -115,6 +115,7 @@ type Status struct {
 	Chats         int    `json:"chats,omitempty"`          // chats unlocked one by one
 	Terminals     int    `json:"terminals,omitempty"`      // terminals unlocked with covey secret shell
 	NeedsRecovery bool   `json:"needs_recovery,omitempty"` // the device key does not open the store
+	KeyPending    bool   `json:"key_pending,omitempty"`    // the app has not handed over the Keystore device key yet
 	Failures      int    `json:"failures,omitempty"`
 	RetryAt       int64  `json:"retry_at,omitempty"`
 	Count         int    `json:"count"`
@@ -142,7 +143,10 @@ type Store struct {
 	dir, deviceKeyPath string
 	// ScryptN is the PIN's scrypt cost (tests lower it).
 	ScryptN int
-	now     func() time.Time
+	// KeySource, when set, supplies the device key instead of the key file (Android keeps it
+	// in the Keystore; see HeldKey).
+	KeySource func(create bool) ([]byte, error)
+	now       func() time.Time
 
 	lmu sync.Mutex // leases.json and activity.jsonl
 
@@ -225,6 +229,9 @@ func writeAtomic(path string, data []byte) error {
 
 // deviceKey reads the device key, making one when create is set.
 func (s *Store) deviceKey(create bool) ([]byte, error) {
+	if s.KeySource != nil {
+		return s.KeySource(create)
+	}
 	b, err := os.ReadFile(s.deviceKeyPath)
 	if err == nil && len(b) == 32 {
 		return b, nil
@@ -740,6 +747,8 @@ func (s *Store) Status() Status {
 		st.Count = len(list)
 	} else if errors.Is(err, ErrRecovery) {
 		st.NeedsRecovery = true
+	} else if errors.Is(err, ErrKeyPending) {
+		st.KeyPending = true
 	}
 	s.mu.Lock()
 	s.expireLocked()

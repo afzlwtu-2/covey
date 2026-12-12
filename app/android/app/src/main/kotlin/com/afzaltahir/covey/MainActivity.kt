@@ -977,6 +977,20 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "updateTerminalRefreshNeeded" -> result.success(terminalRefreshNeeded())
+                "hubFingerprint" -> result.success(mapOf(
+                    "state" to HubKeystore.fingerprintState(this),
+                    "saved" to HubKeystore.fingerprintSaved(this),
+                ))
+                "hubFingerprintSave" -> HubKeystore.saveFingerprint(this, call.argument<String>("pin") ?: "") { err ->
+                    if (err == null) result.success(true) else result.error("fingerprint", err, null)
+                }
+                "hubFingerprintUnlock" -> HubKeystore.unlockWithFingerprint(this) { pin, err ->
+                    if (pin != null) result.success(pin) else result.error("fingerprint", err ?: "failed", null)
+                }
+                "hubFingerprintForget" -> {
+                    HubKeystore.forgetFingerprint(this)
+                    result.success(true)
+                }
                 "openAttentionTone" -> {
                     openAttentionToneSettings(this)
                     result.success(true)

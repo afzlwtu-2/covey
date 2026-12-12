@@ -155,10 +155,19 @@ func startTrafficHistory(ctx context.Context, state string) {
 			lines := bufio.NewScanner(os.Stdin)
 			for lines.Scan() {
 				var m struct {
-					Rx *int64 `json:"uid_rx"`
-					Tx *int64 `json:"uid_tx"`
+					Rx      *int64  `json:"uid_rx"`
+					Tx      *int64  `json:"uid_tx"`
+					Key     *string `json:"hub_device_key"`
+					KeyFail *string `json:"hub_device_key_error"`
 				}
-				if json.Unmarshal(lines.Bytes(), &m) != nil || m.Rx == nil || m.Tx == nil || *m.Rx < 0 || *m.Tx < 0 {
+				if json.Unmarshal(lines.Bytes(), &m) != nil {
+					continue
+				}
+				if m.Key != nil || m.KeyFail != nil {
+					takeDeviceKey(m.Key, m.KeyFail)
+					continue
+				}
+				if m.Rx == nil || m.Tx == nil || *m.Rx < 0 || *m.Tx < 0 {
 					continue
 				}
 				select {

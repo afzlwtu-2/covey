@@ -482,6 +482,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   setState(() => hubTicket = '${r['ticket']}');
                 }
               },
+              fingerprint: forHost.id == null,
             );
           },
           child: Text(open ? 'Undo' : 'Unlock'),

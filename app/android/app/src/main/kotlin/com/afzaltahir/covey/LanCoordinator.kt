@@ -37,14 +37,30 @@ class LanCoordinator(
     @Volatile var dozingChanged: ((Boolean) -> Unit)? = null
 
     private fun agentLine(line: String, agent: Process? = null) {
+        if (line.startsWith("{\"hub_device_key\":") && agent != null) {
+            // The credential store's device key, unwrapped from the Android Keystore (HubKeystore).
+            Thread {
+                runCatching {
+                    val answer = HubKeystore.answer(context).toByteArray()
+                    synchronized(agent) {
+                        agent.outputStream.write(answer)
+                        agent.outputStream.flush()
+                    }
+                    answer.fill(0)
+                }
+            }.start()
+            return
+        }
         if (line.startsWith("{\"uid_traffic\":") && agent != null) {
             // The agent's hourly traffic sample: only the app can read its UID's counts.
             val uid = android.os.Process.myUid()
             val rx = android.net.TrafficStats.getUidRxBytes(uid)
             val tx = android.net.TrafficStats.getUidTxBytes(uid)
             if (rx >= 0 && tx >= 0) runCatching {
-                agent.outputStream.write("{\"uid_rx\":$rx,\"uid_tx\":$tx}\n".toByteArray())
-                agent.outputStream.flush()
+                synchronized(agent) {
+                    agent.outputStream.write("{\"uid_rx\":$rx,\"uid_tx\":$tx}\n".toByteArray())
+                    agent.outputStream.flush()
+                }
             }
             return
         }

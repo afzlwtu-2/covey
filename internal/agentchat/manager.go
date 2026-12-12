@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"covey/internal/hubstore"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -65,6 +66,9 @@ type Manager struct {
 	OnResolved func(Info)
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
+	// DeviceKey, on Android, is the credential store's device key the app unwraps from the
+	// Keystore and hands over on stdin (nil: the key file in State).
+	DeviceKey *hubstore.HeldKey
 	// PeerJSON makes a request to a paired device's chat API (borrowing sign-ins).
 	PeerJSON func(ctx context.Context, peer, method, path string, in, out any) error
 	// PeerName names a paired device.

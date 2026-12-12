@@ -52,6 +52,9 @@ func (m *Manager) Secrets() *hubstore.Store {
 	defer m.hub.mu.Unlock()
 	if m.hub.store == nil || m.hub.store.Dir() != dir {
 		m.hub.store = hubstore.Open(dir, filepath.Join(m.State, "hub-device.key"))
+		if m.DeviceKey != nil {
+			m.hub.store.KeySource = m.DeviceKey.Source
+		}
 	}
 	return m.hub.store
 }
