@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.10
 
 - A looping chat whose agents are all at their usage limits no longer stops. It waits ("Waiting for quota", with Check now and Stop loop) and checks the 5-hour and weekly limits every 2 minutes, then continues on the first agent with room in both: in the same chat when its own agent has quota again, else in a new chat.
 - A looping chat running on its plan's unmetered fallback is checked every 2 minutes too, and hands the work back to the first metered agent with quota as soon as one has it, stopping the fallback even in the middle of a turn. It used to wait for the turn to end.

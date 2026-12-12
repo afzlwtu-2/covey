@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.10
+
+- A looping chat whose agents are all at their usage limits waits instead of stopping: it checks the 5-hour and weekly limits every 2 minutes and continues on the first agent with room in both.
+- A looping chat on its plan's fallback moves back to a metered agent as soon as one has quota, even in the middle of a turn.
+
 ## What's new in 0.2.9
 
 - Terminals and agent chats that had to start on the Covey relay move to the direct connection by themselves once it works.
