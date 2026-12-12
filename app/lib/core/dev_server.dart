@@ -598,6 +598,10 @@ class DevServer {
   static Future<Map<String, Object?>> _screenshot(
     Map<String, Object?> req,
   ) async {
+    // A paused app draws no frames, so scheduleFrame alone would capture stale layers (seen as
+    // a scrambled image on the POCO); force one and say what state the app was in.
+    final state = SchedulerBinding.instance.lifecycleState;
+    SchedulerBinding.instance.scheduleForcedFrame();
     await _settle();
     final boundary = boundaryKey.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary) {
@@ -613,6 +617,7 @@ class DevServer {
         'width': image.width,
         'height': image.height,
         'scale': scale,
+        'app_state': state?.name ?? 'unknown',
       };
     } finally {
       image.dispose();
