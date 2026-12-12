@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Terminal agents: `covey secret shell -- claude` (or codex, or a shell) asks for the PIN in the terminal, unechoed, and lets only that program read credentials until it exits (12 h at most, `--minutes`). Closing the terminal or `covey secret lock` ends it, and Agent Hub → Credentials shows how many terminals are unlocked; Lock now ends them too.
+
 ## 0.1.39
 
 - Encrypted credentials: Agent Hub → Credentials → Encrypt sets a PIN (6 digits or more), shows a recovery key once and imports the plain files from ~/.config/agent-secrets into ~/.afzl-covey/secrets, keeping the originals. Values open only with the PIN and a key that stays on the device; names, hosts and users stay listed without it.

@@ -891,7 +891,10 @@ extension on _AgentHubScreenState {
     }
     final open = st['unlocked'] == true;
     final until = (st['until'] as num?)?.toInt() ?? 0;
-    final chats = (st['chats'] as num?)?.toInt() ?? 0;
+    final chatCount = (st['chats'] as num?)?.toInt() ?? 0;
+    final terms = (st['terminals'] as num?)?.toInt() ?? 0;
+    // Chats and terminals (covey secret shell) unlocked one by one; Lock now ends them too.
+    final chats = chatCount + terms;
     final plainLeft = _plainCount > 0;
     return strip(
       icon: open ? Icons.lock_open : Icons.lock_outline,
@@ -903,8 +906,10 @@ extension on _AgentHubScreenState {
           : 'Encrypted · locked',
       line: [
         if (open) 'Agents read without asking',
-        if (!open && chats > 0)
-          '$chats ${chats == 1 ? 'chat' : 'chats'} unlocked',
+        if (!open && chatCount > 0)
+          '$chatCount ${chatCount == 1 ? 'chat' : 'chats'} unlocked',
+        if (!open && terms > 0)
+          '$terms ${terms == 1 ? 'terminal' : 'terminals'} unlocked',
         if (!open && chats == 0) 'Agents ask for your PIN',
         if (plainLeft && local)
           '$_plainCount plain files still in ${markdownFolderLabel('${_hub?['secrets_dir'] ?? ''}')}',

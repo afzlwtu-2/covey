@@ -232,3 +232,57 @@ func (m *Manager) mustInfo(t *testing.T, id string) Info {
 	}
 	return s.Info()
 }
+
+// A terminal started with covey secret shell reads with its own grant, which is never logged,
+// does not wait for a PIN in a chat, ends with lock and cannot be asked for by a paired device.
+func TestSecretTerminalGrant(t *testing.T) {
+	m, _ := newTestManager(t)
+	c := &hubCall{t: t, h: m.Handler()}
+	if code, _ := c.do("POST", "/hub/store/setup", "", map[string]string{"pin": "246810"}); code != 200 {
+		t.Fatal("setup", code)
+	}
+	if code, _ := c.do("POST", "/hub/secrets/item", "", SecretWrite{Entry: entryNamed("svc/token", "token"), Value: []byte("TOKEN-1")}); code != 200 {
+		t.Fatal("write", code)
+	}
+	if code, _ := c.do("POST", "/hub/store/unlock", "peer1", UnlockRequest{PIN: "246810", Terminal: true}); code != http.StatusForbidden {
+		t.Fatalf("terminal unlock from a paired device: %d", code)
+	}
+	if code, _ := c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "000000", Terminal: true}); code != http.StatusUnauthorized {
+		t.Fatalf("wrong PIN: %d", code)
+	}
+	code, out := c.do("POST", "/hub/store/unlock", "", UnlockRequest{PIN: "246810", Terminal: true, Minutes: 30})
+	grant, _ := out["ticket"].(string)
+	if code != 200 || !strings.HasPrefix(grant, "term-") || len(grant) < 30 {
+		t.Fatalf("terminal unlock: %d %v", code, out)
+	}
+	st := out["status"].(map[string]any)
+	if st["unlocked"] == true || st["terminals"] != float64(1) || st["chats"] != nil {
+		t.Fatalf("status after a terminal unlock: %v", st)
+	}
+	if code, out := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+grant, "", nil); code != 200 || out["value"] != "VE9LRU4tMQ==" {
+		t.Fatalf("read with the grant: %d %v", code, out)
+	}
+	// Another terminal's guess is locked at once (no chat to ask in), and so is a paired device
+	// presenting the grant.
+	start := time.Now()
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&wait=20&chat=term-guess", "", nil); code != http.StatusLocked || time.Since(start) > 5*time.Second {
+		t.Fatalf("other terminal: %d after %s", code, time.Since(start))
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+grant, "peer1", nil); code != http.StatusLocked {
+		t.Fatalf("paired device with the grant: %d", code)
+	}
+	if code, out := c.do("POST", "/hub/secrets/lease", "", SecretRead{Name: "svc/token", Chat: grant}); code != 200 || out["lease"].(map[string]any)["chat"] != "terminal" {
+		t.Fatalf("lease with the grant: %d %v", code, out)
+	}
+	_, act := c.do("GET", "/hub/activity", "", nil)
+	b, _ := json.Marshal(act)
+	if bytes.Contains(b, []byte(grant)) || !bytes.Contains(b, []byte("for a terminal")) {
+		t.Fatalf("activity: %s", b)
+	}
+	if code, _ := c.do("POST", "/hub/store/lock", "", map[string]string{"chat": grant}); code != 200 {
+		t.Fatal("lock", code)
+	}
+	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+grant, "", nil); code != http.StatusLocked {
+		t.Fatalf("read after lock: %d", code)
+	}
+}

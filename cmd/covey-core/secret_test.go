@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/term"
+
 	"covey/internal/agentchat"
 )
 
@@ -119,8 +121,27 @@ func TestSecretCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, "deploy/env") || !strings.Contains(out, "ssh") {
 		t.Fatalf("list: %q %v", out, err)
 	}
-	if _, err := captureStdout(t, func() error { return secretCommand(state, []string{"get", "deploy/env"}, nil) }); err == nil || !strings.Contains(err.Error(), "unlock it in Covey") {
+	if _, err := captureStdout(t, func() error { return secretCommand(state, []string{"get", "deploy/env"}, nil) }); err == nil || !strings.Contains(err.Error(), "covey secret shell -- AGENT") {
 		t.Fatalf("locked get without a chat: %v", err)
+	}
+	// A terminal from covey secret shell carries its grant; secret lock ends it.
+	grant := postJSON(t, lh, "/hub/store/unlock", "", map[string]any{"pin": "111222", "terminal": true})["ticket"].(string)
+	t.Setenv("COVEY_SECRET_GRANT", grant)
+	if out, err := captureStdout(t, func() error { return secretCommand(state, []string{"get", "deploy/env"}, nil) }); err != nil || !strings.Contains(out, "API_KEY") {
+		t.Fatalf("get in an unlocked terminal: %q %v", out, err)
+	}
+	if err := secretCommand(state, []string{"lock"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureStdout(t, func() error { return secretCommand(state, []string{"get", "deploy/env"}, nil) }); err == nil || !strings.Contains(err.Error(), "unlock has ended") {
+		t.Fatalf("get after the terminal locked: %v", err)
+	}
+	t.Setenv("COVEY_SECRET_GRANT", "")
+	// Without a terminal to type the PIN on, shell refuses.
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		t.Log("stdin is a terminal: shell would ask for a PIN, not checked")
+	} else if code := (&secretClient{state: state}).shell(0, nil); code != 2 {
+		t.Fatalf("shell without a terminal: %d", code)
 	}
 	postJSON(t, lh, "/hub/store/unlock", "", map[string]any{"pin": "111222", "minutes": 5})
 	out, err = captureStdout(t, func() error { return secretCommand(state, []string{"get", "deploy/env"}, nil) })

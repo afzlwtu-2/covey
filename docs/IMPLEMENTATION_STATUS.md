@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-12T06:25Z — Terminal unlock (`covey secret shell`), unreleased.**
+
+- **What.** `UnlockRequest.Terminal` issues a `term-…` grant: local only, 12 h by default, at most 24 h. It reaches the program as `COVEY_SECRET_GRANT` and works in place of `COVEY_CHAT_ID`. Logs and leases record it as `terminal`, never the token. `covey secret shell [--minutes M] [-- CMD]` needs a TTY, reads the PIN without echo (3 tries), runs CMD, and locks on exit, SIGHUP or SIGTERM. `covey secret lock` is also new. `Status.Terminals` feeds the hub strip ("1 terminal unlocked"), and Lock now ends terminals too.
+- **Checks.**
+  - `TestSecretTerminalGrant`: peers refused, wrong PIN, no waiting for another terminal, the grant not logged, lock.
+  - `TestSecretCommand`: the grant from the environment, `lock`, the hint once the unlock has ended.
+  - Laptop end to end through `script` (wrong PIN, then right PIN; the child reads the value; locked after exit).
+  - Waydroid `claude-hub3` (amd64 core f16f2223a19355df), over an `adb shell -tt` pty as the app uid: the PIN prompt, "terminals": 1, the strip line, then Lock now cleared it.
+
 **2026-12-12T06:10Z — 0.1.39: Agent Hub phase 2, the encrypted credential store.**
 
 - **What.**

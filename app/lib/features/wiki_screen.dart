@@ -1797,6 +1797,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'start a wait that doubles each time (30 s up to an hour).',
                       ),
                       (
+                        'Terminal agents',
+                        'An agent started in a terminal, not from a Covey chat, has no chat to ask in. Start '
+                            'it with `covey secret shell -- claude` (or codex, or no command for a shell): you type '
+                            'the PIN there, unechoed, and only that program and its children read credentials, '
+                            'until it exits or 12 hours pass (`--minutes`). Closing the terminal locks it too; '
+                            '`covey secret lock` ends it early, and the hub shows how many terminals are '
+                            'unlocked. Otherwise a terminal agent reads only while the whole device is open.',
+                      ),
+                      (
                         'Other devices',
                         '`covey secret get --device NAME` reads a credential another paired device keeps '
                             '(it needs Terminal and commands there). That device decrypts it, so its key never '

@@ -113,6 +113,7 @@ type Status struct {
 	Until         int64  `json:"until,omitempty"`          // Unix ms; 0 while unlocked means until Lock
 	Open          bool   `json:"open"`                     // the key is in memory (some chat or the device is unlocked)
 	Chats         int    `json:"chats,omitempty"`          // chats unlocked one by one
+	Terminals     int    `json:"terminals,omitempty"`      // terminals unlocked with covey secret shell
 	NeedsRecovery bool   `json:"needs_recovery,omitempty"` // the device key does not open the store
 	Failures      int    `json:"failures,omitempty"`
 	RetryAt       int64  `json:"retry_at,omitempty"`
@@ -750,13 +751,20 @@ func (s *Store) Status() Status {
 		}
 	}
 	for k := range s.grants {
-		if k != "" && !strings.HasPrefix(k, "ticket:") {
+		switch {
+		case strings.HasPrefix(k, "chat:"+TerminalPrefix):
+			st.Terminals++
+		case k != "" && !strings.HasPrefix(k, "ticket:"):
 			st.Chats++
 		}
 	}
 	s.mu.Unlock()
 	return st
 }
+
+// TerminalPrefix starts the grant a terminal gets from covey secret shell. It is used in place
+// of a chat ID (COVEY_SECRET_GRANT), so the grant is "chat:term-…".
+const TerminalPrefix = "term-"
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9._@:+/-]{1,200}$`)
 

@@ -256,6 +256,29 @@ void main() {
     expect(find.text('Codex'), findsWidgets);
   });
 
+  testWidgets('a terminal unlocked with covey secret shell shows and locks', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _StoreClient()..terminals = 1;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentHubScreen(
+          client: client,
+          hosts: const [ChatHost(null, 'This device')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-section-credentials')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 terminal unlocked'), findsOneWidget);
+    expect(find.textContaining('Agents ask for your PIN'), findsNothing);
+    expect(find.byTooltip('Lock now'), findsOneWidget);
+  });
+
   testWidgets('encrypted store: locked list, Reveal behind the PIN', (
     tester,
   ) async {
@@ -276,6 +299,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hub-section-credentials')));
     await tester.pumpAndSettle();
     expect(find.text('Encrypted · locked'), findsOneWidget);
+    expect(find.textContaining('Agents ask for your PIN'), findsOneWidget);
     await tester.tap(find.text('gymfi/appwrite/api-key'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('hub-store-detail')), findsOneWidget);
@@ -411,6 +435,7 @@ void main() {
 class _StoreClient extends _HubClient {
   bool exists = true;
   bool open = false;
+  int terminals = 0;
   final unlocks = <Map>[];
 
   @override
@@ -427,7 +452,12 @@ class _StoreClient extends _HubClient {
         final hub = Map<String, dynamic>.from(
           await super.request(method, host, path) as Map,
         );
-        hub['store'] = {'exists': exists, 'unlocked': open, 'count': 2};
+        hub['store'] = {
+          'exists': exists,
+          'unlocked': open,
+          'count': 2,
+          'terminals': terminals,
+        };
         return hub;
       case '/hub/secrets':
         calls.add('$method ${host ?? ''}$path');

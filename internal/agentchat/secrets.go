@@ -182,6 +182,9 @@ type UnlockRequest struct {
 	Device   string `json:"device,omitempty"`
 	Minutes  int    `json:"minutes,omitempty"`
 	Ticket   bool   `json:"ticket,omitempty"`
+	// Terminal unlocks for one terminal (covey secret shell): the reply's Ticket is the grant,
+	// passed to the shell as COVEY_SECRET_GRANT, for Minutes (default 12 h) or until it exits.
+	Terminal bool `json:"terminal,omitempty"`
 }
 
 // UnlockReply is the store after an unlock.
@@ -217,7 +220,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		m.hubNotify()
 		return out, nil
 	}
-	if peer != "" && (req.Chat == "" || req.Ticket || req.Recovery != "") {
+	if peer != "" && (req.Chat == "" || req.Ticket || req.Terminal || req.Recovery != "") {
 		return UnlockReply{}, errLocalOnly
 	}
 	key, until := "", time.Time{}
@@ -226,6 +229,13 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 	case req.Ticket:
 		ticket = randHex(12)
 		key, until = "ticket:"+ticket, time.Now().Add(15*time.Minute)
+	case req.Terminal:
+		ticket = hubstore.TerminalPrefix + randHex(16)
+		mins := req.Minutes
+		if mins <= 0 || mins > 24*60 {
+			mins = 12 * 60
+		}
+		key, until = grantKey("", ticket), time.Now().Add(time.Duration(mins)*time.Minute)
 	case req.Chat != "":
 		key = grantKey(peer, req.Chat)
 		if peer != "" {
@@ -242,7 +252,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 	} else {
 		err = st.Unlock(req.PIN, key, until)
 	}
-	act := hubstore.Activity{Action: "unlock", Chat: req.Chat}
+	act := hubstore.Activity{Action: "unlock", Chat: logChat(req.Chat)}
 	if peer != "" {
 		act.Device = m.deviceName(peer)
 	}
@@ -258,6 +268,8 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		act.Detail = "recovery key"
 	case req.Ticket:
 		act.Detail = "for a new chat"
+	case req.Terminal:
+		act.Detail = "for a terminal"
 	case req.Chat == "" && req.Minutes > 0:
 		act.Detail = strconv.Itoa(req.Minutes) + " min"
 	case req.Chat == "":
@@ -276,7 +288,7 @@ func (m *Manager) HubLock(chat, peer string) hubstore.Status {
 	st := m.Secrets()
 	if chat != "" {
 		st.Revoke(grantKey(peer, chat))
-		if peer == "" {
+		if peer == "" && !isTerminal(chat) {
 			m.setChatUnlocked(chat, false)
 		}
 	} else {
@@ -287,8 +299,19 @@ func (m *Manager) HubLock(chat, peer string) hubstore.Status {
 			}
 		}
 	}
-	st.Log(hubstore.Activity{Action: "lock", Chat: chat, Device: map[bool]string{true: m.deviceName(peer)}[peer != ""]})
+	st.Log(hubstore.Activity{Action: "lock", Chat: logChat(chat), Device: map[bool]string{true: m.deviceName(peer)}[peer != ""]})
 	return st.Status()
+}
+
+// isTerminal reports whether chat is a terminal's grant (covey secret shell), not a chat.
+func isTerminal(chat string) bool { return strings.HasPrefix(chat, hubstore.TerminalPrefix) }
+
+// logChat names a chat for the activity log; a terminal's grant is a secret, so it is not kept.
+func logChat(chat string) string {
+	if isTerminal(chat) {
+		return "terminal"
+	}
+	return chat
 }
 
 func randHex(n int) string {
@@ -400,7 +423,7 @@ func (m *Manager) ReadSecret(ctx context.Context, req SecretRead, peer string) (
 		return SecretValue{}, err
 	}
 	if !st.Allowed(grantKey(peer, req.Chat)) {
-		if peer != "" || req.Chat == "" || req.Wait <= 0 {
+		if peer != "" || req.Chat == "" || req.Wait <= 0 || isTerminal(req.Chat) {
 			return SecretValue{}, hubstore.ErrLocked
 		}
 		if err := m.AwaitPIN(ctx, req.Chat, req.Name, "", time.Duration(req.Wait)*time.Second); err != nil {
@@ -416,7 +439,7 @@ func (m *Manager) ReadSecret(ctx context.Context, req SecretRead, peer string) (
 	if err != nil {
 		return SecretValue{}, err
 	}
-	act := hubstore.Activity{Action: "read", Name: req.Name, Chat: req.Chat}
+	act := hubstore.Activity{Action: "read", Name: req.Name, Chat: logChat(req.Chat)}
 	if peer != "" {
 		act.Device = m.deviceName(peer)
 	}
@@ -433,14 +456,14 @@ func (m *Manager) LeaseSecret(ctx context.Context, req SecretRead, peer string) 
 	}
 	// Check the PIN (and wait for it) before taking the lease, so a refused read holds nothing.
 	if !st.Allowed(grantKey(peer, req.Chat)) {
-		if peer != "" || req.Chat == "" || req.Wait <= 0 {
+		if peer != "" || req.Chat == "" || req.Wait <= 0 || isTerminal(req.Chat) {
 			return SecretValue{}, hubstore.ErrLocked
 		}
 		if err := m.AwaitPIN(ctx, req.Chat, req.Name, "", time.Duration(req.Wait)*time.Second); err != nil {
 			return SecretValue{}, err
 		}
 	}
-	l, err := st.TakeLease(req.Name, m.holder(peer), m.deviceName(peer), req.Chat, ttl)
+	l, err := st.TakeLease(req.Name, m.holder(peer), m.deviceName(peer), logChat(req.Chat), ttl)
 	if err != nil {
 		return SecretValue{}, err
 	}
@@ -520,7 +543,7 @@ func (m *Manager) WriteSecret(req SecretWrite, peer string) (hubstore.Entry, err
 	if err != nil {
 		return e, err
 	}
-	act := hubstore.Activity{Action: "write", Name: e.Name, Chat: req.Chat}
+	act := hubstore.Activity{Action: "write", Name: e.Name, Chat: logChat(req.Chat)}
 	if peer != "" {
 		act.Device = m.deviceName(peer)
 	}

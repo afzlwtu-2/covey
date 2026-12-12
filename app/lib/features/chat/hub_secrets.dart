@@ -1394,7 +1394,9 @@ class HubActivityPage extends StatelessWidget {
                     '${t.year}-${_two(t.month)}-${_two(t.day)} ${_two(t.hour)}:${_two(t.minute)}',
                     if ('${a['device'] ?? ''}'.isNotEmpty)
                       'from ${a['device']}',
-                    if ('${a['chat'] ?? ''}'.isNotEmpty)
+                    if (a['chat'] == 'terminal')
+                      'a terminal'
+                    else if ('${a['chat'] ?? ''}'.isNotEmpty)
                       'chat ${'${a['chat']}'.substring(0, '${a['chat']}'.length.clamp(0, 8))}',
                     if ('${a['detail'] ?? ''}'.isNotEmpty) '${a['detail']}',
                   ].join(' · '),
