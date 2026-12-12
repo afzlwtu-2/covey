@@ -27,14 +27,26 @@
     - the credential sheet overflowed on a short screen;
     - the wide sidebar's icon row overflowed;
     - paths inside hub files did not open.
-- **Not exercised.** Another device's hub over a real peer (widget test only); the laptop's real files in the app (shown after install).
+- **Live.**
+  - The laptop agent's `/v1/chat/hub` lists 1 rules file, 1 memories file, 9 guides, 2 sessions, 40 MCP registrations and 56 credentials.
+  - It raises 9 warnings:
+    - plaintext `.bak` copies in the secrets store and in its `gymfi` and `just-tunnel` folders;
+    - two files in the linked `gymfi` folder that other users can read.
+
+    Left as found for the owner.
+- **Installs.**
+  - Laptop: rollback `.release-0.1.38.rollback.noSA`; agent restarted with no chat working.
+  - Vivo: installed.
+  - POCO: not on ADB, so pending.
+  - APK XXH64 `9349ac8598b55341`, signer `RELEASE_SIGNER`.
+- **Not exercised.** Another device's hub over a real peer (widget test only).
 
 **2026-12-12T04:47Z — Release 0.1.37 (`a03dc07`, `d840e64`): usage rings in the chat header, limits from the sign-in's last readout, context up to Claude Code's auto-compact point, no compaction controls or phone status words.**
 
 - **What.** Go: `Info.AccountLimits` (`account_limits`, filled on Create, in List and live by `shareLimits` after each readout; cleared on load), `Usage.ContextCompactAt` from Claude Code's `get_context_usage` control request after a turn ends (`autoWindowAhead` 400000 on 1M models, else `autoCompactThreshold`; `claudeCompactPoint`), asked once per model. App: `chat_usage_panel.dart` `UsageRing`, `chatLimitsOf` (own windows over `account_limits` over the device readout), `chatContextLimit`; header rings (ctx, 5h, day, wk, mo; % left) in `chat_thread.dart`; no status pills on phones, only Needs you/Error on wide; phone subtitle = folder name then host; `CompactControls` and the compact button removed (agent-side `compact_at`/`compact_next` remain, no chat on the laptop had them set).
 - **Checks.** `limits_info_test.go`, Claude fake answers `get_context_usage` (asserted in `TestClaudeQuestionPermissionAndUsage`), agentchat package tests pass, race run of the Claude tests; flutter `usage_sheet_test.dart` (auto-compact sheet, merge, ring), updated `agent_chats_test.dart`; full suite 252 pass; `scripts/check.sh` pass. Live probe: `claude -p` stream-json `get_context_usage` on haiku, sonnet and opus answered `maxTokens` 1000000, `autoWindowAhead` 400000, `autoCompactThreshold` 967000.
 - **Waydroid (disposable `claude-rings`, debug, a planted chat with 234k/1.0M context, compact point 400k, 5h 38% and week 74% used).** Portrait 393 dp: rings ctx 42 · 5h 62 · wk 26 (yellow), no pill, subtitle "covey"; the card lists this chat's context and windows with resets when the device readout lacks the sign-in; Details sheet has no compaction settings and reads "234k of 400k tokens, then the agent compacts by itself (1.0M window)". Wide (density 110): Asleep pill removed during the check; sidebar panel without the compact button (fixed: "then compacts" suffix truncated). One accidental terminal open started the Termux bootstrap download; backed out at about 0.1 MB.
-- **Installs.** Laptop (rollback `.release-0.1.37.rollback.U3T3`; agent restarted with no chat working) and Vivo (what's-new dialog left open for the owner). POCO not on ADB: pending. APK XXH64 `0115da2703ab040d`, signer `RELEASE_SIGNER`.
+- **Installs.** Laptop (rollback `.release-0.1.37.rollback.U3T3`; agent restarted with no chat working) and Vivo (what's-new dialog left open for the owner). POCO not on ADB: pending (now 0.1.38). APK XXH64 `0115da2703ab040d`, signer `RELEASE_SIGNER`.
 - **Not exercised.** A live Claude turn filling `context_compact_at` on a real chat (fills after each chat's next turn); the rings on the Vivo screen with live data.
 
 **2026-12-11T18:54Z — Release 0.1.36 (`8768195`, `7efe9cd`): every sign-in's limits in the sidebar, Sign in for expired sign-ins, compact chat usage figures and card, chats from devices.**
