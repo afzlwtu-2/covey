@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-12T11:37Z — 0.2.2: Home's Quick agent chats stay current (physical Vivo cause, all three devices installed, GitHub v0.2.2).**
+
+- The Vivo's Home showed the laptop's Codex chat as working 51 minutes after the laptop's agent had put it to sleep. Home showed the agent's snapshot, which only the Agents tab refreshes. Opening Agents on the Vivo corrected it at once. Home now reads followed devices itself every 45 s while visible and shows "Not heard from for …" after two minutes without an answer (`home_quick_chats_test.dart`). Quick terminals already re-probe from Home (at most every 45 s or on a network change).
+- Checks: flutter analyze clean, flutter test 279 pass.
+- Installs: laptop (rollback `.release-0.2.2.rollback.rXpB`, `covey-core` XXH64 `ec39cbd7d3b62cc5`, agent restarted with no chat working); POCO and Vivo with `adb install -r` over Wi-Fi adb on the Vivo's hotspot (APK XXH64 `eca7bcfa294ad1f8`, signer `RELEASE_SIGNER`, power settings unchanged). Vivo 0.2.1 had gone in the same way at 11:27Z after USB adb dropped mid-transfer twice.
+- The Vivo Home check after the update did not finish: the app went to the background. GitHub: `main` and tag `v0.2.2` pushed; the release workflow was not watched.
+
 **2026-12-12T10:55Z — 0.2.1: Codex YOLO mid-turn, working line for every agent, accounts listed once, test isolation (laptop and physical POCO evidence).**
 
 - Cause found in the owner's Vivo-started Codex chat (191c39fa): it began in Auto and was switched to YOLO about a minute in. Codex fixes a turn's sandbox when the turn starts, so that turn kept `workspace-write`, network off and `on-request` (its rollout's `turn_context`). As a result, ssh ("Bad owner" in the user namespace), DNS, Gradle (no usable IP), and the dtd and waydroid MCP calls failed while Covey approved prompts as YOLO. A probe `thread/start` against Codex 0.177.1 returns `dangerFullAccess`, so the request fields are still right. Covey now stops a running Codex turn and continues it when the mode changes its sandbox (`TestCodexModeChangeRestartsTheTurn`, fake app-server).
