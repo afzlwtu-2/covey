@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.6
+
+- Leaving a device's terminal opened from Home (ctrl-b d, or its shell ending) returns to Home. It no longer drops you into a local terminal you never opened: a terminal opened for another device no longer starts a local tab beside it, and Workspace still opens (or reattaches) this device's own tabs.
+
 ## 0.2.5
 
 - A run of more than three tool calls in a chat folds into one line ("28 steps · 20 commands, 8 reads") that shows the running or last step and any failures; tap it to see every step.

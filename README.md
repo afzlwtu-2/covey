@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.6
+
+- Detaching from a Quick terminal returns to Home instead of a local terminal you never opened.
+
 ## What's new in 0.2.5
 
 - Long runs of tool calls fold into one tappable line; paths and `localhost` links in chats open Files and Covey's browser (with port forwarding from other devices).
