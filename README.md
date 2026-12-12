@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.9
+
+- Terminals and agent chats that had to start on the Covey relay move to the direct connection by themselves once it works.
+- Agents know which device you operate their chat from, and can open a page in that device's chat browser (`covey operator open URL`) or alert you there (`covey operator ring`).
+- The chat list and chat title show which sign-in each chat uses; tap the agent's icon for a compact card. Chats that handed work to each other fold into one row. New chat can create the folder it starts in.
+
 ## What's new in 0.2.8
 
 - Moving the agents' files into `~/.afzl-covey` works on phones too.

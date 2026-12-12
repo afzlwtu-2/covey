@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.9
 
 - A terminal or agent chat to another device that had to start on the Covey relay (for example before the other device joined the same hotspot) moves to the direct connection by itself once it works: the terminal reconnects into the same tmux session, and the chat continues direct. It used to stay on the relay until it was closed.
 - Agents in a chat know which device the owner operates it from. When that changes they get a short note (once the Agent Hub is active on the device running the chat), and in the chat `covey operator` names the device, `covey operator open URL` shows a page in that device's chat browser (localhost forwarded), and `covey operator ring "MESSAGE"` alerts the owner there. The page shows in the chat as a link card with Open.
