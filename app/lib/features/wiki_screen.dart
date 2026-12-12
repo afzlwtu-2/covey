@@ -1289,7 +1289,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'files',
-                  'file manager storage permissions password short link apk internal termux home recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename select multiselect zip tar archive extract compress',
+                  'file manager storage permissions password short link apk internal termux home termux-open xdg-open termux-open-url open with installer content provider receive send to phone recycle bin delete drag drop manage_external_storage all files xxh64 http ftp share qr link unpaired vault cryptomator encrypt passphrase cloud grid gallery photo video audio pdf viewer move rename select multiselect zip tar archive extract compress',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -1343,6 +1343,30 @@ class _WikiScreenState extends State<WikiScreen> {
                             'only a connection that had worked, and pauses after about 40 attempts until you press '
                             'Enter. Ctrl-C stops it. Saved SSH hosts with a password close instead. The same on '
                             'Standard, Shizuku and Root.',
+                      ),
+                      (
+                        'termux-open, xdg-open and termux-open-url',
+                        'The Termux commands work unmodified: Covey answers them as com.termux.app.TermuxOpenReceiver, '
+                            'like the Termux app. termux-open FILE (also xdg-open) hands a file to another app as a '
+                            'content://com.termux.files link with a one-time read grant; --send shares it, --chooser '
+                            'always asks which app, --content-type sets the type. An APK opens the system Package '
+                            'Installer (Covey asks for Install unknown apps once); add --chooser to pick another app, such as an '
+                            'archive viewer. URLs and termux-open-url open in the browser. Files must be under Termux’s '
+                            'files folder or shared storage. Covey’s own Open with uses the same link. Other apps cannot '
+                            'read Termux files unless one was opened for them. Android may block the app from opening '
+                            'while Covey is in the background, for example from an SSH session; open Covey first. '
+                            'Standard, Shizuku and Root work the same: no privilege is involved, so Root or '
+                            'Shizuku add nothing here.',
+                      ),
+                      (
+                        'Receiving files into Termux Home',
+                        'A paired device can copy or move files straight into this phone’s Termux Home when its '
+                            'access card has More → Termux files and Files → Browse & download on. Transfers need a direct '
+                            'local network connection. They are verified with XXH64, staged and never overwrite. Received '
+                            'files belong to the Termux user. Executable bits are not kept, so run chmod +x on scripts. '
+                            'This phone can also pull files from a paired device into Termux Home '
+                            '(the Termux Home target). Quick Share files arrive in Covey’s inbox instead. '
+                            'Standard, Shizuku and Root work the same: no privilege is involved.',
                       ),
                       (
                         'Settings → Back up Termux Home',

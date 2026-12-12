@@ -22,6 +22,13 @@ import (
 )
 
 func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
+	// "home" is the separate-Termux companion's export; the Android app exports "termux_home".
+	for _, root := range []string{"home", "termux_home"} {
+		t.Run(root, func(t *testing.T) { testTermuxVerifiedCopyAndRemoval(t, root) })
+	}
+}
+
+func testTermuxVerifiedCopyAndRemoval(t *testing.T, root string) {
 	state := t.TempDir()
 	newDevice := func(name string) (*storage.Store, *auth.Identity) {
 		t.Helper()
@@ -39,7 +46,7 @@ func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
 	termux, termuxID := newDevice("termux")
 	phone, phoneID := newDevice("phone")
 	home := t.TempDir()
-	if err := termux.Export("home", home); err != nil {
+	if err := termux.Export(root, home); err != nil {
 		t.Fatal(err)
 	}
 	if err := termux.NewInvite("move-copy-test", time.Now().Add(time.Minute)); err != nil {
@@ -48,13 +55,13 @@ func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
 	if err := termux.RequestPair("move-copy-test", phoneID.ID, phoneID.Name); err != nil {
 		t.Fatal(err)
 	}
-	if err := termux.Approve(phoneID.ID, []string{"home"}, time.Hour, 1<<30); err != nil {
+	if err := termux.Approve(phoneID.ID, []string{root}, time.Hour, 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	if err := phone.TrustOutbound(termuxID.ID, termuxID.Name, "paired"); err != nil {
 		t.Fatal(err)
 	}
-	native, err := filesproviders.NewNative("home", home)
+	native, err := filesproviders.NewNative(root, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +130,7 @@ func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
 		return receipt, err
 	}
 	checkRoots(false)
-	_, err = push("home", ".", body.Bytes())
+	_, err = push(root, ".", body.Bytes())
 	checkErr(err, "termux_file_management_denied")
 	yes := true
 	if _, err := termux.TermuxFilesAccess(phoneID.ID, &yes); err != nil {
@@ -132,28 +139,28 @@ func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
 	checkRoots(true)
 	_, err = push("filesystem", ".", body.Bytes())
 	checkErr(err, "termux_file_management_denied")
-	_, err = push("home", "../", body.Bytes())
+	_, err = push(root, "../", body.Bytes())
 	checkErr(err, "unsafe_path")
-	_, err = push("home", ".", body.Bytes()[:len(frame)+8])
+	_, err = push(root, ".", body.Bytes()[:len(frame)+8])
 	checkErr(err, "termux_file_operation_failed")
 	corrupt := append([]byte{}, body.Bytes()...)
 	corrupt[len(frame)+512] ^= 1
-	_, err = push("home", ".", corrupt)
+	_, err = push(root, ".", corrupt)
 	checkErr(err, "termux_file_operation_failed")
 	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
 		t.Fatalf("bad uploads left data: %v %v", entries, err)
 	}
-	receipt, err := push("home", ".", body.Bytes())
+	receipt, err := push(root, ".", body.Bytes())
 	if err != nil || receipt != expected {
 		t.Fatalf("receipt = %+v, %v", receipt, err)
 	}
-	_, err = push("home", ".", body.Bytes())
+	_, err = push(root, ".", body.Bytes())
 	checkErr(err, "destination_exists")
 	readback, err := os.ReadFile(filepath.Join(home, name))
 	if err != nil || !bytes.Equal(data, readback) {
 		t.Fatalf("copy data = %q, %v", readback, err)
 	}
-	req := protocol.VerifiedRemoval{Root: "home", Path: name, XXH64: "0000000000000000"}
+	req := protocol.VerifiedRemoval{Root: root, Path: name, XXH64: "0000000000000000"}
 	_, err = cl.RemoveVerifiedTermuxFiles(ctx, req)
 	checkErr(err, "source changed")
 	if _, err := os.Stat(filepath.Join(home, name)); err != nil {
@@ -170,6 +177,6 @@ func TestTermuxVerifiedCopyAndRemoval(t *testing.T) {
 	if err := termux.Revoke(phoneID.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = push("home", ".", body.Bytes())
+	_, err = push(root, ".", body.Bytes())
 	checkErr(err, "termux_file_management_denied")
 }
