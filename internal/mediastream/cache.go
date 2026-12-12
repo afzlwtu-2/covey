@@ -27,8 +27,9 @@ const (
 	// peer's range endpoint accepts up to 4 MiB.
 	BlockSize = 2 << 20
 	// DefaultReadAhead is how far past a player's read position blocks are
-	// fetched before the player asks for them.
-	DefaultReadAhead = 16 << 20
+	// fetched before the player asks for them. Players keep their own buffer
+	// (mpv: 30 s), so this only has to hide the link's latency and hiccups.
+	DefaultReadAhead = 8 << 20
 	// DefaultCacheLimit bounds the bytes a file keeps on disk while it is
 	// only streamed. Keeping the whole file lifts the bound.
 	DefaultCacheLimit = 512 << 20
@@ -68,7 +69,7 @@ type file struct {
 	fetched  int64
 	lastErr  error
 	wake     chan struct{}
-	cursors  map[*reader]int
+	cursors  map[*reader]cursor
 	lastUse  time.Time
 	keep     KeepStatus
 	keeping  bool
@@ -118,7 +119,7 @@ func newFile(parent context.Context, src Source, entry protocol.Entry, root, rel
 		readAhead: max(readAhead, BlockSize), cacheLimit: max(cacheLimit, readAhead+2*BlockSize),
 		ctx: ctx, cancel: cancel, cache: cache, path: cachePath,
 		state: make([]uint8, blocks), used: make([]int64, blocks), failures: make([]int, blocks),
-		wake: make(chan struct{}), cursors: map[*reader]int{}, lastUse: time.Now(),
+		wake: make(chan struct{}), cursors: map[*reader]cursor{}, lastUse: time.Now(),
 		keep: KeepStatus{State: "idle"},
 	}
 	for range fetchWorkers {
@@ -136,18 +137,28 @@ func (f *file) broadcastLocked() {
 	f.wake = make(chan struct{})
 }
 
+// cursor is a reader's current block and its read-ahead window in blocks.
+// The window starts at one block, so a player probing headers or the index
+// at the end fetches little. It doubles, up to the configured read-ahead,
+// each time a sequential reader reaches a block that is not cached yet: a
+// fast link keeps a small buffer, a slow one gets a deeper one.
+type cursor struct{ block, ahead int }
+
 // nextLocked picks the block a worker should fetch: each reader's current
 // block first, then read-ahead by distance, then (when keeping) the rest.
 func (f *file) nextLocked() int {
-	var cursors []int
-	for _, k := range f.cursors {
-		cursors = append(cursors, k)
+	cursors := make([]cursor, 0, len(f.cursors))
+	for _, c := range f.cursors {
+		cursors = append(cursors, c)
 	}
-	slices.Sort(cursors)
-	ahead := int((f.readAhead + BlockSize - 1) / BlockSize)
-	for d := 0; d <= ahead; d++ {
+	slices.SortFunc(cursors, func(a, b cursor) int { return a.block - b.block })
+	most := 0
+	for _, c := range cursors {
+		most = max(most, c.ahead)
+	}
+	for d := 0; d <= most; d++ {
 		for _, c := range cursors {
-			if k := c + d; k < f.blocks() && f.state[k] == blockMissing {
+			if k := c.block + d; d <= c.ahead && k < f.blocks() && f.state[k] == blockMissing {
 				return k
 			}
 		}
@@ -251,10 +262,9 @@ func (f *file) evictLocked() {
 	if f.keeping || f.kept || f.cached <= f.cacheLimit {
 		return
 	}
-	ahead := int((f.readAhead + BlockSize - 1) / BlockSize)
 	protected := func(k int) bool {
 		for _, c := range f.cursors {
-			if k >= c-1 && k <= c+ahead {
+			if k >= c.block-1 && k <= c.block+c.ahead {
 				return true
 			}
 		}
@@ -284,7 +294,16 @@ func (f *file) waitBlock(ctx context.Context, r *reader, k int) error {
 	if f.closed {
 		return errors.New("stream closed")
 	}
-	f.cursors[r] = k
+	maxAhead := int((f.readAhead + BlockSize - 1) / BlockSize)
+	if c, ok := f.cursors[r]; ok && (k == c.block || k == c.block+1) {
+		if k == c.block+1 && f.state[k] != blockPresent {
+			// The reader caught up with the read-ahead: widen it.
+			c.ahead = min(max(c.ahead*2, 1), maxAhead)
+		}
+		f.cursors[r] = cursor{k, c.ahead}
+	} else {
+		f.cursors[r] = cursor{k, 1}
+	}
 	f.lastUse = time.Now()
 	if f.state[k] == blockFailed {
 		// A new request retries a block that failed earlier.

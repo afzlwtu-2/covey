@@ -214,8 +214,13 @@ Future<String> streamKeepDir(
   List<Map<String, dynamic>> localRoots,
 ) async {
   if (Platform.isAndroid) {
+    // Kotlin names shared storage `internal`; it is usable with all-files access.
     final phone = localRoots
-        .where((r) => r['id'] == 'phone_storage')
+        .where(
+          (r) =>
+              (r['id'] == 'internal' || r['id'] == 'phone_storage') &&
+              r['available'] != false,
+        )
         .firstOrNull?['native_path'];
     if (phone is String && phone.isNotEmpty) {
       final dir = Directory('$phone/Download');
@@ -256,7 +261,8 @@ Future<void> launchDesktopPlayer(String url, String title) async {
         '--force-window=immediate',
         '--title=$title',
         '--cache=yes',
-        '--demuxer-max-bytes=32MiB',
+        '--cache-secs=30',
+        '--demuxer-max-bytes=64MiB',
         '--',
         url,
       ],

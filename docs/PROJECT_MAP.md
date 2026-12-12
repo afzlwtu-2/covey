@@ -346,7 +346,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +11
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
-- `stream_serve.go` — stream-serve: a loopback HTTP server that streams one paired device's files to this device's players with Range requests and a bounded read-ahead cache. · streamServeCommand
+- `stream_serve.go` — stream-serve: a loopback HTTP server that streams one paired device's files to this device's players with Range requests and a bounded read-ahead cache. · streamServeCommand, smallSendBuffer
 - `sync_control.go` — (no header) · readSyncControl, localSyncControl, delegatedSyncControl, stopOwnedSync, localSyncPairs
 - `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
 - `tailnet_ingress.go` — (no header) · systemTailnetListener, sidecarListener, sidecarConn, listenSidecarIngress
@@ -559,7 +559,7 @@ Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Pl
 Package mediastream lets this device's players stream a paired device's files over loopback HTTP with Range support, a bounded read-ahead cache and a verified "keep whol…
 
 - `cache.go` — Source reads one paired device's files. · Source, KeepStatus, Status
-- `fs_linux.go` — Linux and Android file operations: hole punching for evicted cache blocks and moves that never replace an existing file. · punchHole, moveNoReplace, lockDir, removeIfUnlocked
+- `fs_linux.go` — Linux and Android file operations: hole punching for evicted cache blocks and moves that never replace an existing file. · punchHole, moveNoReplace, unsupported, lockDir, removeIfUnlocked
 - `fs_other.go` — Portable fallbacks for hole punching and no-replace moves outside Linux and Android. · punchHole, moveNoReplace, lockDir, removeIfUnlocked
 - `keep.go` — "Keep whole file": fills a streamed file's missing blocks while it plays, checks it with XXH64 against the peer and saves it without overwriting anything. · digestAt, placeNoReplace, safeName
 - `server.go` — Loopback HTTP server for streamed peer files: token-checked URLs, standard Range responses, status, keep and forget. · Options, Server, NewToken, New, RemoteError, PrepareCacheDir

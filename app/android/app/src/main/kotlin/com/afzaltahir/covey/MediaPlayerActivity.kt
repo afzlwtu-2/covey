@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.MediaController
@@ -36,7 +35,7 @@ class MediaPlayerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var statusUrl: String? = null
     private var keepStatus: TextView? = null
-    private var keepButton: Button? = null
+    private var keepButton: TextView? = null
     private var polling = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,9 +95,18 @@ class MediaPlayerActivity : Activity() {
             gravity = Gravity.END
             setPadding(24, 24, 24, 24)
         }
-        val button = Button(this).apply {
+        val button = TextView(this).apply {
             text = "Keep whole file"
-            isAllCaps = false
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setPadding(40, 22, 40, 22)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 48f
+                setColor(Color.argb(170, 40, 40, 40))
+                setStroke(2, Color.argb(200, 255, 255, 255))
+            }
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 isEnabled = false
                 request("POST", keepUrl) { json -> showKeep(json); poll() }
@@ -111,7 +119,7 @@ class MediaPlayerActivity : Activity() {
             visibility = View.GONE
         }
         panel.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 16 })
         frame.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
             bottomMargin = 160
         })
@@ -171,6 +179,7 @@ class MediaPlayerActivity : Activity() {
             else -> ""
         }
         keepButton?.isEnabled = state == "failed" || state == "idle" || keep == null
+        keepButton?.alpha = if (keepButton?.isEnabled == true) 1f else 0.5f
         keepButton?.visibility = if (state == "saved") View.GONE else View.VISIBLE
         return state
     }

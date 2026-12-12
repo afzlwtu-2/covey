@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -215,7 +216,47 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, f *file) {
 	w.Header().Set("Content-Disposition", "inline; filename*=UTF-8''"+escapeName(f.name))
 	rd := &reader{f: f, ctx: r.Context()}
 	defer f.dropReader(rd)
+	// Fetch the first block before any header goes out, so a peer refusal
+	// (for example browse-only access) reaches the player as a status code
+	// instead of a 206 that breaks off.
+	if start := firstOffset(r.Header.Get("Range"), f.size); r.Method == http.MethodGet && start < f.size {
+		if err := f.waitBlock(r.Context(), rd, int(start/BlockSize)); err != nil {
+			status := http.StatusBadGateway
+			var re *RemoteError
+			if errors.As(err, &re) {
+				status = re.Status
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	http.ServeContent(w, r, "", f.modified, rd)
+}
+
+// firstOffset is where a Range header's first range starts (0 without one,
+// or when http.ServeContent will reject it anyway).
+func firstOffset(header string, size int64) int64 {
+	spec, ok := strings.CutPrefix(header, "bytes=")
+	if !ok {
+		return 0
+	}
+	first, _, _ := strings.Cut(spec, ",")
+	from, to, ok := strings.Cut(strings.TrimSpace(first), "-")
+	if !ok {
+		return 0
+	}
+	if from == "" {
+		n, err := strconv.ParseInt(to, 10, 64)
+		if err != nil || n <= 0 {
+			return 0
+		}
+		return max(size-n, 0)
+	}
+	n, err := strconv.ParseInt(from, 10, 64)
+	if err != nil || n < 0 || n >= size {
+		return 0
+	}
+	return n
 }
 
 // open returns the cached file for root/rel, statting the peer the first time.

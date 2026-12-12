@@ -172,6 +172,29 @@ func TestSeekFetchesOnlyTheBuffer(t *testing.T) {
 	}
 }
 
+func TestHeaderAndIndexProbesFetchLittle(t *testing.T) {
+	data := randomBytes(40 * BlockSize)
+	src := &memSource{data: data}
+	_, base := start(t, src, Options{})
+	u := fileURL(base, "r", "movie.mp4")
+	// A player reads the container header, then the index at the end.
+	if res, body := get(t, u, "bytes=0-4095"); res.StatusCode != 206 || !bytes.Equal(body, data[:4096]) {
+		t.Fatal("header probe")
+	}
+	if res, body := get(t, u, "bytes=-4096"); res.StatusCode != 206 || !bytes.Equal(body, data[len(data)-4096:]) {
+		t.Fatal("index probe")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := src.read.Load(); got > 4*BlockSize {
+		t.Fatalf("two probes fetched %d bytes", got)
+	}
+	// Sequential playback widens the window up to the configured read-ahead.
+	res, body := get(t, u, fmt.Sprintf("bytes=%d-%d", 10*BlockSize, 20*BlockSize-1))
+	if res.StatusCode != 206 || !bytes.Equal(body, data[10*BlockSize:20*BlockSize]) {
+		t.Fatal("sequential read")
+	}
+}
+
 func TestReadAheadStopsWhileThePlayerWaits(t *testing.T) {
 	data := randomBytes(40 * BlockSize)
 	src := &memSource{data: data}
@@ -234,6 +257,35 @@ func TestTokenLoopbackAndPathChecks(t *testing.T) {
 		t.Fatal("POST to a file", err, res.StatusCode)
 	}
 	res.Body.Close()
+}
+
+// refuseReads lets stat succeed (browse access) but refuses every read.
+type refuseReads struct{ memSource }
+
+func (r *refuseReads) ReadRange(context.Context, string, string, int64, int64) ([]byte, error) {
+	return nil, &RemoteError{Status: 403, Message: "remote 403: root_not_authorized"}
+}
+
+func TestBrowseOnlyAccessRefusesBeforeHeaders(t *testing.T) {
+	src := &refuseReads{memSource{data: randomBytes(3 * BlockSize)}}
+	_, base := start(t, src, Options{})
+	for _, rng := range []string{"", "bytes=0-99", "bytes=-10", fmt.Sprintf("bytes=%d-", BlockSize+5)} {
+		res, body := get(t, fileURL(base, "r", "a.mp4"), rng)
+		if res.StatusCode != 403 || !bytes.Contains(body, []byte("root_not_authorized")) {
+			t.Fatalf("%q: %d %s", rng, res.StatusCode, body)
+		}
+	}
+}
+
+func TestFirstOffset(t *testing.T) {
+	for header, want := range map[string]int64{
+		"": 0, "bytes=100-": 100, "bytes=100-200, 300-400": 100, "bytes=-50": 950,
+		"bytes=-5000": 0, "bytes=2000-": 0, "bytes=abc-": 0, "items=5-": 0,
+	} {
+		if got := firstOffset(header, 1000); got != want {
+			t.Errorf("%q: %d, want %d", header, got, want)
+		}
+	}
 }
 
 func TestPeerRefusalPassesThrough(t *testing.T) {

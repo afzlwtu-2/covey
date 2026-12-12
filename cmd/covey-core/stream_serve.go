@@ -53,7 +53,7 @@ func streamServeCommand(ctx context.Context, state string, cl *client.Client, pe
 		return err
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-	go hs.Serve(ln)
+	go hs.Serve(smallSendBuffer{ln.(*net.TCPListener)})
 	defer func() {
 		sctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -83,4 +83,18 @@ func streamServeCommand(ctx context.Context, state string, cl *client.Client, pe
 			}
 		}
 	}
+}
+
+// smallSendBuffer caps each player connection's kernel send buffer, so a
+// paused player holds back the peer reads after a little data instead of
+// letting loopback autotuning queue megabytes nobody watches.
+type smallSendBuffer struct{ *net.TCPListener }
+
+func (l smallSendBuffer) Accept() (net.Conn, error) {
+	c, err := l.AcceptTCP()
+	if err != nil {
+		return nil, err
+	}
+	_ = c.SetWriteBuffer(256 << 10)
+	return c, nil
 }

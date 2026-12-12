@@ -17,8 +17,10 @@ func punchHole(f *os.File, off, n int64) {
 }
 
 // moveNoReplace renames src to dst unless dst exists. Filesystems without
-// RENAME_NOREPLACE fall back to a hard link, which also fails on an existing
-// name. A move to another filesystem reports errCrossDevice.
+// RENAME_NOREPLACE (Android's FUSE shared storage) fall back to a hard link,
+// and where links are refused too, to reserving dst with O_EXCL and renaming
+// over that empty reservation. A move to another filesystem reports
+// errCrossDevice.
 func moveNoReplace(src, dst string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, src, unix.AT_FDCWD, dst, unix.RENAME_NOREPLACE)
 	switch {
@@ -28,19 +30,41 @@ func moveNoReplace(src, dst string) error {
 		return os.ErrExist
 	case errors.Is(err, unix.EXDEV):
 		return errCrossDevice
-	case !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOSYS):
+	case !unsupported(err):
 		return err
 	}
-	if err = os.Link(src, dst); err != nil {
+	err = os.Link(src, dst)
+	switch {
+	case err == nil:
+		return os.Remove(src)
+	case errors.Is(err, os.ErrExist):
+		return os.ErrExist
+	case errors.Is(err, unix.EXDEV):
+		return errCrossDevice
+	case !unsupported(err):
+		return err
+	}
+	reserved, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return os.ErrExist
 		}
+		return err
+	}
+	reserved.Close()
+	if err = os.Rename(src, dst); err != nil {
+		os.Remove(dst)
 		if errors.Is(err, unix.EXDEV) {
 			return errCrossDevice
 		}
 		return err
 	}
-	return os.Remove(src)
+	return nil
+}
+
+// unsupported reports errors from filesystems that lack an operation.
+func unsupported(err error) bool {
+	return errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EPERM)
 }
 
 // lockDir holds an exclusive lock on dir/.lock while a server uses dir.
