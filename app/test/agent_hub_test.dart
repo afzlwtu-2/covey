@@ -100,6 +100,7 @@ class _HubClient extends ChatClient {
         'migration': {
           'migrated': migrated,
           'hub': '/home/u/.afzl-covey',
+          if (!migrated) 'old_paths': ['/home/u/AGENTS.md'],
           'links': [
             {
               'agent': 'Codex',
@@ -113,8 +114,7 @@ class _HubClient extends ChatClient {
               {
                 'id': 'r1',
                 'created': 1,
-                'expires':
-                    DateTime.now().millisecondsSinceEpoch + 86400000,
+                'expires': DateTime.now().millisecondsSinceEpoch + 86400000,
               },
             ],
         },
@@ -307,7 +307,10 @@ void main() {
     expect(find.text('Move into ~/.afzl-covey'), findsOneWidget);
     expect(find.text('Session files · 1'), findsOneWidget);
     expect(find.text('imports @~/.afzl-covey/AGENTS.md'), findsOneWidget);
-    expect(find.textContaining('Credentials in ~/.config/agent-secrets'), findsOneWidget);
+    expect(
+      find.textContaining('Credentials in ~/.config/agent-secrets'),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('hub-migrate-move')));
     await tester.pumpAndSettle();
     expect(client.calls, contains('POST /hub/migrate'));
@@ -614,12 +617,21 @@ class _McpClient extends _HubClient {
     },
     'plan': {
       'targets': [
-        {'id': 'claude', 'label': 'Claude Code', 'path': '/home/u/.claude.json'},
+        {
+          'id': 'claude',
+          'label': 'Claude Code',
+          'path': '/home/u/.claude.json',
+        },
         {'id': 'codex', 'label': 'Codex', 'path': '/home/u/.codex/config.toml'},
       ],
       'changes': [
         if (agents['codex'] == true && !applied)
-          {'target': 'codex', 'label': 'Codex', 'server': 'flutter', 'op': 'add'},
+          {
+            'target': 'codex',
+            'label': 'Codex',
+            'server': 'flutter',
+            'op': 'add',
+          },
       ],
       'unmanaged': [],
       'inline': {
@@ -659,7 +671,9 @@ class _McpClient extends _HubClient {
 }
 
 void mcpTests() {
-  testWidgets('MCP registry: switch an agent on, review, apply', (tester) async {
+  testWidgets('MCP registry: switch an agent on, review, apply', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(393, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -680,7 +694,10 @@ void mcpTests() {
     await tester.tap(find.byKey(const ValueKey('hub-item-flutter')));
     await tester.pumpAndSettle();
     expect(find.text('dart mcp-server'), findsOneWidget);
-    expect(find.textContaining('APPWRITE_API_KEY stay in each agent'), findsOneWidget);
+    expect(
+      find.textContaining('APPWRITE_API_KEY stay in each agent'),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('hub-mcp-agent-codex')));
     await tester.pumpAndSettle();
     expect(client.calls, contains('POST /hub/mcp/agent'));

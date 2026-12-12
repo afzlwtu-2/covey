@@ -2512,6 +2512,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('access-relay')), findsOneWidget);
     expect(find.text('Reaches only the owners through the relays.'), findsOne);
+    // The Agent Hub row pushes the relay row below a 600 px test screen.
+    await tester.ensureVisible(find.byKey(const ValueKey('access-relay-level')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('access-relay-level')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Trusted').last);

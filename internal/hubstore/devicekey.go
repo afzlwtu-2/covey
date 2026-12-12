@@ -13,7 +13,7 @@ var ErrKeyPending = errors.New("waiting for this phone's key store to open the c
 
 // HeldKey is a device key delivered by the app instead of read from a file.
 type HeldKey struct {
-	mu    sync.Mutex
+	mu      sync.Mutex
 	key     []byte
 	fail    string
 	ready   chan struct{}

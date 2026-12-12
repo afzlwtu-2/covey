@@ -309,14 +309,17 @@ class _HubMcpDetailState extends State<HubMcpDetail> {
         if (kept.isNotEmpty)
           note(
             Icons.key_outlined,
-            '${kept.join(', ')} stay in each agent\'s own config. Put them in the '
-            'credential store and name it here to keep them out of every config.',
+            '${kept.join(', ')} ${kept.length == 1 ? 'stays' : 'stay'} in each agent\'s own '
+            'config. Put ${kept.length == 1 ? 'it' : 'them'} in the credential store and name '
+            'the entry here to keep ${kept.length == 1 ? 'it' : 'them'} out of every config.',
             color: p.warning,
           ),
         if (own.isNotEmpty)
           note(
             Icons.call_split,
-            '${own.join(', ')} keep their own definition.',
+            own.length == 1
+                ? '${own.first} keeps its own definition.'
+                : '${own.join(', ')} keep their own definitions.',
           ),
         if (s['removed'] == true)
           note(
@@ -336,7 +339,7 @@ class _HubMcpDetailState extends State<HubMcpDetail> {
                 'remove' => 'Removed at the next apply',
                 'change' => 'Updated at the next apply',
                 'skip' => '${c?['note']}',
-                _ => '${t['path']}'.split('/').skip(3).join('/'),
+                _ => '${t['show'] ?? t['path']}',
               };
               return SwitchListTile(
                 key: ValueKey('hub-mcp-agent-$id'),

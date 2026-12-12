@@ -13,7 +13,8 @@ type Target struct {
 	ID     string `json:"id"`    // claude, codex, codex-<home>, qwen, gemini, agy
 	Label  string `json:"label"` // Claude Code, Codex, …
 	Path   string `json:"path"`
-	Flavor string `json:"-"` // claude, gemini, agy or codex
+	Show   string `json:"show"` // the path under ~, for screens
+	Flavor string `json:"-"`    // claude, gemini, agy or codex
 }
 
 // Targets are the agent configs present under home (an agent that is not installed has none).
@@ -28,7 +29,7 @@ func Targets(home string) []Target {
 		} else if _, err := os.Stat(p); err != nil {
 			return
 		}
-		out = append(out, Target{ID: id, Label: label, Path: p, Flavor: flavor})
+		out = append(out, Target{ID: id, Label: label, Path: p, Show: "~/" + filepath.ToSlash(rel), Flavor: flavor})
 	}
 	add("claude", "Claude Code", ".claude.json", "claude", "")
 	add("codex", "Codex", filepath.Join(".codex", "config.toml"), "codex", ".codex")
@@ -40,7 +41,8 @@ func Targets(home string) []Target {
 			if !ValidName(name) {
 				continue
 			}
-			out = append(out, Target{ID: "codex-" + name, Label: "Codex (" + name + ")", Path: m, Flavor: "codex"})
+			out = append(out, Target{ID: "codex-" + name, Label: "Codex (" + name + ")", Path: m,
+				Show: "~/.codex-" + name + "/config.toml", Flavor: "codex"})
 		}
 	}
 	add("qwen", "Qwen Code", filepath.Join(".qwen", "settings.json"), "gemini", ".qwen")
