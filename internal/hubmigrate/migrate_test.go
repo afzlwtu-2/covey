@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const rulesText = "# Rules\nRead ~/AGENTSMD/MEMORIES.md and ~/AGENTSMD/flutter.md.\nSessions live in `~/@TempAgentSessions/<slug>/`.\n"
+const rulesText = "# Rules\nRead ~/AGENTSMD/MEMORIES.md and ~/AGENTSMD/flutter.md.\nSessions live in `~/@TempAgentSessions/<slug>/`.\nNever create .git in `~/AGENTSMD`.\n"
 
 func write(t *testing.T, p, text string) {
 	t.Helper()
@@ -95,7 +95,7 @@ func TestMigrateMovesRewritesAndLinks(t *testing.T) {
 		t.Fatalf("after: %+v %q", after, id)
 	}
 	rules := read(t, filepath.Join(hub, "AGENTS.md"))
-	for _, want := range []string{"~/.afzl-covey/memories/MEMORIES.md", "~/.afzl-covey/guides/flutter.md", "`~/.afzl-covey/sessions/<slug>/`"} {
+	for _, want := range []string{"~/.afzl-covey/memories/MEMORIES.md", "~/.afzl-covey/guides/flutter.md", "`~/.afzl-covey/sessions/<slug>/`", "in `~/.afzl-covey`."} {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("rules not rewritten (%s): %s", want, rules)
 		}

@@ -277,7 +277,8 @@ func rewrite(text, home, hub string) string {
 	pairs := []struct{ old, new string }{
 		{"~/" + oldDocs + "/MEMORIES.md", h + "/memories/MEMORIES.md"},
 		{"~/" + oldDocs + "/", h + "/guides/"},
-		{"~/" + oldDocs, h + "/guides"},
+		// The folder by itself (a list of places) is the hub as a whole now.
+		{"~/" + oldDocs, h},
 		{"~/" + oldSessions, h + "/sessions"},
 		{"~/" + oldRules, h + "/AGENTS.md"},
 	}
