@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -16,11 +17,23 @@ type linkUse struct {
 	refresh peerlink.Refresher
 }
 
-func (u linkUse) record(peer string) {
+func (u linkUse) record(ctx context.Context, peer string) {
 	if u.cand.Transport == "" {
 		return
 	}
+	if r, ok := ctx.Value(linkRecorderKey{}).(*peerlink.Recorder); ok {
+		r.Use(peer, u.cand, u.refresh)
+		return
+	}
 	peerlink.Use(peer, u.cand, u.refresh)
+}
+
+type linkRecorderKey struct{}
+
+// withLinkRecorder makes the connections dialed with ctx record their route on r instead of
+// the process recorder (the agent's chat proxy keeps its own, as service "chat").
+func withLinkRecorder(ctx context.Context, r *peerlink.Recorder) context.Context {
+	return context.WithValue(ctx, linkRecorderKey{}, r)
 }
 
 // recordConnectLink records the route command.connect verified; Tailscale paths are re-read

@@ -200,7 +200,7 @@ func dialAgentStream(
 	directOnly := func(ctx context.Context) (net.Conn, string, error) {
 		conn, ep, err := direct(ctx)
 		if err == nil {
-			directLink.record(peerID)
+			directLink.record(ctx, peerID)
 		}
 		return conn, ep, err
 	}
@@ -230,7 +230,7 @@ func dialAgentStream(
 	if preferred == relay.ID {
 		conn, ep, err := viaRelay(ctx)
 		if err == nil {
-			relayLink.record(peerID)
+			relayLink.record(ctx, peerID)
 		}
 		return conn, ep, err
 	}
@@ -269,9 +269,9 @@ func dialAgentStream(
 				}
 			}()
 			if r.isRelay {
-				relayLink.record(peerID)
+				relayLink.record(ctx, peerID)
 			} else {
-				directLink.record(peerID)
+				directLink.record(ctx, peerID)
 			}
 			return r.conn, r.ep, nil
 		}

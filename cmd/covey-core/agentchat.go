@@ -24,6 +24,7 @@ import (
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/bootstrap"
+	"covey/internal/peerlink"
 	"covey/internal/storage"
 	"covey/internal/toolupdate"
 )
@@ -300,7 +301,13 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 		return
 	}
 	_ = os.Chmod(path, 0o600)
-	proxies := &peerProxies{state: state, dial: dial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	// The route each paired device's chats are reached by, for the chat screen's link chip.
+	chatLinks := &peerlink.Recorder{StateDir: state, Service: peerlink.ServiceChat, PID: os.Getpid()}
+	defer chatLinks.Release()
+	chatDial := func(ctx context.Context, id string) (net.Conn, error) {
+		return dial(withLinkRecorder(ctx, chatLinks), id)
+	}
+	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}}
 	snap := newChatSnapshot(state)
 	paired := func(id string) bool {
 		p, err := s.Peer(id)

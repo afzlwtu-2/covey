@@ -21,6 +21,8 @@ const (
 	ServiceFiles   = "files"
 	ServiceSSH     = "ssh"
 	ServiceDesktop = "desktop"
+	// ServiceChat is the agent's own chat proxy to a paired device's agent chats.
+	ServiceChat = "chat"
 )
 
 // Tones say how the app colours a link: direct is calm, overlay is a direct tunnel over the
@@ -198,7 +200,7 @@ func validPeer(peer string) bool {
 
 func validService(service string) bool {
 	switch service {
-	case ServiceFiles, ServiceSSH, ServiceDesktop:
+	case ServiceFiles, ServiceSSH, ServiceDesktop, ServiceChat:
 		return true
 	}
 	return false
@@ -266,7 +268,7 @@ func Read(stateDir, peer string, now time.Time) (map[string]Link, error) {
 		return nil, errors.New("invalid peer")
 	}
 	out := map[string]Link{}
-	for _, service := range []string{ServiceFiles, ServiceSSH, ServiceDesktop} {
+	for _, service := range []string{ServiceFiles, ServiceSSH, ServiceDesktop, ServiceChat} {
 		p, _ := path(stateDir, peer, service)
 		if l, ok := readOne(p); ok {
 			if l.Open && now.UnixMilli()-l.Seen > StaleAfter.Milliseconds() {

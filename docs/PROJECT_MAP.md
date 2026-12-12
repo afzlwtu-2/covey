@@ -349,7 +349,7 @@ first comment does not describe it yet; adding one improves this map.
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
-- `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkCommand
+- `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `port_forward.go` — `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a l… · portForwardDial, portForwarder, portForwardCommand
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
@@ -385,7 +385,7 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `main_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `linux_integrate_linux_test.go`, `local_files_test.go`, `main_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `docs/`
 
@@ -967,4 +967,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_750 files indexed, 98 without a descriptive header._
+_751 files indexed, 98 without a descriptive header._

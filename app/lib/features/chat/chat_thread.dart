@@ -13,6 +13,7 @@ import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
+import '../peer_link_badge.dart';
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
@@ -891,6 +892,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final chat = Column(
       children: [
         _header(p),
+        // Phones: the route and the usage meters get their own slim row, so the title keeps
+        // the header's width.
+        if (MediaQuery.sizeOf(context).width < 600) ?_usageStrip(p),
         // The working line above the composer shows the turn; no bar under the header.
         Container(height: 1, color: p.border),
         if (t.error != null)
@@ -1212,7 +1216,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               constraints: BoxConstraints(maxWidth: narrow ? 104 : 260),
               child: AgentsPill(label: statusLabel, color: statusColor),
             ),
-          _usageGauge(p, wide: !narrow),
+          if (!narrow) ...[
+            ?_linkChip(),
+            const SizedBox(width: 6),
+            _usageGauge(p, wide: true),
+          ],
           if (!narrow)
             IconButton(
               key: const ValueKey('chat-context'),
@@ -1359,6 +1367,164 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (((info['retrying'] as num?)?.toInt() ?? 0) > 0) return 'retrying';
     final n = (info['retry_limit'] as num?)?.toInt() ?? kDefaultRetries;
     return n == 0 ? 'off' : '$n×';
+  }
+
+  /// The route this device reaches the chat's device by (LAN, Tailscale, Relay…), as Terminal
+  /// and Files show theirs; none for a chat on this device.
+  Widget? _linkChip() {
+    final host = t.host;
+    if (host == null) return null;
+    return PeerLinkBadge(
+      key: const ValueKey('chat-link'),
+      core: widget.core,
+      peer: host,
+      service: 'chat',
+    );
+  }
+
+  /// What the usage meters show: the context left before the agent compacts by itself, then
+  /// what each of the sign-in's main windows (5h, day, week, month) has left, tightest model
+  /// group of each.
+  List<({String key, String label, double left, String tip})> _meters() {
+    final limits = _limits(t.info);
+    final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
+    final out = <({String key, String label, double left, String tip})>[];
+    if (chatContextLimit(usage) > 0) {
+      final used = chatContextUsed(usage);
+      out.add((
+        key: 'usage-context',
+        label: 'Context',
+        left: (100 - used).clamp(0, 100).toDouble(),
+        tip: '${used.round()}% of the context used before it compacts',
+      ));
+    }
+    if (_signedOut) return out;
+    final main = <String, Map>{};
+    for (final l in limits) {
+      final base = _windowName('${l['window'] ?? ''}'.split('·').first.trim());
+      final had = main[base];
+      if (had == null || chatLimitLeft(l) < chatLimitLeft(had)) main[base] = l;
+    }
+    int rank(String w) => switch (w) {
+      '5h' => 0,
+      'day' => 1,
+      'wk' => 2,
+      'mo' => 3,
+      _ => 4,
+    };
+    final windows = main.keys.toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    for (final w in windows) {
+      out.add((
+        key: 'usage-limit-$w',
+        label: switch (w) {
+          'wk' => 'Week',
+          'mo' => 'Month',
+          'day' => 'Day',
+          _ => w,
+        },
+        left: chatLimitLeft(main[w]!),
+        tip: chatWindowTitle('${main[w]!['window'] ?? ''}'),
+      ));
+    }
+    return out;
+  }
+
+  /// A phone's slim row under the header: the route chip, then one small meter per window
+  /// (label, % left and a thin bar that drains), at most three; tapping opens the usage card.
+  Widget? _usageStrip(AgentsPalette p) {
+    final link = _linkChip();
+    var meters = _meters();
+    if (meters.length > 3) {
+      // The context, the first window and the tightest other one.
+      final ctx = meters.where((m) => m.key == 'usage-context').toList();
+      final windows = meters.where((m) => m.key != 'usage-context').toList();
+      final rest = windows.skip(1).toList()
+        ..sort((a, b) => a.left.compareTo(b.left));
+      meters = [...ctx, windows.first, ...rest.take(3 - ctx.length - 1)];
+    }
+    if (link == null && meters.isEmpty && !_signedOut) return null;
+    final label = TextStyle(fontSize: 10.5, height: 1, color: p.muted);
+    Widget meter(({String key, String label, double left, String tip}) m) {
+      final color = chatLeftColor(p, m.left);
+      return Expanded(
+        key: ValueKey(m.key),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    m.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: label,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${m.left.round()}% left',
+                  maxLines: 1,
+                  style: label.copyWith(
+                    color: m.left < 20 ? color : p.foreground,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: (m.left / 100).clamp(0.0, 1.0),
+                minHeight: 3,
+                color: color,
+                backgroundColor: p.subtle,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final tip = [for (final m in meters) '${m.tip}: ${m.left.round()}% left']
+        .join('\n');
+    return Semantics(
+      label: tip.isEmpty ? null : tip,
+      button: true,
+      child: InkWell(
+        key: const ValueKey('chat-usage'),
+        onTap: () => unawaited(_openUsageCard()),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+          child: Row(
+            children: [
+              if (link != null) ...[link, const SizedBox(width: 12)],
+              for (final (i, m) in meters.indexed) ...[
+                if (i > 0) const SizedBox(width: 12),
+                meter(m),
+              ],
+              if (_signedOut) ...[
+                if (meters.isNotEmpty) const SizedBox(width: 12),
+                Text(
+                  'Sign in',
+                  key: const ValueKey('usage-signed-out'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: p.warning,
+                  ),
+                ),
+              ],
+              if (meters.isEmpty) const Spacer(),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// One small button with tiny rings: the context used up to where the agent compacts by

@@ -76,17 +76,31 @@ func (d *codexDriver) ownConfigWarning(summary string) bool {
 	if m == nil {
 		return false
 	}
-	var env []string
+	// Codex sends this right after initialize, before start() has stored the process, so the
+	// sign-in's folder comes from the provider the process is launched with.
+	homes := []string{d.p.Env["CODEX_HOME"]}
 	if d.cmd != nil {
-		env = d.cmd.Env
+		homes = append(homes, envValue(d.cmd.Env, "CODEX_HOME"))
 	}
-	home := envValue(env, "CODEX_HOME")
-	if home == "" {
-		home = filepath.Join(d.m.home(), ".codex")
+	if h := d.m.home(); h != "" {
+		homes = append(homes, filepath.Join(h, ".codex"))
 	}
-	a, err1 := os.Stat(m[1])
-	b, err2 := os.Stat(filepath.Join(home, "config.toml"))
-	return err1 == nil && err2 == nil && os.SameFile(a, b)
+	if h, err := os.UserHomeDir(); err == nil {
+		homes = append(homes, filepath.Join(h, ".codex"))
+	}
+	warned, err := os.Stat(m[1])
+	if err != nil {
+		return false
+	}
+	for _, home := range homes {
+		if home == "" {
+			continue
+		}
+		if own, err := os.Stat(filepath.Join(home, "config.toml")); err == nil && os.SameFile(warned, own) {
+			return true
+		}
+	}
+	return false
 }
 
 func newCodexDriver(m *Manager, s *Session, p Provider) *codexDriver {

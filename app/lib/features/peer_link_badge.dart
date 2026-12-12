@@ -105,7 +105,7 @@ Future<Map<String, PeerLink>> readPeerLinks(
   if (!_peerId.hasMatch(id)) return const {};
   final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
   final links = <String, PeerLink>{};
-  for (final service in const ['files', 'ssh', 'desktop']) {
+  for (final service in const ['files', 'ssh', 'desktop', 'chat']) {
     try {
       final raw = await File('$stateDir/links/$id/$service.json')
           .readAsString();

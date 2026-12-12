@@ -765,6 +765,16 @@ func TestCodexOwnConfigWarningDropped(t *testing.T) {
 	}
 	d.onNotify("configWarning", warn(shared))
 	d.onNotify("configWarning", warn(other))
+	// Codex sends it right after initialize, before the driver has stored its process: the
+	// sign-in folder comes from the provider then.
+	elsewhere := filepath.Join(t.TempDir(), "config.toml")
+	writeFile(t, elsewhere, "notify = [\"z\"]\n")
+	early := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(early, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	(&codexDriver{m: m, s: s, p: Provider{ID: "codex", Env: map[string]string{"CODEX_HOME": early}}}).
+		onNotify("configWarning", warn(elsewhere))
 	var notes []string
 	for _, it := range s.Events(context.Background(), 0, 0).Items {
 		if it.Kind == KindNotice {
