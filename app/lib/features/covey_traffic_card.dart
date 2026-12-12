@@ -1,4 +1,5 @@
-// Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link.
+// Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link, a totals reset, and a red warning for heavy relay traffic on metered data.
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import 'traffic_light.dart';
@@ -215,6 +216,23 @@ List<TrafficRow> trafficRows(
   }
 }
 
+/// Relay traffic above this rate (bytes per second, both directions) on a metered network
+/// turns the card red.
+const relayWarnRate = 500 * 1024;
+
+/// The relay rate needs at least this much history before it can warn, so one burst between
+/// two reads does not.
+const relayWarnSpan = Duration(seconds: 5);
+
+/// Debug builds only: `--dart-define=COVEY_FAKE_RELAY_KIBPS=820` shows that relay rate on a
+/// metered network, to check the warning on a device with no relay traffic.
+const _fakeRelayKiBps = int.fromEnvironment('COVEY_FAKE_RELAY_KIBPS');
+
+/// A rate in words for the warning: "820 KiB/s", "1.4 MiB/s".
+String relayRateWords(double bytesPerSec) => bytesPerSec < 1024 * 1024
+    ? '${(bytesPerSec / 1024).round()} KiB/s'
+    : '${(bytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MiB/s';
+
 /// Covey's own traffic on Home: a rate per row, and the total since the device started.
 class CoveyTrafficCard extends StatefulWidget {
   const CoveyTrafficCard({
@@ -223,8 +241,10 @@ class CoveyTrafficCard extends StatefulWidget {
     required this.terminalMeasured,
     this.onOpenDetails,
     this.onOpenTerminal,
+    this.onReset,
     this.extraActive = const [],
     this.peerNames = const {},
+    @visibleForTesting this.clock = DateTime.now,
   });
 
   /// The latest `covey-core netstats` output.
@@ -234,6 +254,12 @@ class CoveyTrafficCard extends StatefulWidget {
 
   /// Opens the programs in the terminal that use the network (the Terminal row).
   final VoidCallback? onOpenTerminal;
+
+  /// Zeroes the 24 h and 7 day totals (`covey-core netstats reset`), after the owner confirms.
+  final Future<void> Function()? onReset;
+
+  /// The time each snapshot arrives, for the rates.
+  final DateTime Function() clock;
 
   /// Sessions the counters cannot see, such as connections to Termux's OpenSSH server.
   final List<TrafficActivity> extraActive;
@@ -294,7 +320,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
         bytes['${v.name}:${r.id}'] = (r.rx, r.tx);
       }
     }
-    final now = DateTime.now();
+    final now = widget.clock();
     // A new boot starts the counts again.
     if (_samples.isNotEmpty &&
         (bytes['all']!.$1 < _samples.last.bytes['all']!.$1 ||
@@ -320,6 +346,45 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     );
   }
 
+  /// Relay bytes per second (both directions) while that is too much for a metered network,
+  /// else null. The rate averages the window, which must span [relayWarnSpan].
+  double? _relayWarning() {
+    if (kDebugMode && _fakeRelayKiBps > 0) return _fakeRelayKiBps * 1024.0;
+    if (widget.snapshot['metered'] != true || _samples.length < 2) return null;
+    if (_samples.last.at.difference(_samples.first.at) < relayWarnSpan) {
+      return null;
+    }
+    final (rx, tx) = _rate('transport:relay');
+    return rx + tx > relayWarnRate ? rx + tx : null;
+  }
+
+  Future<void> _confirmReset() async {
+    final reset = widget.onReset;
+    if (reset == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Reset Covey traffic totals?'),
+        content: const Text(
+          'The 24 h and 7 day totals start again from zero on this device, in every view. '
+          'Live rates are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('home-traffic-reset-confirm'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await reset();
+  }
+
   /// The totals shown: the last 24 hours or 7 days. Rates always come from the live counts.
   Map _totals() {
     final w = (widget.snapshot['windows'] as Map?)?[_period];
@@ -340,7 +405,8 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
       return '';
     }
     final d = DateTime.now().difference(start);
-    return d.inHours > 0 ? '${d.inHours} h' : '${d.inMinutes} min';
+    if (d.inHours > 0) return '${d.inHours} h';
+    return d.inMinutes > 0 ? '${d.inMinutes} min' : 'under a minute';
   }
 
   @override
@@ -361,8 +427,26 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
     );
     final (allRx, allTx) = _rate('all');
     final partial = _partialSince(totals);
+    final relay = _relayWarning();
+    final red = trafficLightColor(context, TrafficLightLevel.red);
+    final cardShape = theme.cardTheme.shape;
     return Card(
       key: const ValueKey('home-covey-traffic'),
+      // Heavy relay traffic on metered data turns the card red, in the theme's own shape.
+      color: relay == null
+          ? null
+          : Color.alphaBlend(
+              red.withValues(alpha: 0.14),
+              theme.cardTheme.color ?? theme.colorScheme.surfaceContainerLow,
+            ),
+      shape: relay == null
+          ? null
+          : (cardShape is RoundedRectangleBorder
+                    ? cardShape
+                    : const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(12)),
+                      ))
+                .copyWith(side: BorderSide(color: red, width: 1.5)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
         child: Column(
@@ -370,7 +454,11 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.swap_vert, size: 20),
+                Icon(
+                  relay == null ? Icons.swap_vert : Icons.warning_amber_rounded,
+                  size: 20,
+                  color: relay == null ? null : red,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -390,6 +478,18 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                 ),
               ],
             ),
+            if (relay != null)
+              Padding(
+                key: const ValueKey('home-traffic-relay-warning'),
+                padding: const EdgeInsets.only(right: 8, bottom: 6),
+                child: Text(
+                  'Relay ${relayRateWords(relay)} on metered data',
+                  style: small?.copyWith(
+                    color: red,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.only(right: 8, bottom: 4),
               child: SegmentedButton<TrafficView>(
@@ -462,6 +562,23 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                           _lastPeriod = id;
                         }),
                       ),
+                    ),
+                  if (widget.onReset != null)
+                    IconButton(
+                      key: const ValueKey('home-traffic-reset'),
+                      tooltip: 'Reset totals',
+                      icon: const Icon(Icons.restart_alt, size: 18),
+                      visualDensity: const VisualDensity(
+                        horizontal: -4,
+                        vertical: -4,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      color: theme.colorScheme.onSurfaceVariant,
+                      onPressed: _confirmReset,
                     ),
                   const SizedBox(width: 8),
                   Text(

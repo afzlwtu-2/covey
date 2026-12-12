@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
 	"time"
 
 	"covey/internal/netstats"
+	"covey/internal/toolupdate"
 )
 
 // cliTrafficService names the service a CLI command's connections count under
@@ -65,11 +67,17 @@ func startTrafficFlush(state string) func() {
 	}
 }
 
-// netstatsCommand prints Covey's own traffic since boot: `netstats [UID_RX UID_TX]`, where
-// Android's app passes its UID's bytes since boot so the terminal's share can be worked out.
+// netstatsCommand prints Covey's own traffic since boot: `netstats [reset] [UID_RX UID_TX]`,
+// where Android's app passes its UID's bytes since boot so the terminal's share can be worked
+// out. reset zeroes the day and week totals first (the Home card's reset button).
 func netstatsCommand(state string, args []string) error {
+	const usage = "netstats [reset] [UID_RX_BYTES UID_TX_BYTES] | netstats processes"
 	if len(args) == 1 && args[0] == "processes" {
 		return output(terminalProcesses(context.Background()))
+	}
+	reset := len(args) > 0 && args[0] == "reset"
+	if reset {
+		args = args[1:]
 	}
 	var uid *[2]int64
 	switch len(args) {
@@ -78,18 +86,58 @@ func netstatsCommand(state string, args []string) error {
 		rx, err1 := strconv.ParseInt(args[0], 10, 64)
 		tx, err2 := strconv.ParseInt(args[1], 10, 64)
 		if err1 != nil || err2 != nil || rx < 0 || tx < 0 {
-			return errors.New("netstats [UID_RX_BYTES UID_TX_BYTES] | netstats processes")
+			return errors.New(usage)
 		}
 		uid = &[2]int64{rx, tx}
 	default:
-		return errors.New("netstats [UID_RX_BYTES UID_TX_BYTES] | netstats processes")
+		return errors.New(usage)
 	}
 	_ = netstats.Flush(state)
-	snap, err := netstats.ReadUID(state, uid)
+	read := netstats.ReadUID
+	if reset {
+		read = netstats.ResetTotals
+	}
+	snap, err := read(state, uid)
 	if err != nil {
 		return err
 	}
+	snap.Metered, snap.Network = cachedMetered(state, time.Now())
 	return output(snap)
+}
+
+// meteredNow asks the system whether the network is metered (NetworkManager over D-Bus on
+// Linux, the app's STATE/metered.json on Android). Tests replace it.
+var meteredNow = toolupdate.MeteredNow
+
+// meteredFresh is how long the netstats command trusts its last answer: Home reads the
+// counters every few seconds and need not ask D-Bus each time.
+const meteredFresh = 20 * time.Second
+
+// cachedMetered is meteredNow, remembered for meteredFresh in STATE/netstats/network.json.
+func cachedMetered(state string, now time.Time) (bool, string) {
+	path := filepath.Join(netstats.Dir(state), "network.json")
+	var c struct {
+		At      int64  `json:"at"`
+		Metered bool   `json:"metered"`
+		Why     string `json:"why"`
+	}
+	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &c) == nil {
+		if age := now.UnixMilli() - c.At; age >= 0 && age < meteredFresh.Milliseconds() {
+			return c.Metered, c.Why
+		}
+	}
+	c.At = now.UnixMilli()
+	c.Metered, c.Why = meteredNow(state)
+	if b, err := json.Marshal(c); err == nil && os.MkdirAll(netstats.Dir(state), 0o700) == nil {
+		if tmp, err := os.CreateTemp(netstats.Dir(state), ".network.json.*.tmp"); err == nil {
+			_, werr := tmp.Write(b)
+			if cerr := tmp.Close(); werr == nil && cerr == nil && os.Rename(tmp.Name(), path) == nil {
+				return c.Metered, c.Why
+			}
+			_ = os.Remove(tmp.Name())
+		}
+	}
+	return c.Metered, c.Why
 }
 
 // startTrafficHistory keeps the hourly samples behind Home's 24 h and 7 day totals while the

@@ -3,6 +3,7 @@ package netstats
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -114,6 +115,13 @@ type Snapshot struct {
 	// WireRx and WireTx add up the bytes that crossed a network link (inner bytes left out).
 	WireRx int64 `json:"wire_rx"`
 	WireTx int64 `json:"wire_tx"`
+	// Reset is when the owner last zeroed the windows' totals (Unix milliseconds, 0 never).
+	Reset int64 `json:"reset,omitempty"`
+	// Metered is whether this device's network costs data now, decided as for tool updates
+	// (the owner's free Wi-Fi list, else the system's flag); Network says why. The netstats
+	// command fills both in.
+	Metered bool   `json:"metered"`
+	Network string `json:"network,omitempty"`
 }
 
 // Read adds up the counts of running and finished Covey processes. Finished processes are
@@ -127,17 +135,31 @@ const TransportInternet = "internet"
 // a Terminal record: the UID's bytes that Covey did not carry itself. On Android the terminal
 // shares the app's UID, so that is what its programs sent and received.
 func ReadUID(state string, uid *[2]int64) (Snapshot, error) {
-	return readUID(state, uid, terminalBusySince)
+	return readUID(state, uid, terminalBusySince, false)
+}
+
+// ErrResetNeedsUID refuses a reset on Android without the app UID's counts: the reset would
+// miss the terminal's share, and the windows would count it again from boot.
+var ErrResetNeedsUID = errors.New("netstats reset needs the app UID's bytes since boot on Android")
+
+// ResetTotals zeroes the day and week totals from now on, for every view and across restarts
+// (STATE/netstats/history.json). The counts since boot, and so the live rates, are kept. uid
+// is as for ReadUID.
+func ResetTotals(state string, uid *[2]int64) (Snapshot, error) {
+	if uid == nil && runtime.GOOS == "android" {
+		return Snapshot{}, ErrResetNeedsUID
+	}
+	return readUID(state, uid, terminalBusySince, true)
 }
 
 // CloseTerminalInterval settles the UID bytes since the last read as the terminal's (busy) or
 // not, at the moment the terminal turns busy or idle, so a quiet stretch's overhead and a
 // download's bytes land on the right side even when nothing read the counters in between.
 func CloseTerminalInterval(state string, uid [2]int64, busy bool) {
-	_, _ = readUID(state, &uid, func(string, int64) bool { return busy })
+	_, _ = readUID(state, &uid, func(string, int64) bool { return busy }, false)
 }
 
-func readUID(state string, uid *[2]int64, busySince func(dir string, since int64) bool) (Snapshot, error) {
+func readUID(state string, uid *[2]int64, busySince func(dir string, since int64) bool, resetTotals bool) (Snapshot, error) {
 	dir := Dir(state)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Snapshot{}, err
@@ -280,10 +302,16 @@ func readUID(state string, uid *[2]int64, busySince func(dir string, since int64
 	}
 	now := time.Now()
 	// Android's samples need the UID counts so the terminal's share is in every one.
-	samples := sampleHistory(dir, boot, totals.Since, out.Records, now, uid != nil || runtime.GOOS != "android")
+	h := sampleHistory(dir, boot, totals.Since, out.Records, now, uid != nil || runtime.GOOS != "android")
+	if resetTotals {
+		if h, err = resetHistory(dir, h, boot, totals.Since, out.Records, now); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	out.Reset = h.Reset
 	out.Windows = map[string]Window{}
 	for name, span := range windowSpans {
-		out.Windows[name] = window(samples, boot, totals.Since, totals.Created, out.Records, now, span)
+		out.Windows[name] = window(h.Samples, boot, totals.Since, totals.Created, h.Reset, out.Records, now, span)
 	}
 	return out, nil
 }

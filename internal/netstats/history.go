@@ -23,6 +23,9 @@ type historySample struct {
 
 type historyFile struct {
 	Samples []historySample `json:"samples"`
+	// Reset is when the owner last zeroed the totals (Unix milliseconds): no window starts
+	// before it. A sample taken at that moment holds the counts the windows subtract.
+	Reset int64 `json:"reset,omitempty"`
 }
 
 const (
@@ -36,15 +39,15 @@ var windowSpans = map[string]time.Duration{"day": 24 * time.Hour, "week": 7 * 24
 // sampleHistory adds an hourly sample of cur (this boot's counts) and returns the history.
 // It runs under the store lock. record is false where cur lacks the terminal's share
 // (Android without the app's UID counts), so samples stay comparable.
-func sampleHistory(dir, boot string, since int64, cur []Record, now time.Time, record bool) []historySample {
+func sampleHistory(dir, boot string, since int64, cur []Record, now time.Time, record bool) historyFile {
 	path := filepath.Join(dir, "history.json")
 	var h historyFile
 	_ = readJSON(path, &h)
 	if !record {
-		return h.Samples
+		return h
 	}
 	if n := len(h.Samples); n > 0 && h.Samples[n-1].Boot == boot && now.UnixMilli()-h.Samples[n-1].At < historyEvery.Milliseconds() {
-		return h.Samples
+		return h
 	}
 	cut := now.Add(-historyKeep).UnixMilli()
 	kept := h.Samples[:0]
@@ -55,7 +58,15 @@ func sampleHistory(dir, boot string, since int64, cur []Record, now time.Time, r
 	}
 	h.Samples = append(kept, historySample{At: now.UnixMilli(), Boot: boot, Since: since, Records: append([]Record(nil), cur...)})
 	_ = writeJSON(path, h)
-	return h.Samples
+	return h
+}
+
+// resetHistory zeroes the windows from now on: it records cur as the counts every window
+// subtracts and marks now as the earliest start. It runs under the store lock.
+func resetHistory(dir string, h historyFile, boot string, since int64, cur []Record, now time.Time) (historyFile, error) {
+	h.Samples = append(h.Samples, historySample{At: now.UnixMilli(), Boot: boot, Since: since, Records: append([]Record(nil), cur...)})
+	h.Reset = now.UnixMilli()
+	return h, writeJSON(filepath.Join(dir, "history.json"), h)
 }
 
 // window works out the traffic in the span before now from the samples and the current counts.
@@ -63,9 +74,10 @@ func sampleHistory(dir, boot string, since int64, cur []Record, now time.Time, r
 // count when the period started (zero if the boot started inside it).
 //
 // counted is when counting started this boot: before the first sample, everything counted
-// since then is in the period if counting started inside it.
-func window(samples []historySample, boot string, since, counted int64, cur []Record, now time.Time, span time.Duration) Window {
-	start := now.Add(-span).UnixMilli()
+// since then is in the period if counting started inside it. reset is when the owner last
+// zeroed the totals: the period starts no earlier.
+func window(samples []historySample, boot string, since, counted, reset int64, cur []Record, now time.Time, span time.Duration) Window {
+	start := max(now.Add(-span).UnixMilli(), reset)
 	// Group by boot, in time order, with the current counts as this boot's last sample.
 	byBoot := map[string][]historySample{}
 	var order []string

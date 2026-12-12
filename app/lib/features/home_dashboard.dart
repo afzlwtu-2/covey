@@ -375,9 +375,10 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// Covey's own counts. Android passes its UID's bytes since boot: the terminal runs as
   /// the app, so its share is what the UID moved that Covey did not carry itself.
   Future<(Map<String, dynamic>, bool)?> _readCoveyTraffic(
-    Map<String, dynamic> snap,
-  ) async {
-    final args = ['netstats'];
+    Map<String, dynamic> snap, {
+    bool reset = false,
+  }) async {
+    final args = ['netstats', if (reset) 'reset'];
     final traffic = snap['traffic'];
     if (Platform.isAndroid && traffic is Map) {
       final rx = traffic['uid_rx_bytes'], tx = traffic['uid_tx_bytes'];
@@ -387,9 +388,34 @@ class _HomeDashboardState extends State<HomeDashboard>
     }
     try {
       final r = await widget.core.run(args);
-      if (r is Map) return (Map<String, dynamic>.from(r), args.length == 3);
-    } catch (_) {}
+      if (r is Map) {
+        return (Map<String, dynamic>.from(r), args.length == (reset ? 4 : 3));
+      }
+    } catch (_) {
+      if (reset) rethrow;
+    }
     return null;
+  }
+
+  /// Zeroes the day and week totals in the agent's history, so every view and restart agrees.
+  Future<void> _resetCoveyTraffic() async {
+    try {
+      final traffic = await _readCoveyTraffic(_runtime, reset: true);
+      if (traffic == null || !mounted) return;
+      _trafficSavedAt = DateTime.now();
+      AppCache.of(widget.core).put('traffic', {
+        'netstats': traffic.$1,
+        'terminal_measured': traffic.$2,
+      });
+      setState(() {
+        _netstats = traffic.$1;
+        _terminalMeasured = traffic.$2;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not reset traffic: $e')));
+    }
   }
 
   Map<String, dynamic> _map(String key) {
@@ -541,6 +567,7 @@ class _HomeDashboardState extends State<HomeDashboard>
             CoveyTrafficCard(
               snapshot: traffic,
               terminalMeasured: _terminalMeasured,
+              onReset: _resetCoveyTraffic,
               onOpenTerminal: () => Navigator.push<void>(
                 context,
                 MaterialPageRoute(
