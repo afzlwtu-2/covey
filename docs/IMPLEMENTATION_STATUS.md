@@ -18,7 +18,7 @@
 - **Installs.**
   - Laptop: 0.2.0, rollback `.release-0.2.0.rollback.IGzM`, agent restarted with no chat working; the final `covey-core` XXH64 is `86f9474089b45bf5`.
   - POCO: `adb install -r` over the owner's `adb tcpip` on the hotspot gateway, versionCode 2002000, signer `RELEASE_SIGNER`, final APK XXH64 `ca51e375c246e904`.
-  - Vivo: still 0.1.38 (unavailable).
+  - Vivo (relay only, no root): the APK went over Covey SSH with `--transport relay` (104,978,737 bytes in 41 s), XXH64 `ca51e375c246e904` checked on the phone. The Package Installer was opened with 0.1.38's `content://com.termux.files/phone/Download/covey-0.2.0.apk` and waits for the owner's tap; the install is not confirmed yet. The `termux-vivo` key in `~/.ssh/known_hosts` is Tailscale's, so Covey-proxied SSH needs `HostKeyAlias db.<peer id>` with Covey's own known_hosts (as `covey_config` sets).
   - GitHub: `main` and the `v0.2.0` tag pushed at 954bc64.
 
 **2026-12-12T06:58Z — Releases 0.1.40 (`covey ai`, `secret shell`), 0.1.41 (filler prompts), 0.1.42 (Claude's own titles).**
