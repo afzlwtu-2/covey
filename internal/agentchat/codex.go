@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +61,32 @@ type codexDriver struct {
 type codexPending struct {
 	id     json.RawMessage
 	method string
+}
+
+// projectConfigRE finds the file of Codex's "Ignored unsupported project-local config keys in
+// <file>: …" warning.
+var projectConfigRE = regexp.MustCompile(`project-local config keys in (/[^:]+\.toml):`)
+
+// ownConfigWarning reports a warning about a "project-local" config that is the sign-in's own
+// user config: a chat in the home folder finds ~/.codex/config.toml as that folder's project
+// config, while a Covey sign-in's CODEX_HOME links its config.toml to the same file. Codex
+// already applies it as the user config, so the warning is wrong.
+func (d *codexDriver) ownConfigWarning(summary string) bool {
+	m := projectConfigRE.FindStringSubmatch(summary)
+	if m == nil {
+		return false
+	}
+	var env []string
+	if d.cmd != nil {
+		env = d.cmd.Env
+	}
+	home := envValue(env, "CODEX_HOME")
+	if home == "" {
+		home = filepath.Join(d.m.home(), ".codex")
+	}
+	a, err1 := os.Stat(m[1])
+	b, err2 := os.Stat(filepath.Join(home, "config.toml"))
+	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
 
 func newCodexDriver(m *Manager, s *Session, p Provider) *codexDriver {
@@ -581,6 +610,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: p.Message})
 		}
 	case "configWarning", "deprecationNotice":
+		if d.ownConfigWarning(p.Summary) {
+			break
+		}
 		if text := strings.TrimSpace(p.Summary); text != "" {
 			if p.Details != nil && strings.TrimSpace(*p.Details) != "" {
 				text += ": " + strings.TrimSpace(*p.Details)

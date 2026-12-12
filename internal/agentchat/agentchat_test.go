@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -741,5 +742,36 @@ func TestCodexModeChangeRestartsTheTurn(t *testing.T) {
 	}
 	if !note {
 		t.Fatalf("no notice: %+v", items)
+	}
+}
+
+// A chat in the home folder sees ~/.codex/config.toml as a project config; when that is the
+// sign-in's own config (linked), Codex's "ignored keys" warning is dropped. Others stay.
+func TestCodexOwnConfigWarningDropped(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := newSession(m, Info{ID: "w", Provider: "codex"})
+	shared := filepath.Join(m.home(), ".codex", "config.toml")
+	writeFile(t, shared, "notify = [\"x\"]\n")
+	signin := t.TempDir()
+	if err := os.Symlink(shared, filepath.Join(signin, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), ".codex", "config.toml")
+	writeFile(t, other, "notify = [\"y\"]\n")
+	d := &codexDriver{m: m, s: s, p: Provider{ID: "codex"}, cmd: &exec.Cmd{Env: []string{"CODEX_HOME=" + signin}}}
+	warn := func(path string) json.RawMessage {
+		b, _ := json.Marshal(map[string]string{"summary": "Ignored unsupported project-local config keys in " + path + ": notify. If you want these settings to apply, manually set them in your user-level config.toml."})
+		return b
+	}
+	d.onNotify("configWarning", warn(shared))
+	d.onNotify("configWarning", warn(other))
+	var notes []string
+	for _, it := range s.Events(context.Background(), 0, 0).Items {
+		if it.Kind == KindNotice {
+			notes = append(notes, it.Text)
+		}
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], other) {
+		t.Fatalf("notices: %q", notes)
 	}
 }
