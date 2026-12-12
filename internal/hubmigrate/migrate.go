@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"io"
 	"io/fs"
 	"os"
@@ -316,12 +317,28 @@ func rollbacks(hub string) []Rollback {
 	entries, _ := os.ReadDir(rollbackRoot(hub))
 	for _, e := range entries {
 		m, err := readManifest(hub, e.Name())
-		if err == nil {
+		if err == nil && !m.abandoned() {
 			out = append(out, m.Rollback)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Created > out[j].Created })
 	return out
+}
+
+// abandoned: a run that stopped before moving any original or link (an older version left
+// these when a copy failed); there is nothing to undo.
+func (m manifest) abandoned() bool {
+	return len(m.Originals) == 0 && len(m.Links) == 0 && len(m.Compat) == 0
+}
+
+// dropAbandoned removes the records of runs that moved nothing.
+func dropAbandoned(hub string) {
+	entries, _ := os.ReadDir(rollbackRoot(hub))
+	for _, e := range entries {
+		if m, err := readManifest(hub, e.Name()); err == nil && m.abandoned() {
+			_ = os.RemoveAll(filepath.Join(rollbackRoot(hub), e.Name()))
+		}
+	}
 }
 
 func readManifest(hub, id string) (manifest, error) {
@@ -400,10 +417,7 @@ func copyVerified(from, to, want string) error {
 		}
 	}
 	if err == nil {
-		// Link then remove: fails rather than replaces when the name was taken meanwhile.
-		if err = os.Link(tmp, to); err == nil {
-			_ = os.Remove(tmp)
-		}
+		err = placeNoReplace(tmp, to)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -440,6 +454,7 @@ func Apply(o Options) (Scan, string, error) {
 		return s, "", errors.New("nothing to move: no ~/AGENTS.md, ~/AGENTSMD or ~/@TempAgentSessions")
 	}
 	hub := o.hub()
+	dropAbandoned(hub)
 	for _, d := range []string{hub, filepath.Join(hub, "guides"), filepath.Join(hub, "memories"),
 		filepath.Join(hub, "sessions"), rollbackRoot(hub)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -456,6 +471,16 @@ func Apply(o Options) (Scan, string, error) {
 	if err := writeManifest(m); err != nil {
 		return s, "", err
 	}
+	// Until an original moves, a failure takes back the copies and the rollback record, so
+	// no Undo is offered for a move that never happened.
+	var made []string
+	abandon := func(err error) (Scan, string, error) {
+		for i := len(made) - 1; i >= 0; i-- {
+			_ = os.Remove(made[i])
+		}
+		_ = os.RemoveAll(filepath.Join(rollbackRoot(hub), m.ID))
+		return s, "", err
+	}
 	// 1. Copy and verify; nothing at the old paths changes yet.
 	for _, mv := range s.Moves {
 		if mv.Same {
@@ -463,16 +488,18 @@ func Apply(o Options) (Scan, string, error) {
 		}
 		if mv.Symlink != "" {
 			if err := os.MkdirAll(filepath.Dir(mv.To), 0o700); err != nil {
-				return s, m.ID, err
+				return abandon(err)
 			}
 			if err := os.Symlink(mv.Symlink, mv.To); err != nil {
-				return s, m.ID, err
+				return abandon(err)
 			}
+			made = append(made, mv.To)
 			continue
 		}
 		if err := copyVerified(mv.From, mv.To, mv.Hash); err != nil {
-			return s, m.ID, err
+			return abandon(err)
 		}
+		made = append(made, mv.To)
 	}
 	// 2. Point the copied rules, memories and guides at the hub's paths.
 	for _, mv := range s.Moves {
@@ -481,12 +508,12 @@ func Apply(o Options) (Scan, string, error) {
 		}
 		b, err := os.ReadFile(mv.To)
 		if err != nil {
-			return s, m.ID, err
+			return abandon(err)
 		}
 		if out := rewrite(string(b), o.Home, hub); out != string(b) {
 			st, _ := os.Stat(mv.To)
 			if err := writeAtomic(mv.To, []byte(out), st.Mode().Perm()); err != nil {
-				return s, m.ID, err
+				return abandon(err)
 			}
 		}
 	}
@@ -621,6 +648,9 @@ func Undo(o Options, id string) error {
 	if m.Undone {
 		return errors.New("that migration was already undone")
 	}
+	if m.abandoned() {
+		return os.RemoveAll(filepath.Join(rollbackRoot(hub), id))
+	}
 	for i := len(m.Links) - 1; i >= 0; i-- {
 		if err := restoreLink(m.Links[i]); err != nil {
 			return err
@@ -675,4 +705,18 @@ func Cleanup(o Options) ([]string, error) {
 		ended = append(ended, r.ID)
 	}
 	return ended, nil
+}
+
+// placeNoReplace moves tmp to to, failing rather than replacing when to exists. It uses
+// renameat2(RENAME_NOREPLACE); Android forbids apps hard links, so a link is only the
+// fallback for file systems without the flag.
+func placeNoReplace(tmp, to string) error {
+	err := unix.Renameat2(unix.AT_FDCWD, tmp, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+	if err == nil || !(errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP)) {
+		return err
+	}
+	if err = os.Link(tmp, to); err == nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }

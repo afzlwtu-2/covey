@@ -244,3 +244,44 @@ func TestCleanupEndsTheRollbackAfterSevenDays(t *testing.T) {
 		t.Fatal("cleanup touched the hub")
 	}
 }
+
+// A copy that fails before any original moves takes back what it copied and offers no Undo
+// (Android refused the hard link the first version placed copies with).
+func TestFailedCopyLeavesNoRollback(t *testing.T) {
+	home := fakeHome(t)
+	sessions := filepath.Join(home, ".afzl-covey", "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sessions, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(sessions, 0o700)
+	o := Options{Home: home}
+	if _, id, err := Apply(o); err == nil || id != "" {
+		t.Fatalf("apply into a read-only folder: id %q err %v", id, err)
+	}
+	if st := Status(o); len(st.Rollbacks) != 0 || st.Migrated {
+		t.Fatalf("status after a failed move: %+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".afzl-covey", "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("copied rules left behind: %v", err)
+	}
+	if read(t, filepath.Join(home, "AGENTS.md")) != rulesText {
+		t.Fatal("the original changed")
+	}
+	// An older version's leftover record of a run that moved nothing is not offered either.
+	stale := filepath.Join(home, ".afzl-covey", ".rollback", "20261212T000000Z-old")
+	write(t, filepath.Join(stale, "manifest.json"), `{"id":"20261212T000000Z-old","created":1,"expires":9999999999999}`)
+	if st := Status(o); len(st.Rollbacks) != 0 {
+		t.Fatalf("stale record listed: %+v", st.Rollbacks)
+	}
+	// Once the folder is writable the move succeeds.
+	_ = os.Chmod(sessions, 0o700)
+	if _, id, err := Apply(o); err != nil || id == "" {
+		t.Fatalf("retry: %q %v", id, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("the stale record stayed")
+	}
+}
