@@ -82,14 +82,16 @@ const chatPeerHeader = "X-Covey-Peer"
 // chatHubHeader is agentchat.HubAccessHeader: the paired device's Agent Hub level.
 const chatHubHeader = "X-Covey-Hub-Access"
 
-func hubPath(p string) bool { return p == chatPrefix+"/hub" || strings.HasPrefix(p, chatPrefix+"/hub/") }
+func hubPath(p string) bool {
+	return p == chatPrefix+"/hub" || strings.HasPrefix(p, chatPrefix+"/hub/")
+}
 
 // hubNeed is the Agent Hub level a request needs: listing names, reading Markdown or a
 // credential's value (still behind the store's own unlock), or changing anything.
 func hubNeed(method, p string) string {
 	sub := strings.TrimPrefix(p, chatPrefix+"/hub")
 	switch {
-	case method == http.MethodGet && (sub == "" || sub == "/store" || sub == "/secrets"):
+	case method == http.MethodGet && (sub == "" || sub == "/store" || sub == "/secrets" || sub == "/mcp"):
 		return storage.HubNames
 	case method == http.MethodGet && (sub == "/file" || sub == "/secrets/item"):
 		return storage.HubRead

@@ -168,6 +168,7 @@ class _HubClient extends ChatClient {
 }
 
 void main() {
+  mcpTests();
   test('task items, front matter and the outline parse', () {
     final blocks = parseMarkdown(
       '---\ntitle: Notes\n---\n# One\n- [x] done\n- [ ] open\n## Two\n',
@@ -591,4 +592,110 @@ class _StoreClient extends _HubClient {
     }
     return super.request(method, host, path, body: body, query: query);
   }
+}
+
+class _McpClient extends _HubClient {
+  final agents = <String, bool>{'claude': true, 'codex': false};
+  bool applied = false;
+
+  Map<String, dynamic> get state => {
+    'editable': true,
+    'path': '/home/u/.afzl-covey/mcp/servers.json',
+    'registry': {
+      'version': 1,
+      'servers': {
+        'flutter': {
+          'command': 'dart',
+          'args': ['mcp-server'],
+          'env': {'APPWRITE_API_KEY': '••••••'},
+          'agents': Map<String, bool>.from(agents),
+        },
+      },
+    },
+    'plan': {
+      'targets': [
+        {'id': 'claude', 'label': 'Claude Code', 'path': '/home/u/.claude.json'},
+        {'id': 'codex', 'label': 'Codex', 'path': '/home/u/.codex/config.toml'},
+      ],
+      'changes': [
+        if (agents['codex'] == true && !applied)
+          {'target': 'codex', 'label': 'Codex', 'server': 'flutter', 'op': 'add'},
+      ],
+      'unmanaged': [],
+      'inline': {
+        'flutter': ['APPWRITE_API_KEY'],
+      },
+    },
+  };
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    switch (path) {
+      case '/hub/mcp':
+        return state;
+      case '/hub/mcp/agent':
+        calls.add('$method $path');
+        final b = body as Map;
+        agents['${b['target']}'] = b['on'] == true;
+        applied = false;
+        return state;
+      case '/hub/mcp/apply':
+        calls.add('$method $path');
+        applied = true;
+        return {
+          'written': ['codex'],
+          'changes': [],
+        };
+    }
+    return super.request(method, host, path, body: body, query: query);
+  }
+}
+
+void mcpTests() {
+  testWidgets('MCP registry: switch an agent on, review, apply', (tester) async {
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _McpClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentHubScreen(
+          client: client,
+          hosts: const [ChatHost(null, 'This device')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hub-section-mcp')));
+    await tester.pumpAndSettle();
+    expect(find.text('Every agent config matches the hub'), findsOneWidget);
+    expect(find.text('Claude Code · dart'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-item-flutter')));
+    await tester.pumpAndSettle();
+    expect(find.text('dart mcp-server'), findsOneWidget);
+    expect(find.textContaining('APPWRITE_API_KEY stay in each agent'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-mcp-agent-codex')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /hub/mcp/agent'));
+    expect(find.text('Added at the next apply'), findsOneWidget);
+    // Close the sheet: the strip now offers the review.
+    await tester.tapAt(const Offset(200, 40));
+    await tester.pumpAndSettle();
+    expect(find.text('1 change to write into agent configs'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-mcp-review')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hub-mcp-apply-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-mcp-apply')));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /hub/mcp/apply'));
+    expect(find.text('Updated Codex'), findsOneWidget);
+    expect(find.text('Every agent config matches the hub'), findsOneWidget);
+  });
 }

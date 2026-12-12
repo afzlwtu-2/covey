@@ -233,6 +233,35 @@ works like the rest of the Agents tab (this device, or a paired device with the 
 - App: Access card row "Agent Hub"; the Hub screen's device picker shows the other device's
   message when the grant is missing; Wiki card "Agent Hub folder and access from other devices".
 
+## Phase 5 as built (0.2.7)
+
+- Package `internal/mcpreg`. Registry `~/.afzl-covey/mcp/servers.json` (0600):
+  `{version, servers: {name: {type, command, args, env, url, headers, secret_env, agents:
+  {target: bool}, override: {target: def}, removed}}}`.
+- Targets (`mcpreg.Targets`): `~/.claude.json` (top-level `mcpServers` only),
+  `~/.codex/config.toml` and every `~/.codex-<name>/config.toml`, `~/.qwen/settings.json`,
+  `~/.gemini/settings.json`, `~/.gemini/antigravity/mcp_config.json`, each present only when
+  the agent is installed.
+- Seed: the first read imports every agent's servers; agents that define a server differently
+  keep theirs as an `override`. Values under credential-like names (KEY, TOKEN, SECRET,
+  PASSWORD, AUTH…, Authorization headers) become `${covey:kept}`: the registry never copies
+  them, and apply writes back the agent's current value. `secret_env` instead runs
+  `covey secret env NAME -- COMMAND ARGS`.
+- Apply: JSON configs get a splice of only the `mcpServers` value (other bytes unchanged,
+  checked by re-parsing); Codex TOML loses only the changed servers' `[mcp_servers.NAME*]`
+  tables and gets new ones appended, verified by decoding both. Agent-only keys (`trust`,
+  `timeout`, `startup_timeout_sec`, `enabled`, `env_vars`…) are kept. Each file is backed up
+  to `.rollback/mcp-<UTC>/` (7 days) and re-read before the rename; a file that keeps
+  changing is left alone (`ErrChanged`). Codex skips SSE servers with a note.
+- API (`internal/agentchat/hub_mcp.go`): GET `/hub/mcp` (names level for paired devices, who see
+  names and agents only unless they hold manage), POST/DELETE `/hub/mcp/servers`, POST
+  `/hub/mcp/agent`, `/hub/mcp/import`, `/hub/mcp/apply` (manage). CLI `covey hub mcp
+  list|plan|apply|import`.
+- App (`app/lib/features/chat/hub_mcp.dart`): the MCP section's strip (changes waiting,
+  Import, Add), a server's detail with a switch per agent config, the add/edit sheet and the
+  apply sheet. A device without the registry keeps the read-only list.
+- Not done: a health dot per server (needs each agent's live MCP status).
+
 ## Phases
 
 1. **Markdown viewer** in chat, file manager and a read-only hub over today's files (no moves).

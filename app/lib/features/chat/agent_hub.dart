@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../markdown_viewer.dart';
+import 'hub_mcp.dart';
 import 'hub_migrate.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
@@ -65,6 +66,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
   late String? _host = widget.host;
   Map<String, dynamic>? _hub;
   Map<String, dynamic>? _secrets; // the encrypted store's entries and leases
+  McpState? _mcp; // the MCP registry (null: a device without one)
   final _rev = ValueNotifier<int>(
     0,
   ); // bumps at each load, so open pages refresh
@@ -95,10 +97,17 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       if (st['exists'] == true && st['needs_recovery'] != true) {
         secrets = await widget.client.hubSecrets(_host);
       }
+      Map<String, dynamic>? mcp;
+      try {
+        mcp = await widget.client.hubMcp(_host);
+      } catch (_) {
+        mcp = null; // an older device, or no grant: the plain list stays
+      }
       if (!mounted) return;
       setState(() {
         _hub = hub;
         _secrets = secrets;
+        _mcp = mcp == null ? null : McpState(mcp);
         _error = null;
         _loading = false;
         _selected = _reselect(_selected);
@@ -169,6 +178,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
 
   /// MCP servers by name, each with the agents that register it.
   List<Map> _mcpServers() {
+    if (_mcp != null) return _mcp!.rows();
     final byName = <String, Map<String, dynamic>>{};
     for (final e in _list('mcp')) {
       final s = byName.putIfAbsent(
@@ -264,7 +274,11 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
             section: s,
             items: () => _items(s),
             rev: _rev,
-            header: s == HubSection.credentials ? _storeStrip : null,
+            header: s == HubSection.credentials
+                ? _storeStrip
+                : s == HubSection.mcp && _mcp != null
+                ? (_) => _mcpStrip()
+                : null,
             onOpen: (item) => _openItem(s, item),
           ),
         ),
@@ -328,7 +342,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 child: s == HubSection.mcp
-                    ? _McpDetail(server: item)
+                    ? _mcpDetail(item)
                     : _CredentialDetail(credential: item, host: _hostName),
               ),
             ),
@@ -505,10 +519,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       key: const ValueKey('hub-sections'),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
       children: [
-        if (_migrationShows) ...[
-          _migrationCard(),
-          const SizedBox(height: 10),
-        ],
+        if (_migrationShows) ...[_migrationCard(), const SizedBox(height: 10)],
         if (_warnings.isNotEmpty) ...[
           _warningCard(p),
           const SizedBox(height: 10),
@@ -627,6 +638,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_section == HubSection.credentials) _storeStrip(context),
+              if (_section == HubSection.mcp && _mcp != null) _mcpStrip(),
               Expanded(
                 child: _HubList(
                   section: _section,
@@ -705,7 +717,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       case HubSection.mcp:
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: _McpDetail(server: item),
+          child: _mcpDetail(item),
         );
       case HubSection.credentials:
         return SingleChildScrollView(
@@ -719,6 +731,41 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
 }
 
 extension on _AgentHubScreenState {
+  void _setMcp(Map state) {
+    if (!mounted) return;
+    // ignore: invalid_use_of_protected_member
+    setState(() {
+      _mcp = McpState(state);
+      _selected = _reselect(_selected);
+    });
+    _rev.value++;
+  }
+
+  Widget _mcpStrip() => HubMcpStrip(
+    state: _mcp!,
+    client: widget.client,
+    host: _host,
+    onState: _setMcp,
+  );
+
+  /// A registry server's detail; it follows reloads while its sheet is open.
+  Widget _mcpDetail(Map item) {
+    if (item['registry'] != true || _mcp == null) {
+      return _McpDetail(server: item);
+    }
+    return ValueListenableBuilder<int>(
+      valueListenable: _rev,
+      builder: (context, _, _) => HubMcpDetail(
+        key: ValueKey('hub-mcp-${item['name']}'),
+        name: '${item['name']}',
+        state: _mcp!,
+        client: widget.client,
+        host: _host,
+        onState: _setMcp,
+      ),
+    );
+  }
+
   Widget _storeDetail(Map item) => StoreCredentialDetail(
     key: ValueKey('hub-store-${item['name']}'),
     client: widget.client,

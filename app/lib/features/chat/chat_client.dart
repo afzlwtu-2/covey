@@ -598,6 +598,56 @@ class ChatClient {
     timeout: const Duration(seconds: 60),
   );
 
+  /// The hub's MCP registry: `{registry, plan, path, editable}`.
+  Future<Map<String, dynamic>> hubMcp(String? host) async =>
+      Map<String, dynamic>.from(await request('GET', host, '/hub/mcp') as Map);
+
+  Future<Map<String, dynamic>> _mcpCall(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      method,
+      host,
+      path,
+      body: body,
+      query: query,
+      timeout: const Duration(seconds: 60),
+    ) as Map,
+  );
+
+  /// Adds or changes a registry server: `{name, def, agents, shared}`.
+  Future<Map<String, dynamic>> hubMcpPut(String? host, Map body) =>
+      _mcpCall('POST', host, '/hub/mcp/servers', body: body);
+
+  /// Marks a server for removal from every agent at the next apply.
+  Future<Map<String, dynamic>> hubMcpRemove(String? host, String name) =>
+      _mcpCall('DELETE', host, '/hub/mcp/servers', query: {'name': name});
+
+  /// Turns a server on or off for one agent config.
+  Future<Map<String, dynamic>> hubMcpAgent(
+    String? host,
+    String name,
+    String target,
+    bool on,
+  ) => _mcpCall(
+    'POST',
+    host,
+    '/hub/mcp/agent',
+    body: {'name': name, 'target': target, 'on': on},
+  );
+
+  /// Takes in servers agents have that the registry lacks: `{state, added}`.
+  Future<Map<String, dynamic>> hubMcpImport(String? host) =>
+      _mcpCall('POST', host, '/hub/mcp/import');
+
+  /// Writes the registry into every agent config: `{written, backup, changes, errors…}`.
+  Future<Map<String, dynamic>> hubMcpApply(String? host) =>
+      _mcpCall('POST', host, '/hub/mcp/apply');
+
   /// Points every agent's rules file at the hub's AGENTS.md: `{links}`.
   Future<Map<String, dynamic>> hubRepairLinks(String? host) async =>
       Map<String, dynamic>.from(

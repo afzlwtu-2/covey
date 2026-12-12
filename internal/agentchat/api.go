@@ -66,6 +66,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
 	m.secretRoutes(mux)
 	m.migrateRoutes(mux)
+	m.hubMCPRoutes(mux)
 	m.terminalRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))

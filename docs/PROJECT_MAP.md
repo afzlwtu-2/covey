@@ -297,6 +297,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
 - `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, UsagePillPart, UsagePill, ChatUsagePanel
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
+- `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
 - `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves, repairs links and undoes. · HubMigrationCard, HubMigrateSheet
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
@@ -435,6 +436,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `folders.go` — Finding a folder for a new chat by typing part of its name, as zoxide does: zoxide's own scores where it is installed, the folders of earlier chats, and a bounded walk o… · FolderHit
 - `history.go` — Sessions the agents saved themselves, wherever they were started (a terminal or Covey): Claude Code transcripts, Codex threads and ACP session lists, so any of them can… · HistoryResult
 - `hub.go` — The Agent Hub's read-only index of what coding agents share on this device: the shared rules (AGENTS.md), memories and guides, temporary agent sessions, MCP servers regi… · HubFile, HubSession, HubMCP, HubCredential, Hub, MarkdownText
+- `hub_mcp.go` — The Agent Hub's MCP registry API: the servers every agent shares, with a switch per agent config, and the plan and apply that write them into Claude, Codex, Qwen, Gemini… · HubMCPState, MCPServerEdit
 - `hub_migrate.go` — The Agent Hub migration API: scan, move into ~/.afzl-covey, undo, and the agents' rules link check and repair (this device only). · HubMigration
 - `instructions.go` — Instruction files per chat: which AGENTS.md, CLAUDE.md, GEMINI.md or QWEN.md files the chat's agent reads for its folder (by each agent's own lookup rules) and their tex… · InstructionFile, Instructions
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
@@ -456,7 +458,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `attach_test.go`, `automation_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -603,6 +605,14 @@ Package linuxtray shows a StatusNotifierItem (the "app indicator" used by KDE Pl
 - `symbolic.go` — installSymbolicIcons writes the symbolic icons under the user's icon folder and returns that folder for IconThemePath ("" when it cannot). · symbolicSVG, installSymbolicIcons, onStroke, inMark, symbolicImage
 - `tray.go` — Item is one menu entry. · Item, Separator, Tray, Watcher, New, IconPNG
 - tests: `tray_test.go`
+
+### `internal/mcpreg/`
+
+- `agents.go` — Each coding agent's own MCP config (Claude, Codex, Qwen, Gemini, Antigravity): where it lives, how its entries map to a registry Def, and how a new entry is written in i… · Target, Targets, InlineSecrets
+- `apply.go` — Plan and apply the registry: what each agent config gains, loses or changes, then the edit itself, with a backup in the hub's .rollback folder and a re-read so a config… · Change, Found, Plan, Result, Options, ReadAll, Ensure, MakePlan, Apply
+- `files.go` — Surgical edits of agent config files: only the top-level mcpServers value of a JSON config and only the changed [mcp_servers.NAME] tables of a Codex TOML config are rewr… · jsonServers, parseJSONServers, keyStart, lineIndent, renderJSON, parseTOMLServers, tomlHeader, splitDotted, renderTOML
+- `registry.go` — The Agent Hub's MCP registry (~/.afzl-covey/mcp/servers.json): one list of MCP servers, seeded from every agent's own config, with a per-agent switch for each server. · Def, Same, Server, Registry, Path, Load, Save, ValidName, Import, Masked +1
+- tests: `mcpreg_test.go`
 
 ### `internal/mediastream/`
 
@@ -977,4 +987,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_759 files indexed, 98 without a descriptive header._
+_767 files indexed, 98 without a descriptive header._
