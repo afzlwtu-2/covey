@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.3
+
+- Chat lists and Home show when a chat last did something: a usage-limits readout, the agent starting, or an idle agent going to sleep no longer moves a finished chat to "1m".
+
 ## 0.2.2
 
 - Home keeps Quick agent chats current by itself: it reads followed devices' chats again every 45 s while it is on screen, instead of showing what the Agents tab saw last. A device that cannot be reached for two minutes shows "Not heard from for …" instead of a chat still animating as working.

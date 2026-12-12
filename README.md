@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.3
+
+- Chat times show when the chat last did something, not when its limits were last read.
+
 ## What's new in 0.2.2
 
 - Home's Quick agent chats stay current without opening the Agents tab, and a device out of reach no longer shows its chats as working.
