@@ -314,8 +314,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   ];
 
   /// The chosen mode if the picked agent offers it, else empty (the agent's default).
-  String get _mode =>
-      _modes(provider).any((m) => m['id'] == mode) ? mode : '';
+  String get _mode => _modes(provider).any((m) => m['id'] == mode) ? mode : '';
 
   Future<void> _pickMode() async {
     final picked = await showModalBottomSheet<String>(
@@ -706,6 +705,8 @@ class _FolderPickerState extends State<FolderPicker> {
   String? error;
   bool moved = false; // recent folders show until the owner browses
   final _find = TextEditingController();
+  // The New folder dialog's name; kept here, since the dialog still shows it while it closes.
+  final _newDir = TextEditingController();
   List<Map<String, dynamic>>? hits; // the search's folders (null: browsing)
   Timer? _wait;
   int _gen = 0;
@@ -720,6 +721,7 @@ class _FolderPickerState extends State<FolderPicker> {
   void dispose() {
     _wait?.cancel();
     _find.dispose();
+    _newDir.dispose();
     super.dispose();
   }
 
@@ -746,15 +748,91 @@ class _FolderPickerState extends State<FolderPicker> {
     });
   }
 
-  Widget _hits(AgentsPalette p, List<Map<String, dynamic>> found) {
-    if (found.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(20),
-        child: Text(
-          'No folder matches. Type part of its name; more words narrow it '
-          '(the last one is the folder\'s own name).',
-          style: TextStyle(color: p.muted),
+  /// Creates [name] in the folder being browsed and opens it.
+  Future<void> _makeDir(String name) async {
+    final parent = '${dir?['path'] ?? ''}';
+    if (parent.isEmpty || name.trim().isEmpty) return;
+    try {
+      final d = await widget.client.makeDir(widget.host, parent, name.trim());
+      if (!mounted) return;
+      _find.clear();
+      _gen++;
+      setState(() {
+        dir = d;
+        hits = null;
+        moved = true;
+        error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
+
+  /// Asks for a new folder's name.
+  Future<void> _askNewDir() async {
+    final name = _newDir..clear();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('New folder'),
+        content: TextField(
+          key: const ValueKey('folder-new-name'),
+          controller: name,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: 'name or path/inside',
+            helperText: 'In ${tailPath('${dir?['path'] ?? ''}', 30)}',
+            helperMaxLines: 2,
+          ),
+          onSubmitted: (_) => Navigator.pop(c, true),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('folder-new-create'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _makeDir(name.text);
+  }
+
+  Widget _hits(AgentsPalette p, List<Map<String, dynamic>> found) {
+    final typed = _find.text.trim();
+    final here = '${dir?['path'] ?? ''}';
+    // A name with no match can be made right here.
+    final create = typed.isNotEmpty && !typed.contains(' ') && here.isNotEmpty
+        ? ListTile(
+            key: const ValueKey('folder-create-typed'),
+            dense: true,
+            leading: const Icon(Icons.create_new_folder_outlined),
+            title: Text('Create "$typed"'),
+            subtitle: Text(
+              'in ${tailPath(here, 48)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () => unawaited(_makeDir(typed)),
+          )
+        : null;
+    if (found.isEmpty) {
+      return ListView(
+        children: [
+          ?create,
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'No folder matches. Type part of its name; more words narrow it '
+              '(the last one is the folder\'s own name).',
+              style: TextStyle(color: p.muted),
+            ),
+          ),
+        ],
       );
     }
     return ListView(
@@ -875,6 +953,12 @@ class _FolderPickerState extends State<FolderPicker> {
                         padding: const EdgeInsets.only(left: 6),
                         child: AgentsPill(label: 'git', color: p.success),
                       ),
+                    IconButton(
+                      key: const ValueKey('folder-new'),
+                      tooltip: 'New folder here',
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      onPressed: d == null ? null : _askNewDir,
+                    ),
                   ],
                 ),
               ),

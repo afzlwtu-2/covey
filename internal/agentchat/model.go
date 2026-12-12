@@ -13,6 +13,8 @@ const (
 	KindRequest = "request"
 	KindNotice  = "notice"
 	KindError   = "error"
+	// KindOpen is a page the agent opened on the device operating the chat (operator.go).
+	KindOpen = "open"
 )
 
 // Request kinds.
@@ -51,6 +53,9 @@ type Item struct {
 	// Queued marks a message sent while the agent worked that it has not read yet. It moves to
 	// where the agent read it, as in the agents' CLIs.
 	Queued bool `json:"queued,omitempty"`
+	// Target is the device an open item is for: a paired device's ID, or empty for the
+	// device the chat runs on.
+	Target string `json:"target,omitempty"`
 }
 
 // SubAgent is a helper agent a chat's agent started (Claude's Task, Codex's spawnAgent).
@@ -199,6 +204,9 @@ type Info struct {
 	turnBase int64 // Usage.OutputTokens when the turn started
 	// Account is the agent sign-in the chat runs with (a Covey sign-in, login or borrowed one); empty is the default.
 	Account string `json:"account,omitempty"`
+	// AccountLabel names the sign-in for the app (set per reply, never saved): Account, or for
+	// the default one the held sign-in it is the same account as, else "default".
+	AccountLabel string `json:"account_label,omitempty"`
 	// Group ties chats started together (parallel agents).
 	Group string `json:"group,omitempty"`
 	// Worktree is the git worktree Covey made for this chat, if any.
@@ -252,6 +260,12 @@ type Info struct {
 	// Origin is the paired device that started the chat (empty: this device), which gets its
 	// alerts even without subscribing here.
 	Origin string `json:"origin,omitempty"`
+	// Operator is the device that last sent the chat a message (a paired device's ID, empty for
+	// this device) and OperatorAt when; OperatorTold is the operator the agent was last told
+	// about ("self" for this device). See operator.go.
+	Operator     string `json:"operator,omitempty"`
+	OperatorAt   int64  `json:"operator_at,omitempty"`
+	OperatorTold string `json:"operator_told,omitempty"`
 	// Mine tells the device asking that it started the chat (set per reply, never saved).
 	Mine bool `json:"mine,omitempty"`
 	// SecretWait is an agent waiting for the owner's PIN to read a credential (secrets.go);

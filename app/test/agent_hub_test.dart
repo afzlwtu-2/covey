@@ -695,7 +695,7 @@ void mcpTests() {
     await tester.pumpAndSettle();
     expect(find.text('dart mcp-server'), findsOneWidget);
     expect(
-      find.textContaining('APPWRITE_API_KEY stay in each agent'),
+      find.textContaining('APPWRITE_API_KEY stays in each agent'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('hub-mcp-agent-codex')));

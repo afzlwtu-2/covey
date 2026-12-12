@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A terminal or agent chat to another device that had to start on the Covey relay (for example before the other device joined the same hotspot) moves to the direct connection by itself once it works: the terminal reconnects into the same tmux session, and the chat continues direct. It used to stay on the relay until it was closed.
+- Agents in a chat know which device the owner operates it from. When that changes they get a short note (once the Agent Hub is active on the device running the chat), and in the chat `covey operator` names the device, `covey operator open URL` shows a page in that device's chat browser (localhost forwarded), and `covey operator ring "MESSAGE"` alerts the owner there. The page shows in the chat as a link card with Open.
+
+- The chat list and a chat's title bar name the sign-in each chat uses (a Covey sign-in, or the agent's own login and which account it is). Tap the agent's icon in a chat for a compact card with its agent, sign-in, model, effort, permissions, device and folder.
+- Chats that handed work to each other at a usage limit (Codex to Antigravity, say) show as one row, the latest chat, with a small ⇄ count that unfolds the earlier ones.
+- New chat's folder picker creates folders: the new-folder button names one (or a path like `apps/game`) in the folder shown, and a search that finds nothing offers to create the typed name there.
+
 ## 0.2.8
 
 - Moving the agents' files into `~/.afzl-covey` works on phones: Android refuses hard links, which the move used to place each checked copy. A move that fails partway now takes its copies back and no longer offers an Undo for nothing.

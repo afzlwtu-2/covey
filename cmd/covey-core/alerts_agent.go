@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,7 +23,6 @@ import (
 	"covey/internal/auth"
 	"covey/internal/server"
 	"covey/internal/storage"
-	"covey/internal/transport"
 )
 
 // An alert older than this is dropped instead of retried: the moment has passed.
@@ -44,25 +42,20 @@ func newAlertDialer(s *storage.Store, id *auth.Identity, stateDir string, route 
 
 // newPeerDialer is newAlertDialer with an optional fixed transport and endpoint (CLI flags).
 func newPeerDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string), transportID, endpoint string) alertPeerDialer {
+	routed := newRoutedPeerDialer(s, id, stateDir, route, transportID, endpoint)
 	return func(ctx context.Context, peerID string) (net.Conn, error) {
-		mtls := func(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
-			if peer, err := s.Peer(c.DeviceID); err != nil || peer.Status != "paired" {
-				return nil, storage.ErrDenied
-			}
-			raw, err := p.Dial(ctx, c)
-			if err != nil {
-				return nil, err
-			}
-			conn := tls.Client(raw, id.ClientTLS(c.DeviceID))
-			if err := conn.HandshakeContext(ctx); err != nil {
-				_ = conn.Close()
-				return nil, err
-			}
-			return conn, nil
-		}
-		iface, cidr := route()
-		conn, _, err := dialAgentStream(ctx, mtls, s, id, peerID, stateDir, iface, cidr, "", "auto", "auto", false, transportID, endpoint)
+		conn, _, err := routed(ctx, peerID)
 		return conn, err
+	}
+}
+
+// routedPeerDialer also returns the endpoint the stream won (relay.EndpointHost for the relay).
+type routedPeerDialer func(ctx context.Context, peerID string) (net.Conn, string, error)
+
+func newRoutedPeerDialer(s *storage.Store, id *auth.Identity, stateDir string, route func() (string, string), transportID, endpoint string) routedPeerDialer {
+	return func(ctx context.Context, peerID string) (net.Conn, string, error) {
+		iface, cidr := route()
+		return dialAgentStream(ctx, mtlsPeerDial, s, id, peerID, stateDir, iface, cidr, "", "auto", "auto", false, transportID, endpoint)
 	}
 }
 

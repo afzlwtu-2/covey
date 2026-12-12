@@ -50,8 +50,9 @@ class HubMigrationCard extends StatelessWidget {
   /// Whether the card has anything to say.
   static bool shows(Map? m) {
     if (m == null) return false;
-    if (m['migrated'] == true)
+    if (m['migrated'] == true) {
       return broken(m).isNotEmpty || undoable(m) != null;
+    }
     // Nothing in the old places (a new device): no move to offer.
     return ((m['old_paths'] as List?) ?? const []).isNotEmpty ||
         undoable(m) != null;

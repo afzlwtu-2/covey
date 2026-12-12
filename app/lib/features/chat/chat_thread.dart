@@ -52,7 +52,11 @@ class ChatThreadView extends StatefulWidget {
     this.stepWidth,
     this.onStepWidth,
     this.focusComposer = false,
+    this.selfId,
   });
+
+  /// This device's ID: pages an agent opens for it (`covey operator open`) open here.
+  final String? selfId;
 
   final ChatThread thread;
 
@@ -452,7 +456,142 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       }
       _lastStatus = status;
     }
+    for (final it in t.takeOpens()) {
+      if (_openIsForMe(it)) _openLink('${it['text'] ?? ''}');
+    }
     setState(() {});
+  }
+
+  /// A compact card under the agent's mark: which agent, sign-in, model, effort and
+  /// permissions this chat runs with, and where.
+  Future<void> _showAgentCard(BuildContext anchor) async {
+    final p = AgentsPalette.of(context);
+    final info = t.info;
+    String named(String key, String id) {
+      for (final m in (info[key] as List?) ?? const []) {
+        if (m is Map && m['id'] == id) return '${m['name'] ?? id}';
+      }
+      return id;
+    }
+
+    final account = '${info['account_label'] ?? info['account'] ?? ''}';
+    final rows = <(String, String)>[
+      ('Agent', '${info['provider_name'] ?? info['provider'] ?? ''}'),
+      if (account.isNotEmpty)
+        (
+          'Sign-in',
+          account == 'default' ? 'Default (the agent\'s own login)' : account,
+        ),
+      if ('${info['model'] ?? ''}'.isNotEmpty)
+        ('Model', named('models', '${info['model']}')),
+      if ('${info['effort'] ?? ''}'.isNotEmpty) ('Effort', '${info['effort']}'),
+      if ('${info['mode'] ?? ''}'.isNotEmpty)
+        ('Permissions', named('modes', '${info['mode']}')),
+      ('Device', widget.hostName(t.host)),
+      ('Folder', _shortPath('${info['cwd'] ?? ''}')),
+    ].where((r) => r.$2.isNotEmpty).toList();
+    final box = anchor.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final at = box.localToGlobal(Offset(0, box.size.height), ancestor: overlay);
+    await showMenu<void>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        at.dx,
+        at.dy + 4,
+        overlay.size.width - at.dx,
+        0,
+      ),
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 320),
+      items: [
+        PopupMenuItem<void>(
+          enabled: false,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            key: const ValueKey('chat-agent-card'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, value) in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 82,
+                        child: Text(
+                          label,
+                          style: TextStyle(fontSize: 12, color: p.tertiary),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          value,
+                          // A folder keeps its last part visible.
+                          maxLines: label == 'Folder' ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: p.foreground),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// An open item is for this device when its target is the chat's own device seen from
+  /// here (a chat on this device, target empty) or this device's ID.
+  bool _openIsForMe(Map<String, dynamic> it) {
+    final target = '${it['target'] ?? ''}';
+    return t.host == null ? target.isEmpty : target == widget.selfId;
+  }
+
+  /// Where an open item was shown, in a few words.
+  String _openWhere(Map<String, dynamic> it) {
+    if (_openIsForMe(it)) return 'Opened here';
+    final target = '${it['target'] ?? ''}';
+    return 'Opened on ${widget.hostName(target.isEmpty ? t.host : target)}';
+  }
+
+  Widget _openItem(AgentsPalette p, Map<String, dynamic> it) {
+    final url = '${it['text'] ?? ''}';
+    return Padding(
+      key: ValueKey('open-${it['id']}'),
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Icon(Icons.open_in_browser, size: 18, color: p.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _openWhere(it),
+                  style: TextStyle(color: p.tertiary, fontSize: 11),
+                ),
+                Text(
+                  url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.foreground, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => _openLink(url),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _run(Future<void> Function() fn) async {
@@ -1174,7 +1313,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             )
           else
             const SizedBox(width: 12),
-          ProviderMark(providerId: provider, size: 22, running: t.working),
+          Builder(
+            builder: (markContext) => InkWell(
+              key: const ValueKey('chat-agent-mark'),
+              customBorder: const CircleBorder(),
+              onTap: () => unawaited(_showAgentCard(markContext)),
+              child: Tooltip(
+                message: 'Agent, sign-in and model',
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: ProviderMark(
+                    providerId: provider,
+                    size: 22,
+                    running: t.working,
+                  ),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1199,7 +1355,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                               if (t.host != null) widget.hostName(t.host),
                             ]
                           : [
-                              '${info['provider_name'] ?? provider}',
+                              [
+                                '${info['provider_name'] ?? provider}',
+                                if ('${info['account_label'] ?? info['account'] ?? ''}'
+                                    .isNotEmpty)
+                                  '${info['account_label'] ?? info['account']}',
+                              ].join(' · '),
                               widget.hostName(t.host),
                               _shortPath(cwd),
                             ])
@@ -2123,6 +2284,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         return _plan(p, it);
       case 'request':
         return _answeredRequest(p, it);
+      case 'open':
+        return _openItem(p, it);
       case 'error':
         return AgentsCard(
           color: p.dangerBg,

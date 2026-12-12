@@ -62,11 +62,31 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
+	// New chat's folder picker: create a folder (and missing parents) to start a chat in.
+	mux.HandleFunc("POST "+Prefix+"/dirs", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Path string `json:"path"`
+			Name string `json:"name"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		dir, err := makeChatDir(req.Path, req.Name)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		q := r.URL.Query()
+		q.Set("path", dir)
+		r.URL.RawQuery = q.Encode()
+		m.apiDirs(w, r)
+	})
 	// The Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
 	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
 	m.secretRoutes(mux)
 	m.migrateRoutes(mux)
 	m.hubMCPRoutes(mux)
+	m.operatorRoutes(mux)
 	m.terminalRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
@@ -255,7 +275,11 @@ func (m *Manager) Handler() http.Handler {
 		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 		wait = min(max(wait, 0), 55)
 		watching := r.URL.Query().Get("active") != "0" // older clients send nothing
-		send(w, s.EventsFor(r.Context(), after, time.Duration(wait)*time.Second, watching))
+		ev := s.EventsFor(r.Context(), after, time.Duration(wait)*time.Second, watching)
+		if ev.Info != nil {
+			ev.Info.AccountLabel = m.accountLabel(*ev.Info)
+		}
+		send(w, ev)
 	})
 	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/items", func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Get(r.PathValue("id"))
@@ -276,6 +300,7 @@ func (m *Manager) Handler() http.Handler {
 		if !decode(w, r, &req) {
 			return
 		}
+		m.NoteOperator(r.PathValue("id"), r.Header.Get(PeerHeader))
 		reply(w, map[string]string{"status": "sent"}, m.PromptFiles(r.PathValue("id"), req.Text, req.Files, req.Now))
 	})
 	// A queued message the agent has not read: edit its text, withdraw it or send it now.
@@ -423,7 +448,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false})
 		}
 	}
-	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": mine(m.List(), r.Header.Get(PeerHeader)), "recent": m.recentDirs(home),
+	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
 		"mode": mode, "accounts": accts})
 }
 
@@ -475,6 +500,27 @@ func (m *Manager) apiDirs(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
 	_, gitErr := os.Stat(filepath.Join(dir, ".git"))
 	send(w, map[string]any{"path": dir, "parent": filepath.Dir(dir), "dirs": names, "git": gitErr == nil})
+}
+
+// makeChatDir creates name (one or more folders, "a/b") inside the absolute folder parent.
+func makeChatDir(parent, name string) (string, error) {
+	name = strings.Trim(strings.TrimSpace(name), "/")
+	if !filepath.IsAbs(parent) || name == "" || len(name) > 255 {
+		return "", fmt.Errorf("%w: give a folder name", ErrBadRequest)
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsRune(part, 0) {
+			return "", fmt.Errorf("%w: %q is not a folder name", ErrBadRequest, name)
+		}
+	}
+	dir := filepath.Join(filepath.Clean(parent), name)
+	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
+		return "", fmt.Errorf("%w: %s is a file", ErrBadRequest, dir)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", errors.Join(ErrBadRequest, err)
+	}
+	return dir, nil
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -536,6 +582,29 @@ func fail(w http.ResponseWriter, err error) {
 func mine(list []Info, peer string) []Info {
 	for i := range list {
 		list[i].Mine = peer != "" && list[i].Origin == peer
+	}
+	return list
+}
+
+// accountLabel names the sign-in chat i runs with, for agents with sign-ins (Claude Code,
+// Codex, Antigravity): the Covey sign-in, or what the agent's own login is.
+func (m *Manager) accountLabel(i Info) string {
+	if i.Account != "" {
+		return i.Account
+	}
+	switch loginFamily(i.Provider) {
+	case "claude", "codex", "agy":
+		if same := m.defaultSignin(loginFamily(i.Provider)).same; same != "" {
+			return same
+		}
+		return "default"
+	}
+	return ""
+}
+
+func (m *Manager) labelled(list []Info) []Info {
+	for i := range list {
+		list[i].AccountLabel = m.accountLabel(list[i])
 	}
 	return list
 }

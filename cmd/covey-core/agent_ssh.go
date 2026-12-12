@@ -248,9 +248,15 @@ func dialAgentStream(
 		conn, ep, err := direct(ctx)
 		results <- result{conn, ep, err, false}
 	}()
+	headStart := relayHeadStart
+	if directRecentlyWorked(stateDir, peerID, time.Now()) {
+		// A direct route answered moments ago (a relay stream just moved off the relay): give
+		// it time to finish its handshake instead of landing on the relay again.
+		headStart = directHeadStart
+	}
 	go func() {
 		select {
-		case <-time.After(relayHeadStart):
+		case <-time.After(headStart):
 		case <-ctx.Done():
 			results <- result{err: ctx.Err(), isRelay: true}
 			return

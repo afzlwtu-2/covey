@@ -73,6 +73,15 @@ type Manager struct {
 	PeerJSON func(ctx context.Context, peer, method, path string, in, out any) error
 	// PeerName names a paired device.
 	PeerName func(peer string) string
+	// DeviceName names this device.
+	DeviceName func() string
+	// PeerOS is a paired device's operating system (android, linux), when known.
+	PeerOS func(peer string) string
+	// LocalRing rings, notifies or buzzes this device (a chat operated from here asked).
+	LocalRing func(ctx context.Context, mode, message string) error
+	// OperatorNotes says whether agents are told which device operates their chat; nil: once
+	// the Agent Hub is active (migrated) on this device.
+	OperatorNotes func() bool
 	// DeviceID is this device's ID and PeerIDs its paired devices' IDs; together they order
 	// the owner's devices so only one warms up an account they share.
 	DeviceID func() string
@@ -309,6 +318,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 			if s.info.Provider == p.ID && s.info.NativeID == req.Resume {
 				m.mu.Unlock()
 				if req.Prompt != "" {
+					m.noteOperator(s, req.origin)
 					_ = m.Prompt(s.info.ID, req.Prompt)
 				}
 				return s.Info(), nil
@@ -348,6 +358,10 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
+	if req.from == "" && !req.quiet {
+		// Whoever starts the chat operates it until someone else sends a message.
+		info.Operator, info.OperatorAt = req.origin, now
+	}
 	// Settings the request leaves out come from those the owner last kept for new chats.
 	d := m.Settings().Loop
 	info.LoopPrompt = firstNonEmpty(info.LoopPrompt, d.Prompt)
@@ -596,7 +610,8 @@ func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) 
 	if s.driver() != nil && m.compactBeforePrompt(s, queuedMsg{text: text, files: files, item: id}) {
 		return nil
 	}
-	go m.deliver(s, attachedText(text, files))
+	// The note may ask the operating device its OS, so it is worked out off the request.
+	go func() { m.deliver(s, attachedText(text, files)+m.operatorNote(s, text)) }()
 	return nil
 }
 

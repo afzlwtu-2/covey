@@ -537,6 +537,16 @@ class ChatClient {
         ) as Map,
       );
 
+  /// Creates [name] (one or more folders) in [path] and lists the new folder, like [dirs].
+  Future<Map<String, dynamic>> makeDir(
+    String? host,
+    String path,
+    String name,
+  ) async => Map<String, dynamic>.from(
+    await request('POST', host, '/dirs', body: {'path': path, 'name': name})
+        as Map,
+  );
+
   /// Folders whose path matches [query] as zoxide matches it (words in order, the last in the
   /// folder's name), the most used first: `[{path, source, git}]`.
   Future<List<Map<String, dynamic>>> findDirs(
@@ -968,6 +978,16 @@ class ChatThread extends ChangeNotifier {
 
   /// The item with [id], if loaded.
   Map<String, dynamic>? byId(String id) => _index[id];
+
+  /// Pages the agent opened (`covey operator open`) since the chat was shown, for the screen
+  /// to open on the device they are for; [takeOpens] hands them over once.
+  final List<Map<String, dynamic>> _opens = [];
+  List<Map<String, dynamic>> takeOpens() {
+    final out = List<Map<String, dynamic>>.from(_opens);
+    _opens.clear();
+    return out;
+  }
+
   bool loaded = false;
   String? error;
   int _seq = 0;
@@ -1060,6 +1080,13 @@ class ChatThread extends ChangeNotifier {
       } else {
         items.add(it);
         _index[id] = it;
+        final at = (it['time'] as num?)?.toInt() ?? 0;
+        if (it['kind'] == 'open' &&
+            loaded &&
+            ev['reset'] != true &&
+            DateTime.now().millisecondsSinceEpoch - at < 120000) {
+          _opens.add(it);
+        }
       }
       changed = true;
     }

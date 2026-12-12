@@ -27,6 +27,7 @@ import (
 	"covey/internal/peerlink"
 	"covey/internal/storage"
 	"covey/internal/toolupdate"
+	"covey/internal/transport/relay"
 )
 
 const chatUsage = `chat [get] PATH                 GET from this device's chat API (for example /v1/chat)
@@ -286,7 +287,7 @@ func passwdShell() string {
 
 // runChatSocket serves the chat API to the app on STATE/chat.sock until ctx ends. Paths under
 // /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
-func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial alertPeerDialer) {
+func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial routedPeerDialer, upgrade directWatcher) {
 	path := chatSocket(state)
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		// Another agent with this state serves chats; never take its socket.
@@ -304,10 +305,10 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 	// The route each paired device's chats are reached by, for the chat screen's link chip.
 	chatLinks := &peerlink.Recorder{StateDir: state, Service: peerlink.ServiceChat, PID: os.Getpid()}
 	defer chatLinks.Release()
-	chatDial := func(ctx context.Context, id string) (net.Conn, error) {
+	chatDial := func(ctx context.Context, id string) (net.Conn, string, error) {
 		return dial(withLinkRecorder(ctx, chatLinks), id)
 	}
-	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}}
+	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}, ctx: ctx, upgrade: upgrade}
 	proxies.followNetwork()
 	snap := newChatSnapshot(state)
 	paired := func(id string) bool {
@@ -349,18 +350,28 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 
 type peerProxies struct {
 	state string
-	dial  alertPeerDialer
+	dial  routedPeerDialer
 	store *storage.Store
 	mu    sync.Mutex
 	m     map[string]*httputil.ReverseProxy
 	conns map[*proxyConn]struct{}
+	// ctx and upgrade watch for a direct route while a peer's chats ride the relay.
+	ctx      context.Context
+	upgrade  directWatcher
+	watching map[string]bool
 }
+
+// directWatcher waits until a direct route to peer answers (true), or ctx ends or keep
+// reports false.
+type directWatcher func(ctx context.Context, peer string, keep func() bool) bool
 
 // proxyConn is a connection to a peer's chat API that a network change can close.
 type proxyConn struct {
 	net.Conn
-	p    *peerProxies
-	once sync.Once
+	p     *peerProxies
+	peer  string
+	relay bool
+	once  sync.Once
 }
 
 func (c *proxyConn) Close() error {
@@ -373,18 +384,66 @@ func (c *proxyConn) Close() error {
 }
 
 func (p *peerProxies) dialTracked(ctx context.Context, id string) (net.Conn, error) {
-	conn, err := p.dial(ctx, id)
+	conn, ep, err := p.dial(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	c := &proxyConn{Conn: conn, p: p}
+	c := &proxyConn{Conn: conn, p: p, peer: id, relay: ep == relay.EndpointHost}
 	p.mu.Lock()
 	if p.conns == nil {
 		p.conns = map[*proxyConn]struct{}{}
 	}
 	p.conns[c] = struct{}{}
+	watch := c.relay && p.upgrade != nil && !p.watching[id]
+	if watch {
+		if p.watching == nil {
+			p.watching = map[string]bool{}
+		}
+		p.watching[id] = true
+	}
 	p.mu.Unlock()
+	if watch {
+		go p.watchDirect(id)
+	}
 	return c, nil
+}
+
+// relayConns lists the open relay connections to peer.
+func (p *peerProxies) relayConns(peer string) []*proxyConn {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []*proxyConn
+	for c := range p.conns {
+		if c.relay && c.peer == peer {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// watchDirect runs while chats with peer ride the relay. Once a direct route answers it
+// closes those connections; the app's open requests and event streams retry at once, and
+// the new dial goes direct.
+func (p *peerProxies) watchDirect(peer string) {
+	defer func() {
+		p.mu.Lock()
+		delete(p.watching, peer)
+		p.mu.Unlock()
+	}()
+	ctx := p.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !p.upgrade(ctx, peer, func() bool { return len(p.relayConns(peer)) > 0 }) {
+		return
+	}
+	conns := p.relayConns(peer)
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	if len(conns) > 0 {
+		fmt.Fprintf(os.Stderr, "{\"chat_direct_upgrade\":%q,\"dropped\":%d}\n", peer, len(conns))
+	}
 }
 
 // dropConnections closes every peer chat connection, so the next request dials the

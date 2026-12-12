@@ -12,6 +12,7 @@ import (
 	"covey/internal/platform"
 	"covey/internal/publicshare"
 	"covey/internal/server"
+	"covey/internal/ring"
 	"covey/internal/storage"
 	"covey/internal/synccontrol"
 	"covey/internal/toolupdate"
@@ -560,6 +561,11 @@ func runAgent() error {
 			return ""
 		}
 		chatMgr.DeviceID = func() string { return id.ID }
+		chatMgr.DeviceName = func() string { return id.Name }
+		chatMgr.PeerOS = peerOSCache(chatDial)
+		chatMgr.LocalRing = func(ctx context.Context, mode, message string) error {
+			return receiveRing(*state)(ctx, ring.Event{Mode: mode, Message: message, From: "An agent chat", FromID: id.ID})
+		}
 		chatMgr.PeerIDs = func() []string {
 			list, err := s.Peers()
 			if err != nil {
@@ -573,7 +579,10 @@ func runAgent() error {
 			}
 			return ids
 		}
-		go runChatSocket(ctx, *state, chatHandler, s, chatDial)
+		chatUpgrade := func(ctx context.Context, peer string, keep func() bool) bool {
+			return waitForDirect(ctx, s, id, peer, *state, agentRoute, keep)
+		}
+		go runChatSocket(ctx, *state, chatHandler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade)
 		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", ""), learn: func(peerID string) {
 			rp, ok := relayProvider(s, id)
 			if !ok {

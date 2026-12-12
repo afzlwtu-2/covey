@@ -275,6 +275,7 @@ func run() error {
 		flag.Bool(name, false, "ignored; kept for older SSH configs")
 	}
 	syncApproved := flag.Bool("approve-sync", false, "the user started this Sync session")
+	followDirect := flag.Bool("follow-direct", false, "agent-ssh-proxy: end a relay stream once a direct route answers, so a reconnecting terminal goes direct")
 	manualLANContext := flag.Bool("manual-lan-context", false, "exclude a manual local link from alternate-route resume")
 	requirePullPolicy := flag.Bool("require-pull-network-policy", false, "require live Android policy for a download")
 	flag.Parse()
@@ -557,6 +558,10 @@ func run() error {
 		// Talks to the running agent over its private socket; no store access.
 		return chatCommand(*state, a, os.Stdin)
 	}
+	if a[0] == "operator" {
+		// Run by an agent in a Covey chat: the device operating the chat.
+		return operatorCommand(*state, a[1:], os.Stdin)
+	}
 	if a[0] == "ai" {
 		// Starts an agent's own CLI on this terminal, through the running agent.
 		return aiCommand(*state, a[1:])
@@ -720,7 +725,7 @@ func run() error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		conn, _, err := dialAgentSSHStream(
+		conn, ep, err := dialAgentSSHStream(
 			ctx, s, id, peer.ID,
 			*state, *iface, *cidr, *controlSocket, *tailnetMode, *wgBackend, *wgTunnelOnly,
 			*transportID, *endpoint,
@@ -729,6 +734,19 @@ func run() error {
 			return err
 		}
 		defer conn.Close()
+		if ep == relay.EndpointHost && *followDirect {
+			// A tmux workspace survives a reconnect: once a direct route answers, end the
+			// relay stream so the terminal's reconnect loop comes back over it.
+			lanIface, lanCIDR := *iface, *cidr
+			go func() {
+				if waitForDirect(ctx, s, id, peer.ID, *state, func() (string, string) {
+					return currentLAN(*state, lanIface, lanCIDR)
+				}, nil) {
+					fmt.Fprint(os.Stderr, "\r\nCovey: a direct link is available. Moving off the relay...\r\n")
+					_ = conn.Close()
+				}
+			}()
+		}
 		done := make(chan struct{})
 		go func() {
 			_, _ = io.Copy(conn, os.Stdin)
@@ -739,6 +757,8 @@ func run() error {
 		}()
 		_, _ = io.Copy(os.Stdout, conn)
 		_ = conn.Close()
+		// ssh learns the stream ended from our stdout, not from its next keepalive.
+		_ = os.Stdout.Close()
 		<-done
 		return nil
 	case "port-forward":

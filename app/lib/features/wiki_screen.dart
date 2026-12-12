@@ -673,6 +673,18 @@ class _WikiScreenState extends State<WikiScreen> {
                         'A localhost link that an agent prints on another device (a dev server on the laptop, say) opens in Covey’s browser through covey-core port-forward PEER PORT: a local port on this device carries the connection over the paired Agent SSH link, on whatever route it uses. The receiving device forwards only to its own loopback ports and needs Terminal and commands allowed for this device. Standard, Shizuku and Root work the same way with the same efficiency.',
                       ),
                       (
+                        'Agents know who operates their chat',
+                        'An agent chat records which Covey last sent it a message: the device it runs on, or a '
+                            'paired device. Once the Agent Hub is active on the device that runs the chat, the agent '
+                            'is told when that changes, in a short note that only it sees. In the chat, covey operator '
+                            'names the device, covey operator open URL shows a page in that device’s chat browser '
+                            '(a localhost address there is forwarded as above; on Linux it opens the desktop browser), '
+                            'and covey operator ring MESSAGE alerts the owner there with its normal notification sound '
+                            '(ring with --mode ring, buzz with --mode vibrate). Ringing a paired device needs its Send '
+                            'text permission for the device running the agent. Only the agent’s own device can ask; '
+                            'paired devices cannot. Standard, Shizuku and Root work the same way.',
+                      ),
+                      (
                         'SSH names',
                         'ssh NAME, ssh NAME.covey and covey ssh NAME reach a paired device through Covey without Tailscale or DNS, over whichever route the device allows (direct LAN, hotspot, USB, WireGuard or covey-relay). Set this device’s own name under Networks → Services → SSH; paired devices learn it when they next reach it. A name set on this computer for another device (its device details) is used only until that device sets its own. Names default to the device name (vivo-v50). Two devices with the same name are reached by neither, and Covey warns at start. On Linux, Covey keeps an Include at the top of ~/.ssh/config (switch it off in the SSH card): NAME.covey always goes through Covey, and a plain NAME does only when nothing else resolves it, so Tailscale MagicDNS names keep their usual route. The proxy reaches only the paired device’s pinned identity; the receiving device still has to allow Terminal and commands. Any SSH user name is accepted (termux@ as usual). Root, Shizuku and Standard behave the same.',
                       ),
@@ -1347,6 +1359,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'only a connection that had worked, and pauses after about 40 attempts until you press '
                             'Enter. Ctrl-C stops it. Saved SSH hosts with a password close instead. The same on '
                             'Standard, Shizuku and Root.',
+                      ),
+                      (
+                        'Off the relay once a direct route answers',
+                        'A terminal or agent chat that had to start on the Covey relay (the other device had not '
+                            'joined the hotspot yet, say) checks for a direct route after 8 s, then less often, up to '
+                            'once a minute. Once one answers, a terminal tab ends its relay stream and reconnects '
+                            'straight into the same tmux workspace, and the chat proxy drops its relay connections so '
+                            'the chat continues direct. Each check is one TLS handshake on the current LAN, nothing '
+                            'over the relay or mobile data. Files already switches to the LAN on its own. A shell '
+                            'without the tmux workspace stays on the relay, since a reconnect would end it. The '
+                            'same on Standard, Shizuku and Root.',
                       ),
                       (
                         'termux-open, xdg-open and termux-open-url',

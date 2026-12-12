@@ -1415,6 +1415,11 @@ func agentSSHCommand(stateDir, home string, target RemoteTerminalTarget) (string
 			proxy = append(proxy, arg[0], arg[1])
 		}
 	}
+	if target.Workspace {
+		// The device's tmux workspace keeps the shell across a reconnect, so a tab that had
+		// to start on the relay moves to a direct route as soon as one answers.
+		proxy = append(proxy, "--follow-direct")
+	}
 	proxy = append(proxy, "agent-ssh-proxy", target.Peer)
 	if runtime.GOOS == "android" {
 		// Bionic must load the native Go executable with Android libraries.

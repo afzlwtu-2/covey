@@ -68,7 +68,12 @@ class _Chat {
   _Chat(this.host, this.info);
   final ChatHost host;
   final Map<String, dynamic> info;
+
+  /// The chats this one took over from (a handoff at a usage limit), newest first. They list
+  /// under it, folded, instead of as rows of their own.
+  final List<_Chat> earlier = [];
   String get id => '${info['id']}';
+  String get key => '${host.id}|$id';
   String get status => '${info['status'] ?? ''}';
   int get updated => (info['updated'] as num?)?.toInt() ?? 0;
 }
@@ -185,6 +190,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Timer? _poll;
   Timer? _clock;
   bool _recentOpen = true;
+
+  /// Handoff chains shown unfolded (the last chat's host|id).
+  final _openChains = <String>{};
   bool _lastWide = false;
 
   /// This device's subscriptions to paired devices' agent alerts (peer → on/paused), which
@@ -534,8 +542,88 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
     }
     out.sort((a, b) => b.updated.compareTo(a.updated));
+    return foldHandoffs(out);
+  }
+
+  /// A chat that handed its work to another (its `next` is listed) folds under the last
+  /// chat of the chain, unless it needs the owner.
+  List<_Chat> foldHandoffs(List<_Chat> chats) {
+    final byKey = {for (final c in chats) c.key: c};
+    _Chat? last(_Chat c) {
+      var cur = c;
+      final seen = <String>{c.key};
+      while (true) {
+        final next = '${cur.info['next'] ?? ''}';
+        if (next.isEmpty) return identical(cur, c) ? null : cur;
+        final n = byKey['${cur.host.id}|$next'];
+        if (n == null || !seen.add(n.key)) {
+          return identical(cur, c) ? null : cur;
+        }
+        cur = n;
+      }
+    }
+
+    final out = <_Chat>[];
+    for (final c in chats) {
+      final head = c.status == 'waiting' ? null : last(c);
+      if (head == null) {
+        out.add(c);
+      } else {
+        head.earlier.add(c);
+      }
+    }
     return out;
   }
+
+  /// The small "⇄ N" after a chat's title that unfolds the chats it took over from.
+  Widget _chainToggle(AgentsPalette p, _Chat c) {
+    final open = _openChains.contains(c.key);
+    final n = c.earlier.length;
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Tooltip(
+        message: open
+            ? 'Hide the chats this one took over from'
+            : 'Took over from $n earlier chat${n == 1 ? '' : 's'}',
+        child: InkWell(
+          key: ValueKey('chat-chain-${c.id}'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(
+            () => open ? _openChains.remove(c.key) : _openChains.add(c.key),
+          ),
+          child: Container(
+            // A bigger target than its outline: it sits on a tappable row.
+            margin: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.swap_horiz, size: 12, color: p.muted),
+                const SizedBox(width: 2),
+                Text('$n', style: TextStyle(fontSize: 11, color: p.muted)),
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  size: 12,
+                  color: p.muted,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A chat's row, and the chats it took over from when its chain is unfolded.
+  List<Widget> _rows(AgentsPalette p, _Chat c, {required bool wide}) => [
+    _row(p, c, wide: wide),
+    if (_openChains.contains(c.key))
+      for (final e in c.earlier) _row(p, e, wide: wide, earlier: true),
+  ];
 
   bool _wide(BoxConstraints c) => c.maxWidth >= 900;
 
@@ -741,6 +829,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 key: ValueKey('${thread.host}|${thread.id}'),
                 core: widget.core,
                 thread: thread,
+                selfId: widget.selfId,
                 hostName: _hostName,
                 deviceMode: _deviceMode,
                 focusComposer: _focusOnOpen.remove(thread),
@@ -839,7 +928,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       case ChatKey.last:
         final last = _lastChat;
         if (last == null) return;
-        for (final c in _chats) {
+        for (final c in [
+          for (final h in _chats) ...[h, ...h.earlier],
+        ]) {
           if ('${c.host.id}|${c.id}' == last) {
             _open(c.host.id, c.info, wide: wide);
             return;
@@ -1247,6 +1338,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         key: ValueKey('${t.host}|${t.id}'),
         core: widget.core,
         thread: t,
+        selfId: widget.selfId,
         hostName: _hostName,
         deviceMode: _deviceMode,
         focusComposer: _focusOnOpen.remove(t),
@@ -1452,7 +1544,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     // A folded folder still shows a chat that needs you.
                     for (final c in groups[k]!)
                       if (!_folded.contains(k) || c.status == 'waiting')
-                        _row(p, c, wide: true),
+                        ..._rows(p, c, wide: true),
                   ],
                   if (chats.isEmpty && _client != null)
                     Padding(
@@ -1818,11 +1910,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 _notifyOffers(p),
                 if (waiting.isNotEmpty) ...[
                   AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
-                  for (final c in waiting) _row(p, c, wide: wide),
+                  for (final c in waiting) ..._rows(p, c, wide: wide),
                 ],
                 if (working.isNotEmpty) ...[
                   AgentsSectionHeader(label: 'Working · ${working.length}'),
-                  for (final c in working) _row(p, c, wide: wide),
+                  for (final c in working) ..._rows(p, c, wide: wide),
                 ],
                 if (rest.isNotEmpty) ...[
                   AgentsSectionHeader(
@@ -1831,7 +1923,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     onToggle: () => setState(() => _recentOpen = !_recentOpen),
                   ),
                   if (_recentOpen)
-                    for (final c in rest) _row(p, c, wide: wide),
+                    for (final c in rest) ..._rows(p, c, wide: wide),
                 ],
                 if (chats.isEmpty && _client != null)
                   Padding(
@@ -2160,7 +2252,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
-  Widget _row(AgentsPalette p, _Chat c, {required bool wide}) {
+  Widget _row(
+    AgentsPalette p,
+    _Chat c, {
+    required bool wide,
+    bool earlier = false,
+  }) {
     final info = c.info;
     final status = c.status;
     final selected = wide && _thread?.id == c.id && _thread?.host == c.host.id;
@@ -2170,7 +2267,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final subtitle = [
       [
         '${info['provider_name'] ?? info['provider']}',
-        if ('${info['account'] ?? ''}'.isNotEmpty) '${info['account']}',
+        if ('${info['account_label'] ?? info['account'] ?? ''}'.isNotEmpty)
+          '${info['account_label'] ?? info['account']}',
       ].join(' · '),
       if (info['loop'] == true) '∞ loop',
       if ('${info['group'] ?? ''}'.isNotEmpty) 'parallel',
@@ -2186,32 +2284,44 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         onTap: () => _open(c.host.id, info, wide: wide),
         onLongPress: () => unawaited(_rowMenu(c)),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 10, 16, 10),
+          padding: EdgeInsets.fromLTRB(
+            kAgentsPagePadding + (earlier ? 26 : 0),
+            earlier ? 6 : 10,
+            16,
+            earlier ? 6 : 10,
+          ),
           child: Row(
             children: [
               ProviderMark(
                 providerId: '${info['provider']}',
-                size: 26,
+                size: earlier ? 20 : 26,
                 running: running,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: earlier ? 10 : 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${info['title'] ?? ''}'.isEmpty
-                          ? 'New chat'
-                          : '${info['title']}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: p.foreground,
-                        fontWeight: info['unread'] == true
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${info['title'] ?? ''}'.isEmpty
+                                ? 'New chat'
+                                : '${info['title']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: earlier ? 13 : 14,
+                              color: earlier ? p.muted : p.foreground,
+                              fontWeight: info['unread'] == true
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (c.earlier.isNotEmpty) _chainToggle(p, c),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
