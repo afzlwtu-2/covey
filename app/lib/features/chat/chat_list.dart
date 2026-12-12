@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
 import 'accounts_screen.dart';
+import 'agent_hub.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_keys.dart';
@@ -1111,6 +1112,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     unawaited(_refresh(force: true));
   }
 
+  void _openHub() {
+    final client = _client;
+    if (client == null) return;
+    unawaited(
+      openAgentHub(context, client: client, hosts: _hosts, host: _filter),
+    );
+  }
+
   void _deviceAlerts() {
     unawaited(
       Navigator.of(context)
@@ -1473,35 +1482,49 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             right: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Row(
-                children: [
-                  IconButton(
-                    key: const ValueKey('agent-history'),
-                    tooltip: 'Resume a session',
-                    icon: const Icon(Icons.history, size: 20),
-                    onPressed: _client == null
-                        ? null
-                        : () => unawaited(_history(wide: true)),
+              // Six actions in the sidebar's width: compact buttons.
+              child: IconButtonTheme(
+                data: IconButtonThemeData(
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
                   ),
-                  IconButton(
-                    key: const ValueKey('agent-accounts'),
-                    tooltip: 'Accounts & limits',
-                    icon: const Icon(
-                      Icons.local_gas_station_outlined,
-                      size: 20,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      key: const ValueKey('agent-history'),
+                      tooltip: 'Resume a session',
+                      icon: const Icon(Icons.history, size: 20),
+                      onPressed: _client == null
+                          ? null
+                          : () => unawaited(_history(wide: true)),
                     ),
-                    onPressed: _client == null ? null : _accounts,
-                  ),
-                  _updatesButton(),
-                  IconButton(
-                    key: const ValueKey('agent-devices'),
-                    tooltip: 'Chats from devices',
-                    icon: const Icon(Icons.devices_outlined, size: 20),
-                    onPressed: _deviceAlerts,
-                  ),
-                  const Spacer(),
-                  _modeChip(p),
-                ],
+                    IconButton(
+                      key: const ValueKey('agent-accounts'),
+                      tooltip: 'Accounts & limits',
+                      icon: const Icon(
+                        Icons.local_gas_station_outlined,
+                        size: 20,
+                      ),
+                      onPressed: _client == null ? null : _accounts,
+                    ),
+                    _updatesButton(),
+                    IconButton(
+                      key: const ValueKey('agent-devices'),
+                      tooltip: 'Chats from devices',
+                      icon: const Icon(Icons.devices_outlined, size: 20),
+                      onPressed: _deviceAlerts,
+                    ),
+                    IconButton(
+                      key: const ValueKey('agent-hub'),
+                      tooltip: 'Agent Hub: rules, memories, MCP, credentials',
+                      icon: const Icon(Icons.hub_outlined, size: 20),
+                      onPressed: _client == null ? null : _openHub,
+                    ),
+                    const Spacer(),
+                    _modeChip(p),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1681,41 +1704,60 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     8,
                     0,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Agents',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: p.foreground,
+                  // Six small actions: compact buttons keep the title on one line on a
+                  // 360 dp phone.
+                  child: IconButtonTheme(
+                    data: IconButtonThemeData(
+                      style: IconButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Agents',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.fade,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: p.foreground,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const ValueKey('agent-history'),
-                        tooltip: 'Resume a session',
-                        icon: const Icon(Icons.history),
-                        onPressed: _client == null
-                            ? null
-                            : () => unawaited(_history(wide: wide)),
-                      ),
-                      _modeChip(p),
-                      IconButton(
-                        key: const ValueKey('agent-accounts'),
-                        tooltip: 'Accounts & limits',
-                        icon: const Icon(Icons.local_gas_station_outlined),
-                        onPressed: _client == null ? null : _accounts,
-                      ),
-                      _updatesButton(),
-                      IconButton(
-                        key: const ValueKey('agent-devices'),
-                        tooltip: 'Chats from devices',
-                        icon: const Icon(Icons.devices_outlined),
-                        onPressed: _deviceAlerts,
-                      ),
-                    ],
+                        IconButton(
+                          key: const ValueKey('agent-history'),
+                          tooltip: 'Resume a session',
+                          icon: const Icon(Icons.history),
+                          onPressed: _client == null
+                              ? null
+                              : () => unawaited(_history(wide: wide)),
+                        ),
+                        _modeChip(p),
+                        IconButton(
+                          key: const ValueKey('agent-accounts'),
+                          tooltip: 'Accounts & limits',
+                          icon: const Icon(Icons.local_gas_station_outlined),
+                          onPressed: _client == null ? null : _accounts,
+                        ),
+                        _updatesButton(),
+                        IconButton(
+                          key: const ValueKey('agent-devices'),
+                          tooltip: 'Chats from devices',
+                          icon: const Icon(Icons.devices_outlined),
+                          onPressed: _deviceAlerts,
+                        ),
+                        IconButton(
+                          key: const ValueKey('agent-hub'),
+                          tooltip:
+                              'Agent Hub: rules, memories, MCP, credentials',
+                          icon: const Icon(Icons.hub_outlined),
+                          onPressed: _client == null ? null : _openHub,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (hosts.length > 1)

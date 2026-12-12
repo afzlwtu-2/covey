@@ -185,7 +185,38 @@ Each phase ships as its own release, with tests for:
 - path escapes and no-overwrite;
 - remote reads without the grant.
 
-## Decisions for the owner
+## Owner decisions (2026-12-12)
+
+1. `~/.afzl-covey` on every device (the path stays a setting).
+2. 6-digit PIN + device key; fingerprint on phones; recovery key shown once.
+3. **Unlock per chat, before it is needed.**
+   - New chat takes the PIN (Unlock credentials for this chat), and so does the chat menu at
+     any time; the chat can then run unattended and read credentials without asking.
+   - If an agent needs a credential the chat was not given, it asks through Covey's secure
+     PIN prompt. The PIN goes from the prompt to `covey-core` and never into the conversation,
+     the agent's input or the journal. A notification on followed phones offers the same prompt.
+   - A chat's unlock ends when the chat stops, is removed, or on Lock.
+4. Entry names, hosts and users are visible to agents on the same device without unlock;
+   values need it.
+5. `~/AGENTS.md` is removed; Covey's link check reports any tool that misses it.
+
+**Credentials across devices.**
+- Agents on one device may read credentials kept on another paired device, through Covey's
+  peer channel under the Agent Hub grant. The owning device unwraps, so its device key never
+  travels.
+- **Refreshing tokens** (OAuth access and refresh tokens, sign-in files whose refresh token
+  rotates) have one copy, on the owning device, and a **use lease**:
+  - only one device holds the lease at a time;
+  - the holder may refresh, and writes the new tokens back to the owning device before the
+    lease ends;
+  - others wait or get a clear "in use on <device>" answer.
+
+  This keeps a rotation on one device from invalidating the copy on another; it is the same
+  idea as lending a sign-in (`lend.go`).
+- **Static credentials** (SSH logins, API keys, passwords, keystores, env files) need no lease;
+  any number of devices may use them at once.
+
+## Decisions for the owner (asked 2026-12-12, answered above)
 
 1. Folder name `~/.afzl-covey` (as asked) on every device, or that name on the laptop and
    `~/.covey-hub` elsewhere?

@@ -58,6 +58,12 @@ func (m *Manager) Handler() http.Handler {
 		send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 	})
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
+	// The Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
+	mux.HandleFunc("GET "+Prefix+"/hub", func(w http.ResponseWriter, r *http.Request) { send(w, m.Hub()) })
+	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
+		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
+		reply(w, f, err)
+	})
 	// Folders whose path matches ?q= (zoxide-style words), the most used first.
 	mux.HandleFunc("GET "+Prefix+"/dirs/find", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"folders": m.FindFolders(r.Context(), r.URL.Query().Get("q"), 30)})
@@ -298,6 +304,11 @@ func (m *Manager) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeFile(w, r, a.Path)
+	})
+	// A Markdown file the chat names (the app's viewer opens it).
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/markdown", func(w http.ResponseWriter, r *http.Request) {
+		f, err := m.SessionMarkdown(r.PathValue("id"), r.URL.Query().Get("path"))
+		reply(w, f, err)
 	})
 	// Files and folders in the chat's folder for an @ mention.
 	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) {

@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
+import '../markdown_viewer.dart';
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
 import 'agents_style.dart';
@@ -261,9 +262,37 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ?.showSnackBar(SnackBar(content: Text(text)));
 
   /// A link in the chat: web addresses open in the browser pane on Android.
+  /// Opens a Markdown file the chat names (relative to its folder) in the viewer.
+  void _openMarkdown(String path) {
+    final clean = path.replaceFirst(RegExp(r'^file://'), '').split('#').first;
+    final cut = clean.lastIndexOf('/');
+    unawaited(
+      openMarkdownViewer(
+        context,
+        title: cut >= 0 ? clean.substring(cut + 1) : clean,
+        subtitle: [
+          if (cut > 0) markdownFolderLabel(clean.substring(0, cut)),
+          if (t.host != null) widget.hostName(t.host),
+        ].join(' · '),
+        load: () async {
+          final f = await client.chatMarkdown(t.host, t.id, clean);
+          return (
+            text: '${f['text'] ?? ''}',
+            truncated: f['truncated'] == true,
+          );
+        },
+        onOpenPath: _openMarkdown,
+      ),
+    );
+  }
+
   void _openLink(String url) {
     final uri = Uri.tryParse(url);
     final web = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    if (!web && isMarkdownPath(url.split('#').first)) {
+      _openMarkdown(url);
+      return;
+    }
     if (!web || !browserSupported || widget.core == null) {
       unawaited(Clipboard.setData(ClipboardData(text: url)));
       _snack('Link copied: $url');
@@ -1720,6 +1749,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             .join('\n\n'),
         selectable: false,
         onLinkTap: _openLink,
+        onPathTap: _openMarkdown,
       );
 
   /// Groups consecutive tool steps into one card and consecutive reply texts into one reply.
@@ -2361,6 +2391,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     MarkdownView(
                       data: '${agent['summary']}',
                       selectable: false,
+                      onLinkTap: _openLink,
+                      onPathTap: _openMarkdown,
                     ),
                   ],
                   if (children.isNotEmpty) ...[

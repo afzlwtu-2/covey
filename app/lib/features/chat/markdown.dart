@@ -2,7 +2,8 @@
 //
 // Supports headings, paragraphs, bold, italic, strikethrough, inline code, fenced code blocks
 // (monospace, horizontally scrollable, with a copy button), bullet and numbered lists with
-// nesting, links, block quotes, horizontal rules and simple pipe tables. It is written for
+// nesting and task boxes, links, block quotes, horizontal rules, simple pipe tables and a
+// leading front-matter block (shown as a small key/value card). It is written for
 // streaming input: an unterminated code fence renders as an open code block and unmatched inline
 // markers render as plain text, so every partial message still draws.
 
@@ -45,11 +46,15 @@ class MdListItem {
     required this.ordered,
     required this.number,
     required this.text,
+    this.checked,
   });
   final int depth;
   final bool ordered;
   final int number;
   final String text;
+
+  /// A task item's box (`- [ ]` / `- [x]`), or null for a plain item.
+  final bool? checked;
 }
 
 class MdList extends MdBlock {
@@ -70,6 +75,24 @@ class MdTable extends MdBlock {
   const MdTable(this.rows);
   final List<List<String>> rows;
 }
+
+/// A file's leading `---` block (YAML front matter), as its lines.
+class MdFrontMatter extends MdBlock {
+  const MdFrontMatter(this.lines);
+  final List<String> lines;
+}
+
+/// The document's headings as (block index, level, text), for an outline.
+List<(int, int, String)> markdownOutline(List<MdBlock> blocks) => [
+  for (final (i, b) in blocks.indexed)
+    if (b is MdHeading) (i, b.level, b.text),
+];
+
+/// Whether [text] reads as the path of a Markdown file (inline code an agent wrote).
+bool isMarkdownPath(String text) => RegExp(
+  r'^[^\s`]+\.(md|markdown)$',
+  caseSensitive: false,
+).hasMatch(text.trim());
 
 final _fenceRe = RegExp(r'^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)');
 final _headingRe = RegExp(r'^ {0,3}(#{1,6})(?:\s+(.*?))?\s*#*\s*$');
@@ -95,6 +118,14 @@ List<MdBlock> parseMarkdown(String source) {
   final lines = source.replaceAll('\r\n', '\n').split('\n');
   final blocks = <MdBlock>[];
   var i = 0;
+  // Front matter: a first line of exactly --- closed by another within 60 lines.
+  if (lines.isNotEmpty && lines.first.trim() == '---') {
+    final end = lines.indexWhere((l) => l.trim() == '---', 1);
+    if (end > 0 && end <= 60) {
+      blocks.add(MdFrontMatter(lines.sublist(1, end)));
+      i = end + 1;
+    }
+  }
   while (i < lines.length) {
     final line = lines[i];
     if (line.trim().isEmpty) {
@@ -176,6 +207,9 @@ List<MdBlock> parseMarkdown(String source) {
           if (indents.isEmpty || indents.last < indent) indents.add(indent);
           final marker = m.group(2)!;
           final ordered = !'-*+'.contains(marker);
+          var text = m.group(3)!;
+          final task = RegExp(r'^\[([ xX])\]\s+').firstMatch(text);
+          if (task != null) text = text.substring(task.end);
           items.add(
             MdListItem(
               depth: (indents.length - 1).clamp(0, 6),
@@ -183,7 +217,8 @@ List<MdBlock> parseMarkdown(String source) {
               number: ordered
                   ? int.tryParse(marker.substring(0, marker.length - 1)) ?? 1
                   : 0,
-              text: m.group(3)!,
+              text: text,
+              checked: task == null ? null : task.group(1) != ' ',
             ),
           );
           i++;
@@ -210,6 +245,7 @@ List<MdBlock> parseMarkdown(String source) {
             ordered: last.ordered,
             number: last.number,
             text: '${last.text} ${l.trim()}',
+            checked: last.checked,
           ),
         );
         i++;
@@ -481,9 +517,17 @@ class MarkdownView extends StatefulWidget {
     this.onLinkTap,
     this.baseStyle,
     this.selectable = true,
+    this.headingKey,
+    this.onPathTap,
   });
 
   final String data;
+
+  /// A key for the heading at a block index, so an outline can scroll to it.
+  final GlobalKey Function(int index)? headingKey;
+
+  /// Called when inline code that names a Markdown file is tapped (opens it in the viewer).
+  final ValueChanged<String>? onPathTap;
 
   /// Called with the URL of a tapped link; by default the URL is copied to the clipboard.
   final ValueChanged<String>? onLinkTap;
@@ -548,7 +592,22 @@ class _MarkdownViewState extends State<MarkdownView> {
       );
     }
     TapGestureRecognizer? recognizer;
-    if (run.link != null) {
+    if (run.link == null &&
+        run.code &&
+        widget.onPathTap != null &&
+        isMarkdownPath(run.text)) {
+      style = style.copyWith(
+        color: p.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: p.primary.withValues(alpha: 0.4),
+      );
+      final path = run.text.trim();
+      if (_usedRecognizers == _recognizers.length) {
+        _recognizers.add(TapGestureRecognizer());
+      }
+      recognizer = _recognizers[_usedRecognizers++]
+        ..onTap = () => widget.onPathTap!(path);
+    } else if (run.link != null) {
       style = style.copyWith(
         color: p.primary,
         decoration: TextDecoration.underline,
@@ -601,6 +660,7 @@ class _MarkdownViewState extends State<MarkdownView> {
           _ => 15.0,
         };
         return Padding(
+          key: widget.headingKey?.call(index),
           padding: EdgeInsets.only(top: level <= 2 ? 6 : 2),
           child: _rich(
             _spans(
@@ -632,17 +692,39 @@ class _MarkdownViewState extends State<MarkdownView> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: item.ordered ? 26 : 18,
-                      child: Text(
-                        item.ordered ? '${item.number}.' : '•',
-                        style: base.copyWith(
-                          color: p.muted,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                    if (item.checked != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6, top: 2),
+                        child: Icon(
+                          item.checked!
+                              ? Icons.check_box
+                              : Icons.check_box_outline_blank,
+                          size: (base.fontSize ?? 15) + 2,
+                          color: item.checked! ? p.primary : p.muted,
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: item.ordered ? 26 : 18,
+                        child: Text(
+                          item.ordered ? '${item.number}.' : '•',
+                          style: base.copyWith(
+                            color: p.muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: _rich(
+                        _spans(
+                          item.text,
+                          item.checked == true
+                              ? base.copyWith(color: p.muted)
+                              : base,
+                          p,
                         ),
                       ),
                     ),
-                    Expanded(child: _rich(_spans(item.text, base, p))),
                   ],
                 ),
               ),
@@ -672,6 +754,39 @@ class _MarkdownViewState extends State<MarkdownView> {
         );
       case MdRule():
         return Container(height: 1, color: p.border);
+      case MdFrontMatter(:final lines):
+        return Container(
+          key: const ValueKey('md-front-matter'),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          decoration: BoxDecoration(
+            color: p.subtle.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final l in lines.where((l) => l.trim().isNotEmpty))
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (l.contains(':')) ...[
+                        TextSpan(
+                          text: l.substring(0, l.indexOf(':') + 1),
+                          style: TextStyle(color: p.muted),
+                        ),
+                        TextSpan(text: l.substring(l.indexOf(':') + 1)),
+                      ] else
+                        TextSpan(text: l),
+                    ],
+                  ),
+                  style: base.copyWith(
+                    fontFamily: kAgentsMono,
+                    fontSize: (base.fontSize ?? 15) * 0.82,
+                  ),
+                ),
+            ],
+          ),
+        );
       case MdTable(:final rows):
         if (rows.isEmpty) return const SizedBox.shrink();
         final cols = rows.map((r) => r.length).reduce((a, b) => a > b ? a : b);

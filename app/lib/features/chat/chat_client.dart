@@ -543,6 +543,29 @@ class ChatClient {
         ) as Map,
       );
 
+  /// [host]'s Agent Hub: rules, memories, guides, sessions, MCP servers and credential names.
+  Future<Map<String, dynamic>> hub(String? host) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/hub', timeout: const Duration(seconds: 30))
+            as Map,
+      );
+
+  /// A Markdown file the hub lists: `{text, truncated, path, updated}`.
+  Future<Map<String, dynamic>> hubFile(String? host, String path) async =>
+      Map<String, dynamic>.from(
+        await request('GET', host, '/hub/file', query: {'path': path}) as Map,
+      );
+
+  /// A Markdown file a chat names, relative to its folder: `{text, truncated, path}`.
+  Future<Map<String, dynamic>> chatMarkdown(
+    String? host,
+    String id,
+    String path,
+  ) async => Map<String, dynamic>.from(
+    await request('GET', host, '/sessions/$id/markdown', query: {'path': path})
+        as Map,
+  );
+
   /// The instruction files the chat's agent reads for its folder (AGENTS.md, CLAUDE.md, …).
   Future<Map<String, dynamic>> instructions(String? host, String id) async =>
       Map<String, dynamic>.from(

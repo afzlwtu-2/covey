@@ -14,6 +14,7 @@ import 'registry.dart';
 import 'remote_files.dart';
 import 'sync_screen.dart';
 import 'folder_pair_sync.dart';
+import 'markdown_viewer.dart';
 import 'media_viewer.dart';
 import 'public_shares.dart';
 import 'vaults.dart';
@@ -984,6 +985,23 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               '${entry['path']}',
             ]) as Map,
     );
+    if (isMarkdownName('${entry['name']}')) {
+      final folder = '${entry['path']}';
+      final cut = folder.lastIndexOf('/');
+      await openMarkdownViewer(
+        context,
+        title: '${entry['name']}',
+        subtitle: cut > 0 ? markdownFolderLabel(folder.substring(0, cut)) : '',
+        load: () async {
+          final data = await fetch();
+          return (
+            text: '${data['text'] ?? ''}',
+            truncated: data['truncated'] == true,
+          );
+        },
+      );
+      return;
+    }
     try {
       var data = await fetch();
       if (!mounted) {
