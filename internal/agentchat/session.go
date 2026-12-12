@@ -384,6 +384,39 @@ func (s *Session) closeOpenRequests(state string) {
 	}
 }
 
+// endRunning marks every command, tool and helper still shown as running as failed: the
+// agent process that ran them has gone, so nothing will ever report them finished (a chat
+// handed over at a usage limit kept two spinning commands until Covey restarted).
+func (s *Session) endRunning() {
+	s.mu.Lock()
+	var ids []string
+	for _, it := range s.items {
+		toolRunning := it.Tool != nil && it.Tool.Status == "running"
+		agentRunning := it.Agent != nil && it.Agent.Status == "running"
+		if !toolRunning && !agentRunning {
+			continue
+		}
+		c := cloneItem(*it)
+		if toolRunning {
+			c.Tool.Status = "failed"
+		}
+		if agentRunning {
+			a := *c.Agent
+			a.Status = "failed"
+			c.Agent = &a
+		}
+		*it = c
+		ids = append(ids, it.ID)
+	}
+	for _, id := range ids {
+		s.bumpLocked(op{item: id})
+	}
+	s.mu.Unlock()
+	if len(ids) > 0 {
+		s.m.saveSoon(s)
+	}
+}
+
 // watched reports whether a client is following the chat (a long poll is open or just ended).
 func (s *Session) watched() bool {
 	s.mu.Lock()

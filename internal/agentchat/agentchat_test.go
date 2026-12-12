@@ -788,3 +788,26 @@ func TestCodexOwnConfigWarningDropped(t *testing.T) {
 		t.Fatalf("notices: %q", notes)
 	}
 }
+
+// A chat whose agent has gone (handed over at a usage limit, stopped, crashed) shows no
+// command as still running: nothing would ever report it finished.
+func TestAgentGoneEndsRunningTools(t *testing.T) {
+	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
+	s := newSession(m, Info{ID: "x"})
+	s.upsert(Item{ID: "c1", Kind: KindTool, Tool: &Tool{Kind: "exec", Status: "running", Input: "set -eu"}})
+	s.upsert(Item{ID: "c2", Kind: KindTool, Tool: &Tool{Kind: "exec", Status: "done"}})
+	s.upsert(Item{ID: "a1", Kind: KindTool, Tool: &Tool{Kind: "task", Status: "done"}, Agent: &SubAgent{Status: "running"}})
+	seq := s.Info().Seq
+	s.endRunning()
+	for id, want := range map[string]string{"c1": "failed", "c2": "done"} {
+		if it, _ := s.item(id); it.Tool.Status != want {
+			t.Errorf("%s: %s, want %s", id, it.Tool.Status, want)
+		}
+	}
+	if it, _ := s.item("a1"); it.Agent.Status != "failed" {
+		t.Errorf("helper still %s", it.Agent.Status)
+	}
+	if ev := s.Events(context.Background(), seq, 0); len(ev.Items) != 2 {
+		t.Fatalf("clients told about %d items, want 2", len(ev.Items))
+	}
+}

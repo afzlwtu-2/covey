@@ -339,7 +339,7 @@ first comment does not describe it yet; adding one improves this map.
 - `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
-- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, undo, repair links). · hubCommand
+- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, undo, repair links) and its MCP registry (mcp list, plan, apply, import). · hubMCPCommand, hubCommand
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
 - `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper

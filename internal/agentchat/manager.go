@@ -464,6 +464,7 @@ func (m *Manager) ensureLive(s *Session) error {
 			return
 		}
 		s.closeOpenRequests("cancelled")
+		s.endRunning()
 		s.finishStreaming()
 		if g, ok := d.(gatherer); ok {
 			for _, id := range g.dropPending() {
@@ -532,6 +533,7 @@ func (s *Session) stopDriver() {
 	}
 	d.stop()
 	s.closeOpenRequests("cancelled")
+	s.endRunning()
 	s.finishStreaming()
 	upd := s.updateQuiet
 	if s.Info().busy() {
