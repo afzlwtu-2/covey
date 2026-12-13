@@ -55,9 +55,10 @@ type Link struct {
 	Tone      string `json:"tone"`   // direct, overlay or relayed
 	Detail    string `json:"detail"` // a sentence for the tooltip
 	RTTMillis int64  `json:"rtt_ms,omitempty"`
-	Since     int64  `json:"since"` // Unix ms the connection was made
-	Seen      int64  `json:"seen"`  // Unix ms of the last heartbeat
-	Open      bool   `json:"open"`  // a running process still uses it
+	Since     int64  `json:"since"`          // Unix ms the connection was made
+	Seen      int64  `json:"seen"`           // Unix ms of the last heartbeat
+	Open      bool   `json:"open"`           // a running process still uses it
+	Live      string `json:"live,omitempty"` // set by Verify: in use, answers, not on this network…
 	PID       int    `json:"pid,omitempty"`
 }
 

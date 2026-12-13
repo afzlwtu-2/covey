@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -173,6 +174,9 @@ type Client struct {
 	// OnConnected, when set, is called each time a listener's control connection to a
 	// relay is up (the Android app holds a wake lock from a push wake until then).
 	OnConnected func(relay string)
+	// DNSCache, when set, keeps each relay host's last resolved addresses across processes
+	// (every `ssh NAME` starts a new one), so a network whose DNS fails still reaches a relay.
+	DNSCache DNSCache
 
 	preferFallback sync.Map // relay name -> time.Time
 }
@@ -213,6 +217,33 @@ func (c *Client) httpClient() *http.Client {
 // lastGoodIPs remembers each relay host's last resolved addresses (process-wide).
 var lastGoodIPs sync.Map // host -> []net.IPAddr
 
+// DNSCache stores relay host addresses between processes.
+type DNSCache interface {
+	Load(host string) []net.IPAddr
+	Save(host string, ips []net.IPAddr)
+}
+
+// ErrNoInternet means no relay could even be looked up or reached: the network has no
+// working internet (a phone hotspot without mobile data, a captive portal), so only direct
+// routes can work.
+var ErrNoInternet = errors.New("no internet on this network: the relays cannot be reached")
+
+// offline reports whether err is a failure to find or reach a relay at all (DNS, no route,
+// a connect timeout), as opposed to a relay that answered and refused.
+func offline(err error) bool {
+	var dnsErr *net.DNSError
+	var opErr *net.OpError
+	switch {
+	case errors.As(err, &dnsErr):
+		return true
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return true
+	case errors.As(err, &opErr) && opErr.Op == "dial" && opErr.Timeout():
+		return true
+	}
+	return false
+}
+
 // dialContext resolves the relay host itself so a DNS failure on a flaky mobile network
 // falls back to the last addresses that worked. TLS and the Host header still use the name.
 func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -236,8 +267,13 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 	cancel()
 	if lerr == nil && len(ips) > 0 {
 		lastGoodIPs.Store(host, ips)
+		if c.DNSCache != nil {
+			c.DNSCache.Save(host, ips)
+		}
 	} else if cached, ok := lastGoodIPs.Load(host); ok {
 		ips = cached.([]net.IPAddr)
+	} else if saved := c.savedIPs(host); len(saved) > 0 {
+		ips = saved
 	} else {
 		if lerr == nil {
 			lerr = errors.New("no addresses")
@@ -253,6 +289,13 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 		errs = append(errs, err)
 	}
 	return nil, errors.Join(errs...)
+}
+
+func (c *Client) savedIPs(host string) []net.IPAddr {
+	if c.DNSCache == nil {
+		return nil
+	}
+	return c.DNSCache.Load(host)
 }
 
 // open dials one relay, sends a signed hello and returns the socket and first reply.
@@ -385,11 +428,23 @@ func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
 	if winner != nil {
 		return winner, nil
 	}
+	allOffline := len(errs) > 0
 	for _, e := range errs {
 		var se *ServerError
 		if errors.As(e, &se) && se.Code == "unreachable" {
 			return nil, ErrUnreachable
 		}
+		allOffline = allOffline && offline(e)
+	}
+	if allOffline && ctx.Err() == nil {
+		why := "the relays do not answer"
+		for _, e := range errs {
+			var dnsErr *net.DNSError
+			if errors.As(e, &dnsErr) {
+				why = "relay names do not resolve"
+			}
+		}
+		return nil, fmt.Errorf("%w (%s)", ErrNoInternet, why)
 	}
 	return nil, errors.Join(errs...)
 }

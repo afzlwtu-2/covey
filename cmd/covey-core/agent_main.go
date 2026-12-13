@@ -309,7 +309,19 @@ func runAgent() error {
 			return nil, nil, false, "", derr
 		}
 		pctx, pcancel := context.WithCancel(ctx)
-		newLn, lerr := dp.Listen(pctx, net.JoinHostPort(dp.Address.String(), strconv.Itoa(*port)))
+		// The previous listener may hold the same address and port (the Android network
+		// changed but kept its IP): close it first so the port stays the same.
+		release := func(addr string) bool {
+			primaryMu.Lock()
+			defer primaryMu.Unlock()
+			if primaryLn == nil || primaryLn.Addr().String() != addr {
+				return false
+			}
+			_ = primaryLn.Close()
+			primaryLn = nil
+			return true
+		}
+		newLn, lerr := listenLAN(pctx, dp, lanListenPorts(*port), release)
 		if lerr != nil {
 			pcancel()
 			return nil, nil, false, "", lerr
@@ -333,6 +345,11 @@ func runAgent() error {
 		activeCIDR = newCIDR
 		primaryMu.Unlock()
 		writeLiveLAN(*state, newIface, newCIDR)
+		if !dp.Address.IsLoopback() {
+			client.SetAnnounce(newLn.Addr().String())
+		} else {
+			client.SetAnnounce("")
+		}
 		okDisc, errDisc := startPrimaryDiscoveryFor(pctx, dp, newLn.Addr().(*net.TCPAddr).Port)
 		return newLn, dp, okDisc, errDisc, nil
 	}
@@ -586,6 +603,17 @@ func runAgent() error {
 		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
+	// Find paired devices on a new network at once instead of after a failed dial; also
+	// once at start, since peers may still hold this agent's address on an older network.
+	onLANChange(func(l liveLAN) { rediscoverPeers(ctx, s, id, *state, l.Interface, l.CIDR) })
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(3 * time.Second):
+			iface, cidr := agentRoute()
+			rediscoverPeers(ctx, s, id, *state, iface, cidr)
+		}
+	}()
 	exposed.dial = func(ctx context.Context, peer string) (net.Conn, error) {
 		iface, cidr := agentRoute()
 		conn, _, err := dialAgentStream(ctx, client.DialAgentSSH, s, id, peer, *state, iface, cidr, "", "auto", "auto", false, "", "")

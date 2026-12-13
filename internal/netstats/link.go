@@ -107,3 +107,28 @@ func transportOfLink(link string) string {
 	}
 	return TransportLAN
 }
+
+// Addresses lists this device's addresses by interface and how they were read: "netlink"
+// (Go's net.Interfaces) or "ioctl" (SIOCGIFCONF and /proc/net/if_inet6, which Android
+// leaves open to apps when it refuses netlink).
+func Addresses() (map[string][]netip.Addr, string) {
+	out := map[string][]netip.Addr{}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, ifc := range ifaces {
+			addrs, err := ifc.Addrs()
+			if err != nil {
+				continue
+			}
+			for _, a := range addrs {
+				if p, err := netip.ParsePrefix(a.String()); err == nil {
+					out[ifc.Name] = append(out[ifc.Name], p.Addr().Unmap())
+				}
+			}
+		}
+		return out, "netlink"
+	}
+	for ip, name := range fallbackLinks() {
+		out[name] = append(out[name], ip)
+	}
+	return out, "ioctl"
+}

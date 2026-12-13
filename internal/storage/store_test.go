@@ -450,3 +450,33 @@ func TestRemovePeerWithdrawsRelayAccess(t *testing.T) {
 		t.Fatalf("other device lost relay access: %v", cfg.Peers)
 	}
 }
+
+func TestForgetStaleEndpoints(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	peer := strings.Repeat("cd", 32)
+	if _, err := s.DB.Exec(`INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)`, peer, "POCO", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ep := range []string{"10.0.0.5:33255", "10.0.0.5:44431", "10.0.1.7:8731"} {
+		if err := s.CacheEndpoint(peer, "net", ep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CacheEndpoint(peer, "net", "10.0.0.5:8731"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetOtherPorts(peer, "10.0.0.5:8731"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetEndpoint(peer, "10.0.1.7:8731"); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := s.EndpointRecords(peer)
+	if err != nil || len(recs) != 1 || recs[0].Endpoint != "10.0.0.5:8731" {
+		t.Fatalf("records %+v, %v", recs, err)
+	}
+}

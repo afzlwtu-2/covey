@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,21 @@ type Client struct {
 
 type streamDialer interface {
 	Dial(context.Context, transport.Candidate) (net.Conn, error)
+}
+
+// EndpointHeader carries the caller's own agent endpoint. A peer saves it when it matches
+// the connection's source address, so it can reach this device directly after a network
+// change without waiting for mDNS.
+const EndpointHeader = "X-Covey-Endpoint"
+
+var announce atomic.Value // string
+
+// SetAnnounce sets the agent endpoint this process sends with every request ("" for none).
+func SetAnnounce(endpoint string) { announce.Store(endpoint) }
+
+func announced() string {
+	v, _ := announce.Load().(string)
+	return v
 }
 
 func New(id *auth.Identity, s *storage.Store, p streamDialer, c transport.Candidate) *Client {
@@ -76,6 +92,9 @@ func (c *Client) doRequest(httpClient *http.Client, ctx context.Context, method,
 		return nil, err
 	}
 	req.Header.Set("X-Covey-Version", "1")
+	if ep := announced(); ep != "" {
+		req.Header.Set(EndpointHeader, ep)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -135,10 +135,15 @@ class LanCoordinator(
             val address = link.linkAddresses.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress } ?: return@mapNotNull null
             val ssid = if (wifiNet) wifiSsid(caps, address.address) else null
             val kind = if (wifiNet) androidLanKind(iface, hotspots, registeredWifi = true) else androidLanKind(iface, hotspots) ?: "usb_net"
+            // The default gateway, for the agent's LAN guesses: apps cannot read
+            // /proc/net/route or netlink, and a laptop hotspot is reachable at its gateway.
+            val gateway = link.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+                ?.gateway?.hostAddress
             mapOf("interface" to iface, "cidr" to "${address.address.hostAddress}/${address.prefixLength}",
                 "network_handle" to network.networkHandle.toString(),
                 "kind" to kind) +
-                if (ssid != null) mapOf("ssid" to ssid) else emptyMap()
+                (if (ssid != null) mapOf("ssid" to ssid) else emptyMap()) +
+                (if (gateway != null) mapOf("gateway" to gateway) else emptyMap())
         }.toMutableList()
         // Detect local hotspot / Wi-Fi Direct group-owner interfaces that Android ConnectivityManager may not register as TRANSPORT_WIFI.
         try {
@@ -434,11 +439,13 @@ class LanCoordinator(
     fun visible(value: Boolean) {
         visible = value
         updateWatch()
+        updateDiscoveryLock()
     }
 
     fun terminalActive(value: Boolean) {
         terminalActive = value
         updateWatch()
+        updateDiscoveryLock()
     }
 
     private fun updateWatch() {
@@ -513,7 +520,10 @@ class LanCoordinator(
             main.post { updateDiscoveryLock() }
             return
         }
-        val discover = visible && (directSig.isNotEmpty() ||
+        // The agent serves the LAN while Covey is on screen or a terminal is active; without
+        // this lock Android's Wi-Fi drops the multicast mDNS queries of paired devices, so
+        // they could not find a new address or port until Covey came to the front.
+        val discover = (visible || terminalActive) && (directSig.isNotEmpty() ||
             (signature.isNotEmpty() && signature != "app-loopback"))
         if (discover && !lock.isHeld) lock.acquire()
         if (!discover && lock.isHeld) lock.release()
@@ -686,6 +696,7 @@ class LanCoordinator(
         val selection = JSONObject().put("selection", next).put("interface", iface)
             .put("cidr", cidr).put("kind", selectedKind)
             .put("handle", processNetworkHandle(cm, handle).orEmpty())
+            .put("gateway", selected?.get("gateway") as? String ?: "")
         try {
             val output = route.startWrite()
             try {

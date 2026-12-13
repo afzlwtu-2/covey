@@ -371,6 +371,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "unpaired_device")
 		return
 	}
+	s.noteCallerEndpoint(r, peerID(r))
 	var caps *protocol.DeviceCapabilities
 	if s.Capabilities != nil {
 		caps = s.Capabilities(r.Context())

@@ -3,6 +3,7 @@ package server
 
 import (
 	"bytes"
+	"covey/internal/client"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,9 +46,9 @@ func (s *Server) agentsCaller(w http.ResponseWriter, r *http.Request, request bo
 	return peer, true
 }
 
-// EndpointHeader carries a subscriber's own agent endpoint, so alerts can reach it directly
-// without waiting for LAN discovery.
-const EndpointHeader = "X-Covey-Endpoint"
+// EndpointHeader carries a caller's own agent endpoint, so alerts and later dials can reach
+// it directly without waiting for LAN discovery.
+const EndpointHeader = client.EndpointHeader
 
 // noteCallerEndpoint caches the caller's agent endpoint when its address is the one this
 // connection came from (a direct route; relayed requests never match).

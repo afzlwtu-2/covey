@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -215,7 +216,7 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 				o["last_message"] = time.UnixMilli(op.Since).UTC().Format(time.RFC3339)
 			}
 			if !op.Here && op.Device != "" {
-				if links, err := peerlink.Read(e.state, op.Device, time.Now()); err == nil && len(links) > 0 {
+				if links := e.liveLinks(ctx, op.Device); len(links) > 0 {
 					o["links"] = links
 				}
 				if token := e.grant(ctx, op.Device); token != "" {
@@ -365,12 +366,12 @@ func toolDevicesList(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 			}
 			d["addresses"] = addrs
 		}
-		if links, err := peerlink.Read(e.state, p.ID, time.Now()); err == nil && len(links) > 0 {
+		if links := e.liveLinks(ctx, p.ID); len(links) > 0 {
 			short := map[string]string{}
 			for svc, l := range links {
 				s := l.Label
-				if l.Open {
-					s += ", open"
+				if l.Live != "" {
+					s += ", " + l.Live
 				}
 				short[svc] = s + ": " + l.Detail
 			}
@@ -433,7 +434,7 @@ func toolDeviceInfo(ctx context.Context, e *mcpEnv, a map[string]any) (any, erro
 			out["desktop_unavailable"] = dev.DesktopUnavailable
 		}
 	}
-	if links, err := peerlink.Read(e.state, peer, time.Now()); err == nil && len(links) > 0 {
+	if links := e.liveLinks(ctx, peer); len(links) > 0 {
 		out["links"] = links
 	}
 	if token := e.grant(ctx, peer); token != "" {
@@ -1239,4 +1240,23 @@ func toolCLITools(ctx context.Context, e *mcpEnv, _ map[string]any) (any, error)
 	var v json.RawMessage
 	err := e.chatAPI(ctx, http.MethodGet, toolupdate.Prefix, nil, &v)
 	return v, err
+}
+
+// liveLinks reads a peer's recorded links and checks the closed ones against this device's
+// current LAN, so a link to an address on an old network, or one that no longer answers,
+// is reported as such instead of "LAN direct".
+func (e *mcpEnv) liveLinks(ctx context.Context, peer string) map[string]peerlink.Link {
+	links, err := peerlink.Read(e.state, peer, time.Now())
+	if err != nil || len(links) == 0 {
+		return nil
+	}
+	var lan netip.Prefix
+	if e.route != nil {
+		if _, cidr := e.route(); cidr != "" {
+			if p, err := netip.ParsePrefix(cidr); err == nil && !p.Addr().IsLoopback() {
+				lan = p.Masked()
+			}
+		}
+	}
+	return peerlink.Verify(ctx, links, lan, peerlink.TCPProbe)
 }

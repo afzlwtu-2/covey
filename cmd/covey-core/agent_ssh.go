@@ -330,8 +330,9 @@ func learnLANViaRelay(store *storage.Store, id *auth.Identity, rp transport.Prov
 	}
 }
 
-// dialAgentStreamDirect tries the peer's known endpoints over each transport,
-// then LAN discovery, and upgrades the first reachable one with dial.
+// dialAgentStreamDirect races the peer's LAN candidates (saved endpoints on this subnet, the
+// same hosts and the gateway on the well-known port, mDNS answers), then tries the other
+// direct transports in order, and upgrades the first reachable one with dial.
 func dialAgentStreamDirect(
 	ctx context.Context,
 	dial agentStreamDialer,
@@ -352,7 +353,7 @@ func dialAgentStreamDirect(
 	add := func(tr, ep string) {
 		ep = strings.TrimSpace(ep)
 		tr = normalizeAgentSSHTransport(tr)
-		if tr == "" || ep == "" {
+		if tr == "" || ep == "" || tr == "lan" {
 			return
 		}
 		a := attempt{tr: tr, ep: ep}
@@ -362,21 +363,28 @@ func dialAgentStreamDirect(
 		seen[a] = struct{}{}
 		attempts = append(attempts, a)
 	}
+	wantLAN := preferredTransport == "" || preferredTransport == "lan"
+	var lanExplicit []string
 
 	if preferredEndpoint != "" {
 		tr := preferredTransport
 		if tr == "" {
 			tr = "lan"
 		}
+		if tr == "lan" {
+			lanExplicit = append(lanExplicit, preferredEndpoint)
+		}
 		add(tr, preferredEndpoint)
 	}
 	if conn, err := store.Connection(peerID, nil); err == nil {
 		connTr := normalizeAgentSSHTransport(conn.Transport)
-		if preferredTransport == "" || preferredTransport == connTr {
+		if connTr == "lan" && wantLAN {
+			lanExplicit = append(lanExplicit, conn.Endpoint)
+		} else if preferredTransport == "" || preferredTransport == connTr {
 			add(connTr, conn.Endpoint)
 		}
-		if preferredTransport == "" || preferredTransport == "lan" {
-			add("lan", conn.LanEndpoint)
+		if wantLAN {
+			lanExplicit = append(lanExplicit, conn.LanEndpoint)
 		}
 		if preferredTransport == "" || preferredTransport == "wireguard" {
 			add("wireguard", conn.WireGuardEndpoint)
@@ -388,13 +396,6 @@ func dialAgentStreamDirect(
 			add("adb", conn.AdbEndpoint)
 		}
 	}
-	if preferredTransport == "" || preferredTransport == "lan" {
-		if recs, err := store.EndpointRecords(peerID); err == nil {
-			for _, rec := range recs {
-				add("lan", rec.Endpoint)
-			}
-		}
-	}
 
 	var lanProv *direct.Provider
 	if dp, err := direct.NewCIDR(ifaceName, cidrVal); err == nil {
@@ -402,23 +403,6 @@ func dialAgentStreamDirect(
 		lanProv.Discovery = func(dctx context.Context) ([]transport.Candidate, error) {
 			return discovery.Browse(dctx, lanProv)
 		}
-	}
-	discoverLAN := func() {
-		if lanProv == nil || (preferredTransport != "" && preferredTransport != "lan") {
-			return
-		}
-		dctx, dcancel := context.WithTimeout(ctx, 2*time.Second)
-		if cands, err := lanProv.DiscoverCandidates(dctx); err == nil {
-			for _, cand := range cands {
-				if cand.DeviceID == peerID {
-					add("lan", cand.Endpoint)
-				}
-			}
-		}
-		dcancel()
-	}
-	if len(attempts) == 0 {
-		discoverLAN()
 	}
 
 	var overlayTailnet transport.Provider
@@ -467,64 +451,124 @@ func dialAgentStreamDirect(
 		}
 	}
 
-	var lastErr error
-	var serviceRejection error
 	var won linkUse
-	tryIdx := func(start int) (net.Conn, string, bool) {
-		for i := start; i < len(attempts); i++ {
-			a := attempts[i]
-			prov, err := providerFor(a.tr)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			cand := transport.Candidate{
-				DeviceID:  peerID,
-				Endpoint:  a.ep,
-				Transport: a.tr,
-				Direct:    a.tr == "lan" || a.tr == "adb",
-			}
-			if lanProv != nil && a.tr == "lan" {
-				cand.Interface = lanProv.Interface
-			}
-			dctx, dcancel := context.WithTimeout(ctx, 6*time.Second)
-			conn, err := dial(dctx, id, store, prov, cand)
-			dcancel()
+	var lanErr error
+	if wantLAN {
+		if _, err := providerFor("lan"); err != nil {
+			lanErr = err
+		} else {
+			conn, ep, err := raceLAN(ctx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
+				return dial(ctx, id, store, lanProv, cand)
+			})
 			if err == nil {
-				won = linkUse{cand: cand}
-				if a.tr == "tailnet" {
-					won.refresh = prov.Probe
-				}
-				return conn, a.ep, true
+				won = linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true}}
+				return conn, ep, won, nil
 			}
-			lastErr = err
 			var rejection *client.AgentSSHError
 			if errors.As(err, &rejection) {
-				serviceRejection = err
-				return nil, "", false
+				return nil, "", won, err
 			}
+			lanErr = err
 		}
-		return nil, "", false
 	}
 
-	if conn, ep, ok := tryIdx(0); ok {
-		return conn, ep, won, nil
+	var lastErr error
+	for _, a := range attempts {
+		prov, err := providerFor(a.tr)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		cand := transport.Candidate{
+			DeviceID:  peerID,
+			Endpoint:  a.ep,
+			Transport: a.tr,
+			Direct:    a.tr == "adb",
+		}
+		dctx, dcancel := context.WithTimeout(ctx, 6*time.Second)
+		conn, err := dial(dctx, id, store, prov, cand)
+		dcancel()
+		if err == nil {
+			won = linkUse{cand: cand}
+			if a.tr == "tailnet" {
+				won.refresh = prov.Probe
+			}
+			return conn, a.ep, won, nil
+		}
+		lastErr = fmt.Errorf("%s %s: %w", a.tr, a.ep, err)
+		var rejection *client.AgentSSHError
+		if errors.As(err, &rejection) {
+			return nil, "", won, err
+		}
 	}
-	if serviceRejection != nil {
-		return nil, "", won, serviceRejection
+	switch {
+	case lanErr != nil && lastErr != nil:
+		return nil, "", won, fmt.Errorf("%w; %w", lanErr, lastErr)
+	case lanErr != nil:
+		return nil, "", won, lanErr
+	case lastErr != nil:
+		return nil, "", won, lastErr
 	}
-	beforeDiscover := len(attempts)
-	discoverLAN()
-	if conn, ep, ok := tryIdx(beforeDiscover); ok {
-		return conn, ep, won, nil
+	return nil, "", won, errors.New("no reachable Covey endpoint for paired peer; open Devices or pass --endpoint")
+}
+
+// raceLAN finds peer on lanProv's LAN with try (a stream dial or an authenticated request),
+// caches the endpoint that answered for this network, drops endpoints that refused and the
+// older ports of the host that answered, and otherwise explains what it tried.
+func raceLAN[T any](ctx context.Context, store *storage.Store, peerID, stateDir string, lanProv *direct.Provider,
+	explicit []string, try func(context.Context, transport.Candidate) (T, error)) (T, string, error) {
+	var zero T
+	plan := planLAN(store, peerID, lanProv, lanGateway(stateDir, lanProv.Interface), explicit...)
+	discover := func(dctx context.Context) []string {
+		dctx, cancel := context.WithTimeout(dctx, 2*time.Second)
+		defer cancel()
+		cands, err := lanProv.DiscoverCandidates(dctx)
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, c := range cands {
+			if c.DeviceID == peerID {
+				out = append(out, c.Endpoint)
+			}
+		}
+		return out
 	}
-	if len(attempts) == 0 && lastErr == nil {
-		return nil, "", won, errors.New("no reachable Covey endpoint for paired peer; open Devices or pass --endpoint")
+	attempt := func(actx context.Context, ep string) (T, error) {
+		actx, cancel := context.WithTimeout(actx, 6*time.Second)
+		defer cancel()
+		return try(actx, transport.Candidate{DeviceID: peerID, Endpoint: ep, Interface: lanProv.Interface,
+			Transport: lanProv.ID(), Direct: true, Observed: time.Now(), Cost: lanProv.NetworkCost(transport.Candidate{})})
 	}
-	if lastErr == nil {
-		lastErr = errors.New("unable to connect to the peer's agent")
+	v, ep, errs := raceEndpoints(ctx, plan.Endpoints, discover, attempt, closeIfCloser[T])
+	for _, e := range errs {
+		if e.Endpoint != "" && isRefused(e.Err) {
+			_ = store.ForgetEndpoint(peerID, e.Endpoint)
+		}
 	}
-	return nil, "", won, lastErr
+	if ep != "" {
+		network := lanProv.Interface + ":" + lanProv.Address.String() + ":" + lanProv.Prefix.String()
+		_ = store.CacheEndpoint(peerID, network, ep)
+		_ = store.ForgetOtherPorts(peerID, ep)
+		return v, ep, nil
+	}
+	for _, e := range errs {
+		var rejection *client.AgentSSHError
+		if errors.As(e.Err, &rejection) {
+			return zero, "", e.Err
+		}
+	}
+	return zero, "", lanFailure(lanProv, plan, errs, true)
+}
+
+// closeIfCloser closes a connection or client won by a slower LAN attempt.
+func closeIfCloser[T any](v T) {
+	switch c := any(v).(type) {
+	case interface{ Close() error }:
+		_ = c.Close()
+	case interface{ Close() }:
+		c.Close()
+	}
 }
 
 type agentSSHRunRequest struct {

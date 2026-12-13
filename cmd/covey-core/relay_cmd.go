@@ -62,7 +62,7 @@ func relayClient(s *storage.Store, id *auth.Identity) (*relay.Client, storage.Re
 	for _, r := range cfg.Relays {
 		eps = append(eps, relay.Endpoint{Name: r.Name, URL: r.URL, Fallback: r.Fallback})
 	}
-	return &relay.Client{Signer: signer, Fleet: cfg.Fleet, Relays: eps}, cfg, nil
+	return &relay.Client{Signer: signer, Fleet: cfg.Fleet, Relays: eps, DNSCache: storeDNSCache{s}}, cfg, nil
 }
 
 func parseRelayFlags(args []string) (fleet string, relays []storage.RelayEndpoint, err error) {

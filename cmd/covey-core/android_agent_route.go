@@ -16,6 +16,9 @@ type androidAgentRoute struct {
 	Kind      string `json:"kind"`
 	Handle    string `json:"handle"`
 	Selection string `json:"selection"`
+	// Gateway is the link's default gateway as Android reports it (empty on a link this
+	// phone hosts); apps cannot read /proc/net/route or netlink.
+	Gateway string `json:"gateway,omitempty"`
 }
 
 func readAndroidAgentRoute(state string) (androidAgentRoute, error) {

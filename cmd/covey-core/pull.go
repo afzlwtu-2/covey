@@ -173,7 +173,7 @@ func (c *command) reconnectPull(ctx context.Context, options pullRoutes, peer, r
 		return nil, "", errors.New("transport disabled in Network settings")
 	}
 
-	next := &command{state: c.state, identity: c.identity, ctx: ctx, selectedTransport: route}
+	next := &command{state: c.state, identity: c.identity, ctx: ctx, selectedTransport: route, stateDir: c.stateDir}
 	switch route {
 	case "lan":
 		if !same && (saved.ActiveLink != "" || options.manualLAN) {

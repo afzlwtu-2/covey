@@ -58,6 +58,8 @@ type command struct {
 	verifiedDevice      protocol.Device
 	skipCachedEndpoints bool
 	skipSavedLAN        bool
+	// stateDir finds the Android app's gateway report for LAN guesses.
+	stateDir string
 }
 
 type fileSendProgress struct {
@@ -168,6 +170,9 @@ func (c *command) connectRoute(id string, authenticate bool) (*client.Client, tr
 
 	candidates := []transport.Candidate{}
 	network := c.provider.Interface + ":" + c.provider.Address.String() + ":" + c.provider.Prefix.String()
+	if authenticate && c.endpoint == "" && c.selectedTransport == "lan" && !c.skipSavedLAN {
+		return c.raceRoute(id, network)
+	}
 	if authenticate && c.endpoint == "" && !c.skipCachedEndpoints {
 		cached, err := c.state.CachedEndpoints(id, network)
 		if err != nil {
@@ -247,6 +252,52 @@ func (c *command) connectRoute(id string, authenticate bool) (*client.Client, tr
 	}
 	return nil, transport.Candidate{}, errors.New("device not found on this LAN")
 }
+
+// routeHit is a verified LAN client from raceRoute.
+type routeHit struct {
+	cl     *client.Client
+	cand   transport.Candidate
+	device protocol.Device
+}
+
+func (h routeHit) Close() { h.cl.Close() }
+
+// raceRoute finds the peer on this LAN: endpoints verified in the last 30 s first (unless
+// skipped), the saved LAN endpoint, every saved address on this subnet, guesses on the
+// well-known port and mDNS, raced; each is verified by the peer's pinned key.
+func (c *command) raceRoute(id, network string) (*client.Client, transport.Candidate, error) {
+	var explicit []string
+	if !c.skipCachedEndpoints {
+		if cached, err := c.state.CachedEndpoints(id, network); err == nil {
+			explicit = append(explicit, cached...)
+		}
+	}
+	if savedConn, err := c.state.Connection(id, nil); err == nil {
+		explicit = append(explicit, savedConn.LanEndpoint)
+	}
+	hit, _, err := raceLAN(c.ctx, c.state, id, c.stateDir, c.provider, explicit,
+		func(ctx context.Context, v transport.Candidate) (routeHit, error) {
+			cl := client.New(c.identity, c.state, c.provider, v)
+			var device protocol.Device
+			start := time.Now()
+			if err := cl.JSON(ctx, "/v1/device", nil, &device); err != nil {
+				cl.Close()
+				return routeHit{}, err
+			}
+			if device.ID != id || device.Version != 1 {
+				cl.Close()
+				return routeHit{}, errors.New("authenticated identity mismatch")
+			}
+			v.RTT = time.Since(start)
+			return routeHit{cl: cl, cand: v, device: device}, nil
+		})
+	if err != nil {
+		return nil, transport.Candidate{}, err
+	}
+	c.verifiedDevice = hit.device
+	return hit.cl, hit.cand, nil
+}
+
 func isManualLAN(iface string) bool {
 	for _, prefix := range []string{"p2p", "cvp2p", "ap", "swlan", "rndis"} {
 		if strings.HasPrefix(iface, prefix) {
@@ -646,6 +697,8 @@ func run() error {
 			}
 			return agentLANContext(*state)
 		})
+	case "doctor":
+		return doctorCommand(s, id, *state, a[1:])
 	case "ssh-names", "ssh-name":
 		return sshNameCommand(s, *state, id, a)
 	case "ssh-config":
@@ -2034,7 +2087,9 @@ func run() error {
 		ctx, stopProbe = context.WithTimeout(ctx, 8*time.Second)
 		defer stopProbe()
 	}
-	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID}
+	// Peers reached directly learn where this device's agent listens now.
+	client.SetAnnounce(agentEndpoint(*state))
+	c := &command{state: s, identity: id, provider: p, endpoint: *endpoint, ctx: ctx, selectedTransport: *transportID, stateDir: *state}
 	if *transportID == "tailnet" {
 		c.overlay, err = openOverlay(ctx, *state, *controlSocket, *tailnetMode)
 		if err != nil {
