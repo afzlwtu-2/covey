@@ -353,7 +353,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'shudo: shell-user commands in Termux',
-                        'shudo COMMAND runs COMMAND as Android\'s shell user, like adb shell COMMAND, for example shudo pm install app.apk, shudo am start --windowingMode 5 -n pkg/.Main or shudo cmd package list packages. Covey runs it through its own Shizuku permission, so rish is not needed. Pipes run in your shell (shudo pm list packages | grep covey); run a whole pipeline as the shell user with shudo sh -c. Covey serves it on a private socket that accepts only its own Termux. With Root and no Shizuku it uses su 2000. Without either, use adb shell over Wireless debugging. Turn it off with Shell-user commands under Shizuku features or Root features. If Shizuku itself was started with root, commands run as root.',
+                        'shudo COMMAND runs COMMAND as Android\'s shell user, like adb shell COMMAND, for example shudo pm install app.apk, shudo am start --windowingMode 5 -n pkg/.Main or shudo cmd package list packages. Covey runs it through its own Shizuku permission, so rish is not needed. Pipes run in your shell (shudo pm list packages | grep covey); run a whole pipeline as the shell user with shudo sh -c. Covey serves it on a private socket that accepts only its own Termux. With Root and no Shizuku it uses su 2000. Without either, it runs over Settings → Local ADB (adb shell), so shudo works in Standard mode once Local ADB is connected. Turn it off with Shell-user commands under Shizuku features or Root features. If Shizuku itself was started with root, commands run as root.',
                       ),
                     ],
                   ),
@@ -1112,7 +1112,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Shizuku',
                         'Covey grants WRITE_SECURE_SETTINGS through Shizuku at once, so even the first connection turns Wireless '
-                            'debugging on by itself. Pairing still needs the pairing code, because only Settings shows it.',
+                            'debugging on by itself. Pairing still needs the pairing code, because only Settings shows it. '
+                            'After a reboot, once Local ADB is connected, Covey starts an installed Shizuku that is not running '
+                            '(adb shell …/libshizuku.so, as Shizuku\'s own guide does), so Shizuku features come back without a computer. '
+                            'shudo and adb devices in Termux work over Local ADB as well.',
                       ),
                       (
                         'Root',

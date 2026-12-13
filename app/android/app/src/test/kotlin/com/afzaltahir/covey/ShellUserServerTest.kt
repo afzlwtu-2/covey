@@ -21,6 +21,7 @@ class ShellUserServerTest {
     @Test
     fun refusalsSayWhatToChange() {
         assertTrue(ShellUserServer.refusal(false, false, false, false).contains("start Shizuku"))
+        assertTrue(ShellUserServer.refusal(false, false, false, false).contains("Local ADB"))
         assertTrue(ShellUserServer.refusal(true, false, false, false).contains("allow Covey in Shizuku"))
         assertTrue(ShellUserServer.refusal(true, true, true, false).contains("Shizuku features"))
     }

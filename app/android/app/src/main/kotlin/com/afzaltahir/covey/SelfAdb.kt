@@ -67,6 +67,7 @@ internal object SelfAdb {
     internal const val ACTION_CODE = "com.afzaltahir.covey.LOCAL_ADB_CODE"
     internal const val CODE = "code"
     private const val SECURE = "android.permission.WRITE_SECURE_SETTINGS"
+    private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "covey-local-adb").apply { isDaemon = true } }
     @Volatile private var status = "Not connected yet: tap Connect now"
@@ -211,6 +212,7 @@ internal object SelfAdb {
             if (!listening(TCP_PORT)) Log.w(TAG, "adbd stopped listening on $TCP_PORT after Wireless debugging went off")
         }
         app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        runCatching { startShizuku(app, serial) }.onFailure { Log.w(TAG, "starting Shizuku: ${it.message}") }
         val boot = if (canWriteSecureSettings(app)) "reconnects after reboots" else "pair again after a reboot"
         setStatus("Ready: adb devices lists $serial · $boot")
     }
@@ -486,14 +488,30 @@ internal object SelfAdb {
 
     /** Runs Termux's adb with the terminal's own environment, so it shares `~/.android/adbkey` and the server. */
     private fun adb(app: Context, args: List<String>, seconds: Long): Pair<Int, String> {
+        val pb = adbProcess(app, args) ?: return -1 to "Termux adb is not installed"
+        // A file, not a pipe: `start-server` leaves a daemon that could hold a pipe open.
+        val output = File.createTempFile("covey-adb", ".txt", app.cacheDir)
+        pb.redirectErrorStream(true).redirectOutput(output)
+        return try {
+            val child = pb.start()
+            val exited = child.waitFor(seconds, TimeUnit.SECONDS)
+            if (!exited) child.destroyForcibly()
+            val text = output.readText()
+            Log.d(TAG, "adb ${args.joinToString(" ")} → ${text.trim().take(300)}")
+            (if (exited) child.exitValue() else -1) to text
+        } finally {
+            output.delete()
+        }
+    }
+
+    /** Termux's adb with [args] and the terminal's environment, or null when android-tools is missing. */
+    private fun adbProcess(app: Context, args: List<String>): ProcessBuilder? {
         val prefix = TermuxPaths.prefix(app)
         val home = TermuxPaths.home(app)
         val binary = File(prefix, "bin/adb")
-        if (!binary.canExecute()) return -1 to "Termux adb is not installed"
+        if (!binary.canExecute()) return null
         val tmp = File(prefix, "tmp").apply { mkdirs() }
-        // A file, not a pipe: `start-server` leaves a daemon that could hold a pipe open.
-        val output = File.createTempFile("covey-adb", ".txt", app.cacheDir)
-        val pb = ProcessBuilder(listOf(binary.path) + args).redirectErrorStream(true).redirectOutput(output)
+        val pb = ProcessBuilder(listOf(binary.path) + args)
         pb.directory(home)
         pb.environment().apply {
             remove("LD_LIBRARY_PATH")
@@ -508,16 +526,40 @@ internal object SelfAdb {
                 .map { File(prefix, "lib/$it") }.firstOrNull { it.isFile }
                 ?.let { put("LD_PRELOAD", it.path) } ?: remove("LD_PRELOAD")
         }
-        return try {
-            val child = pb.start()
-            val exited = child.waitFor(seconds, TimeUnit.SECONDS)
-            if (!exited) child.destroyForcibly()
-            val text = output.readText()
-            Log.d(TAG, "adb ${args.joinToString(" ")} → ${text.trim().take(300)}")
-            (if (exited) child.exitValue() else -1) to text
-        } finally {
-            output.delete()
+        return pb
+    }
+
+    // ---- what Local ADB lends to the rest of Covey ----
+
+    /**
+     * Runs [script] as Android's shell user over Local ADB (`adb shell`), so `shudo` works
+     * in Standard mode too, or null when Local ADB is off or not connected.
+     */
+    fun shellProcess(context: Context, script: String): Process? {
+        val app = context.applicationContext
+        if (!enabled(app) || !TermuxBootstrap.hasAdb(app) || !listening(TCP_PORT)) return null
+        val serial = localSerial(app) ?: return null
+        if (devices(app)[serial] != "device") return null
+        return adbProcess(app, listOf("-s", serial, "shell", script))?.start()
+    }
+
+    /**
+     * Shizuku's own "start on boot" needs root or Wireless debugging; Local ADB already holds
+     * an adb connection, so it starts an installed Shizuku that is not running, as the
+     * `adb shell …/libshizuku.so` command in Shizuku's guide does.
+     */
+    private fun startShizuku(app: Context, serial: String) {
+        val installed = try {
+            app.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0); true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
         }
+        val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+        if (!installed || running) return
+        val script = "d=\$(dirname \"\$(pm path $SHIZUKU_PACKAGE | head -1 | cut -d: -f2)\"); " +
+            "for f in \"\$d\"/lib/*/libshizuku.so; do [ -x \"\$f\" ] && exec \"\$f\"; done; exit 1"
+        val (exit, out) = adb(app, listOf("-s", serial, "shell", script), 30)
+        Log.i(TAG, "started Shizuku over Local ADB: exit $exit ${out.trim().lines().lastOrNull().orEmpty()}")
     }
 
     // ---- notifications ----

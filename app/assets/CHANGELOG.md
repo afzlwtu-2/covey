@@ -7,6 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - When a file or APK is opened from the terminal while Covey is in the background (for example over SSH), Android does not show it; Covey now posts a "Tap to install" or "Tap to open" notification instead.
 - Settings → Local ADB → Start after reboot shows whether adb can come back by itself after a reboot, and copies the one-time adb grant command when it cannot.
+- shudo works without Shizuku or root once Local ADB is connected (it runs over adb shell), and Local ADB starts an installed Shizuku after a reboot.
 
 ## 0.2.19
 

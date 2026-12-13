@@ -349,7 +349,7 @@ exec "$CLI" --state "$STATE" "$@"
 `, stateDir, cliBin)
 	_ = os.WriteFile(filepath.Join(prefix, "bin", "covey"), []byte(coveyScript), 0o755)
 
-	// `shudo COMMAND` runs COMMAND as Android's shell user through the Covey app's Shizuku or root access.
+	// `shudo COMMAND` runs COMMAND as Android's shell user through the Covey app's Shizuku, root or Local ADB access.
 	shudoScript := fmt.Sprintf(`#!/system/bin/sh
 # covey-shudo-wrapper (managed by Covey)
 exec %q shell-user -- "$@"

@@ -1,4 +1,4 @@
-// Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant or root, over a private Unix socket.
+// Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant, root or Local ADB, over a private Unix socket.
 package com.afzaltahir.covey
 
 import android.content.Context
@@ -27,7 +27,7 @@ import kotlin.concurrent.thread
  * Frames: a type byte, a big-endian uint32 length, then the payload (see
  * cmd/covey-core/shell_user.go). Shizuku runs the command with its own identity: the shell
  * user when Shizuku was started over ADB, root when it was started with root. Without
- * Shizuku, live root runs it through `su 2000`.
+ * Shizuku, live root runs it through `su 2000`; without either, Local ADB runs it with `adb shell`.
  */
 internal object ShellUserServer {
     const val SOCKET = "shell-user.sock"
@@ -178,6 +178,11 @@ internal object ShellUserServer {
         if (prefs.getBoolean("root_enabled", false) && prefs.getBoolean(PREF_ROOT, true) && rootLive()) {
             return ProcessBuilder("su", "2000", "-c", script).start()
         }
+        // Standard mode: Settings > Local ADB keeps an adb connection to this phone. A Shell-user
+        // commands switch turned off under Shizuku or Root features also keeps this path closed.
+        val turnedOff = (shizukuOn && !prefs.getBoolean(PREF_SHIZUKU, true)) ||
+            (prefs.getBoolean("root_enabled", false) && !prefs.getBoolean(PREF_ROOT, true))
+        if (!turnedOff) SelfAdb.shellProcess(app, script)?.let { return it }
         throw IllegalStateException(refusal(running, granted, shizukuOn, prefs.getBoolean("root_enabled", false)))
     }
 
@@ -198,8 +203,8 @@ internal object ShellUserServer {
         shizukuOn -> "Shell-user commands are off in Settings > Shizuku features"
         granted -> "Shizuku access is off in Covey's Settings"
         running -> "allow Covey in Shizuku (Settings > Shizuku access), or turn on Root access"
-        rootOn -> "root is not available now and Shizuku is not running"
-        else -> "start Shizuku and allow Covey, or turn on Root access in Covey's Settings"
+        rootOn -> "root is not available now, Shizuku is not running and Local ADB is not connected"
+        else -> "start Shizuku and allow Covey, turn on Root access, or turn on Local ADB in Covey's Settings"
     }
 
     /** `cd` to the caller's directory when the shell user can enter it, then run argv (or a shell). */

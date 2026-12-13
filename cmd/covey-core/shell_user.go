@@ -1,4 +1,4 @@
-// shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku or root access.
+// shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access.
 package main
 
 import (
@@ -41,7 +41,8 @@ type shellUserRequest struct {
 func shellUserUsage(w io.Writer) {
 	fmt.Fprintln(w, `usage: shudo COMMAND [ARGS...]
 Runs COMMAND on this phone as Android's shell user (uid 2000), like "adb shell COMMAND".
-Covey runs it through Shizuku when Covey is allowed there, or through root ("su 2000").
+Covey runs it through Shizuku when Covey is allowed there, through root ("su 2000"),
+or over Settings > Local ADB ("adb shell") when neither is available.
 Pipes and redirections run in your shell: "shudo pm list packages | grep covey".
 Run a whole pipeline as the shell user with: shudo sh -c '...'
 Turn it off in Settings: Shizuku features / Root features, "Shell-user commands".`)

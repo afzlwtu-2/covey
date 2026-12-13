@@ -162,7 +162,7 @@ first comment does not describe it yet; adding one improves this map.
 - `RomanUrdu.kt` — Offline Urdu-script → Roman Urdu conversion for voice typing (in-app and the Covey Voice keyboard). · RomanUrdu
 - `SelfAdb.kt` — Local ADB: keeps Android's adbd on 127.0.0.1:5555 for Covey's own Termux, so `adb devices` and `flutter run` work on the phone after a reboot without opening Wireless de… · SelfAdb, SelfAdbReceiver
 - `ShareFiles.kt` — A share target hands Flutter a URI, then stages its content only after Send. · ShareFiles
-- `ShellUserServer.kt` — Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant or root, over a private Unix socket. · ShellUserServer
+- `ShellUserServer.kt` — Runs `shudo` commands from Covey's own Termux as Android's shell user, through Covey's Shizuku grant, root or Local ADB, over a private Unix socket. · ShellUserServer
 - `SpeechTyping.kt` — Voice typing for the Terminal keyboard through Android's speech recognizer. · SpeechTyping
 - `StaleAgents.kt` — Agents of an uninstalled Covey install can survive the uninstall on some devices and keep the agent port. · StaleAgents
 - `StartReceiver.kt` — Brings the agent back after the phone restarts or Covey is updated. · StartReceiver
@@ -395,7 +395,7 @@ first comment does not describe it yet; adding one improves this map.
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `secret.go` — `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed… · secretClient, apiError, newChatClient, isCode, explainLocked, secretCommand, lastPart, parseEnvFile, sshPassword, runChild
 - `share_folder.go` — (no header) · sendSharedFolder
-- `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku or root access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
+- `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +11
 - `status.go` — (no header) · agentStatus, agentStatusPublisher

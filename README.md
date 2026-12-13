@@ -86,7 +86,7 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ## What's new in 0.2.20
 
-- An APK opened from the terminal in the background shows a Tap to install notification; Local ADB shows and fixes Start after reboot.
+- An APK opened from the terminal in the background shows a Tap to install notification; Local ADB shows and fixes Start after reboot, runs shudo without Shizuku or root, and starts Shizuku after a reboot.
 
 ## What's new in 0.2.19
 
