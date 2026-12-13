@@ -273,6 +273,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     t.addListener(_changed);
     t.focus = chatFocusMode.value;
     chatFocusMode.addListener(_focusModeChanged);
+    CoveyKeyboardService.instance.keyConfig.addListener(_keyboardChoiceChanged);
     t.start();
     ReadAloud.instance.config.addListener(_readAloudChanged);
     _readAloudChanged();
@@ -345,6 +346,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (existing != null) return existing;
     final browser = TerminalBrowserController()..addListener(_browserChanged);
     return _browser = browser;
+  }
+
+  /// A keyboard switch (band button, settings, hardware keyboard) reaches the browser page too,
+  /// as it does in the terminal: its fields type with the keyboard now in charge.
+  void _keyboardChoiceChanged() {
+    _browser?.useCoveyKeyboard(
+      !CoveyKeyboardService.instance.keyConfig.value.useSystemKeyboard,
+    );
   }
 
   /// Opens the pane (or hides a shown one). With [url] it opens that address.
@@ -545,6 +554,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
     _focus.removeListener(_focusChanged);
     chatFocusMode.removeListener(_focusModeChanged);
+    CoveyKeyboardService.instance.keyConfig.removeListener(
+      _keyboardChoiceChanged,
+    );
     if (CoveyKeyboardService.instance.pasteFiles == _pasteFiles) {
       CoveyKeyboardService.instance.pasteFiles = null;
     }

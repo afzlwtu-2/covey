@@ -74,7 +74,14 @@ class CoveyKeyboardService with TextInputControl {
     final toSystem = !_useSystem;
     if (toSystem) visible.value = false;
     configure(keyConfig.value.copyWith(useSystemKeyboard: toSystem));
-    if (!toSystem && (_client != null || _sink != null) && _installed) {
+    final box = _focusedTextBox();
+    if (toSystem) {
+      // Flutter's own show reached Android before the box was described with its real type.
+      if (box != null && !box.widget.readOnly) box.requestKeyboard();
+    } else if (_installed &&
+        (_sink != null || (box != null && _client == box))) {
+      // Only an app text box: a terminal that typed through the system keyboard lets go of its
+      // connection on the next frame and keeps its own keyboard.
       visible.value = true;
     }
     await saveChoice?.call(toSystem);
@@ -86,8 +93,15 @@ class CoveyKeyboardService with TextInputControl {
     _sync();
   }
 
+  /// Lets tests run the Android behaviour on the host.
+  @visibleForTesting
+  bool? debugIsAndroid;
+
   bool get _wanted =>
-      !kIsWeb && Platform.isAndroid && !_useSystem && !_hardware;
+      !kIsWeb &&
+      (debugIsAndroid ?? Platform.isAndroid) &&
+      !_useSystem &&
+      !_hardware;
 
   void _sync() {
     if (_wanted == _installed) return;
@@ -99,6 +113,34 @@ class CoveyKeyboardService with TextInputControl {
       visible.value = false;
       _client = null;
     }
+    _reconnectFocusedBox();
+  }
+
+  /// Connects the focused text box to the keyboard now in charge.
+  ///
+  /// Flutter describes a box to the controls once, when it connects, and tells the platform its
+  /// type is `none` while another control stands in for the system keyboard. Swapping controls
+  /// only hides the old one and shows the new one, so the box stays described the old way:
+  /// Android will not open its keyboard for a `none` box (and has no `TextInput.updateConfig`),
+  /// and Covey's control never learns the box it should type into. Asking the framework to send
+  /// the existing input state again, as the engine does after it restarts, describes the box
+  /// afresh to every control (nothing happens when no box is connected).
+  static void _reconnectFocusedBox() {
+    const channel = SystemChannels.textInput;
+    ServicesBinding.instance.channelBuffers.push(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        const MethodCall('TextInputClient.requestExistingInputState'),
+      ),
+      (_) {},
+    );
+  }
+
+  /// The app text box that has focus, if any.
+  static EditableTextState? _focusedTextBox() {
+    final box = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    return box != null && box.mounted ? box : null;
   }
 
   void _touch() => changes.value++;
