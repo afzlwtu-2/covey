@@ -138,7 +138,9 @@ void main() {}
         'kind': 'text',
         'text': 'Running the tests now.',
       });
-      expect(spoken, isEmpty, reason: 'still the last item, may still grow');
+      expect(spoken, [
+        ('Running the tests now.', false),
+      ], reason: 'complete text is read at once, even as the last item');
       thread.add({
         'id': 'x1',
         'kind': 'tool',
@@ -182,6 +184,92 @@ void main() {}
     },
   );
 
+  test(
+    'the newest complete reply is read at once, while the agent still works',
+    () {
+      final reader = ChatReader(thread)..start();
+      addTearDown(reader.stop);
+      thread.state = 'working';
+      thread.add({'id': 'u1', 'kind': 'user', 'text': 'fix it'});
+      // Focus mode hides tool runs, so a progress note stays the last item while tools run.
+      thread.add({
+        'id': 'p1',
+        'kind': 'text',
+        'text': 'Looking at the parser.',
+      });
+      expect(spoken, [('Looking at the parser.', false)]);
+      // Streamed text is read once, when it is complete, even as the last item.
+      thread.add({
+        'id': 'p2',
+        'kind': 'text',
+        'text': 'Found',
+        'streaming': true,
+      });
+      thread.items.last['text'] = 'Found the bug.';
+      thread.poke();
+      expect(spoken.length, 1, reason: 'still streaming');
+      thread.items.last.remove('streaming');
+      thread.poke();
+      thread.poke();
+      expect(spoken.map((s) => s.$1), [
+        'Looking at the parser.',
+        'Found the bug.',
+      ]);
+      // The turn's last reply, while the chat goes straight on working (loop, a queued
+      // message or a follow-up): no idle status in between, and nothing after it yet.
+      thread.items.add({
+        'id': 'r1',
+        'kind': 'text',
+        'text': 'Fixed and tested.',
+      });
+      thread.state = 'working';
+      expect(spoken.last, ('Fixed and tested.', false));
+      expect(spoken.length, 3);
+    },
+  );
+
+  test('a reply is read when the owner\'s next message lands after it', () {
+    final reader = ChatReader(thread)..start();
+    addTearDown(reader.stop);
+    thread.state = 'working';
+    thread.add({'id': 'u1', 'kind': 'user', 'text': 'run the tests'});
+    thread.add({
+      'id': 'q1',
+      'kind': 'user',
+      'text': 'and lint',
+      'queued': true,
+    });
+    // One poll: the whole reply arrives, the turn ends and the queued message is sent at once
+    // (it moves after the reply), so the chat is working again.
+    final q = thread.items.removeAt(1)..remove('queued');
+    thread.items.addAll([
+      {'id': 'r1', 'kind': 'text', 'text': 'Tests pass.'},
+      q,
+    ]);
+    thread.state = 'working';
+    expect(spoken, [('Tests pass.', false)]);
+    // A message steered into the running turn (Codex) lands after a reply still streaming.
+    thread.add({'id': 'r2', 'kind': 'text', 'text': 'Lint', 'streaming': true});
+    thread.add({'id': 'u2', 'kind': 'user', 'text': 'also format'});
+    thread.items[thread.items.length - 2]
+      ..['text'] = 'Lint is clean.'
+      ..remove('streaming');
+    thread.poke();
+    expect(spoken.last, ('Lint is clean.', false));
+    // Replies the owner already answered, arriving together later (another device), are not.
+    thread.items.addAll([
+      {'id': 'r3', 'kind': 'text', 'text': 'Formatted.'},
+      {'id': 'u3', 'kind': 'user', 'text': 'thanks'},
+      {'id': 'r4', 'kind': 'text', 'text': 'You are welcome.'},
+    ]);
+    thread.state = 'idle';
+    expect(spoken.map((s) => s.$1), [
+      'Tests pass.',
+      'Lint is clean.',
+      'You are welcome.',
+    ]);
+  });
+
   test('opening a chat reads nothing it already holds, only new replies', () {
     thread.loaded = false;
     final reader = ChatReader(thread)..start();
@@ -203,7 +291,11 @@ void main() {}
     thread.add({'id': 'u9', 'kind': 'user', 'text': 'and now?'});
     thread.add({'id': 'n1', 'kind': 'text', 'text': 'A new reply.'});
     thread.state = 'idle';
-    thread.add({'id': 'n2', 'kind': 'tool', 'tool': {'title': 'ls'}});
+    thread.add({
+      'id': 'n2',
+      'kind': 'tool',
+      'tool': {'title': 'ls'},
+    });
     expect(spoken, [('A new reply.', false)]);
   });
 

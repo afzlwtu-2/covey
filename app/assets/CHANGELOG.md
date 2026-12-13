@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Read aloud speaks an agent's newest message as soon as it is complete, instead of waiting for the next one. This covers progress notes in Focus mode, the last reply when the agent goes straight on with a queued message or a loop, and replies that the agent finished just before it read your next message.
+
 ## 0.2.23
 
 - Devices find each other right after a network change, including a laptop on a phone's own hotspot. Phones keep one LAN port (8731) instead of a new one after every network change, dials try saved addresses on the current network, the gateway and local discovery together, and addresses that stopped answering are forgotten.

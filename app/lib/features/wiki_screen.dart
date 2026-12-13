@@ -2439,8 +2439,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'What is read',
-                        'Short progress notes during a turn, the agent\'s questions with their choices, and the '
-                            'opening sentences of its last reply. Code blocks, tables, links, inline commands, '
+                        'The agent\'s progress notes and replies, each as soon as it is complete, and its '
+                            'questions with their choices. Code blocks, tables, links, inline commands, '
                             'folder paths and tool output are never read. ⋮ → Read replies aloud (or Settings → '
                             'Voice) does the same without Live mode. Agents can also call the covey MCP speak tool '
                             '(or covey operator say) for an end-of-task summary; it is spoken when Read aloud is on '

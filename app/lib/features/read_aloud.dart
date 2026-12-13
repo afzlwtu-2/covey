@@ -297,6 +297,8 @@ class ChatReader {
   final _done = <String>{};
   // Every item this reader has seen; older history loaded later lands before them.
   final _seen = <String>{};
+  // The owner's messages seen waiting in the agent's queue.
+  final _queuedUser = <String>{};
   bool _started = false;
   bool _primed = false;
 
@@ -312,6 +314,9 @@ class ChatReader {
     _primed = true;
     for (final it in thread.items) {
       _seen.add('${it['id']}');
+      if (it['kind'] == 'user' && it['queued'] == true) {
+        _queuedUser.add('${it['id']}');
+      }
       final req = it['request'];
       // An open question stays readable once; everything else is history.
       if (it['streaming'] != true && !(req is Map && req['state'] == 'open')) {
@@ -358,12 +363,20 @@ class ChatReader {
     for (var i = 0; i < firstSeen; i++) {
       _done.add('${items[i]['id']}');
     }
+    // Items that arrived with this change (a catch-up can bring several exchanges at once).
+    final fresh = <String>{};
     for (final it in items) {
-      _seen.add('${it['id']}');
+      final id = '${it['id']}';
+      if (_seen.add(id)) fresh.add(id);
+      if (it['kind'] == 'user' && it['queued'] == true) _queuedUser.add(id);
     }
-    final working = thread.working;
+    // The owner's latest message. One seen waiting in the queue was sent while the agent
+    // worked: when the agent reads it, it moves after replies the owner has not heard yet.
     final lastUser = items.lastIndexWhere(
-      (it) => it['kind'] == 'user' && it['queued'] != true,
+      (it) =>
+          it['kind'] == 'user' &&
+          it['queued'] != true &&
+          !_queuedUser.contains('${it['id']}'),
     );
     for (var i = 0; i < items.length; i++) {
       final it = items[i];
@@ -375,8 +388,16 @@ class ChatReader {
         unawaited(ReadAloud.instance.speak(question(req)));
         continue;
       }
-      if (it['kind'] != 'text' || it['streaming'] == true) continue;
-      if (i <= lastUser || (working && i == items.length - 1)) continue;
+      if (it['kind'] != 'text') continue;
+      // A reply that arrives already answered by the owner is history, not news.
+      if (i <= lastUser && fresh.contains(id)) {
+        _done.add(id);
+        continue;
+      }
+      // Text is complete once the agent stops streaming it (every driver marks streamed
+      // text and finishes it), so the newest reply is read at once: it need not wait for a
+      // later item or for the turn to end.
+      if (it['streaming'] == true) continue;
       _done.add(id);
       unawaited(ReadAloud.instance.speak(spokenText('${it['text'] ?? ''}')));
     }
