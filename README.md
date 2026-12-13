@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.18
+
+- A phone hosting a hotspot is reached directly by the devices on it, also when Android hides the hotspot from apps.
+- Focus mode in chats (only messages, less data), a one-tap Covey/Android keyboard switch, and CPU/GPU/RAM plus tmux buttons beside the gesture bar.
+- Read aloud starts with new replies; limits refresh every two minutes; the Hub's move and Delete plain copies leave nothing behind on disk; 4-digit PINs.
+
 ## What's new in 0.2.17
 
 - Borrow a Claude Code, Codex, Qwen Code or Antigravity sign-in from another device and return it with its refreshed token; token expiry and the 5-hour warm-up travel with it.

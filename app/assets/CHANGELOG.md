@@ -3,6 +3,18 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.18
+
+- A phone that hosts a hotspot is reached directly by the devices on it, even when Android does not tell apps about the hotspot (the Vivo V50 stayed on the relay). Covey now notices the hotspot within seconds of it turning on.
+- Focus mode in agent chats: the speech-bubble button in the chat header shows only the agent's messages and yours, like a messenger, and the remote device sends less data.
+- Keyboard quick switch in the terminal and in chats: one tap swaps between the Covey keyboard and your Android keyboard, closing the other first.
+- The space beside the gesture bar now shows CPU, GPU and RAM (with Root or Shizuku for CPU and GPU), plus previous/next tmux window and the keyboard switch in the terminal.
+- Opening a chat no longer reads it aloud from the start: Read aloud speaks only replies that arrive after you open it.
+- Usage limits on the Accounts screen refresh every two minutes while it is open.
+- Agent Hub: moving the agents' files deletes the originals once the copies are verified (no Undo and no leftovers on disk). Credentials → Delete plain copies (or `covey secret import --remove`) deletes each plain credential file once the encrypted store holds identical bytes. Files that other projects read through a symlinked folder are kept. The PIN may now be 4 digits.
+- Borrowed projects and Roman Urdu read their credentials from the Agent Hub store.
+- No more lingering notices: opening a terminal in tmux shows none, a wrong invitation code is explained inside the pairing dialog, and errors clear themselves.
+
 ## 0.2.17
 
 - Borrow a sign-in from another device: Accounts → Borrow from another device takes a Claude Code, Codex, Qwen Code or Antigravity sign-in that device lends, so an agent runs here even when this device was never signed in. The lender cannot use it until you return it; Return writes back the refreshed token, or simply removes the copy when nothing changed. Accounts shows when the access and refresh tokens expire, and the 5-hour warm-up record travels with the sign-in.
