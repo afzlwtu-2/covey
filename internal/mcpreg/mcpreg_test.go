@@ -371,3 +371,32 @@ func TestInlineCredentialStaysInAgentConfig(t *testing.T) {
 		t.Fatalf("plan %+v", p)
 	}
 }
+
+// The agy CLI's own config wins over the Antigravity IDE folder.
+func TestAgyTargetIsTheCLIConfig(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agy := func() string {
+		for _, tg := range Targets(home) {
+			if tg.ID == "agy" {
+				return tg.Show
+			}
+		}
+		return ""
+	}
+	if got := agy(); got != "~/.gemini/antigravity/mcp_config.json" {
+		t.Fatalf("IDE only: %q", got)
+	}
+	cfg := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := agy(); got != "~/.gemini/config/mcp_config.json" {
+		t.Fatalf("with the CLI config: %q", got)
+	}
+}

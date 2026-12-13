@@ -47,7 +47,12 @@ func Targets(home string) []Target {
 	}
 	add("qwen", "Qwen Code", filepath.Join(".qwen", "settings.json"), "gemini", ".qwen")
 	add("gemini", "Gemini CLI", filepath.Join(".gemini", "settings.json"), "gemini", ".gemini")
-	add("agy", "Antigravity", filepath.Join(".gemini", "antigravity", "mcp_config.json"), "agy", filepath.Join(".gemini", "antigravity"))
+	// The agy CLI reads ~/.gemini/config/mcp_config.json; the Antigravity IDE ~/.gemini/antigravity.
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "config", "mcp_config.json")); err == nil {
+		add("agy", "Antigravity", filepath.Join(".gemini", "config", "mcp_config.json"), "agy", "")
+	} else {
+		add("agy", "Antigravity", filepath.Join(".gemini", "antigravity", "mcp_config.json"), "agy", filepath.Join(".gemini", "antigravity"))
+	}
 	return out
 }
 
