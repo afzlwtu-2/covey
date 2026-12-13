@@ -37,30 +37,46 @@ internal object ShellUserServer {
     private const val FRAME_MAX = 1 shl 20
 
     private var listener: LocalServerSocket? = null
-    private var bound: LocalSocket? = null
 
     @Synchronized
     fun start(context: Context) {
         if (listener != null) return
         val app = context.applicationContext
         val path = File(CoreRuntime.stateDir(app), SOCKET)
+        val socket = LocalSocket(LocalSocket.SOCKET_STREAM)
         try {
             path.delete()
-            val socket = LocalSocket(LocalSocket.SOCKET_STREAM)
             socket.bind(LocalSocketAddress(path.path, LocalSocketAddress.Namespace.FILESYSTEM))
             android.system.Os.chmod(path.path, 384) // 0600
             val server = LocalServerSocket(socket.fileDescriptor)
-            bound = socket
             listener = server
-            thread(name = "covey-shell-user", isDaemon = true) { acceptLoop(app, server) }
+            thread(name = "covey-shell-user", isDaemon = true) {
+                try {
+                    // LocalServerSocket borrows the descriptor. Keep its owner alive while accepting.
+                    socket.use { server.use { acceptLoop(app, server) } }
+                } catch (e: Exception) {
+                    Log.w(TAG, "could not close shell-user listener: ${e.message}")
+                } finally {
+                    synchronized(this) {
+                        path.delete()
+                        listener = null
+                    }
+                }
+            }
         } catch (e: Exception) {
+            runCatching { socket.close() }
+            path.delete()
+            listener = null
             Log.w(TAG, "shell-user socket unavailable: ${e.message}")
         }
     }
 
     private fun acceptLoop(app: Context, server: LocalServerSocket) {
         while (true) {
-            val client = try { server.accept() } catch (_: Exception) { return }
+            val client = try { server.accept() } catch (e: Exception) {
+                Log.w(TAG, "shell-user listener stopped: ${e.message}")
+                return
+            }
             val uid = try { client.peerCredentials.uid } catch (_: Exception) { -1 }
             if (uid != AndroidProcess.myUid()) {
                 Log.w(TAG, "refused shell-user connection from uid $uid")

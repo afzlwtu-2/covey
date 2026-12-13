@@ -175,7 +175,6 @@ class MainActivity : FlutterActivity() {
         AgentAlerts.start(this)
         NetworkState.start(this)
         DeviceRing.start(this)
-        ShellUserServer.start(this)
         // Settings → Local ADB: reconnect adbd on 127.0.0.1:5555 if a restart dropped it.
         SelfAdb.ensureAsync(this)
     }
@@ -714,6 +713,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        ShellUserServer.start(this)
         applyAwakeSetting()
         if (::lan.isInitialized) lan.visible(true)
         if (::tailnet.isInitialized) {
