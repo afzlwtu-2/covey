@@ -2145,6 +2145,14 @@ class _BridgeHomeState extends State<BridgeHome> {
       case 'agents':
         setState(() => _terminalOpen = false);
         _selectTab(3);
+      case 'chat':
+        // chat:<device>|<chat> from a clicked chat alert or the tray (device empty: here).
+        final bar = id.indexOf('|');
+        await _openAgentAlert({
+          'source': 'chat',
+          'from_id': bar < 0 ? '' : id.substring(0, bar),
+          'chat': bar < 0 ? id : id.substring(bar + 1),
+        });
       case 'settings':
         await Navigator.push(
           context,

@@ -339,7 +339,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, showChatAlert, chatNotice, chatLauncher, termuxShell +9
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
 - `ai_cmd.go` — `covey ai`: a picker sized for a phone's tmux pane (40 columns or fewer) that starts Claude Code, Codex, Antigravity, Qwen and other agents' own CLIs under any Covey sig… · aiOverview, aiUI, aiCommand, aiRun, terminalAgents, findAgent, oneLine, shortAge
-- `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopAlert, desktopAttentionSound
+- `alert_desktop_linux.go` — Shows an alert from a paired device or a local agent chat as a Linux desktop notification: one per chat, replaced by its newer alerts and closed when the chat was answer… · desktopConn, openCoveyPage, chatPage, needsOwner, desktopAlert, desktopChime, playSound
 - `alert_desktop_other.go` — Desktop notifications are Linux-only; Android shows alerts and rings from the app (AgentAlerts.kt, DeviceRing.kt). · desktopAlert, desktopRing
 - `alerts_agent.go` — Agent side of alerts: sends queued alerts to the devices subscribed to them over mTLS (direct routes first, then covey-relay), retries unreachable ones, and stores alert… · alertPeerDialer, newAlertDialer, newPeerDialer, routedPeerDialer, newRoutedPeerDialer, alertResult, postAlert, outboxItem, alertOutbox, runAlertOutbox +5
 - `android_agent_route.go` — Receives the Android app's approved LAN selection without restarting agent chats. · androidAgentRoute, readAndroidAgentRoute
@@ -347,6 +347,7 @@ first comment does not describe it yet; adding one improves this map.
 - `app_cache.go` — `covey-core app-cache`: what the app last showed (identity, devices and their routes, status), kept by the agent in STATE/cache/app-cache.json so a freshly started app s… · appCachePath, appCacheEntry, readAppCache, appCacheCommand
 - `app_update.go` — appUpdateCommand: app-update check\|install --dir BUNDLE [--version V] [--agent] · linuxRelease, updateCheck, appUpdateCommand, checkLinuxUpdate, bundleVersion, bundleInstallable, linuxBundleAsset, noRedirect, latestReleaseVersion, releaseAssetURL +11
 - `archive.go` — archiveCommand creates (zip, tar, tar.gz) and extracts archives on local paths. · fileOpRequest, readFileOpRequest, absolute, archiveCommand, fsCommand
+- `attention.go` — The chats waiting for the owner on this desktop (STATE/alerts/attention.json): the agent adds a chat when its alert needs an answer and removes it when the chat was answ… · attentionEntry, attentionPath, attentionList, attentionChange, attentionAdd, attentionRemove
 - `chat_snapshot.go` — The chat socket's snapshot: the last overview, usage limits and tool updates each device answered, kept in memory and in STATE/cache/chat-snapshot.json, so the app shows… · snapshotEntry, chatSnapshot, newChatSnapshot, snapshotKey, teeWriter
 - `desktop.go` — desktopDialArgs carries the global connection flags. · desktopDialArgs, desktopCommand, atoiOr, desktopView, splitArgs
 - `desktop_attach.go` — frameRenderer decodes video in this process (Linux desktop viewer), so only small frame notifications reach the app. · frameRenderer, attachLine, attachStatus, desktopAttach
@@ -418,13 +419,13 @@ first comment does not describe it yet; adding one improves this map.
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, lanPeers
-- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +11
+- `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +12
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `cmd/covey-gpu-pmu/`
 
@@ -591,6 +592,19 @@ Package cdp is a small Chrome DevTools Protocol client for the browsers Covey le
 - `page.go` — Page actions agents use through the Covey MCP: open a URL, read the page as text with numbered interactive elements, click, type, run JavaScript, take screenshots, wait… · Element, Snapshot, Locator
 - `tabs.go` — Tabs and layout of a browser driven over CDP: Covey's Android browser (its /covey/ API on the bridge: tabs, a side-by-side or stacked split, the pane's size) or Chromium… · Tab, Layout, Tabs, Browser, OpenBrowser
 - tests: `cdp_test.go`, `tabs_test.go`
+
+### `internal/chime/`
+
+Package chime synthesizes Covey's alert chime (two soft bell notes, under a second) as a 16-bit mono WAV, played on Linux desktops when an agent needs the owner and ship…
+
+- `chime.go` — WAV returns the chime. · WAV, File
+- tests: `chime_test.go`
+
+### `internal/chime/gen/`
+
+Command gen writes Covey's alert chime into the Android app's raw resources (run from the repository root).
+
+- `main.go` — (no header)
 
 ### `internal/client/`
 
@@ -1090,4 +1104,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_867 files indexed, 98 without a descriptive header._
+_872 files indexed, 99 without a descriptive header._

@@ -180,7 +180,7 @@ func showChatAlert(state string, alert alerts.Alert, share bool) {
 	case "android":
 		_, _ = alerts.Receive(state, alert)
 	case "linux":
-		go desktopAlert(alert)
+		go desktopAlert(state, alert)
 	}
 }
 

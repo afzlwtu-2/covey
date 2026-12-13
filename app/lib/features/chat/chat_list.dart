@@ -1179,8 +1179,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   /// Long press on a chat: quick actions without opening it.
+  /// Whether this device gets the chat's alerts: its subscriber list once set, else the
+  /// device that started it (the chat's own device when nobody else did).
+  bool _alertsHere(_Chat c) {
+    final info = c.info;
+    final me = c.host.id == null ? 'self' : widget.selfId;
+    if (info['alerts_set'] == true) {
+      return ((info['alerts_to'] as List?) ?? const []).contains(me);
+    }
+    final origin = '${info['origin'] ?? ''}';
+    if (origin.isEmpty) return c.host.id == null;
+    return origin == me || info['mine'] == true;
+  }
+
   Future<void> _rowMenu(_Chat c) async {
     final info = c.info;
+    final alertsOn = _alertsHere(c);
     final v = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -1194,6 +1208,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 info['loop'] == true ? 'Stop loop mode' : 'Loop mode',
               ),
               onTap: () => Navigator.pop(s, 'loop'),
+            ),
+            ListTile(
+              key: const ValueKey('chat-row-alerts'),
+              leading: Icon(
+                alertsOn
+                    ? Icons.notifications_off_outlined
+                    : Icons.notifications_active_outlined,
+              ),
+              title: Text(
+                alertsOn
+                    ? 'Stop alerts on this device'
+                    : 'Get alerts on this device',
+              ),
+              onTap: () => Navigator.pop(s, 'alerts'),
             ),
             if (c.status == 'working')
               ListTile(
@@ -1224,6 +1252,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           await client.configure(c.host.id, c.id, {
             'loop': info['loop'] != true,
           });
+        case 'alerts':
+          await client.setChatAlert(c.host.id, c.id, on: !alertsOn);
         case 'cancel' || 'stop':
           await client.action(c.host.id, c.id, v);
         case 'delete':
@@ -2375,6 +2405,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         key: ValueKey('chat-row-${c.id}'),
         onTap: () => _open(c.host.id, info, wide: wide),
         onLongPress: () => unawaited(_rowMenu(c)),
+        onSecondaryTap: () => unawaited(_rowMenu(c)),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             kAgentsPagePadding + (earlier ? 26 : 0),

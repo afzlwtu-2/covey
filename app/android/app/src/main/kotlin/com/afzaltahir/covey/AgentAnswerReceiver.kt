@@ -104,6 +104,7 @@ class AgentAnswerReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        ensureAlertChannel(context)
         val builder = Notification.Builder(context, AgentAlerts.CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_covey)
             .setContentTitle(title)

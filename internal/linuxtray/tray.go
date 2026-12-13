@@ -13,6 +13,7 @@ import (
 	"image"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
@@ -67,6 +68,11 @@ type Tray struct {
 	OnActivate func()
 	// OnMenuOpen runs when the host is about to show the menu.
 	OnMenuOpen func()
+
+	// The plain and badged icons, swapped while the tray blinks for attention.
+	iconName, attentionName string
+	icons, attentionIcons   []pixmap
+	blinkStop               chan struct{}
 }
 
 type pixmap struct {
@@ -112,6 +118,7 @@ func New(conn *dbus.Conn, id, title string) (*Tray, error) {
 	if themePath == "" {
 		iconName, attentionName = "", ""
 	}
+	t.iconName, t.attentionName, t.icons, t.attentionIcons = iconName, attentionName, icons, attention
 	itemProps := map[string]*prop.Prop{
 		"Category":            {Value: "Communications", Emit: prop.EmitConst},
 		"Id":                  {Value: id, Emit: prop.EmitConst},
@@ -119,8 +126,8 @@ func New(conn *dbus.Conn, id, title string) (*Tray, error) {
 		"Status":              {Value: StatusActive, Emit: prop.EmitTrue},
 		"WindowId":            {Value: int32(0), Emit: prop.EmitConst},
 		"IconThemePath":       {Value: themePath, Emit: prop.EmitConst},
-		"IconName":            {Value: iconName, Emit: prop.EmitConst},
-		"IconPixmap":          {Value: icons, Emit: prop.EmitConst},
+		"IconName":            {Value: iconName, Emit: prop.EmitFalse},
+		"IconPixmap":          {Value: icons, Emit: prop.EmitFalse},
 		"OverlayIconName":     {Value: "", Emit: prop.EmitConst},
 		"OverlayIconPixmap":   {Value: []pixmap{}, Emit: prop.EmitConst},
 		"AttentionIconName":   {Value: attentionName, Emit: prop.EmitConst},
@@ -227,6 +234,61 @@ func (t *Tray) SetStatus(status string) {
 	}
 	t.props.SetMust(itemIface, "Status", status)
 	_ = t.conn.Emit(itemPath, itemIface+".NewStatus", status)
+}
+
+// SetAttention marks the indicator as needing the owner: NeedsAttention, and the icon itself
+// switches between the plain and the badged mark for blink, then keeps the badge, so hosts
+// that ignore the attention status still show it. Off restores the plain icon.
+func (t *Tray) SetAttention(on bool, blink time.Duration) {
+	t.mu.Lock()
+	if t.blinkStop != nil {
+		close(t.blinkStop)
+		t.blinkStop = nil
+	}
+	var stop chan struct{}
+	if on && blink > 0 {
+		stop = make(chan struct{})
+		t.blinkStop = stop
+	}
+	t.mu.Unlock()
+	if !on {
+		t.SetStatus(StatusActive)
+		t.showIcon(false)
+		return
+	}
+	t.SetStatus(StatusAttend)
+	t.showIcon(true)
+	if stop == nil {
+		return
+	}
+	go func() {
+		tick := time.NewTicker(600 * time.Millisecond)
+		defer tick.Stop()
+		end := time.After(blink)
+		badge := true
+		for {
+			select {
+			case <-stop:
+				return
+			case <-end:
+				t.showIcon(true)
+				return
+			case <-tick.C:
+				badge = !badge
+				t.showIcon(badge)
+			}
+		}
+	}()
+}
+
+func (t *Tray) showIcon(attention bool) {
+	name, pix := t.iconName, t.icons
+	if attention {
+		name, pix = t.attentionName, t.attentionIcons
+	}
+	t.props.SetMust(itemIface, "IconName", name)
+	t.props.SetMust(itemIface, "IconPixmap", pix)
+	_ = t.conn.Emit(itemPath, itemIface+".NewIcon")
 }
 
 // SetToolTip sets the hover text.

@@ -8,6 +8,6 @@ import (
 	"covey/internal/ring"
 )
 
-func desktopAlert(alerts.Alert) {}
+func desktopAlert(string, alerts.Alert) {}
 
 func desktopRing(ring.Event) {}

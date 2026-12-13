@@ -328,7 +328,7 @@ func receiveAlert(state string) func(context.Context, alerts.Alert) (bool, error
 	return func(_ context.Context, a alerts.Alert) (bool, error) {
 		fresh, err := alerts.Receive(state, a)
 		if err == nil && fresh && runtime.GOOS == "linux" {
-			go desktopAlert(a)
+			go desktopAlert(state, a)
 		}
 		if err == nil && runtime.GOOS != "android" {
 			// Only Android consumes the inbox; elsewhere the history is the record.

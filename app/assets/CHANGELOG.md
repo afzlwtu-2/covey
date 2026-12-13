@@ -11,6 +11,10 @@ these notes after an update and when a newer release is offered.
 - On wide screens each folder lists only its chats at work, waiting or looping, plus the open one; its other chats fold under "N idle chats". The Limits panel's height can be dragged like the sidebar's width.
 - The usage panel under the chat list shows how long the agent has worked in the chat, its limits as "% used" (while the Limits list is folded) and tokens the way each CLI reports them: Claude Code's input, output, cache read and cache write; Codex's total, cached input and reasoning.
 
+- Chat alerts play Covey's chime. On Android, the "Agent alerts" channel now uses it with a short vibration; on Linux desktops, approvals, questions and finished turns play it, which was silent before.
+- On Linux, a chat that needs you (an approval, a question, a stopped loop) blinks the tray icon for 20 seconds, then keeps a badge until it is answered anywhere. Clicking the tray icon or the notification opens that chat; the tray menu lists every chat waiting for you.
+- Long-press or right-click a chat in the list to get or stop its alerts on this device.
+
 ## 0.2.27
 
 - After an update the Linux agent refreshes Covey's SSH names at start, so `ssh <device>` over Tailscale checks the device's own key even before the window opens.

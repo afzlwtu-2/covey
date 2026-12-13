@@ -58,6 +58,7 @@ type trayModel struct {
 	agent   string
 	texts   []trayText
 	login   bool
+	waiting []attentionEntry // chats that need the owner (attention.go)
 }
 
 type trayApp struct {
@@ -69,6 +70,8 @@ type trayApp struct {
 	refreshing       bool
 	quit             chan struct{}
 	quitOnce         sync.Once
+	// waitingKeys are the chats the tray last showed as waiting, so only a new one blinks.
+	waitingKeys map[string]bool
 }
 
 // trayCommand: tray [run] [--app PATH] | tray autostart on|off|status | tray status | tray quit
@@ -232,6 +235,12 @@ func (c trayControl) Refresh() *dbus.Error {
 	return nil
 }
 
+// OpenPage shows a Covey page (a clicked chat alert's chat), starting Covey when it is closed.
+func (c trayControl) OpenPage(page string) *dbus.Error {
+	go c.app.openApp(page)
+	return nil
+}
+
 func runTray(state, self, app string) error {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
@@ -254,7 +263,14 @@ func runTray(state, self, app string) error {
 		return err
 	}
 	defer t.tray.Close()
-	t.tray.OnActivate = func() { t.openApp("") }
+	// A click opens the newest chat waiting for the owner, else Covey.
+	t.tray.OnActivate = func() {
+		if w := attentionList(t.state); len(w) > 0 && w[0].Page != "" {
+			t.openApp(w[0].Page)
+			return
+		}
+		t.openApp("")
+	}
 	t.tray.OnMenuOpen = t.refresh
 	t.refresh()
 	sigs := make(chan os.Signal, 1)
@@ -264,6 +280,28 @@ func runTray(state, self, app string) error {
 		case <-sigs:
 			t.stop()
 		case <-t.quit:
+		}
+	}()
+	// The agent writes the waiting chats; a changed file refreshes the tray within 2 s.
+	go func() {
+		var seen time.Time
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-t.quit:
+				return
+			case <-tick.C:
+				st, err := os.Stat(attentionPath(t.state))
+				mod := time.Time{}
+				if err == nil {
+					mod = st.ModTime()
+				}
+				if !mod.Equal(seen) {
+					seen = mod
+					t.refresh()
+				}
+			}
 		}
 	}()
 	go func() {
@@ -331,6 +369,7 @@ func (t *trayApp) load() trayModel {
 	}
 	m.agent = agentState(ctx)
 	m.login = trayAutostartEnabled()
+	m.waiting = attentionList(t.state)
 	return m
 }
 
@@ -352,7 +391,7 @@ func (t *trayApp) refresh() {
 	t.refreshing = true
 	t.mu.Unlock()
 	m := t.load()
-	key, _ := json.Marshal([]any{m.peers, m.pending, m.agent, len(m.texts), m.login, firstText(m.texts)})
+	key, _ := json.Marshal([]any{m.peers, m.pending, m.agent, len(m.texts), m.login, firstText(m.texts), m.waiting})
 	t.mu.Lock()
 	t.refreshing = false
 	changed := string(key) != t.last
@@ -361,11 +400,23 @@ func (t *trayApp) refresh() {
 	if !changed {
 		return
 	}
-	status := linuxtray.StatusActive
-	if len(m.pending) > 0 {
-		status = linuxtray.StatusAttend
+	// A chat that newly needs the owner blinks the icon for 20 s; it keeps its badge until
+	// every waiting chat was answered.
+	keys := map[string]bool{}
+	fresh := false
+	for _, w := range m.waiting {
+		keys[w.Key] = true
+		fresh = fresh || !t.waitingKeys[w.Key]
 	}
-	t.tray.SetStatus(status)
+	t.waitingKeys = keys
+	switch {
+	case len(m.waiting) > 0 && fresh:
+		t.tray.SetAttention(true, 20*time.Second)
+	case len(m.waiting) > 0 || len(m.pending) > 0:
+		t.tray.SetAttention(true, 0)
+	default:
+		t.tray.SetAttention(false, 0)
+	}
 	t.tray.SetToolTip("Covey", trayTooltip(m))
 	t.tray.SetMenu(t.menu(m))
 }
@@ -379,6 +430,9 @@ func firstText(texts []trayText) string {
 
 func trayTooltip(m trayModel) string {
 	parts := []string{fmt.Sprintf("%d paired device(s)", len(m.peers))}
+	if len(m.waiting) > 0 {
+		parts = append([]string{fmt.Sprintf("%d chat(s) need you", len(m.waiting))}, parts...)
+	}
 	if len(m.pending) > 0 {
 		parts = append(parts, fmt.Sprintf("%d pairing request(s)", len(m.pending)))
 	}
@@ -405,6 +459,18 @@ func (t *trayApp) menu(m trayModel) []*linuxtray.Item {
 		{Label: "Covey · agent " + agentLabel(m.agent)},
 		{Label: "Open Covey", Icon: "window-new", OnClick: func() { t.openApp("") }},
 		linuxtray.Separator(),
+	}
+	for i, w := range m.waiting {
+		if i == 8 {
+			items = append(items, &linuxtray.Item{Label: fmt.Sprintf("%d more chats need you…", len(m.waiting)-i),
+				Icon: "dialog-information", OnClick: func() { t.openApp("agents") }})
+			break
+		}
+		items = append(items, &linuxtray.Item{Label: "Needs you: " + clipLabel(w.Title, 60), Icon: "dialog-information",
+			OnClick: func() { t.openApp(w.Page) }})
+	}
+	if len(m.waiting) > 0 {
+		items = append(items, linuxtray.Separator())
 	}
 	for _, p := range m.pending {
 		items = append(items, &linuxtray.Item{
@@ -765,4 +831,13 @@ func (t *trayApp) notify(summary, body string) {
 	_ = t.conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call(
 		"org.freedesktop.Notifications.Notify", 0, "Covey", uint32(0), "covey", summary, body,
 		[]string{}, map[string]dbus.Variant{}, int32(6000)).Err
+}
+
+// clipLabel shortens a menu label to n runes.
+func clipLabel(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }

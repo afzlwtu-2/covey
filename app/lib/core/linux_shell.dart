@@ -15,8 +15,8 @@ class LinuxShell {
   static final _pages = StreamController<String>.broadcast();
   static bool _listening = false;
 
-  /// Pages: devices, share, settings, device:ID, files:ID, desktop:ID,
-  /// terminal:ID.
+  /// Pages: devices, share, agents, settings, device:ID, files:ID, desktop:ID,
+  /// terminal:ID, chat:DEVICE|CHAT (DEVICE empty for this one).
   static Stream<String> get pages => _pages.stream;
 
   /// Starts listening and returns a page requested before the app was ready.

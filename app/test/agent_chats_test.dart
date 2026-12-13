@@ -461,6 +461,8 @@ class _FakeClient extends ChatClient {
               if ('${f['path']}'.contains(q)) f,
           ],
         };
+      case ('POST', '/sessions/c1/alerts'):
+        return <Object>[];
       default:
         return {'status': 'ok'};
     }
@@ -1053,6 +1055,34 @@ void main() {
     expect(body.containsKey('model'), isFalse);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'the chat list turns a chat\'s alerts on this device on and off',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.status = 'idle';
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      // A chat started here alerts this device until someone changes its list.
+      await tester.tap(
+        find.byKey(const ValueKey('chat-row-c1')),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stop alerts on this device'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-row-alerts')));
+      await tester.pumpAndSettle();
+      expect(client.bodies['POST /sessions/c1/alerts'], {
+        'device': '',
+        'on': false,
+      });
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('MCP servers: list and turn one off', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);

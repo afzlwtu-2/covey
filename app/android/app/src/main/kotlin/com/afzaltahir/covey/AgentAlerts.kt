@@ -22,7 +22,10 @@ import java.io.File
  * FileObserver sleeps until a file arrives, so it costs no wakeups.
  */
 internal object AgentAlerts {
-    const val CHANNEL = "agent-input"
+    /** Alerts that need the owner or report a finished chat, with Covey's chime. */
+    const val CHANNEL = "agent-chime"
+    /** The earlier channel with the system's default sound, removed in favour of [CHANNEL]. */
+    const val OLD_CHANNEL_ID = "agent-input"
     /** A looping chat stopped by itself: its tone repeats until the notification is seen. */
     const val CHANNEL_ATTENTION = "agent-attention"
     const val ACTION_OPEN = "com.afzaltahir.covey.OPEN_ALERT"
@@ -39,11 +42,7 @@ internal object AgentAlerts {
             android.system.Os.chmod(dir.parentFile!!.path, 448) // 0700
             android.system.Os.chmod(dir.path, 448)
         } catch (_: Exception) {}
-        app.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A program on a paired device needs your input or finished its work"
-            },
-        )
+        ensureAlertChannel(app)
         ensureAttentionChannel(app)
         @Suppress("DEPRECATION") // FileObserver(File) needs API 29; minSdk is 28.
         val watcher = object : FileObserver(dir.path, CLOSE_WRITE or MOVED_TO) {
@@ -131,6 +130,31 @@ internal object AgentAlerts {
             // Notifications not permitted; the alert stays in the Home inbox.
         }
     }
+}
+
+/**
+ * The "Agent alerts" channel: Covey's chime (res/raw/covey_chime.wav, the same tone Linux
+ * desktops play) and a short vibration, following the ringer and Do Not Disturb.
+ */
+internal fun ensureAlertChannel(context: Context) {
+    val nm = context.getSystemService(NotificationManager::class.java)
+    if (nm.getNotificationChannel(AgentAlerts.CHANNEL) == null) {
+        nm.createNotificationChannel(
+            NotificationChannel(AgentAlerts.CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A program on a paired device needs your input or finished its work"
+                setSound(
+                    android.net.Uri.parse("android.resource://${context.packageName}/${R.raw.covey_chime}"),
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120, 80, 120)
+            },
+        )
+    }
+    nm.deleteNotificationChannel(AgentAlerts.OLD_CHANNEL_ID)
 }
 
 /**
