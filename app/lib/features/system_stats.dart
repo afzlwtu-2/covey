@@ -117,6 +117,33 @@ double navBandHeight(BuildContext context) {
   return MediaQuery.viewInsetsOf(context).bottom > 0 ? 0 : view;
 }
 
+/// Where the status band goes on this screen.
+enum BandPlace { bottom, top, none }
+
+/// Height of the band when it is not in the gesture area: above the terminal, or below the
+/// keyboard on a phone whose gesture bar is hidden.
+const double bandStripHeight = 26;
+
+/// The terminal setting `status_band` (auto, bottom, top, off) resolved for this screen:
+/// auto uses the gesture-navigation strip when there is one and the strip above the
+/// terminal otherwise (phones that hide the gesture bar, three-button navigation).
+BandPlace bandPlace(BuildContext context, TerminalKeyboardConfig config) {
+  if (kIsWeb || !Platform.isAndroid) return BandPlace.none;
+  return switch (config.statusBand) {
+    'off' => BandPlace.none,
+    'top' => BandPlace.top,
+    'bottom' => BandPlace.bottom,
+    _ => navBandUsable(context) ? BandPlace.bottom : BandPlace.top,
+  };
+}
+
+/// The bottom band's height: the gesture strip, or a strip of its own when the phone has
+/// none (0 while the system keyboard is up).
+double bottomBandHeight(BuildContext context) {
+  if (MediaQuery.viewInsetsOf(context).bottom > 0) return 0;
+  return navBandUsable(context) ? navBandHeight(context) : bandStripHeight;
+}
+
 /// One compact button in the band.
 class NavBandButton {
   const NavBandButton({
@@ -133,9 +160,9 @@ class NavBandButton {
   final bool active;
 }
 
-/// Fills the gesture-navigation band below a keyboard: CPU, RAM and GPU meters on the left and
-/// [buttons] on the right, leaving the middle to the gesture handle. It takes exactly the
-/// band's height and never more; without a usable band it is empty space of the same height.
+/// The status band: CPU, RAM and GPU meters on the left and [buttons] on the right. Below a
+/// keyboard it fills the gesture-navigation strip (leaving the middle to the gesture handle)
+/// and never takes more; elsewhere it is a slim strip of [bandStripHeight].
 class NavBand extends StatefulWidget {
   const NavBand({
     super.key,
@@ -147,6 +174,7 @@ class NavBand extends StatefulWidget {
     required this.accent,
     required this.buttonColor,
     this.buttons = const [],
+    this.gestureGap = true,
   });
 
   final double height;
@@ -157,6 +185,9 @@ class NavBand extends StatefulWidget {
   final Color accent;
   final Color buttonColor;
   final List<NavBandButton> buttons;
+
+  /// Leaves the middle free for the gesture handle (only in the gesture strip).
+  final bool gestureGap;
 
   @override
   State<NavBand> createState() => _NavBandState();
@@ -185,7 +216,7 @@ class _NavBandState extends State<NavBand> {
 
   @override
   Widget build(BuildContext context) {
-    final usable = navBandUsable(context) && widget.height > 0;
+    final usable = widget.height > 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncWatch(usable);
     });
@@ -203,7 +234,10 @@ class _NavBandState extends State<NavBand> {
               ),
             ),
             // The gesture handle's room.
-            const SizedBox(width: 120),
+            if (widget.gestureGap && navBandUsable(context))
+              const SizedBox(width: 120)
+            else
+              const SizedBox(width: 12),
             Expanded(
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,

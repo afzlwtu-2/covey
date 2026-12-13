@@ -1355,8 +1355,8 @@ class _BridgeHomeState extends State<BridgeHome> {
     // and a usage badge at full size: the buttons go compact there.
     final density = width < 400 ? VisualDensity.compact : null;
     final colors = Theme.of(context).colorScheme;
-    // With gesture navigation the band below the keyboard shows them, with room to read.
-    final inBand = navBandUsable(context);
+    // The status band (beside the gesture bar or above the terminal) shows them instead.
+    final inBand = bandPlace(context, _terminalConfig) != BandPlace.none;
     final stats = [
       if (_terminalConfig.showCpuUsage && _terminalStats.cpuAvailable)
         (

@@ -318,7 +318,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'File manager & Termux monitor strategy',
-                        'Does NOT use root to browse files or touch /system, boot/AVB/verity, or SELinux. Keeps file serving inside owner-approved app/Downloads/SAF/Termux scopes. Termux top-bar monitor reads CPU (/proc/stat) and GPU sysfs (ged/gpufreqv2/kgsl) via one persistent su shell only while Root access is enabled, plus Binder MemoryInfo for RAM.',
+                        'Does NOT use root to browse files or touch /system, boot/AVB/verity, or SELinux. Keeps file serving inside owner-approved app/Downloads/SAF/Termux scopes. The terminal\'s status band (beside the gesture bar, or above the terminal on phones without one; Terminal settings → Meters and tmux buttons) reads CPU (/proc/stat) and GPU sysfs (ged/gpufreqv2/kgsl) via one persistent su shell only while Root access is enabled, plus Binder MemoryInfo for RAM.',
                       ),
                       (
                         'Notification-free Termux sessions',
@@ -349,7 +349,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'File manager & Termux monitor strategy',
-                        'Unprivileged storage APIs for Internal storage and SAF. When Root is off, Termux top-bar CPU monitor falls back cleanly to Shizuku (/proc/stat), while GPU sysfs remains disabled if kernel permissions restrict UID 2000 to Root.',
+                        'Unprivileged storage APIs for Internal storage and SAF. When Root is off, the status band\'s CPU meter falls back cleanly to Shizuku (/proc/stat), while GPU sysfs remains disabled if kernel permissions restrict UID 2000 to Root.',
                       ),
                       (
                         'shudo: shell-user commands in Termux',
@@ -377,7 +377,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'File manager & Termux monitor strategy',
-                        'Same scoped storage providers (Internal, MANAGE_EXTERNAL_STORAGE if granted, and persistable SAF trees). Termux top-bar monitor keeps RAM active via Binder MemoryInfo while disabling CPU & GPU monitors until Root or Shizuku is enabled.',
+                        'Same scoped storage providers (Internal, MANAGE_EXTERNAL_STORAGE if granted, and persistable SAF trees). The status band keeps RAM active via Binder MemoryInfo while disabling CPU & GPU monitors until Root or Shizuku is enabled.',
                       ),
                     ],
                   ),

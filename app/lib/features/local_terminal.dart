@@ -405,6 +405,7 @@ class TerminalKeyboardConfig {
     this.showCpuUsage = true,
     this.showRamUsage = true,
     this.showGpuUsage = true,
+    this.statusBand = 'auto',
     this.statsIntervalMs = 2000,
     this.configKeyAction = 'terminal_settings',
     this.spaceNorthAction = 'command_palette',
@@ -459,6 +460,10 @@ class TerminalKeyboardConfig {
   final bool showCpuUsage;
   final bool showRamUsage;
   final bool showGpuUsage;
+
+  /// Where the meters and the tmux/keyboard buttons go: auto (beside the gesture bar when
+  /// there is room, else above the terminal), bottom, top or off.
+  final String statusBand;
   final int statsIntervalMs;
   final String configKeyAction;
   final String spaceNorthAction;
@@ -488,6 +493,7 @@ class TerminalKeyboardConfig {
     bool? showCpuUsage,
     bool? showRamUsage,
     bool? showGpuUsage,
+    String? statusBand,
     int? statsIntervalMs,
     String? configKeyAction,
     String? spaceNorthAction,
@@ -509,6 +515,7 @@ class TerminalKeyboardConfig {
     showCpuUsage: showCpuUsage ?? this.showCpuUsage,
     showRamUsage: showRamUsage ?? this.showRamUsage,
     showGpuUsage: showGpuUsage ?? this.showGpuUsage,
+    statusBand: statusBand ?? this.statusBand,
     statsIntervalMs: statsIntervalMs ?? this.statsIntervalMs,
     configKeyAction: configKeyAction ?? this.configKeyAction,
     spaceNorthAction: spaceNorthAction ?? this.spaceNorthAction,
@@ -539,6 +546,7 @@ class TerminalKeyboardConfig {
     'show_cpu_usage': showCpuUsage,
     'show_ram_usage': showRamUsage,
     'show_gpu_usage': showGpuUsage,
+    'status_band': statusBand,
     'stats_interval_ms': statsIntervalMs,
     'config_key_action': configKeyAction,
     'space_north_action': spaceNorthAction,
@@ -585,6 +593,12 @@ class TerminalKeyboardConfig {
       showCpuUsage: map['show_cpu_usage'] != false,
       showRamUsage: map['show_ram_usage'] != false,
       showGpuUsage: map['show_gpu_usage'] != false,
+      statusBand: switch (map['status_band']) {
+        final String v
+            when const ['auto', 'bottom', 'top', 'off'].contains(v) =>
+          v,
+        _ => 'auto',
+      },
       statsIntervalMs:
           ((map['stats_interval_ms'] as num?)?.toInt() ?? base.statsIntervalMs)
               .clamp(500, 30000),
@@ -2764,6 +2778,37 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                         ? (v) => updateCfg(_config.copyWith(showGpuUsage: v))
                         : null,
                   ),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      key: const ValueKey('terminal-status-band'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Meters and tmux buttons'),
+                      subtitle: const Text(
+                        'Auto uses the space beside the gesture bar, or a slim strip above the terminal when the phone has none',
+                      ),
+                      trailing: DropdownButton<String>(
+                        value: _config.statusBand,
+                        underline: const SizedBox.shrink(),
+                        items: const [
+                          DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                          DropdownMenuItem(
+                            value: 'bottom',
+                            child: Text('Below keyboard'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'top',
+                            child: Text('Above terminal'),
+                          ),
+                          DropdownMenuItem(value: 'off', child: Text('Off')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            updateCfg(_config.copyWith(statusBand: v));
+                          }
+                        },
+                      ),
+                    ),
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -3513,6 +3558,43 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         (browser.editing || (_keyboardVisible && !browser.fullscreen)) &&
         !_config.useSystemKeyboard;
 
+    final place = browser.fullscreen
+        ? BandPlace.none
+        : bandPlace(context, _config);
+    Widget band(double height, {required bool gestureGap}) => NavBand(
+      key: ValueKey('terminal-band-${place.name}'),
+      height: height,
+      core: widget.core,
+      config: _config,
+      foreground: palette.labelColor,
+      muted: palette.subLabelColor,
+      accent: palette.activeBorderColor,
+      buttonColor: palette.keyColor.withValues(alpha: 0.55),
+      gestureGap: gestureGap,
+      buttons: [
+        NavBandButton(
+          key: const ValueKey('band-tmux-prev'),
+          icon: Icons.chevron_left,
+          tooltip: 'Previous tmux window',
+          onTap: () => _sendTmuxPrefixCommand('p'),
+        ),
+        NavBandButton(
+          key: const ValueKey('band-tmux-next'),
+          icon: Icons.chevron_right,
+          tooltip: 'Next tmux window',
+          onTap: () => _sendTmuxPrefixCommand('n'),
+        ),
+        NavBandButton(
+          key: const ValueKey('band-keyboard-switch'),
+          icon: Icons.keyboard_alt_outlined,
+          tooltip: _config.useSystemKeyboard
+              ? 'Switch to the Covey keyboard'
+              : 'Switch to the system keyboard',
+          onTap: _switchKeyboard,
+        ),
+      ],
+    );
+
     return Stack(
       key: _stackRootKey,
       children: [
@@ -3524,6 +3606,10 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // No room beside the gesture bar (or chosen in Terminal settings): a slim strip
+              // above the terminal windows.
+              if (place == BandPlace.top)
+                band(bandStripHeight, gestureGap: false),
               Expanded(
                 child: TerminalBrowserSplit(
                   controller: _workspace.browser,
@@ -3651,37 +3737,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   popupController: _popupController,
                   textField: browser.editing,
                 ),
-              NavBand(
-                height: navBandHeight(context),
-                core: widget.core,
-                config: _config,
-                foreground: palette.labelColor,
-                muted: palette.subLabelColor,
-                accent: palette.activeBorderColor,
-                buttonColor: palette.keyColor.withValues(alpha: 0.55),
-                buttons: [
-                  NavBandButton(
-                    key: const ValueKey('band-tmux-prev'),
-                    icon: Icons.chevron_left,
-                    tooltip: 'Previous tmux window',
-                    onTap: () => _sendTmuxPrefixCommand('p'),
-                  ),
-                  NavBandButton(
-                    key: const ValueKey('band-tmux-next'),
-                    icon: Icons.chevron_right,
-                    tooltip: 'Next tmux window',
-                    onTap: () => _sendTmuxPrefixCommand('n'),
-                  ),
-                  NavBandButton(
-                    key: const ValueKey('band-keyboard-switch'),
-                    icon: Icons.keyboard_alt_outlined,
-                    tooltip: _config.useSystemKeyboard
-                        ? 'Switch to the Covey keyboard'
-                        : 'Switch to the system keyboard',
-                    onTap: _switchKeyboard,
-                  ),
-                ],
-              ),
+              if (place == BandPlace.bottom)
+                band(bottomBandHeight(context), gestureGap: true)
+              else
+                // Keeps the terminal clear of the gesture bar.
+                SizedBox(height: navBandHeight(context)),
             ],
           ),
         ),
@@ -3697,7 +3757,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         if (_config.useSystemKeyboard && !browser.fullscreen)
           Positioned(
             right: 12,
-            bottom: 12 + navBandHeight(context),
+            bottom:
+                12 +
+                (place == BandPlace.bottom
+                    ? bottomBandHeight(context)
+                    : navBandHeight(context)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -3710,16 +3774,19 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   onPressed: () => unawaited(openVoiceTyping()),
                   child: const Icon(Icons.mic_none),
                 ),
-                const SizedBox(height: 8),
-                FloatingActionButton.small(
-                  key: const ValueKey('terminal-covey-keyboard'),
-                  heroTag: 'terminal-covey-keyboard',
-                  tooltip: 'Switch to the Covey keyboard',
-                  backgroundColor: palette.activeKeyColor,
-                  foregroundColor: palette.activeLabelColor,
-                  onPressed: _switchKeyboard,
-                  child: const Icon(Icons.swap_horiz),
-                ),
+                // The band beside the gesture bar has the switch; without it, here.
+                if (place == BandPlace.none) ...[
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(
+                    key: const ValueKey('terminal-covey-keyboard'),
+                    heroTag: 'terminal-covey-keyboard',
+                    tooltip: 'Switch to the Covey keyboard',
+                    backgroundColor: palette.activeKeyColor,
+                    foregroundColor: palette.activeLabelColor,
+                    onPressed: _switchKeyboard,
+                    child: const Icon(Icons.swap_horiz),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 FloatingActionButton.small(
                   key: const ValueKey('terminal-system-keyboard'),
@@ -3739,7 +3806,11 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         else if (!_keyboardVisible)
           Positioned(
             right: 12,
-            bottom: 12 + navBandHeight(context),
+            bottom:
+                12 +
+                (place == BandPlace.bottom
+                    ? bottomBandHeight(context)
+                    : navBandHeight(context)),
             child: FloatingActionButton.small(
               tooltip: 'Show Unexpected Keyboard',
               backgroundColor: palette.activeKeyColor,
@@ -3867,7 +3938,10 @@ class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
       widget.amoled,
     );
     final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    final band = widget.bandButtons.isNotEmpty;
+    // Chats have no strip above their content, so the band shows only below the keys.
+    final band =
+        widget.bandButtons.isNotEmpty &&
+        bandPlace(context, widget.config) == BandPlace.bottom;
     return Material(
       color: palette.deckColor,
       child: Padding(
@@ -3879,7 +3953,7 @@ class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
             _keys(palette),
             if (band)
               NavBand(
-                height: bottom,
+                height: bottomBandHeight(context),
                 core: widget.core,
                 config: widget.config,
                 foreground: palette.labelColor,
