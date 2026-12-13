@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-13T13:12:32Z · 0.2.21 · Chat alert subscriptions, warm-ups and borrowing tools.**
+
+- The creating device initially subscribes to a chat's alerts. The chat menu can add this device or remove an existing subscriber. A device operating the chat can still receive a question it needs to answer. Go tests cover the subscription defaults, changes and delivery routing.
+- Successful warm-up pings are silent and Accounts shows when the last one ran. Refill alerts are opt-in. Matching Codex sign-ins keep the freshest tokens and a compatible fallback model retains the configured reasoning effort. Focusing the composer asks a sleeping agent to start.
+- Covey MCP lists, borrows and returns projects and agent sign-ins. Project discovery is confined to `~/@Projects` on each device.
+- `scripts/check.sh`, 314 Flutter tests, targeted analysis and 34 chat tests after the final UI edits passed. A disposable 360 dp portrait Waydroid profile exercised the alert sheet with a test chat and verified unsubscribe and resubscribe against the running agent. The Accounts title and warm-up controls were inspected in portrait.
+- The POCO's agent reported an open direct chat connection to the laptop at `10.157.130.46:8731` after the owner saw the route switch from Relay to LAN. The earlier probe result was unavailable. Local ADB returned UID 2000 on the POCO. Its installed 0.2.20 `shudo` could not connect to the app's shell-user socket in this check.
+- The `com.termux` arm64 APK passed package, version code 2002021, signer and notices checks. APK XXH64 `e573b0cf4c6e1796`. The Linux bundle and core were installed and verified on the laptop, with restart queued until chats are idle. Both phones received and verified the signed APK over LAN. The POCO install waits for chats to be idle. The Vivo installer waits for Covey to be opened.
+
 **2026-12-13T11:30Z · 0.2.18–0.2.20: hotspot host detection, status band placement, tap-to-install, shudo over Local ADB.**
 
 - Hardware (Vivo V50, Android 16, no root, hosting the hotspot): on 0.2.18 the agent reports `link wlan2 hotspot`; chat, files and SSH run over direct LAN at 10.157.130.186 (107 MB in 5 s) instead of the relay. Android reports no tethering to apps there; the scan of unjoined interfaces finds it (`AndroidWifiTetheringTest.unreportedHotspotIsFoundByTheScan`).
