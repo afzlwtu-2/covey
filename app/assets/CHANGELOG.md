@@ -3,7 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## 0.2.13
+## 0.2.14
+
+- Live mode in agent chats: tap the wave button (or ⋮ → Live: talk hands-free) and just talk. Covey listens, sends what you said, shows the agent's text and commands on screen, reads its progress, questions and summary aloud, then listens again. Switch English ⇄ Roman Urdu in the panel; Talk interrupts it, Pause stops the microphone. Questions with one answer can be answered by voice ("the second one", "doosra"); permissions stay on screen.
+- Read aloud: ⋮ → Read replies aloud (or Settings → Voice) speaks an agent's short progress notes, questions and final summary. Code, commands, tables, links, paths and tool output are never read. English uses the US voice, Roman Urdu the Indian English voice.
+- Agents can speak to you: the covey MCP `speak` tool (or `covey operator say`) reads an end-of-task summary on your device when Read aloud is on, otherwise it arrives as a quiet notification.
+- The voice box switches between English and Roman Urdu with one tap, and remembers it everywhere. Roman Urdu now works on phones without the offline Urdu pack (it falls back to online recognition).
+
 
 - Agent Hub → MCP servers: an agent Covey finds after its server list was made (a new install, or agy at its real config path) keeps its own servers and gets the ones every other agent has. Before, the first apply could remove all of that agent's servers (they are restored from the backup under `.rollback/mcp-*`).
 

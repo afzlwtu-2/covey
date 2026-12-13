@@ -84,7 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
-## What's new in 0.2.13
+## What's new in 0.2.14
+
+- Live mode: talk to an agent chat hands-free in English or Roman Urdu; Covey reads its progress and summary aloud and listens again.
+- Read aloud for agent chats (never code or command output), and a `speak` tool agents can use for their summary.
+- The voice box switches English ⇄ Roman Urdu with one tap; Roman Urdu works without the offline Urdu pack.
+
 
 - A newly found agent keeps its own MCP servers when the Agent Hub applies its list.
 
