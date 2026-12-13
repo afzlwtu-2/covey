@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.23
+
+- Laptop and phones find each other right after a network change, also on a phone's own hotspot or without internet, and device lists show only links that still work.
+- Faster LAN transfers on phones (no Wi-Fi power saving while data moves) and a new `covey doctor`.
+
 ## What's new in 0.2.22
 
 - Fixed `shudo` losing its connection while Covey was running.

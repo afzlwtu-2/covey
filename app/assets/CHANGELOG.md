@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.23
+
+- Devices find each other right after a network change, including a laptop on a phone's own hotspot. Phones keep one LAN port (8731) instead of a new one after every network change, dials try saved addresses on the current network, the gateway and local discovery together, and addresses that stopped answering are forgotten.
+- Without internet, relays use their last known addresses, and Covey says "no internet on this network" instead of a list of timeouts.
+- Device lists and chat status no longer show "LAN direct" for an address on an old network or one that stopped answering.
+- During LAN transfers Android keeps Wi-Fi out of power saving, and the phone answers local discovery while a terminal is open in the background.
+- New `covey doctor`: interfaces, the agent's address, relay DNS, which devices answer on this network, and an optional speed test.
+
 ## 0.2.22
 
 - Fixed `shudo` losing its connection while Covey was running. The shell-user socket stays open while Covey handles commands.
