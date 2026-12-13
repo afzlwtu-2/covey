@@ -61,9 +61,43 @@ func TestPendingActionNotifiesWatchingOperator(t *testing.T) {
 			}
 			var notice alerts.Alert
 			if err := json.Unmarshal(raw, &notice); err != nil ||
-				notice.Kind != kind || notice.Also != "phone" || !notice.OnlyAlso || notice.Chat != "c1" {
+				notice.Kind != kind || !notice.OnlyTo || len(notice.To) != 1 || notice.To[0] != "phone" || notice.Chat != "c1" {
 				t.Fatalf("action went to the wrong place: %+v, %v", notice, err)
 			}
 		})
+	}
+}
+
+// A finished turn reaches only the chat's subscribers: by default the device that started it.
+// Other devices stay silent until they subscribe, and a removed device hears nothing.
+func TestChatAlertsGoOnlyToTheChatsSubscribers(t *testing.T) {
+	queued := func(state string) []alerts.Alert {
+		entries, _ := os.ReadDir(alerts.OutboxDir(state))
+		var out []alerts.Alert
+		for _, e := range entries {
+			raw, _ := os.ReadFile(filepath.Join(alerts.OutboxDir(state), e.Name()))
+			var a alerts.Alert
+			_ = json.Unmarshal(raw, &a)
+			out = append(out, a)
+		}
+		return out
+	}
+	// Started on the phone: only the phone.
+	state := t.TempDir()
+	chatAlert(state, agentchat.Attention{Info: agentchat.Info{ID: "c1", Origin: "phone", ProviderName: "Codex"}, Title: "done"})
+	if q := queued(state); len(q) != 1 || !q[0].OnlyTo || len(q[0].To) != 1 || q[0].To[0] != "phone" {
+		t.Fatalf("phone chat: %+v", q)
+	}
+	// Started here, nobody else subscribed: nothing leaves this device.
+	state = t.TempDir()
+	chatAlert(state, agentchat.Attention{Info: agentchat.Info{ID: "c2", ProviderName: "Codex"}, Title: "done"})
+	if q := queued(state); len(q) != 0 {
+		t.Fatalf("local chat went out: %+v", q)
+	}
+	// The tablet subscribed and this device was removed: only the tablet.
+	state = t.TempDir()
+	chatAlert(state, agentchat.Attention{Info: agentchat.Info{ID: "c3", ProviderName: "Codex", AlertsSet: true, AlertsTo: []string{"tablet"}}, Title: "done"})
+	if q := queued(state); len(q) != 1 || q[0].To[0] != "tablet" {
+		t.Fatalf("subscribed tablet: %+v", q)
 	}
 }

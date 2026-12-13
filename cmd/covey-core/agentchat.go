@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -106,16 +107,50 @@ func chatAlert(state string, a agentchat.Attention) {
 			alert.Prompt = a.Questions[0].Question
 		}
 	}
-	alert.Also = a.Info.Origin
-	if operator != "" {
-		alert.Also = operator
-		if a.Watched || a.Here {
-			alert.OnlyAlso = true
-			_, _ = alerts.Queue(state, alert.Sanitize())
-			return
+	// Only the chat's subscribers hear about it (by default the device that started it); an
+	// open question or approval also reaches the device operating the chat.
+	here, away := chatTargets(a.Info)
+	if a.Waiting {
+		if operator != "" && !slices.Contains(away, operator) {
+			away = append(away, operator)
+		} else if operator == "" {
+			here = true
 		}
 	}
-	showChatAlert(state, alert.Sanitize(), !a.Here)
+	if a.Watched || a.Here && here {
+		// The owner is at this device (or a client shows the chat): the other devices stay
+		// quiet, except a remote operator that still has to answer.
+		away = nil
+		if operator != "" {
+			away = []string{operator}
+		}
+		here = here && !a.Watched
+	}
+	sendChatAlert(state, alert, here, away)
+}
+
+// chatTargets splits a chat's alert subscribers into this device and paired devices.
+func chatTargets(info agentchat.Info) (here bool, away []string) {
+	for _, d := range info.AlertDevices() {
+		if d == agentchat.SelfDevice {
+			here = true
+		} else {
+			away = append(away, d)
+		}
+	}
+	return here, away
+}
+
+// sendChatAlert shows an alert here when here is set and sends it to the away devices only.
+func sendChatAlert(state string, alert alerts.Alert, here bool, away []string) {
+	if len(away) > 0 {
+		out := alert
+		out.To, out.OnlyTo = away, true
+		_, _ = alerts.Queue(state, out.Sanitize())
+	}
+	if here {
+		showChatAlert(state, alert.Sanitize(), false)
+	}
 }
 
 // chatResolved clears a chat's notifications on every device once it was answered or
@@ -126,10 +161,14 @@ func chatResolved(state string, info agentchat.Info) {
 	if t := strings.TrimSpace(info.Title); t != "" {
 		title += ": " + t
 	}
-	showChatAlert(state, alerts.Alert{
+	here, away := chatTargets(info)
+	if info.Origin != "" && !slices.Contains(away, info.Origin) {
+		away = append(away, info.Origin) // the operator that was told (resolved() sets it)
+	}
+	sendChatAlert(state, alerts.Alert{
 		ID: alerts.NewID(), Title: title, Body: "Answered", Kind: alerts.KindClear,
-		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(), Also: info.Origin,
-	}.Sanitize(), true)
+		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(),
+	}, here, away)
 }
 
 // showChatAlert notifies this device and, when share is set, the devices subscribed to it.
@@ -166,7 +205,9 @@ func chatNotice(state string, n agentchat.Notice) {
 	if n.Chat != nil {
 		alert.Cwd = n.Chat.Cwd
 		alert.Chat = n.Chat.ID
-		alert.Also = n.Chat.Origin
+		here, away := chatTargets(*n.Chat)
+		sendChatAlert(state, alert, here, away)
+		return
 	}
 	showChatAlert(state, alert.Sanitize(), true)
 }

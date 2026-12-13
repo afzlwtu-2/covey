@@ -266,6 +266,10 @@ type Info struct {
 	// Origin is the paired device that started the chat (empty: this device), which gets its
 	// alerts even without subscribing here.
 	Origin string `json:"origin,omitempty"`
+	// AlertsTo are the devices subscribed to the chat's alerts (SelfDevice: this one) once
+	// AlertsSet; before that only the device that started it (chat_alerts.go).
+	AlertsTo  []string `json:"alerts_to,omitempty"`
+	AlertsSet bool     `json:"alerts_set,omitempty"`
 	// Operator is the device that last sent the chat a message (a paired device's ID, empty for
 	// this device) and OperatorAt when; OperatorTold is the operator the agent was last told
 	// about ("self" for this device). See operator.go.
@@ -331,7 +335,9 @@ type CreateRequest struct {
 	RetryAlert string `json:"retry_alert,omitempty"`
 	from       string
 	origin     string // the paired device asking (PeerHeader)
-	quiet      bool   // Covey's own check: not listed, saved or alerted
+	alertsTo   []string
+	alertsSet  bool // a failover keeps the old chat's alert subscriptions
+	quiet      bool // Covey's own check: not listed, saved or alerted
 }
 
 // ConfigRequest changes a chat's model, mode or effort.

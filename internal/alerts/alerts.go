@@ -67,6 +67,10 @@ type Alert struct {
 	// chat. Only the sender's outbox reads it; it is never sent.
 	Also     string `json:"also,omitempty"`
 	OnlyAlso bool   `json:"only_also,omitempty"` // skip subscribers for a targeted notification
+	// To lists the only devices to tell (an agent chat's own subscribers) when OnlyTo is set,
+	// instead of the devices subscribed to all of this device's agents. Sender side only.
+	To     []string `json:"to,omitempty"`
+	OnlyTo bool     `json:"only_to,omitempty"`
 	// Set by the receiver from the authenticated sender.
 	From   string `json:"from,omitempty"`
 	FromID string `json:"from_id,omitempty"`
@@ -139,6 +143,12 @@ func (a Alert) Sanitize() Alert {
 	a.From = clip(a.From, 64, false)
 	a.FromID = clip(a.FromID, 128, false)
 	a.Also = clip(a.Also, 128, false)
+	if len(a.To) > 16 {
+		a.To = a.To[:16]
+	}
+	for i := range a.To {
+		a.To[i] = clip(a.To[i], 128, false)
+	}
 	if a.Title == "" {
 		a.Title = "A program needs you"
 	}

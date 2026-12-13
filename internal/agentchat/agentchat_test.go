@@ -926,3 +926,37 @@ func TestFocusEventsLeaveOutToolsAndThoughts(t *testing.T) {
 		t.Fatalf("older focus items: %v", k)
 	}
 }
+
+func TestChatAlertSubscriptions(t *testing.T) {
+	m, _ := newTestManager(t)
+	m.PeerName = func(id string) string {
+		return map[string]string{"phone": "POCO", "tablet": "Vivo"}[id]
+	}
+	m.DeviceName = func() string { return "laptop" }
+	s, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), origin: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := m.ChatAlerts(s.ID, "phone")
+	if len(list) != 1 || list[0].Device != "phone" || !list[0].You || list[0].Name != "POCO" {
+		t.Fatalf("default: %+v", list)
+	}
+	// The tablet subscribes itself; the laptop (this device) too.
+	if list, _ = m.SetChatAlert(s.ID, "tablet", "", true); len(list) != 2 {
+		t.Fatalf("tablet: %+v", list)
+	}
+	if list, _ = m.SetChatAlert(s.ID, "", "", true); len(list) != 3 || list[2].Device != SelfDevice {
+		t.Fatalf("self: %+v", list)
+	}
+	// The tablet removes the phone.
+	if list, _ = m.SetChatAlert(s.ID, "tablet", "phone", false); len(list) != 2 {
+		t.Fatalf("remove: %+v", list)
+	}
+	if _, err := m.SetChatAlert(s.ID, "tablet", "stranger", true); err == nil {
+		t.Fatal("an unpaired device was subscribed")
+	}
+	got, _ := m.Get(s.ID)
+	if d := got.Info().AlertDevices(); len(d) != 2 || d[0] != "tablet" || d[1] != SelfDevice {
+		t.Fatalf("saved: %v", d)
+	}
+}

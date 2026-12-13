@@ -939,6 +939,31 @@ class ChatClient {
     ) as Map,
   );
 
+  /// The devices told about this chat's questions and finished turns.
+  Future<List<Map<String, dynamic>>> chatAlerts(
+    String? host,
+    String id,
+  ) async => [
+    for (final e in await request('GET', host, '/sessions/$id/alerts') as List)
+      Map<String, dynamic>.from(e as Map),
+  ];
+
+  /// Subscribes [device] (null: the device asking) to the chat's alerts or removes it.
+  Future<List<Map<String, dynamic>>> setChatAlert(
+    String? host,
+    String id, {
+    String? device,
+    required bool on,
+  }) async => [
+    for (final e in await request(
+      'POST',
+      host,
+      '/sessions/$id/alerts',
+      body: {'device': device ?? '', 'on': on},
+    ) as List)
+      Map<String, dynamic>.from(e as Map),
+  ];
+
   /// Agent accounts with limits and the device's chat settings.
   Future<Map<String, dynamic>> accounts(
     String? host, {

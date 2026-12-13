@@ -31,7 +31,7 @@ const tabArg = "string: Tab id from browser_tabs (default: the active tab)."
 const deviceArg = "Device: omit (or \"operator\") for the device the owner operates this chat from, \"this\" for the device the agent runs on, or a paired device's name or ID."
 
 func mcpTools() []mcpTool {
-	return []mcpTool{
+	return append([]mcpTool{
 		// --- session ---
 		{Name: "session_status", Description: "Where this agent runs and who drives it: this Covey device, the device operating the chat (for example a phone driving a laptop chat), the interaction mode (attended: ask the owner and wait; unattended: decide yourself and record the decision) and what the operating device lets this chat use (its browser, ports, Developer Mode). Call it first; it replaces reading ~/.agent-mode.",
 			Schema: schema(nil), run: toolSessionStatus},
@@ -160,7 +160,7 @@ func mcpTools() []mcpTool {
 			Schema: schema(nil), run: toolMCPServers},
 		{Name: "cli_tools", Description: "The agent CLIs Covey manages on this device (claude, codex, qwen, agy…): installed and latest versions.",
 			Schema: schema(nil), run: toolCLITools},
-	}
+	}, projectTools()...)
 }
 
 // --- session ---

@@ -400,6 +400,21 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, map[string]string{"status": "answered"}, m.Answer(r.PathValue("id"), a))
 	})
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/alerts", func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.ChatAlerts(r.PathValue("id"), r.Header.Get(PeerHeader))
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/alerts", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Device string `json:"device"`
+			On     bool   `json:"on"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		list, err := m.SetChatAlert(r.PathValue("id"), r.Header.Get(PeerHeader), req.Device, req.On)
+		reply(w, list, err)
+	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		var req ConfigRequest
 		if !decode(w, r, &req) {

@@ -1622,6 +1622,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 'MCP servers and tools',
               ),
               _menuItem(p, 'usage', Icons.speed, 'Usage and limits'),
+              _menuItem(
+                p,
+                'alerts',
+                Icons.notifications_outlined,
+                'Alerts for this chat',
+              ),
 
               _menuItem(
                 p,
@@ -2010,6 +2016,127 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     ].any((k) => ((u[k] as num?) ?? 0) > 0);
   }
 
+  /// Which devices hear about this chat: the one that started it, and any that subscribed.
+  /// Any device can remove another; nothing else on the owner's devices rings.
+  Future<void> _openAlerts() async {
+    List<Map<String, dynamic>>? list;
+    String? error;
+    var busy = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) {
+          final p = AgentsPalette.of(sheet);
+          Future<void> run(
+            Future<List<Map<String, dynamic>>> Function() f,
+          ) async {
+            setSheet(() => busy = true);
+            try {
+              final l = await f();
+              setSheet(() => (list, error) = (l, null));
+            } catch (e) {
+              setSheet(() => error = agentsErrorText(e));
+            }
+            setSheet(() => busy = false);
+          }
+
+          if (list == null && error == null && !busy) {
+            unawaited(run(() => client.chatAlerts(t.host, t.id)));
+          }
+          final mine = list?.any((d) => d['you'] == true) ?? false;
+          return SafeArea(
+            child: Column(
+              key: const ValueKey('chat-alerts'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Text(
+                    'Alerts for this chat',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: p.foreground,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    'Only these devices are told when the agent asks or finishes.',
+                    style: TextStyle(fontSize: 13, color: p.muted),
+                  ),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(error!, style: TextStyle(color: p.danger)),
+                  ),
+                for (final d in list ?? const <Map<String, dynamic>>[])
+                  ListTile(
+                    key: ValueKey('chat-alert-${d['device']}'),
+                    leading: const Icon(Icons.notifications_active_outlined),
+                    title: Text(
+                      d['you'] == true
+                          ? '${d['name']} (this device)'
+                          : '${d['name']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      key: ValueKey('chat-alert-remove-${d['device']}'),
+                      tooltip: 'Stop alerts on ${d['name']}',
+                      icon: const Icon(Icons.notifications_off_outlined),
+                      onPressed: busy
+                          ? null
+                          : () => unawaited(
+                              run(
+                                () => client.setChatAlert(
+                                  t.host,
+                                  t.id,
+                                  device: '${d['device']}',
+                                  on: false,
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                if (list != null && list!.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                    child: Text(
+                      'No device gets alerts for this chat.',
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ),
+                if (list != null && !mine)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: FilledButton.icon(
+                      key: const ValueKey('chat-alert-subscribe'),
+                      onPressed: busy
+                          ? null
+                          : () => unawaited(
+                              run(
+                                () =>
+                                    client.setChatAlert(t.host, t.id, on: true),
+                              ),
+                            ),
+                      icon: const Icon(Icons.notifications_outlined),
+                      label: const Text('Get alerts on this device'),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   /// A compact card: this chat's context, tokens and cost, then every sign-in's windows on the
   /// chat's device with what is left and when each resets. Details opens the full Usage sheet.
   Future<void> _openUsageCard() async {
@@ -2207,6 +2334,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openContext(1);
       case 'usage':
         await _openUsage();
+      case 'alerts':
+        await _openAlerts();
       case 'live':
         await (_live == null ? _startLive() : _endLive());
       case 'read-aloud':
