@@ -127,13 +127,16 @@ internal object ShellUserServer {
         val argv = (0 until (argvJson?.length() ?: 0)).map { argvJson!!.getString(it) }
         val script = buildScript(argv, req.optString("cwd"))
 
-        val proc = try {
+        val (proc, mode) = try {
             launch(app, script)
         } catch (e: Exception) {
             frames.send('F', (e.message ?: "could not start the command").toByteArray())
             frames.exit(1)
             return
         }
+        // Which access runs it ("shizuku", "root" or "adb"); clients that do not know the frame
+        // skip it (shudo), and the agent's device readout reports it.
+        mode.toByteArray().let { frames.send('M', it, it.size) }
         val pumps = listOf(
             pump(proc.inputStream) { b, n -> frames.send('O', b, n) },
             pump(proc.errorStream) { b, n -> frames.send('X', b, n) },
@@ -177,7 +180,7 @@ internal object ShellUserServer {
         }
 
     /** Starts [script] through Shizuku, or root as uid 2000, as the user's settings allow. */
-    private fun launch(app: Context, script: String): Process {
+    private fun launch(app: Context, script: String): Pair<Process, String> {
         val prefs = app.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
         val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
         val granted = running && try {
@@ -189,16 +192,16 @@ internal object ShellUserServer {
             val method = Shizuku::class.java.getDeclaredMethod(
                 "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
             ).apply { isAccessible = true }
-            return method.invoke(null, arrayOf("/system/bin/sh", "-c", script), null, null) as Process
+            return method.invoke(null, arrayOf("/system/bin/sh", "-c", script), null, null) as Process to "shizuku"
         }
         if (prefs.getBoolean("root_enabled", false) && prefs.getBoolean(PREF_ROOT, true) && rootLive()) {
-            return ProcessBuilder("su", "2000", "-c", script).start()
+            return ProcessBuilder("su", "2000", "-c", script).start() to "root"
         }
         // Standard mode: Settings > Local ADB keeps an adb connection to this phone. A Shell-user
         // commands switch turned off under Shizuku or Root features also keeps this path closed.
         val turnedOff = (shizukuOn && !prefs.getBoolean(PREF_SHIZUKU, true)) ||
             (prefs.getBoolean("root_enabled", false) && !prefs.getBoolean(PREF_ROOT, true))
-        if (!turnedOff) SelfAdb.shellProcess(app, script)?.let { return it }
+        if (!turnedOff) SelfAdb.shellProcess(app, script)?.let { return it to "adb" }
         throw IllegalStateException(refusal(running, granted, shizukuOn, prefs.getBoolean("root_enabled", false)))
     }
 

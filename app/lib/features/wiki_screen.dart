@@ -1536,6 +1536,22 @@ class _WikiScreenState extends State<WikiScreen> {
                             'from another device gets the shared readout. The same in Root, Shizuku and Standard.',
                       ),
                       (
+                        'Device use',
+                        'While a chat\'s message box is empty it shows the CPU, RAM and GPU use of the device the '
+                            'chat runs on, which may be a paired device. That device\'s Covey agent reads it '
+                            '(GET /v1/chat/system) and answers every viewer from one sample at most half a second '
+                            'old, so several screens watching cost one read. A part it cannot read is left out; '
+                            'it never shows a guessed figure. A Linux computer shows CPU (/proc/stat) and RAM '
+                            '(/proc/meminfo), and GPU only for AMD graphics (gpu_busy_percent); Intel and NVIDIA '
+                            'graphics publish no busy figure a normal user may read. On Android, Standard shows '
+                            'RAM only, because Android does not let apps read CPU time or GPU counters. Shizuku '
+                            '(or Local ADB) adds CPU and, where the phone lets the shell user read its GPU counter, '
+                            'GPU. Root adds CPU and GPU (MediaTek, Qualcomm and Mali counters) once Root access is '
+                            'on in Settings; Covey never asks for root otherwise. Shizuku and Root keep one shell '
+                            'open while someone looks, restart it every 30 seconds so a removed grant shows, and '
+                            'close it after 15 quiet seconds, so they cost no battery when nobody watches.',
+                      ),
+                      (
                         'Resume',
                         'History lists the sessions each agent saved on that device, including ones started in a '
                             'terminal, and resumes one as a chat. A chat\'s menu copies the command that continues it '

@@ -4,6 +4,7 @@ package agentchat
 import (
 	"context"
 	"covey/internal/opgrant"
+	"covey/internal/sysstats"
 	"covey/internal/transcribe"
 	"encoding/base64"
 	"encoding/json"
@@ -64,6 +65,9 @@ func (m *Manager) Handler() http.Handler {
 		q := m.Quotas(refresh)
 		send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
 	})
+	// The CPU, RAM and GPU use of the device chats run on, for the chat screen's empty
+	// message box; need=cpu,ram,gpu skips the other parts. Every viewer shares one sample.
+	mux.Handle("GET "+Prefix+"/system", m.SystemStats())
 	mux.HandleFunc("GET "+Prefix+"/dirs", m.apiDirs)
 	// New chat's folder picker: create a folder (and missing parents) to start a chat in.
 	mux.HandleFunc("POST "+Prefix+"/dirs", func(w http.ResponseWriter, r *http.Request) {
@@ -590,6 +594,12 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// SystemStats is this device's CPU, RAM and GPU sampler, one per Manager.
+func (m *Manager) SystemStats() *sysstats.Sampler {
+	m.sysOnce.Do(func() { m.sys = sysstats.New(m.State) })
+	return m.sys
 }
 
 func send(w http.ResponseWriter, v any) {

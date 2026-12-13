@@ -4,6 +4,7 @@ package agentchat
 import (
 	"context"
 	"covey/internal/hubstore"
+	"covey/internal/sysstats"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -69,6 +70,8 @@ type Manager struct {
 	State    string
 	files    fileIndex  // the @ file search's recent folder lists
 	folders  folderWalk // the new-chat folder search's walk of the home folder
+	sysOnce  sync.Once
+	sys      *sysstats.Sampler // `GET /v1/chat/system`: this device's CPU, RAM and GPU use
 	Launcher *Launcher
 	// OnAttention is called when a chat starts waiting for the owner or finishes a turn.
 	OnAttention func(Attention)
