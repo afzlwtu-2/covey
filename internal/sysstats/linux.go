@@ -1,8 +1,9 @@
-// Linux desktop readout: CPU from /proc/stat deltas, RAM from /proc/meminfo and GPU from amdgpu's gpu_busy_percent.
+// Linux desktop readout: CPU from /proc/stat deltas, RAM from /proc/meminfo, GPU from amdgpu's gpu_busy_percent or the Intel i915 perf counters.
 package sysstats
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,8 +14,9 @@ import (
 )
 
 // linuxSource reads what the Linux app's LinuxResourceSampler reads (app/lib/core/linux_shell.dart),
-// plus the GPU where the kernel reports a real busy percentage. Intel (i915, xe) and NVIDIA
-// GPUs publish no busy figure a user may read, so their GPU part stays unavailable.
+// plus the GPU: amdgpu's busy percentage, or Intel i915 engine busy time from the perf PMU
+// (directly when allowed, else through Covey's CAP_PERFMON helper in state/bin). NVIDIA
+// publishes no busy figure a user may read, so its GPU part stays unavailable.
 type linuxSource struct {
 	readFile func(string) ([]byte, error)
 	glob     func(string) ([]string, error)
@@ -24,10 +26,56 @@ type linuxSource struct {
 	mu      sync.Mutex
 	cpu     meter
 	gpuPath string // "" until looked for; "-" when there is none
+
+	// Intel: the PMU folder, the helper's path, how the last reading went ("direct",
+	// "helper" or "" untried) and when to try again after both failed.
+	i915Root   string
+	i915Helper string
+	i915Mode   string
+	i915Retry  time.Time
+	i915Busy   func(ctx context.Context, root string, window time.Duration) (int, string, error)
+	i915Helped func(ctx context.Context, helper string) (int, string, error)
 }
 
-func newLinuxSource() *linuxSource {
-	return &linuxSource{readFile: os.ReadFile, glob: filepath.Glob, now: time.Now, sleep: sleepCtx}
+func newLinuxSource(state string) *linuxSource {
+	l := &linuxSource{readFile: os.ReadFile, glob: filepath.Glob, now: time.Now, sleep: sleepCtx,
+		i915Root: I915PMU, i915Busy: I915Busy, i915Helped: I915ViaHelper}
+	if state != "" {
+		l.i915Helper = filepath.Join(state, "bin", I915Helper)
+	}
+	return l
+}
+
+// intelGPU reads the Intel GPU's busiest engine: directly while this process may open the
+// PMU, else through the helper; after both fail it waits a minute before trying again.
+func (l *linuxSource) intelGPU(ctx context.Context) (int, string, bool) {
+	if l.i915Root == "" || l.now().Before(l.i915Retry) {
+		return 0, "", false
+	}
+	if _, err := os.Stat(l.i915Root); err != nil {
+		l.i915Retry = l.now().Add(time.Minute)
+		return 0, "", false
+	}
+	if l.i915Mode != "helper" {
+		pct, engine, err := l.i915Busy(ctx, l.i915Root, 200*time.Millisecond)
+		if err == nil {
+			l.i915Mode = "direct"
+			return pct, "i915 " + engine, true
+		}
+		if !errors.Is(err, ErrPMUDenied) {
+			l.i915Retry = l.now().Add(time.Minute)
+			return 0, "", false
+		}
+	}
+	if l.i915Helper != "" {
+		if pct, engine, err := l.i915Helped(ctx, l.i915Helper); err == nil {
+			l.i915Mode = "helper"
+			return pct, "i915 " + engine + " (helper)", true
+		}
+	}
+	l.i915Mode = ""
+	l.i915Retry = l.now().Add(time.Minute)
+	return 0, "", false
 }
 
 func (l *linuxSource) sample(ctx context.Context, need Need) Stats {
@@ -46,6 +94,8 @@ func (l *linuxSource) sample(ctx context.Context, need Need) Stats {
 			} else {
 				l.gpuPath = "" // look again next time (driver reloaded, card removed)
 			}
+		} else if pct, src, ok := l.intelGPU(ctx); ok {
+			out.GPUAvailable, out.GPUPercent, out.GPUSource = true, pct, src
 		}
 	}
 	if need.CPU {

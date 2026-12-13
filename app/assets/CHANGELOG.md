@@ -7,6 +7,7 @@ these notes after an update and when a newer release is offered.
 
 - Each device keeps one SSH host key on every route (Covey, Tailscale SSH, OpenSSH), and paired devices learn it automatically, so signing in to Tailscale no longer triggers a "host key changed" warning.
 - The empty message box of an agent chat shows the CPU, RAM and GPU use of the device the chat runs on; it fades as you type and returns once the message is sent. Set how often it refreshes, or turn it off, in Settings → Agent chats.
+- Linux computers with Intel graphics now show GPU use, read from the same counters as intel_gpu_top through a small helper that holds only CAP_PERFMON (set up automatically when no password is needed, or with `covey-core gpu-access on --prompt`).
 
 ## 0.2.25
 

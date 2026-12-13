@@ -5,7 +5,8 @@
 #
 # Usage: scripts/release_local.sh [build|laptop|phones|all]   (default: all)
 #   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
-#   laptop  install the built bundle in ~/.local/share/covey (rollback kept), restart when idle
+#   laptop  install the built bundle in ~/.local/share/covey (rollback kept), grant the GPU
+#           helper CAP_PERFMON, restart when idle
 #   phones  adb install -r on every ADB device (root not needed), then check the version
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
 #      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
@@ -68,6 +69,8 @@ laptop() {
   cp "$state/app/covey-core" "$state/bin/covey-core.new"
   mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
   log "laptop files installed ($version), rollback $rb"
+  # Intel GPU meter: refresh the CAP_PERFMON helper from the new bundle (sudo -n; no prompt).
+  log "GPU access: $("$state/bin/covey-core" --state "$state" gpu-access on 2>&1 | tail -1)"
   local restart="$state/.restart-$version.sh"
   cat > "$restart" <<EOF
 #!/usr/bin/env bash

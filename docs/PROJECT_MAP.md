@@ -358,6 +358,7 @@ first comment does not describe it yet; adding one improves this map.
 - `direct_upgrade.go` — Moves long-lived relay streams (Agent SSH terminals, the agent's chat proxy) to a direct route once one answers, and gives that route a longer head start on the next rac… · mtlsPeerDial, directHintPath, noteDirectWorks, directRecentlyWorked, waitForDirect
 - `doctor.go` — `covey doctor [PEER] [--speed SECONDS] [--relay] [--json]`: interfaces (read without netlink where Android refuses it), the agent's LAN and advertised endpoint, Wi-Fi po… · doctorRelay, doctorPeer, doctorReport, doctorCommand, wifiPowerSave, doctorRelays, doctorPeerCheck, doctorRelayDevice, printDoctor
 - `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
+- `gpu_access.go` — Linux Intel GPU access: installs covey-gpu-pmu in state/bin and grants it CAP_PERFMON so the agent can read i915 busy time. · gpuAccess, gpuAccessCommand, gpuHelperPath, gpuHelperSource, gpuAccessStatus, gpuAccessOn, installIfDifferent, grantResult, grantPerfmon, ensureGPUAccess
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
 - `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
@@ -423,7 +424,11 @@ first comment does not describe it yet; adding one improves this map.
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+
+### `cmd/covey-gpu-pmu/`
+
+- `main.go` — Covey's GPU helper: prints the Intel GPU's busiest engine as "PERCENT ENGINE" from the i915 perf counters; it is the only Covey program given CAP_PERFMON (covey-core gpu…
 
 ### `docs/`
 
@@ -902,11 +907,13 @@ Package sysstats reads this device's CPU, RAM and GPU use for `GET /v1/chat/syst
 
 - `android.go` — Android readout: RAM for every tier; CPU and GPU directly where the kernel allows, else through live root or the app's Shizuku/Local ADB shell. · androidSource, directProbe, newAndroidSource, rootEnabledPref, findSu, shellStat
 - `androidgpu.go` — Android GPU sources (MediaTek ged, Qualcomm kgsl, Mali devfreq) and their busy figure, ported from the app's terminalSystemStats in MainActivity.kt. · gpuSrc, parseGPUInit, at, oppKhz, gpuSampleScript, shQuote, gpuDirectLines, powerState, parseGPULines, detectGPUDirect
-- `linux.go` — Linux desktop readout: CPU from /proc/stat deltas, RAM from /proc/meminfo and GPU from amdgpu's gpu_busy_percent. · linuxSource, newLinuxSource, parsePercent, clampPct
+- `i915_linux.go` — Intel GPU (i915) use from the kernel's engine busy counters, as intel_gpu_top reads them: the perf PMU needs CAP_PERFMON (or perf_event_paranoid <= 0), so an unprivilege… · I915Busy, I915ViaHelper
+- `i915_other.go` — Platforms without Linux perf: no Intel GPU counters. · I915Busy, I915ViaHelper
+- `linux.go` — Linux desktop readout: CPU from /proc/stat deltas, RAM from /proc/meminfo, GPU from amdgpu's gpu_busy_percent or the Intel i915 perf counters. · linuxSource, newLinuxSource, parsePercent, clampPct
 - `proc.go` — Parses /proc/stat and /proc/meminfo and turns two counter readings into a busy percentage. · ticks, parseCPULine, parseProcStat, memory, parseMeminfo, round2, busyPercent, meter, sleepCtx, probe +1
 - `shell.go` — A persistent privileged shell for Android readouts: `su` (live root) or the app's shell-user socket (Shizuku, root as uid 2000, Local ADB). · shell, newShell, isDigits, startRoot, writeFrame, readFrame, stdinFrames, startShellUser
 - `sysstats.go` — Stats is the readout, with the keys of the Android app's terminalSystemStats map (app/lib/features/system_stats.dart parses both). · Stats, Need, ParseNeed, Sampler, New
-- tests: `sysstats_test.go`
+- tests: `i915_linux_test.go`, `sysstats_test.go`
 
 ### `internal/tailnetipc/`
 
@@ -1082,4 +1089,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_859 files indexed, 98 without a descriptive header._
+_865 files indexed, 98 without a descriptive header._

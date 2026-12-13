@@ -168,6 +168,7 @@ func runAgent() error {
 	} else {
 		runMigrations(context.Background(), s, *state)
 	}
+	go ensureGPUAccess(*state)
 	id, err := auth.Load(s, *name)
 	if err != nil {
 		return err

@@ -1163,6 +1163,8 @@ func run() error {
 		}
 	case "firewall":
 		return firewallCommand(s, a[1:])
+	case "gpu-access":
+		return gpuAccessCommand(*state, a[1:])
 	case "terminal-usage":
 		ctx := context.Background()
 		switch len(a) {

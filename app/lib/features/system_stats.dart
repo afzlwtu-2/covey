@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/linux_shell.dart';
+import 'chat/chat_client.dart' show ChatClient;
 import 'local_terminal.dart';
 
 /// Samples this device's CPU, RAM and GPU use while at least one screen watches it (the terminal
@@ -29,6 +30,8 @@ class SystemStatsService {
   Timer? _timer;
   bool _busy = false;
   LinuxResourceSampler? _linux;
+  ChatClient? _agent;
+  bool _agentNoGpu = false;
 
   static bool get supported =>
       !kIsWeb && (Platform.isAndroid || Platform.isLinux);
@@ -66,12 +69,39 @@ class SystemStatsService {
     });
   }
 
+  /// The Linux readout: CPU and RAM from /proc here, the GPU from the local agent (it reads
+  /// AMD's busy figure, or Intel's engine counters through Covey's CAP_PERFMON helper), the
+  /// same figures the agent chat box shows.
+  Future<Map<String, dynamic>> _linuxSample() async {
+    final out = await (_linux ??= LinuxResourceSampler()).sample();
+    final core = _core;
+    if (!_config.showGpuUsage || _agentNoGpu || core is! LocalCore) return out;
+    try {
+      final g = await (_agent ??= ChatClient('${core.stateDir}/chat.sock'))
+          .request(
+            'GET',
+            null,
+            '/system',
+            query: {'need': 'gpu'},
+            timeout: const Duration(seconds: 2),
+          );
+      if (g is Map && g['gpu_available'] == true) {
+        out['gpu_available'] = true;
+        out['gpu_percent'] = g['gpu_percent'];
+        out['gpu_source'] = g['gpu_source'];
+      }
+    } on FormatException {
+      _agentNoGpu = true; // an agent from before the device readout
+    } catch (_) {}
+    return out;
+  }
+
   Future<void> refresh() async {
     if (_busy || !supported || _core is! LocalCore) return;
     _busy = true;
     try {
       final raw = Platform.isLinux
-          ? await (_linux ??= LinuxResourceSampler()).sample()
+          ? await _linuxSample()
           : await LocalCore.channel.invokeMethod<dynamic>(
               'terminalSystemStats',
               <String, dynamic>{

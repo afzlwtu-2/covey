@@ -13,6 +13,8 @@ esac
 # Build stripped Linux binaries for bundling inside Flutter apps (SSH bootstrap target upload).
 release_version="$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)"
 go build -trimpath -ldflags="-s -w -X covey/protocol.AppVersion=$release_version" -o artifacts/linux/covey-core ./cmd/covey-core
+# The Intel GPU helper the bundle installs beside covey-core (granted CAP_PERFMON by gpu-access on).
+go build -trimpath -ldflags="-s -w" -o artifacts/linux/covey-gpu-pmu ./cmd/covey-gpu-pmu
 
 rm -f app/assets/bin/*.gz "app/assets/bin/${linux_key}-"*.gzbin app/assets/bin/*bridge*.gzbin app/assets/bin/android-aarch64-*.gzbin
 gzip -9 -n -c artifacts/linux/covey-core > "app/assets/bin/${linux_key}-covey-core.gzbin"

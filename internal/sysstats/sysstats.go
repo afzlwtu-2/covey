@@ -102,7 +102,7 @@ func New(state string) *Sampler {
 	case "android":
 		src = newAndroidSource(state)
 	case "linux":
-		src = newLinuxSource()
+		src = newLinuxSource(state)
 	default:
 		src = noSource{}
 	}

@@ -98,7 +98,7 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-core"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/covey-sync"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
-foreach(optional_bin covey-tailnet covey-wg)
+foreach(optional_bin covey-tailnet covey-wg covey-gpu-pmu)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}")
     install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../artifacts/linux/${optional_bin}"
       DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
