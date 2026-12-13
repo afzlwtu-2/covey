@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-13T11:30Z · 0.2.18–0.2.20: hotspot host detection, status band placement, tap-to-install, shudo over Local ADB.**
+
+- Hardware (Vivo V50, Android 16, no root, hosting the hotspot): on 0.2.18 the agent reports `link wlan2 hotspot`; chat, files and SSH run over direct LAN at 10.157.130.186 (107 MB in 5 s) instead of the relay. Android reports no tethering to apps there; the scan of unjoined interfaces finds it (`AndroidWifiTetheringTest.unreportedHotspotIsFoundByTheScan`).
+- Hardware (POCO X6 Pro, 0.2.18/0.2.19 over adb tcpip): the terminal band shows CPU/RAM/GPU and the tmux and keyboard buttons beside the gesture bar; the duplicate keyboard FAB found there was removed in 0.2.19. The Vivo has no gesture strip, so 0.2.19 places the band above the terminal (Terminal settings → Meters and tmux buttons).
+- Hardware (Vivo): `termux-open` of an APK over SSH returned 0 but showed nothing (Android blocks background activity starts). 0.2.20 posts "Tap to install …" instead; Waydroid portrait (claude-adbboot): with Covey in the background the notification appeared, its tap opened the Package Installer, which read the APK through the read grant. Settings → Local ADB → Start after reboot showed the missing grant, copied the adb command, and showed Allowed after `pm grant`.
+- 0.2.20 shudo falls back to Local ADB (`adb shell`) without Shizuku or root, and Local ADB starts an installed, stopped Shizuku after a reboot. Kotlin `ShellUserServerTest` and Go shell-user tests pass; not yet exercised on hardware.
+
 **2026-12-13T08:59Z · Borrowing for all four agents: Qwen Code and Antigravity (source, automated checks, portrait Waydroid).**
 
 - Qwen Code lends its `oauth_creds.json` (either native format) and runs it on the borrower under `QWEN_HOME`; Antigravity lends a Covey private keyring file, and the borrower runs it on its own keyring. Lending checks running processes and the desktop keyring, parks the owner's file, and Return restores refreshed bytes (`internal/agentchat/borrow_providers.go`, `borrow_hold.go`, `agykeyring.go`, `accounts.go`). ACP agents (Qwen, Gemini, Claude ACP) offered YOLO before the first chat and now switch to their own YOLO mode when the session reports it (`acp.go`, `knownmodels.go`; `TestACPNewChatYOLOSelectsNativeMode` fails without the fix).
