@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.21
+
+- Each agent chat has its own alert subscribers. The device that starts it is subscribed by default, and you can add or remove subscriptions from the chat menu.
+- Warm-up pings are silent and Accounts shows when the last successful ping was sent. Refill alerts are opt-in.
+- Covey keeps matching Codex sign-ins aligned with the latest refreshed token. Compatible fallback models keep the configured reasoning effort, and focusing the composer wakes a sleeping chat.
+- Covey MCP can list, borrow and return projects and agent sign-ins. Project discovery stays under `~/@Projects` on each device.
+
 ## 0.2.20
 
 - When a file or APK is opened from the terminal while Covey is in the background (for example over SSH), Android does not show it; Covey now posts a "Tap to install" or "Tap to open" notification instead.

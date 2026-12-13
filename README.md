@@ -84,6 +84,13 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.21
+
+- Manage who receives alerts for each chat from its menu. The device that starts the chat is subscribed by default.
+- Accounts shows the last warm-up ping. Pings are silent, and refill alerts are opt-in.
+- Matching Codex sign-ins share token refreshes, and compatible fallback models keep the configured reasoning effort. Focusing the message box wakes a sleeping chat.
+- Covey MCP can list, borrow and return projects and agent sign-ins.
+
 ## What's new in 0.2.20
 
 - An APK opened from the terminal in the background shows a Tap to install notification; Local ADB shows and fixes Start after reboot, runs shudo without Shizuku or root, and starts Shizuku after a reboot.
