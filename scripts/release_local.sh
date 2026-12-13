@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Builds, verifies and installs a signed local Covey release: laptop (with rollback and an
+# agent restart that waits until no chat is working) and every phone on ADB. One command, no
+# rediscovery: `scripts/release_local.sh all` after the release commit.
+#
+# Usage: scripts/release_local.sh [build|laptop|phones|all]   (default: all)
+#   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
+#   laptop  install the built bundle in ~/.local/share/covey (rollback kept), restart when idle
+#   phones  adb install -r on every ADB device (root not needed), then check the version
+# Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
+#      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+step=${1:-all}
+version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
+code=$(sed -n 's/^version: [0-9.]*+\([0-9]*\).*/\1/p' app/pubspec.yaml)
+apk="artifacts/android-arm64/covey-$version-arm64-v8a.apk"
+bundle="app/build/linux/x64/release/bundle"
+state="$HOME/.local/share/covey"
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+
+build() {
+  [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "commit first: tracked files changed" >&2; exit 1; }
+  [[ "${SKIP_CHECK:-0}" == 1 ]] || bash scripts/check.sh
+  # Linux binaries the bundle embeds (CMake installs them from artifacts/linux).
+  mkdir -p artifacts/linux
+  go build -trimpath -ldflags="-X covey/protocol.AppVersion=$version" -o artifacts/linux/covey-core ./cmd/covey-core
+  bash scripts/build_android_core.sh
+  bash scripts/build_tsnet.sh
+  bash scripts/prepare_bundled_bins.sh
+  # License notices the verifier requires (as .github/workflows/release.yml writes them).
+  local notices=app/android/app/src/main/assets/covey-notices
+  mkdir -p "$notices"
+  python3 - "$notices" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+from go_notices import collect
+n = Path(sys.argv[1])
+(n / "GO-arm64.txt").write_text(collect([Path("artifacts/android-arm64") / f"libcovey_{r}.so" for r in ("core", "sync", "tailnet", "wg")]))
+(n / "GO-amd64.txt").write_text(collect([Path("artifacts/linux") / f"covey-{r}" for r in ("core", "sync", "tailnet", "wg")]))
+PY
+  cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt "$notices/"
+  # Release APKs bundle fresh jniLibs; the android-*.gzbin duplicates must not ship.
+  rm -f app/assets/bin/android-*.gzbin
+  (cd app && flutter build apk --release --target-platform android-arm64 && flutter build linux --release)
+  rm -rf app/android/app/src/main/assets/covey-notices
+  rmdir app/android/app/src/main/assets 2>/dev/null || true
+  cp app/build/app/outputs/flutter-apk/app-release.apk "$apk"
+  local tmp; tmp=$(mktemp -d)
+  cp "$apk" "$tmp/covey-android-arm64-v8a.apk"
+  python3 scripts/verify_release_apks.py "$tmp" "$version" "$code" "$HOME/Android/sdk/build-tools/36.0.0" --only arm64-v8a
+  rm -rf "$tmp"
+  local stamped; stamped=$("$bundle/covey-core" version | python3 -c 'import json,sys; print(json.load(sys.stdin)["software"]["core"])')
+  [[ "$stamped" == "$version" ]] || { echo "bundle covey-core is $stamped, not $version" >&2; exit 1; }
+  log "built $version+$code: APK $(xxhsum -H1 "$apk" | cut -d' ' -f1), bundle $bundle"
+}
+
+laptop() {
+  [[ -x "$bundle/covey" && -x "$bundle/covey-core" ]] || { echo "build first" >&2; exit 1; }
+  local rb; rb=$(mktemp -d "$state/.release-$version.rollback.XXXXXX")
+  # Swap whole directories by rename so the running GUI keeps its open files.
+  cp -a "$bundle" "$state/app.new"
+  mv "$state/app" "$rb/app"
+  mv "$state/app.new" "$state/app"
+  cp -a "$state/bin/covey-core" "$rb/covey-core"
+  cp "$state/app/covey-core" "$state/bin/covey-core.new"
+  mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
+  log "laptop files installed ($version), rollback $rb"
+  local restart="$state/.restart-$version.sh"
+  cat > "$restart" <<EOF
+#!/usr/bin/env bash
+# Restarts the agent and tray for Covey $version once no chat is starting, working or waiting.
+set -euo pipefail
+state="$state"; cli="\$state/bin/covey-core"
+idle() { "\$cli" --state "\$state" chat get /v1/chat 2>/dev/null | jq -e '(.sessions|type=="array") and ([.sessions[]|select(.status=="starting" or .status=="working" or .status=="waiting")]|length==0)' >/dev/null; }
+if [[ "\${1:-}" != now ]]; then
+  until idle; do sleep 15; done; sleep 20; until idle; do sleep 15; done
+fi
+systemctl --user restart covey-agent.service
+systemctl --user is-active --quiet 'app-covey\x2dtray@autostart.service' && systemctl --user restart 'app-covey\x2dtray@autostart.service' || true
+printf '%s restarted Covey $version\n' "\$(date -u +%FT%TZ)" >> "\$state/.restart-after-idle.log"
+EOF
+  chmod 700 "$restart"
+  if [[ "${RESTART_NOW:-0}" == 1 ]]; then
+    "$restart" now
+  else
+    systemctl --user stop "covey-restart-${version//./}" 2>/dev/null || true
+    systemd-run --user --unit "covey-restart-${version//./}" --collect "$restart" >/dev/null
+    log "agent restart queued as covey-restart-${version//./} (waits for idle chats; log $state/.restart-after-idle.log)"
+  fi
+}
+
+phones() {
+  [[ -f "$apk" ]] || { echo "build first: $apk missing" >&2; exit 1; }
+  local serials=${PHONES:-$(adb devices | awk 'NR>1 && $2=="device" {print $1}')}
+  [[ -n "$serials" ]] || { log "no phone on ADB; install later with: PHONES=serial $0 phones"; return; }
+  for s in $serials; do
+    [[ "$(adb -s "$s" shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { log "$s: not arm64, skipped"; continue; }
+    log "$s: installing $apk"
+    adb -s "$s" install -r "$apk"
+    local got; got=$(adb -s "$s" shell dumpsys package com.termux | sed -n 's/.*versionName=\([^ ]*\).*/\1/p' | head -1 | tr -d '\r')
+    [[ "$got" == "$version" ]] && log "$s: Covey $got installed" || { log "$s: version is $got, expected $version"; exit 1; }
+    # Launcher aliases change with the icon theme: ask Android for the enabled one. Never use
+    # monkey here: it turns the owner's rotation lock off.
+    local act; act=$(adb -s "$s" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.termux | tail -1 | tr -d '\r')
+    [[ "$act" == com.termux/* ]] && adb -s "$s" shell am start -n "$act" >/dev/null 2>&1 || true
+  done
+}
+
+case "$step" in
+  build) build ;;
+  laptop) laptop ;;
+  phones) phones ;;
+  all) build; laptop; phones ;;
+  *) echo "usage: $0 [build|laptop|phones|all]" >&2; exit 2 ;;
+esac

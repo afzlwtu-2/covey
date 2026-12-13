@@ -1040,6 +1040,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `package_artifacts.py` — Package validated build outputs without building or installing an APK.
 - `phone_build_test.sh` — Laptop-authoritative source -> unique disposable native Termux snapshot.
 - `prepare_bundled_bins.sh` — (no header)
+- `release_local.sh` — Builds, verifies and installs a signed local Covey release: laptop (with rollback and an agent restart that waits until no chat is working) and every phone on ADB.
 - `verify_release_apks.py` — Validate signed APKs and the files required by each release build.
 
 ### `spikes/tsnet/`
@@ -1067,4 +1068,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_846 files indexed, 98 without a descriptive header._
+_847 files indexed, 98 without a descriptive header._
