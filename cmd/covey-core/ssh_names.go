@@ -321,6 +321,33 @@ func userSSHConfigEnabled(store *storage.Store) bool {
 	return v != "off"
 }
 
+// refreshIncludedSSHConfig rewrites the names file at agent start, but only when ~/.ssh/config
+// already includes this state's file: an agent on a scratch state (tests, e2e scripts) never
+// takes the owner's SSH names over.
+func refreshIncludedSSHConfig(store *storage.Store, state string, id *auth.Identity) error {
+	if runtime.GOOS != "linux" || !userSSHConfigEnabled(store) {
+		return nil
+	}
+	path, err := userSSHConfigPath()
+	if err != nil {
+		return nil
+	}
+	cfg, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if !sshConfigIncludes(cfg, filepath.Join(state, "ssh", "covey_config")) {
+		return nil
+	}
+	_, err = syncUserSSHConfig(store, state, id)
+	return err
+}
+
+// sshConfigIncludes reports whether Covey's managed block in cfg includes file.
+func sshConfigIncludes(cfg []byte, file string) bool {
+	return bytes.Contains(cfg, []byte(userSSHConfigBegin+"\nInclude "+sshConfigQuote(file, false)+"\n"))
+}
+
 // syncUserSSHConfig rewrites Covey's SSH names file and keeps the Include in ~/.ssh/config in
 // step with the setting (on unless turned off). Linux only: Android terminals carry their own.
 func syncUserSSHConfig(store *storage.Store, state string, id *auth.Identity) (map[string]any, error) {

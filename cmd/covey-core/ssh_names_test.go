@@ -195,3 +195,17 @@ func TestRecordPeerSSHHostKeyPinsKnownHosts(t *testing.T) {
 		t.Fatal("an invalid key must be ignored")
 	}
 }
+
+func TestSSHConfigIncludesOnlyThisState(t *testing.T) {
+	mine := "/home/u/.local/share/covey/ssh/covey_config"
+	cfg := []byte(userSSHConfigBegin + "\nInclude " + sshConfigQuote(mine, false) + "\n" + userSSHConfigEnd + "\n\nHost x\n")
+	if !sshConfigIncludes(cfg, mine) {
+		t.Fatal("the owner's state must be refreshed at agent start")
+	}
+	if sshConfigIncludes(cfg, "/tmp/e2e/ssh/covey_config") {
+		t.Fatal("a scratch state must never take the owner's SSH names over")
+	}
+	if sshConfigIncludes([]byte("Include "+mine+"\n"), mine) {
+		t.Fatal("only Covey's managed block counts")
+	}
+}

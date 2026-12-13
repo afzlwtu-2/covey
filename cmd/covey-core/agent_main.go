@@ -173,6 +173,11 @@ func runAgent() error {
 	if err != nil {
 		return err
 	}
+	// Keep ~/.ssh/config's Covey names current after an update even with no window open, so
+	// a new pinning rule (such as the Tailscale route's host key alias) applies at once.
+	if err := refreshIncludedSSHConfig(s, *state, id); err != nil {
+		fmt.Fprintf(os.Stderr, "{\"ssh_config_error\":%q}\n", err.Error())
+	}
 	sharedFiles, err := transfer.OpenSharedFileInbox(*state)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "shared files inbox unavailable:", err)
