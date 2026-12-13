@@ -275,26 +275,30 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
     } else if (doc == null) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_edit != null) {
-      body = Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: TextField(
-          key: const ValueKey('md-editor'),
-          controller: _edit,
-          expands: true,
-          maxLines: null,
-          minLines: null,
-          autofocus: true,
-          textAlignVertical: TextAlignVertical.top,
-          keyboardType: TextInputType.multiline,
-          style: TextStyle(
-            fontFamily: kAgentsMono,
-            fontSize: 13,
-            height: 1.45,
-            color: p.foreground,
-          ),
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            isCollapsed: true,
+      // SafeArea keeps the editor's border above the navigation bar.
+      body = SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: TextField(
+            key: const ValueKey('md-editor'),
+            controller: _edit,
+            expands: true,
+            maxLines: null,
+            minLines: null,
+            autofocus: true,
+            textAlignVertical: TextAlignVertical.top,
+            keyboardType: TextInputType.multiline,
+            style: TextStyle(
+              fontFamily: kAgentsMono,
+              fontSize: 13,
+              height: 1.45,
+              color: p.foreground,
+            ),
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              isCollapsed: true,
+            ),
           ),
         ),
       );
