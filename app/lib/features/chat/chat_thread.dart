@@ -310,11 +310,19 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
   }
 
+  bool _woke = false;
+
   void _focusChanged() {
     // Covey's keyboard offers its Paste to this box first, for files and images.
     final keys = CoveyKeyboardService.instance;
     if (_focus.hasFocus) {
       keys.pasteFiles = _pasteFiles;
+      // An idle agent is stopped after a while; starting it while the owner types
+      // hides most of its cold start (resume plus MCP servers) before Send.
+      if (t.status == 'sleeping' && !_woke) {
+        _woke = true;
+        unawaited(t.client.startChat(t.host, t.id).catchError((_) {}));
+      }
     } else if (keys.pasteFiles == _pasteFiles) {
       keys.pasteFiles = null;
     }
@@ -574,6 +582,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (!mounted) return;
     // A turn that ends while the chat is open has been seen.
     final status = t.status;
+    if (status != 'sleeping') _woke = false;
     if (status != _lastStatus) {
       if (_lastStatus.isNotEmpty && (status == 'idle' || status == 'waiting')) {
         unawaited(client.action(t.host, t.id, 'read').catchError((_) {}));

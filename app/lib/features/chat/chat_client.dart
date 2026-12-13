@@ -1011,6 +1011,10 @@ class ChatClient {
   Future<void> setMode(String? host, String mode) =>
       request('POST', host, '/mode', body: {'mode': mode});
 
+  /// Wakes a sleeping chat's agent so the next message does not wait for a cold start.
+  Future<void> startChat(String? host, String id) =>
+      request('POST', host, '/sessions/$id/start');
+
   Future<void> warmup(String? host, String provider, String account) => request(
     'POST',
     host,

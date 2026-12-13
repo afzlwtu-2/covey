@@ -226,7 +226,11 @@ func (d *codexDriver) start(ctx context.Context) error {
 		if pick := firstNonEmpty(defModel, firstOptionID(opts)); pick != "" {
 			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Codex's configured model " + res.Model +
 				" is not offered for this sign-in; using " + pick + "."})
-			res.Model, res.Effort = pick, defEffort
+			// Keep the effort the owner configured (model_reasoning_effort) when the stand-in
+			// model offers it: the stand-in's own default (often high) made every turn slower
+			// than the same login in the CLI.
+			effort := codexStandInEffort(opts, pick, res.Effort, defModel, defEffort)
+			res.Model, res.Effort = pick, effort
 		}
 	}
 	d.s.update(func(i *Info) {
@@ -243,6 +247,20 @@ func (d *codexDriver) start(ctx context.Context) error {
 		}
 	})
 	return nil
+}
+
+// codexStandInEffort is the effort for a stand-in model: the configured one when the model
+// offers it, else the default model's default, else the agent's own choice ("").
+func codexStandInEffort(opts []Option, pick, configured, defModel, defEffort string) string {
+	for _, o := range opts {
+		if o.ID == pick && configured != "" && slices.Contains(o.Efforts, configured) {
+			return configured
+		}
+	}
+	if pick == defModel {
+		return defEffort
+	}
+	return ""
 }
 
 // codexCompactPoint is where Codex compacts a thread by itself. Codex reports 95% of the model's

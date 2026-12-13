@@ -100,3 +100,18 @@ func TestWarmUpSkipsAWindowAnotherDeviceStarted(t *testing.T) {
 		t.Fatalf("free window was not pinged: %+v", ks)
 	}
 }
+
+// A sign-in whose configured model is not offered runs the stand-in model at the configured
+// effort (model_reasoning_effort), not the stand-in's own default.
+func TestCodexStandInKeepsConfiguredEffort(t *testing.T) {
+	opts := []Option{{ID: "gpt-6.2-sol", Efforts: []string{"low", "medium", "high"}}, {ID: "mini", Efforts: []string{"low"}}}
+	if got := codexStandInEffort(opts, "gpt-6.2-sol", "medium", "gpt-6.2-sol", "high"); got != "medium" {
+		t.Fatalf("configured effort dropped: %q", got)
+	}
+	if got := codexStandInEffort(opts, "gpt-6.2-sol", "", "gpt-6.2-sol", "high"); got != "high" {
+		t.Fatalf("no configured effort: %q", got)
+	}
+	if got := codexStandInEffort(opts, "mini", "medium", "gpt-6.2-sol", "high"); got != "" {
+		t.Fatalf("unsupported effort: %q", got)
+	}
+}
