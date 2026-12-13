@@ -39,15 +39,27 @@ class _AccountsScreenState extends State<AccountsScreen> {
   String? error;
   bool loading = false;
   final warming = <String>{};
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+    // The agent reads every sign-in's limits every two minutes while a device shows them;
+    // pick up each new readout without the refresh button.
+    _poll = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!loading) unawaited(_load(quiet: true));
+    });
   }
 
-  Future<void> _load({bool refresh = false}) async {
-    setState(() => loading = true);
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool refresh = false, bool quiet = false}) async {
+    if (!quiet) setState(() => loading = true);
     try {
       final d = await widget.client.accounts(widget.host, refresh: refresh);
       if (mounted) {

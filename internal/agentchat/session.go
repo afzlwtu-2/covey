@@ -434,6 +434,12 @@ func (s *Session) Events(ctx context.Context, after int64, wait time.Duration) E
 // EventsFor is Events; watching is false for a client in the background (a desktop window out
 // of focus), whose polls do not keep notifications away.
 func (s *Session) EventsFor(ctx context.Context, after int64, wait time.Duration, watching bool) Events {
+	return s.EventsFocus(ctx, after, wait, watching, false)
+}
+
+// EventsFocus is EventsFor; focus leaves out tool runs, commands and thoughts (focus mode), so
+// a remote chat in focus mode sends only the conversation.
+func (s *Session) EventsFocus(ctx context.Context, after int64, wait time.Duration, watching, focus bool) Events {
 	s.mu.Lock()
 	s.lastUse = time.Now()
 	if watching {
@@ -468,7 +474,58 @@ func (s *Session) EventsFor(ctx context.Context, after int64, wait time.Duration
 		}
 	}
 	defer s.mu.Unlock()
-	return s.eventsLocked(after)
+	ev := s.eventsLocked(after)
+	if focus {
+		ev = s.focusLocked(ev)
+	}
+	return ev
+}
+
+// FocusKind says whether focus mode shows an item of this kind: the conversation, the
+// questions and permissions waiting for the owner, and notices and errors.
+func FocusKind(kind string) bool {
+	switch kind {
+	case KindTool, KindThought, KindPlan:
+		return false
+	}
+	return true
+}
+
+// focusItem: focus mode shows it (anything waiting for the owner always shows).
+func focusItem(it *Item) bool { return it.Request != nil || FocusKind(it.Kind) }
+
+// focusLocked keeps ev's conversation items. A reset holds the last resetItems of them.
+func (s *Session) focusLocked(ev Events) Events {
+	if ev.Reset {
+		ev.Items, ev.More = nil, false
+		for i := len(s.items) - 1; i >= 0; i-- {
+			if !focusItem(s.items[i]) {
+				continue
+			}
+			if len(ev.Items) == resetItems {
+				ev.More = true
+				break
+			}
+			ev.Items = append(ev.Items, *s.items[i])
+		}
+		slices.Reverse(ev.Items)
+		return ev
+	}
+	items := ev.Items[:0]
+	for _, it := range ev.Items {
+		if focusItem(&it) {
+			items = append(items, it)
+		}
+	}
+	ev.Items = items
+	deltas := ev.Deltas[:0]
+	for _, d := range ev.Deltas {
+		if it := s.index[d.ID]; it != nil && focusItem(it) {
+			deltas = append(deltas, d)
+		}
+	}
+	ev.Deltas = deltas
+	return ev
 }
 
 func (s *Session) eventsLocked(after int64) Events {
@@ -557,6 +614,11 @@ func sortByPos(ids []string, pos map[string]int) {
 
 // Before returns up to limit items older than the item with ID before.
 func (s *Session) Before(before string, limit int) ([]Item, bool) {
+	return s.BeforeFocus(before, limit, false)
+}
+
+// BeforeFocus is Before; focus counts and returns only the items focus mode shows.
+func (s *Session) BeforeFocus(before string, limit int, focus bool) ([]Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	end := len(s.items)
@@ -570,6 +632,24 @@ func (s *Session) Before(before string, limit int) ([]Item, bool) {
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 100
+	}
+	if focus {
+		var out []Item
+		i := end - 1
+		for ; i >= 0 && len(out) < limit; i-- {
+			if focusItem(s.items[i]) {
+				out = append(out, *s.items[i])
+			}
+		}
+		slices.Reverse(out)
+		more := false
+		for ; i >= 0; i-- {
+			if focusItem(s.items[i]) {
+				more = true
+				break
+			}
+		}
+		return out, more
 	}
 	start := max(0, end-limit)
 	out := make([]Item, 0, end-start)

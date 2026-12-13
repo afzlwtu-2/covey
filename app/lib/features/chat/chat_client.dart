@@ -155,6 +155,9 @@ class ChatClient {
     }
   }
 
+  /// Ends the waiting event polls at once; each chat polls again (focus mode switched).
+  void interruptPolls() => _interrupt();
+
   static String _base(String? host) => host == null ? '' : '/peer/$host';
 
   Future<dynamic> request(
@@ -513,12 +516,18 @@ class ChatClient {
     String id,
     int after, {
     int wait = 25,
+    bool focus = false,
   }) async => Map<String, dynamic>.from(
     await request(
       'GET',
       host,
       '/sessions/$id/events',
-      query: {'after': '$after', 'wait': '$wait', ..._active},
+      query: {
+        'after': '$after',
+        'wait': '$wait',
+        ..._active,
+        if (focus) 'focus': '1',
+      },
       timeout: Duration(seconds: wait + 20),
     ) as Map,
   );
@@ -526,13 +535,14 @@ class ChatClient {
   Future<Map<String, dynamic>> older(
     String? host,
     String id,
-    String before,
-  ) async => Map<String, dynamic>.from(
+    String before, {
+    bool focus = false,
+  }) async => Map<String, dynamic>.from(
     await request(
       'GET',
       host,
       '/sessions/$id/items',
-      query: {'before': before, 'limit': '100'},
+      query: {'before': before, 'limit': '100', if (focus) 'focus': '1'},
     ) as Map,
   );
 
@@ -1137,6 +1147,19 @@ class ChatThread extends ChangeNotifier {
   bool loaded = false;
   String? error;
   int _seq = 0;
+  bool _focus = false;
+
+  /// Focus mode: only the conversation (no tool runs, commands or thoughts). The agent leaves
+  /// the rest out of what it sends, so a remote chat also uses less data.
+  bool get focus => _focus;
+  set focus(bool on) {
+    if (on == _focus) return;
+    _focus = on;
+    _seq = 0;
+    client.interruptPolls();
+    notifyListeners();
+  }
+
   bool _running = false;
   bool _disposed = false;
 
@@ -1174,6 +1197,7 @@ class ChatThread extends ChangeNotifier {
           id,
           _seq,
           wait: _seq == 0 ? 0 : 25,
+          focus: _focus,
         );
         if (_disposed) return;
         _apply(ev);
@@ -1257,7 +1281,12 @@ class ChatThread extends ChangeNotifier {
 
   Future<void> loadOlder() async {
     if (!more || items.isEmpty) return;
-    final r = await client.older(host, id, '${items.first['id']}');
+    final r = await client.older(
+      host,
+      id,
+      '${items.first['id']}',
+      focus: _focus,
+    );
     final older = [
       for (final it in (r['items'] as List?) ?? const [])
         if (it is Map) Map<String, dynamic>.from(it),

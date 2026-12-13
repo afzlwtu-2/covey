@@ -10,6 +10,7 @@ import '../core/bridge.dart';
 import 'appearance.dart';
 import 'keyboard_decoration.dart';
 import 'local_terminal.dart';
+import 'system_stats.dart';
 import 'terminal_voice.dart';
 
 /// Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard).
@@ -61,6 +62,22 @@ class CoveyKeyboardService with TextInputControl {
     if (_hardware == v) return;
     _hardware = v;
     _sync();
+  }
+
+  /// Saves the keyboard choice (set by the scope that owns the app settings).
+  Future<void> Function(bool useSystem)? saveChoice;
+
+  /// Switches between Covey's keyboard and the system keyboard in one tap. The open one closes
+  /// before the other opens (the focused box moves to the new input control), and the choice is
+  /// saved for the terminal and every text box.
+  Future<void> switchKeyboard() async {
+    final toSystem = !_useSystem;
+    if (toSystem) visible.value = false;
+    configure(keyConfig.value.copyWith(useSystemKeyboard: toSystem));
+    if (!toSystem && (_client != null || _sink != null) && _installed) {
+      visible.value = true;
+    }
+    await saveChoice?.call(toSystem);
   }
 
   /// Sets the "Use device keyboard" preference and installs or removes the control to match.
@@ -425,6 +442,7 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
     unawaited(KeyboardDecorService.instance.load(widget.core));
     if (!kIsWeb && Platform.isAndroid) {
       service.useSystemKeyboard = false;
+      service.saveChoice = _saveChoice;
       unawaited(_watchHardware());
       unawaited(_load());
       service.visible.addListener(_reveal);
@@ -463,6 +481,23 @@ class _CoveyKeyboardScopeState extends State<CoveyKeyboardScope> {
       if (raw == null || raw.isEmpty) return;
       final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
       if (mounted) service.configure(TerminalKeyboardConfig.fromJson(map));
+    } catch (_) {}
+  }
+
+  Future<void> _saveChoice(bool useSystem) async {
+    try {
+      final settings = await widget.core.appSettings();
+      final raw =
+          (settings['terminal_keyboard_config'] ??
+                  settings['termux_keyboard_config'])
+              as String?;
+      final map = raw == null || raw.isEmpty
+          ? service.keyConfig.value.toJson()
+          : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      map['use_system_keyboard'] = useSystem;
+      await widget.core.appSettings(
+        update: {'terminal_keyboard_config': jsonEncode(map)},
+      );
     } catch (_) {}
   }
 
@@ -731,6 +766,15 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
           ctrl: _ctrl,
           fn: _fn,
           onKey: _handleKey,
+          core: widget.core,
+          bandButtons: [
+            NavBandButton(
+              key: const ValueKey('band-keyboard-switch'),
+              icon: Icons.keyboard_alt_outlined,
+              tooltip: 'Switch to the system keyboard',
+              onTap: () => unawaited(service.switchKeyboard()),
+            ),
+          ],
           onFeedback: (token, {isSwipeSlot = false, isRepeat = false}) =>
               triggerCoveyKeyFeedback(
                 widget.core,

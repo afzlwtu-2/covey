@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
+import '../local_terminal.dart' show TerminalKeyboardConfig;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
 import '../peer_link_badge.dart';
@@ -81,6 +82,28 @@ class ChatThreadView extends StatefulWidget {
 
   @override
   State<ChatThreadView> createState() => _ChatThreadViewState();
+}
+
+/// Focus mode for every chat on this device: only the conversation, no tool runs, commands
+/// or thoughts. Saved in the app settings (`chat_focus_mode`).
+final chatFocusMode = ValueNotifier<bool>(false);
+bool _chatFocusLoaded = false;
+
+Future<void> _loadChatFocus(CoreBridge core) async {
+  if (_chatFocusLoaded) return;
+  try {
+    chatFocusMode.value = (await core.appSettings())['chat_focus_mode'] == '1';
+    _chatFocusLoaded = true;
+  } catch (_) {}
+}
+
+Future<void> _saveChatFocus(CoreBridge? core, bool on) async {
+  chatFocusMode.value = on;
+  _chatFocusLoaded = true;
+  if (core == null) return;
+  try {
+    await core.appSettings(update: {'chat_focus_mode': on ? '1' : '0'});
+  } catch (_) {}
 }
 
 class _ChatThreadViewState extends State<ChatThreadView> {
@@ -226,6 +249,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     } catch (_) {}
   }
 
+  void _focusModeChanged() {
+    t.focus = chatFocusMode.value;
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -242,11 +270,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       });
     }
     t.addListener(_changed);
+    t.focus = chatFocusMode.value;
+    chatFocusMode.addListener(_focusModeChanged);
     t.start();
     ReadAloud.instance.config.addListener(_readAloudChanged);
     _readAloudChanged();
     final core = widget.core;
-    if (core != null) unawaited(ReadAloud.instance.load(core));
+    if (core != null) {
+      unawaited(ReadAloud.instance.load(core));
+      unawaited(_loadChatFocus(core));
+    }
     _focus.addListener(_focusChanged);
     _focus.onKeyEvent = _composerKey;
     _input.addListener(_mentionChanged);
@@ -502,6 +535,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       browser.dispose();
     }
     _focus.removeListener(_focusChanged);
+    chatFocusMode.removeListener(_focusModeChanged);
     if (CoveyKeyboardService.instance.pasteFiles == _pasteFiles) {
       CoveyKeyboardService.instance.pasteFiles = null;
     }
@@ -1546,6 +1580,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               icon: const Icon(Icons.menu_book_outlined, size: 20),
               onPressed: () => unawaited(_openContext(0)),
             ),
+          IconButton(
+            key: const ValueKey('chat-focus'),
+            tooltip: chatFocusMode.value
+                ? 'Focus mode on: messages only. Tap to show tools and commands'
+                : 'Focus mode: show only the messages',
+            visualDensity: VisualDensity.compact,
+            isSelected: chatFocusMode.value,
+            icon: Icon(Icons.chat_bubble_outline, size: 20, color: p.muted),
+            selectedIcon: Icon(Icons.chat_bubble, size: 20, color: p.primary),
+            onPressed: () =>
+                unawaited(_saveChatFocus(widget.core, !chatFocusMode.value)),
+          ),
           PopupMenuButton<String>(
             key: const ValueKey('chat-menu'),
             tooltip: 'More',
@@ -3666,6 +3712,29 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                                 ? null
                                 : () => unawaited(_attachMenu()),
                           ),
+                          if (Platform.isAndroid &&
+                              !CoveyKeyboardService.instance.hardwareKeyboard)
+                            ValueListenableBuilder<TerminalKeyboardConfig>(
+                              valueListenable:
+                                  CoveyKeyboardService.instance.keyConfig,
+                              builder: (context, cfg, _) => _chip(
+                                p,
+                                key: const ValueKey('chat-keyboard-switch'),
+                                icon: cfg.useSystemKeyboard
+                                    ? Icons.keyboard_alt_outlined
+                                    : Icons.keyboard_outlined,
+                                tooltip: cfg.useSystemKeyboard
+                                    ? 'Switch to the Covey keyboard'
+                                    : 'Switch to the system keyboard',
+                                onTap: () {
+                                  if (!_focus.hasFocus) _focus.requestFocus();
+                                  unawaited(
+                                    CoveyKeyboardService.instance
+                                        .switchKeyboard(),
+                                  );
+                                },
+                              ),
+                            ),
                           Expanded(
                             child: SingleChildScrollView(
                               key: const ValueKey('chat-settings'),

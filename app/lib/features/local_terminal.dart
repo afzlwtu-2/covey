@@ -12,7 +12,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
 
 import '../core/bridge.dart';
-import '../core/linux_shell.dart';
 import 'folder_name_dialog.dart';
 import 'terminal_browser.dart';
 import 'terminal_voice.dart';
@@ -21,6 +20,7 @@ import 'terminal_copy_mode.dart';
 import 'appearance.dart';
 import 'circuit_theme.dart';
 import 'terminal_font.dart';
+import 'system_stats.dart';
 
 /// Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding
 /// plus each key's 2 px gap. The terminal window uses it so their edges line up.
@@ -842,8 +842,6 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   bool _clipboardPanelOpen = false;
   bool _composePending = false;
   DateTime? _lastShiftTap;
-  Timer? _statsTimer;
-  bool _samplingStats = false;
   bool _restoringSessions = false;
   final _directoryRequests = <String, Completer<TerminalDirectories>>{};
 
@@ -868,6 +866,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SystemStatsService.instance.stats.addListener(_statsChanged);
     _removeBackCloser = KeyboardBackHandler.instance.add(_closeKeyboardOnBack);
     _workspace =
         _workspaces[widget.core] ??
@@ -958,8 +957,8 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       s.stallTimer?.cancel();
       s.stallTimer = null;
     }
-    _statsTimer?.cancel();
-    _statsTimer = null;
+    SystemStatsService.instance.unwatch(this);
+    SystemStatsService.instance.stats.removeListener(_statsChanged);
     _popupController.clearAll();
     _popupController.dispose();
     super.dispose();
@@ -1051,71 +1050,20 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   }
 
   void _syncStatsPolling() {
-    _statsTimer?.cancel();
-    _statsTimer = null;
-    if (!_statsVisible) return;
-    if (widget.core is! LocalCore ||
-        !(Platform.isAndroid || Platform.isLinux)) {
-      return;
+    final service = SystemStatsService.instance;
+    if (_statsVisible && SystemStatsService.supported) {
+      service.watch(this, widget.core, _config);
+    } else {
+      service.unwatch(this);
     }
-    unawaited(_refreshSystemStats());
-    if (!_config.showCpuUsage &&
-        !_config.showRamUsage &&
-        !_config.showGpuUsage) {
-      return;
-    }
-    final intervalMs = _config.statsIntervalMs.clamp(500, 30000);
-    _statsTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
-      if (mounted && _statsVisible) {
-        unawaited(_refreshSystemStats());
-      }
-    });
   }
 
-  Future<void> refreshStatsNow() => _refreshSystemStats();
-  LinuxResourceSampler? _linuxSampler;
+  Future<void> refreshStatsNow() => SystemStatsService.instance.refresh();
 
-  Future<void> _refreshSystemStats() async {
-    if (_samplingStats ||
-        !mounted ||
-        !_statsVisible ||
-        widget.core is! LocalCore ||
-        !(Platform.isAndroid || Platform.isLinux)) {
-      return;
-    }
-    _samplingStats = true;
-    try {
-      final raw = Platform.isLinux
-          ? await (_linuxSampler ??= LinuxResourceSampler()).sample()
-          : await LocalCore.channel.invokeMethod<dynamic>(
-              'terminalSystemStats',
-              <String, dynamic>{
-                'need_cpu': _config.showCpuUsage,
-                'need_ram': _config.showRamUsage,
-                'need_gpu': _config.showGpuUsage,
-              },
-            );
-      if (!mounted || raw is! Map) return;
-      final parsed = TerminalSystemStats(
-        rooted: raw['rooted'] == true,
-        shizuku: raw['shizuku'] == true,
-        cpuAvailable: raw['cpu_available'] == true,
-        ramAvailable: raw['ram_available'] != false,
-        gpuAvailable: raw['gpu_available'] == true,
-        cpuSource: '${raw['cpu_source'] ?? ''}',
-        gpuSource: '${raw['gpu_source'] ?? ''}',
-        cpuPercent: (raw['cpu_percent'] as num?)?.toInt() ?? 0,
-        ramPercent: (raw['ram_percent'] as num?)?.toInt() ?? 0,
-        ramUsedGb: (raw['ram_used_gb'] as num?)?.toDouble() ?? 0.0,
-        ramTotalGb: (raw['ram_total_gb'] as num?)?.toDouble() ?? 0.0,
-        gpuPercent: (raw['gpu_percent'] as num?)?.toInt() ?? 0,
-      );
-      _workspace.stats = parsed;
-      widget.onStatsChanged?.call(parsed);
-    } catch (_) {
-    } finally {
-      _samplingStats = false;
-    }
+  void _statsChanged() {
+    final s = SystemStatsService.instance.stats.value;
+    _workspace.stats = s;
+    if (mounted) widget.onStatsChanged?.call(s);
   }
 
   Future<void> _loadSavedConfig() async {
@@ -1145,7 +1093,32 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   /// The voice language picked in a voice box opened from the Covey keyboard
   /// elsewhere (saved there); keep it so a later save here does not undo it.
   void _keyboardConfigChanged() {
-    final code = CoveyKeyboardService.instance.keyConfig.value.voiceLanguage;
+    final shared = CoveyKeyboardService.instance.keyConfig.value;
+    if (_workspace.configLoaded &&
+        shared.useSystemKeyboard != _workspace.config.useSystemKeyboard) {
+      // The quick switch (here or in a text box): close one keyboard, open the other.
+      final toSystem = shared.useSystemKeyboard;
+      setState(() {
+        _workspace.config = _workspace.config.copyWith(
+          useSystemKeyboard: toSystem,
+        );
+        if (!toSystem) _keyboardVisible = true;
+      });
+      _workspace.browser.useCoveyKeyboard(!toSystem);
+      widget.onConfigChanged?.call(_workspace.config);
+      if (toSystem) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _workspace.sessions.isEmpty) return;
+          _currentSession.focusNode.requestFocus();
+          _currentSession.viewKey.currentState?.requestKeyboard();
+        });
+      } else {
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+        );
+      }
+    }
+    final code = shared.voiceLanguage;
     if (!_workspace.configLoaded || code == _workspace.config.voiceLanguage) {
       return;
     }
@@ -1937,6 +1910,13 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         );
       }
     }
+  }
+
+  /// The one-tap switch between Covey's keyboard and the system keyboard.
+  void _switchKeyboard() {
+    final service = CoveyKeyboardService.instance;
+    service.configure(_config);
+    unawaited(service.switchKeyboard());
   }
 
   void _sendTmuxPrefixCommand(String key) {
@@ -3671,6 +3651,37 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   popupController: _popupController,
                   textField: browser.editing,
                 ),
+              NavBand(
+                height: navBandHeight(context),
+                core: widget.core,
+                config: _config,
+                foreground: palette.labelColor,
+                muted: palette.subLabelColor,
+                accent: palette.activeBorderColor,
+                buttonColor: palette.keyColor.withValues(alpha: 0.55),
+                buttons: [
+                  NavBandButton(
+                    key: const ValueKey('band-tmux-prev'),
+                    icon: Icons.chevron_left,
+                    tooltip: 'Previous tmux window',
+                    onTap: () => _sendTmuxPrefixCommand('p'),
+                  ),
+                  NavBandButton(
+                    key: const ValueKey('band-tmux-next'),
+                    icon: Icons.chevron_right,
+                    tooltip: 'Next tmux window',
+                    onTap: () => _sendTmuxPrefixCommand('n'),
+                  ),
+                  NavBandButton(
+                    key: const ValueKey('band-keyboard-switch'),
+                    icon: Icons.keyboard_alt_outlined,
+                    tooltip: _config.useSystemKeyboard
+                        ? 'Switch to the Covey keyboard'
+                        : 'Switch to the system keyboard',
+                    onTap: _switchKeyboard,
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -3686,7 +3697,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         if (_config.useSystemKeyboard && !browser.fullscreen)
           Positioned(
             right: 12,
-            bottom: 12,
+            bottom: 12 + navBandHeight(context),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -3698,6 +3709,16 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                   foregroundColor: palette.activeLabelColor,
                   onPressed: () => unawaited(openVoiceTyping()),
                   child: const Icon(Icons.mic_none),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  key: const ValueKey('terminal-covey-keyboard'),
+                  heroTag: 'terminal-covey-keyboard',
+                  tooltip: 'Switch to the Covey keyboard',
+                  backgroundColor: palette.activeKeyColor,
+                  foregroundColor: palette.activeLabelColor,
+                  onPressed: _switchKeyboard,
+                  child: const Icon(Icons.swap_horiz),
                 ),
                 const SizedBox(height: 8),
                 FloatingActionButton.small(
@@ -3718,7 +3739,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         else if (!_keyboardVisible)
           Positioned(
             right: 12,
-            bottom: 12,
+            bottom: 12 + navBandHeight(context),
             child: FloatingActionButton.small(
               tooltip: 'Show Unexpected Keyboard',
               backgroundColor: palette.activeKeyColor,
@@ -3805,6 +3826,8 @@ class UnexpectedTextKeyboard extends StatefulWidget {
     required this.onKey,
     required this.onFeedback,
     this.previewDecor,
+    this.core,
+    this.bandButtons = const [],
   });
 
   final TerminalKeyboardConfig config;
@@ -3813,6 +3836,11 @@ class UnexpectedTextKeyboard extends StatefulWidget {
   final UnexpectedKeyboardLayer layer;
   final bool shift, capsLock, ctrl, fn;
   final KeyboardDecor? previewDecor;
+
+  /// With [bandButtons], the gesture-navigation strip below the keys shows this device's
+  /// meters and the buttons (the keyboard switch).
+  final CoreBridge? core;
+  final List<NavBandButton> bandButtons;
   final void Function(String token, {bool isRepeat}) onKey;
   final void Function(String token, {bool isSwipeSlot, bool isRepeat})
   onFeedback;
@@ -3838,47 +3866,66 @@ class _UnexpectedTextKeyboardState extends State<UnexpectedTextKeyboard> {
       widget.appearance,
       widget.amoled,
     );
+    final bottom = MediaQuery.viewPaddingOf(context).bottom;
+    final band = widget.bandButtons.isNotEmpty;
     return Material(
       color: palette.deckColor,
       child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom,
-        ),
-        child: Stack(
-          key: _stack,
-          clipBehavior: Clip.none,
+        padding: EdgeInsets.only(bottom: band ? 0 : bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            KeyboardDecorFrame(
-              appearance: widget.appearance,
-              decor: widget.previewDecor,
-              child: _UnexpectedKeyboardWidget(
-                palette: palette,
+            _keys(palette),
+            if (band)
+              NavBand(
+                height: bottom,
+                core: widget.core,
                 config: widget.config,
-                shift: widget.shift,
-                capsLock: widget.capsLock,
-                ctrl: widget.ctrl,
-                alt: false,
-                fn: widget.fn,
-                meta: false,
-                layer: widget.layer,
-                onKey: widget.onKey,
-                onFeedback: widget.onFeedback,
-                stackRootKey: _stack,
-                popupController: _popup,
-                textField: true,
-              ),
-            ),
-            if (widget.config.showKeyPopup)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: _KeyPopupOverlay(controller: _popup, palette: palette),
-                ),
+                foreground: palette.labelColor,
+                muted: palette.subLabelColor,
+                accent: palette.activeBorderColor,
+                buttonColor: palette.keyColor.withValues(alpha: 0.55),
+                buttons: widget.bandButtons,
               ),
           ],
         ),
       ),
     );
   }
+
+  Widget _keys(_TerminalVisualPalette palette) => Stack(
+    key: _stack,
+    clipBehavior: Clip.none,
+    children: [
+      KeyboardDecorFrame(
+        appearance: widget.appearance,
+        decor: widget.previewDecor,
+        child: _UnexpectedKeyboardWidget(
+          palette: palette,
+          config: widget.config,
+          shift: widget.shift,
+          capsLock: widget.capsLock,
+          ctrl: widget.ctrl,
+          alt: false,
+          fn: widget.fn,
+          meta: false,
+          layer: widget.layer,
+          onKey: widget.onKey,
+          onFeedback: widget.onFeedback,
+          stackRootKey: _stack,
+          popupController: _popup,
+          textField: true,
+        ),
+      ),
+      if (widget.config.showKeyPopup)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _KeyPopupOverlay(controller: _popup, palette: palette),
+          ),
+        ),
+    ],
+  );
 }
 
 class _UnexpectedKeySpec {

@@ -271,6 +271,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ssh_names.dart` — SSH names: `ssh NAME`, `ssh NAME.covey` and `covey ssh NAME` reach a paired device through the Covey agent, without Tailscale or DNS. · SshNames, ExternalTerminal, SshNameSettings, PeerSshNameTile
 - `ssh_transport_picker.dart` — Renders the available SSH transport choices consistently across SSH screens. · SshTransportSelector
 - `sync_screen.dart` — (no header) · SyncFolderSelection, SyncedFolderIcon, SyncScreen
+- `system_stats.dart` — This device's CPU, RAM and GPU use, sampled while a screen shows it, and the slim band that shows it with keyboard and tmux buttons in the gesture-navigation strip below… · SystemStatsService, NavBandButton, NavBand
 - `tailnet_device_picker.dart` — (no header) · TailnetDevicePicker
 - `tailnet_panel.dart` — Network settings and status panel for Tailscale (app-private tsnet or system tailscaled). · TailnetPanel
 - `terminal_bell_scanner.dart` — Finds the bells in terminal output that is held instead of drawn, so they still alert. · TerminalBellScanner
@@ -323,6 +324,7 @@ first comment does not describe it yet; adding one improves this map.
 ### `app/tool/`
 
 - `live_chat_preview.dart` — Debug-only preview of an agent chat with Live mode and Read aloud, served by canned data (no agent, pairing or download), for portrait Waydroid checks: flutter run -t to… · _Client, _Thread, _ScriptEars
+- `nav_band_preview.dart` — Debug-only preview of the band below Covey's keyboard (CPU/RAM/GPU meters, tmux and keyboard-switch buttons) for portrait Waydroid checks without a Termux bootstrap: flu…
 
 ### `cmd/covey-core/`
 
@@ -488,7 +490,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `retry.go` — Automatic retry of turns that end on a temporary service error (overloaded, 5xx, a dropped connection). · isTransientError, retryLimit
 - `rpc.go` — JSON-RPC over an agent's stdin and stdout: requests, responses, notifications and requests from the agent. · rpcError, rpcMessage, rpcConn, newRPCConn
 - `secrets.go` — The Agent Hub's credential store in the chat manager: unlocking for the device or one chat (at New chat, from the chat menu, or when an agent asks through the secure PIN… · SecretWait, UnlockRequest, UnlockReply, SecretRead, SecretValue, SecretWrite, HubDevice
-- `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session
+- `session.go` — A chat's timeline and state: items, a change log that clients follow by sequence number, open requests and the journal on disk. · Session, FocusKind
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
@@ -1056,4 +1058,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_830 files indexed, 98 without a descriptive header._
+_832 files indexed, 98 without a descriptive header._

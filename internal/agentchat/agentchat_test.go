@@ -889,3 +889,40 @@ func TestAgentGoneEndsRunningTools(t *testing.T) {
 		t.Fatalf("clients told about %d items, want 2", len(ev.Items))
 	}
 }
+
+func TestFocusEventsLeaveOutToolsAndThoughts(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Mode: CoveyYOLO, Prompt: "edit please"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "idle with a tool run", func(i Info, items []Item) bool {
+		for _, it := range items {
+			if it.Tool != nil && it.Tool.Status == "done" {
+				return i.Status == StatusIdle
+			}
+		}
+		return false
+	})
+	s, _ := m.Get(info.ID)
+	full := s.EventsFocus(context.Background(), 0, 0, true, false)
+	focus := s.EventsFocus(context.Background(), 0, 0, true, true)
+	kinds := func(items []Item) map[string]int {
+		out := map[string]int{}
+		for _, it := range items {
+			out[it.Kind]++
+		}
+		return out
+	}
+	if kinds(full.Items)[KindTool] == 0 || kinds(full.Items)[KindThought] == 0 {
+		t.Fatalf("the fake chat should hold a tool run and a thought: %v", kinds(full.Items))
+	}
+	got := kinds(focus.Items)
+	if got[KindTool] != 0 || got[KindThought] != 0 || got[KindText] == 0 || got[KindUser] == 0 || !focus.Reset {
+		t.Fatalf("focus items: %v", got)
+	}
+	older, _ := s.BeforeFocus("", 100, true)
+	if k := kinds(older); k[KindTool] != 0 || k[KindText] == 0 {
+		t.Fatalf("older focus items: %v", k)
+	}
+}

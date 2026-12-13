@@ -315,7 +315,8 @@ func (m *Manager) Handler() http.Handler {
 		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 		wait = min(max(wait, 0), 55)
 		watching := r.URL.Query().Get("active") != "0" // older clients send nothing
-		ev := s.EventsFor(r.Context(), after, time.Duration(wait)*time.Second, watching)
+		focus := r.URL.Query().Get("focus") == "1"
+		ev := s.EventsFocus(r.Context(), after, time.Duration(wait)*time.Second, watching, focus)
 		if ev.Info != nil {
 			ev.Info.AccountLabel = m.accountLabel(*ev.Info)
 		}
@@ -328,7 +329,7 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		items, more := s.Before(r.URL.Query().Get("before"), limit)
+		items, more := s.BeforeFocus(r.URL.Query().Get("before"), limit, r.URL.Query().Get("focus") == "1")
 		send(w, map[string]any{"items": items, "more": more})
 	})
 	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {

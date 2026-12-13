@@ -182,6 +182,31 @@ void main() {}
     },
   );
 
+  test('opening a chat reads nothing it already holds, only new replies', () {
+    thread.loaded = false;
+    final reader = ChatReader(thread)..start();
+    addTearDown(reader.stop);
+    // The first page arrives after the reader started (no user message in it).
+    thread.items.addAll([
+      {'id': 'a1', 'kind': 'text', 'text': 'First old reply.'},
+      {'id': 'a2', 'kind': 'text', 'text': 'Second old reply.'},
+    ]);
+    thread.loaded = true;
+    thread.state = 'idle';
+    expect(spoken, isEmpty);
+    // Scrolling up loads an older page before them.
+    thread.items.insertAll(0, [
+      {'id': 'z1', 'kind': 'text', 'text': 'Much older reply.'},
+    ]);
+    thread.poke();
+    expect(spoken, isEmpty);
+    thread.add({'id': 'u9', 'kind': 'user', 'text': 'and now?'});
+    thread.add({'id': 'n1', 'kind': 'text', 'text': 'A new reply.'});
+    thread.state = 'idle';
+    thread.add({'id': 'n2', 'kind': 'tool', 'tool': {'title': 'ls'}});
+    expect(spoken, [('A new reply.', false)]);
+  });
+
   test('voice answers pick a choice by name or order, never a permission', () {
     final q = {
       'kind': 'question',

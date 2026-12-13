@@ -42,6 +42,7 @@ import 'features/remote_desktop.dart' show openRemoteDesktop;
 import 'features/ssh_bootstrap.dart';
 import 'features/ssh_hosts.dart';
 import 'features/local_terminal.dart';
+import 'features/system_stats.dart';
 import 'features/peer_link_badge.dart';
 import 'features/ssh_names.dart';
 import 'features/update_migrations.dart';
@@ -1339,6 +1340,8 @@ class _BridgeHomeState extends State<BridgeHome> {
     // and a usage badge at full size: the buttons go compact there.
     final density = width < 400 ? VisualDensity.compact : null;
     final colors = Theme.of(context).colorScheme;
+    // With gesture navigation the band below the keyboard shows them, with room to read.
+    final inBand = navBandUsable(context);
     final stats = [
       if (_terminalConfig.showCpuUsage && _terminalStats.cpuAvailable)
         (
@@ -1359,6 +1362,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           color: colors.tertiary,
         ),
     ];
+    if (inBand) stats.clear();
     final peer = _terminalPeerName;
     // Which link (LAN, Tailscale, Relay…) this tab's Agent SSH uses; the Files tab shows its own.
     final peerId = _terminalPeerId;
@@ -1621,7 +1625,8 @@ class _BridgeHomeState extends State<BridgeHome> {
           Expanded(
             child: SafeArea(
               top: true,
-              bottom: _terminalOpen,
+              // The terminal draws its own band in the gesture-navigation strip.
+              bottom: _terminalOpen && _terminalFilesVisible,
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(

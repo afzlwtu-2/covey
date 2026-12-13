@@ -295,13 +295,29 @@ class ChatReader {
 
   final ChatThread thread;
   final _done = <String>{};
+  // Every item this reader has seen; older history loaded later lands before them.
+  final _seen = <String>{};
   bool _started = false;
+  bool _primed = false;
 
   void start() {
     if (_started) return;
     _started = true;
-    _markAll();
+    if (thread.loaded) _prime();
     thread.addListener(_changed);
+  }
+
+  /// What the chat already holds when it opens is never read: only replies that arrive later.
+  void _prime() {
+    _primed = true;
+    for (final it in thread.items) {
+      _seen.add('${it['id']}');
+      final req = it['request'];
+      // An open question stays readable once; everything else is history.
+      if (it['streaming'] != true && !(req is Map && req['state'] == 'open')) {
+        _done.add('${it['id']}');
+      }
+    }
   }
 
   void stop() {
@@ -330,15 +346,21 @@ class ChatReader {
     }
   }
 
-  void _markAll() {
-    for (final it in thread.items) {
-      if (it['streaming'] != true) _done.add('${it['id']}');
-    }
-  }
-
   void _changed() {
     if (!thread.loaded) return;
+    if (!_primed) {
+      _prime();
+      return;
+    }
     final items = thread.items;
+    // Older pages loaded while scrolling up come before the first item seen so far.
+    final firstSeen = items.indexWhere((it) => _seen.contains('${it['id']}'));
+    for (var i = 0; i < firstSeen; i++) {
+      _done.add('${items[i]['id']}');
+    }
+    for (final it in items) {
+      _seen.add('${it['id']}');
+    }
     final working = thread.working;
     final lastUser = items.lastIndexWhere(
       (it) => it['kind'] == 'user' && it['queued'] != true,
