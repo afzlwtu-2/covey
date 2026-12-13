@@ -178,7 +178,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/android/app/src/test/kotlin/com/afzaltahir/covey/`
 
-- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `NetworkStateTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
+- tests: `AgentAlertsTest.kt`, `AndroidWifiTetheringTest.kt`, `BrowserTabsTest.kt`, `CdpBridgeTest.kt`, `KeepAwakeTest.kt`, `NetworkStateTest.kt`, `RomanUrduTest.kt`, `ShellUserServerTest.kt`, `TermuxPathsTest.kt`
 
 ### `app/android/app/src/test/kotlin/com/termux/app/`
 
@@ -311,7 +311,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `cmd/covey-core/`
 
@@ -1031,4 +1031,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_804 files indexed, 98 without a descriptive header._
+_806 files indexed, 98 without a descriptive header._

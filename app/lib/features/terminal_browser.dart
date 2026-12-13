@@ -12,6 +12,10 @@ import '../core/bridge.dart';
 /// closed; hiding it, or switching to another device's tab, keeps it running (out of sight, at
 /// full size) so agents driving it over CDP keep working. With agent control on, an agent can
 /// start the page with no pane at all, and opening the pane shows it.
+///
+/// The browser has tabs, one shown or two side by side or stacked; the user and agents (through
+/// the CDP bridge's `/covey/` endpoints) open, switch, close and lay them out, and both see the
+/// same state. The bar and the calls here act on the active tab.
 class TerminalBrowserController extends ChangeNotifier {
   TerminalBrowserController() {
     _live.add(this);
@@ -32,15 +36,21 @@ class TerminalBrowserController extends ChangeNotifier {
     if (call.method == 'state' && call.arguments is Map) {
       final state = Map<String, dynamic>.from(call.arguments as Map);
       if (state['closed'] == true) {
-        // The one page ended (closed from the terminal or a chat): every pane closes.
+        // The browser ended (closed from the terminal or a chat): every pane closes.
         backgroundPage = false;
         open = false;
         hidden = false;
         editing = false;
+        tabs = const [];
+        activeTab = null;
+        layoutMode = 'single';
+        layoutTabs = const [];
         notifyListeners();
       } else {
         _apply(state);
       }
+    } else if (call.method == 'pane' && call.arguments is Map) {
+      _paneRequest('${(call.arguments as Map)['pane'] ?? ''}');
     } else if (call.method == 'picked' && call.arguments is String) {
       final waiting = _pick;
       if (waiting == null || waiting.isCompleted) return;
@@ -173,6 +183,68 @@ class TerminalBrowserController extends ChangeNotifier {
   String? cdpError;
   String _savedUrl = '';
 
+  /// Every open tab, in opening order.
+  List<BrowserTab> tabs = const [];
+  String? activeTab;
+
+  /// `single`, `columns` (side by side) or `rows` (stacked).
+  String layoutMode = 'single';
+
+  /// The tabs on screen in slot order (left or top first).
+  List<String> layoutTabs = const [];
+
+  /// The first slot's share of a split.
+  double splitRatio = 0.5;
+  bool _draggingSplit = false;
+
+  /// Two tabs share the pane.
+  bool get splitView => layoutMode != 'single' && layoutTabs.length == 2;
+
+  /// What the pane looks like, for agents: normal, maximized or hidden.
+  String get paneState => !open || hidden || parked
+      ? 'hidden'
+      : fullscreen
+      ? 'maximized'
+      : 'normal';
+  String _reportedPane = 'hidden';
+
+  /// Tells the Android side how the pane looks whenever that changes, so `/covey/tabs` reports
+  /// it. A controller that never opened a pane stays quiet.
+  @override
+  void notifyListeners() {
+    final pane = paneState;
+    if (pane != _reportedPane && (open || _reportedPane != 'hidden')) {
+      _reportedPane = pane;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(
+          _channel
+              .invokeMethod<void>('pane', {'pane': pane})
+              .catchError((Object _) {}),
+        );
+      }
+    }
+    super.notifyListeners();
+  }
+
+  /// An agent asked for the pane to be maximized (the whole terminal area), normal or hidden.
+  void _paneRequest(String pane) {
+    if (!open || !localSession) return;
+    switch (pane) {
+      case 'maximized':
+        hidden = false;
+        if (!fullscreen) {
+          enterFullscreen(const []);
+        } else {
+          notifyListeners();
+        }
+      case 'normal':
+        leaveFullscreen();
+        if (hidden) setFraction(fraction < 0.15 ? splitFraction : fraction);
+      case 'hidden':
+        hide();
+    }
+  }
+
   void _apply(Map<String, dynamic> state) {
     url = '${state['url'] ?? ''}';
     title = '${state['title'] ?? ''}';
@@ -181,6 +253,23 @@ class TerminalBrowserController extends ChangeNotifier {
     desktop = state['desktop'] != false;
     editing = state['editing'] == true && open && !hidden && localSession;
     backgroundPage = state['attached'] == false;
+    if (state['tabs'] is List) {
+      tabs = [
+        for (final t in state['tabs'] as List)
+          if (t is Map) BrowserTab.fromMap(t),
+      ];
+    }
+    if (state['tab'] != null) activeTab = '${state['tab']}';
+    if (state['layout'] case final Map layout) {
+      layoutMode = '${layout['mode'] ?? 'single'}';
+      layoutTabs = [
+        if (layout['tabs'] case final List ids)
+          for (final id in ids) '$id',
+      ];
+      if (!_draggingSplit) {
+        splitRatio = (layout['ratio'] as num?)?.toDouble() ?? splitRatio;
+      }
+    }
     if (url.isNotEmpty &&
         url != 'about:blank' &&
         progress >= 100 &&
@@ -352,6 +441,38 @@ class TerminalBrowserController extends ChangeNotifier {
 
   Future<void> load(String address) async {
     await _channel.invokeMethod<String>('load', {'url': address});
+  }
+
+  /// Opens a tab at [address] (blank when empty); it becomes the active tab unless
+  /// [background]. Returns its id.
+  Future<String?> newTab(String address, {bool background = false}) =>
+      _channel.invokeMethod<String>('newTab', {
+        'url': address,
+        'background': background,
+      });
+
+  Future<void> activateTab(String id) => _tabCall('activate', {'id': id});
+
+  Future<void> closeTab(String id) => _tabCall('closeTab', {'id': id});
+
+  /// Shows one tab, or two side by side (`columns`) or stacked (`rows`).
+  Future<void> setLayout(String mode) => _tabCall('layout', {'mode': mode});
+
+  /// Moves the split's divider while it is dragged; [commitSplit] saves it.
+  void dragSplit(double ratio) {
+    _draggingSplit = true;
+    splitRatio = ratio.clamp(0.2, 0.8);
+    notifyListeners();
+  }
+
+  Future<void> commitSplit() async {
+    _draggingSplit = false;
+    await _tabCall('layout', {'ratio': splitRatio});
+  }
+
+  Future<void> _tabCall(String method, Map<String, Object?> args) async {
+    final state = await _channel.invokeMapMethod<String, dynamic>(method, args);
+    if (state != null && state.isNotEmpty) _apply(state);
   }
 
   Future<void> back() => _channel.invokeMethod<void>('back');
@@ -571,9 +692,13 @@ class _RevealEye extends StatelessWidget {
   }
 }
 
+/// The pane's pages: one tab, or two side by side or stacked with a draggable divider. Each
+/// slot is its own platform view; the Android side puts the right tab's WebView in it.
 class _BrowserView extends StatefulWidget {
   const _BrowserView({required this.controller});
   final TerminalBrowserController controller;
+
+  static const dividerSize = 10.0;
 
   @override
   State<_BrowserView> createState() => _BrowserViewState();
@@ -585,34 +710,131 @@ class _BrowserViewState extends State<_BrowserView> {
     'desktop': widget.controller.desktop,
     'covey_keyboard': widget.controller.coveyKeyboard,
   };
+  final _views = <int, Widget>{};
+
+  Widget _view(int slot) => _views.putIfAbsent(
+    slot,
+    () => AndroidView(
+      viewType: 'dev.covey/terminal_browser',
+      creationParams: {..._params, 'slot': slot},
+      creationParamsCodec: const StandardMessageCodec(),
+      // The page gets its own scrolling, pinch zoom and taps.
+      gestureRecognizers: {
+        Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+      },
+      onPlatformViewCreated: slot == 0
+          ? (_) => unawaited(widget.controller.attached())
+          : null,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     if (defaultTargetPlatform != TargetPlatform.android) {
       return const ColoredBox(color: Colors.black12);
     }
-    final view = AndroidView(
-      viewType: 'dev.covey/terminal_browser',
-      creationParams: _params,
-      creationParamsCodec: const StandardMessageCodec(),
-      // The page gets its own scrolling, pinch zoom and taps.
-      gestureRecognizers: {
-        Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-      },
-      onPlatformViewCreated: (_) => unawaited(widget.controller.attached()),
-    );
+    final c = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Fullscreen fills the screen at its own resolution; the chosen
-        // resolution applies again in the split pane.
-        final size =
-            (widget.controller.fullscreen
-                ? null
-                : widget.controller.viewport) ??
-            constraints.biggest;
-        return FittedBox(
-          fit: BoxFit.contain,
-          child: SizedBox(width: size.width, height: size.height, child: view),
+        final full = constraints.biggest;
+        final split = c.splitView;
+        final rows = c.layoutMode == 'rows';
+        const gap = _BrowserView.dividerSize;
+        final extent = (rows ? full.height : full.width) - gap;
+        final first = (extent * c.splitRatio).roundToDouble();
+        final rects = !split
+            ? [Offset.zero & full]
+            : rows
+            ? [
+                Rect.fromLTWH(0, 0, full.width, first),
+                Rect.fromLTWH(0, first + gap, full.width, extent - first),
+              ]
+            : [
+                Rect.fromLTWH(0, 0, first, full.height),
+                Rect.fromLTWH(first + gap, 0, extent - first, full.height),
+              ];
+        final active = c.layoutTabs.indexOf(c.activeTab ?? '');
+        return Stack(
+          children: [
+            for (var slot = 0; slot < rects.length; slot++)
+              Positioned.fromRect(
+                key: ValueKey('terminal-browser-slot-$slot'),
+                rect: rects[slot],
+                // Fullscreen and splits fill their space at its own resolution; the chosen
+                // resolution applies again to a single page in the split pane.
+                child: Builder(
+                  builder: (context) {
+                    final size =
+                        (split || c.fullscreen ? null : c.viewport) ??
+                        rects[slot].size;
+                    return FittedBox(
+                      fit: BoxFit.contain,
+                      child: SizedBox(
+                        width: size.width,
+                        height: size.height,
+                        child: _view(slot),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            if (split)
+              Positioned(
+                key: const ValueKey('terminal-browser-divider'),
+                left: rows ? 0 : first,
+                top: rows ? first : 0,
+                width: rows ? full.width : gap,
+                height: rows ? gap : full.height,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragUpdate: rows
+                      ? null
+                      : (d) => c.dragSplit(
+                          c.splitRatio + d.delta.dx / extent.clamp(1, 1e9),
+                        ),
+                  onHorizontalDragEnd: rows
+                      ? null
+                      : (_) => unawaited(c.commitSplit().catchError((_) {})),
+                  onVerticalDragUpdate: rows
+                      ? (d) => c.dragSplit(
+                          c.splitRatio + d.delta.dy / extent.clamp(1, 1e9),
+                        )
+                      : null,
+                  onVerticalDragEnd: rows
+                      ? (_) => unawaited(c.commitSplit().catchError((_) {}))
+                      : null,
+                  child: MouseRegion(
+                    cursor: rows
+                        ? SystemMouseCursors.resizeRow
+                        : SystemMouseCursors.resizeColumn,
+                    child: ColoredBox(
+                      color: scheme.surfaceContainerHigh,
+                      child: Center(
+                        child: Container(
+                          width: rows ? 28 : 3,
+                          height: rows ? 3 : 28,
+                          decoration: BoxDecoration(
+                            color: scheme.outline,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            // In a split, a thin line marks the tab the bar acts on.
+            if (split && active >= 0)
+              Positioned(
+                key: const ValueKey('terminal-browser-active-mark'),
+                left: rects[active].left,
+                top: rects[active].top,
+                width: rects[active].width,
+                height: 2,
+                child: IgnorePointer(child: ColoredBox(color: scheme.primary)),
+              ),
+          ],
         );
       },
     );
@@ -634,11 +856,34 @@ class _BrowserBar extends StatelessWidget {
   bool get _chat => onPointAt != null || onSendPage != null;
 
   Future<void> _go(BuildContext context) async {
-    var draft = controller.url == 'about:blank' ? '' : controller.url;
-    final address = await showDialog<String>(
+    final address = await _askAddress(
+      context,
+      'Go to',
+      controller.url == 'about:blank' ? '' : controller.url,
+    );
+    if (address == null || address.isEmpty) return;
+    try {
+      await controller.load(address);
+    } on PlatformException catch (error) {
+      if (context.mounted) _snack(context, error.message ?? '$error');
+    }
+  }
+
+  static void _snack(BuildContext context, String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  /// Asks for an address; null when cancelled, empty for a blank page.
+  static Future<String?> _askAddress(
+    BuildContext context,
+    String title,
+    String initial, {
+    String action = 'Go',
+  }) {
+    var draft = initial;
+    return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Go to'),
+        title: Text(title),
         content: TextFormField(
           key: const ValueKey('terminal-browser-address'),
           initialValue: draft,
@@ -656,21 +901,180 @@ class _BrowserBar extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, draft.trim()),
-            child: const Text('Go'),
+            child: Text(action),
           ),
         ],
       ),
     );
-    if (address == null || address.isEmpty) return;
+  }
+
+  /// "New tab": asks for its address (empty opens a blank page).
+  Future<void> _newTab(BuildContext context) async {
+    final address = await _askAddress(context, 'New tab', '', action: 'Open');
+    if (address == null) return;
     try {
-      await controller.load(address);
+      await controller.newTab(address);
     } on PlatformException catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message ?? '$error')));
-      }
+      if (context.mounted) _snack(context, error.message ?? '$error');
     }
   }
+
+  /// One tab, or two side by side or stacked. With a single tab open, a split first asks what
+  /// the second one shows.
+  Future<void> _layout(BuildContext context, String mode) async {
+    try {
+      if (mode != 'single' && controller.tabs.length < 2) {
+        final address = await _askAddress(
+          context,
+          'Second tab',
+          '',
+          action: 'Open',
+        );
+        if (address == null) return;
+        await controller.newTab(address, background: true);
+      }
+      await controller.setLayout(mode);
+    } on PlatformException catch (error) {
+      if (context.mounted) _snack(context, error.message ?? '$error');
+    }
+  }
+
+  /// The tab list: switch, close, open a tab and choose the layout.
+  Future<void> _showTabs(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => ListenableBuilder(
+      listenable: controller,
+      builder: (sheet, _) {
+        final scheme = Theme.of(sheet).colorScheme;
+        final many = controller.tabs.length > 1;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheet).height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Tabs',
+                          style: Theme.of(sheet).textTheme.titleMedium,
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('terminal-browser-sheet-new-tab'),
+                        onPressed: () {
+                          Navigator.pop(sheet);
+                          unawaited(_newTab(context));
+                        },
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('New tab'),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final tab in controller.tabs)
+                        ListTile(
+                          key: ValueKey('terminal-browser-tab-${tab.id}'),
+                          dense: true,
+                          selected: tab.active,
+                          leading: Icon(
+                            tab.visible
+                                ? Icons.visibility_outlined
+                                : Icons.tab_outlined,
+                            size: 20,
+                          ),
+                          title: Text(
+                            tab.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: tab.label == tab.url || tab.url.isEmpty
+                              ? null
+                              : Text(
+                                  tab.url,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                          trailing: many
+                              ? IconButton(
+                                  key: ValueKey(
+                                    'terminal-browser-close-${tab.id}',
+                                  ),
+                                  tooltip: 'Close tab',
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () => unawaited(
+                                    controller
+                                        .closeTab(tab.id)
+                                        .catchError((Object _) {}),
+                                  ),
+                                )
+                              : null,
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            unawaited(
+                              controller
+                                  .activateTab(tab.id)
+                                  .catchError((Object _) {}),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: SegmentedButton<String>(
+                    key: const ValueKey('terminal-browser-layout'),
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: 'single',
+                        icon: Icon(Icons.crop_square, size: 18),
+                        label: Text('Single'),
+                      ),
+                      ButtonSegment(
+                        value: 'columns',
+                        icon: Icon(Icons.vertical_split_outlined, size: 18),
+                        label: Text('Side by side'),
+                      ),
+                      ButtonSegment(
+                        value: 'rows',
+                        icon: Icon(Icons.horizontal_split_outlined, size: 18),
+                        label: Text('Stacked'),
+                      ),
+                    ],
+                    selected: {
+                      controller.splitView ? controller.layoutMode : 'single',
+                    },
+                    onSelectionChanged: (value) =>
+                        unawaited(_layout(context, value.first)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 
   Future<void> _toggleCdp(BuildContext context) async {
     if (!controller.cdpEnabled) {
@@ -768,6 +1172,47 @@ class _BrowserBar extends StatelessWidget {
                 controller.hidden ? null : controller.hide,
                 key: const ValueKey('terminal-browser-hide'),
               ),
+              // The tab count shows once there is more than one tab; New tab is in the menu.
+              if (controller.tabs.length > 1)
+                Tooltip(
+                  message: 'Tabs',
+                  child: InkWell(
+                    key: const ValueKey('terminal-browser-tabs'),
+                    onTap: () => unawaited(_showTabs(context)),
+                    child: SizedBox(
+                      width: 30,
+                      height: 28,
+                      child: Center(
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 18),
+                          height: 16,
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: controller.splitView
+                                  ? scheme.primary
+                                  : iconColor,
+                              width: 1.4,
+                            ),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            '${controller.tabs.length}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              height: 1,
+                              fontWeight: FontWeight.w700,
+                              color: controller.splitView
+                                  ? scheme.primary
+                                  : iconColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (!_chat)
                 icon(
                   Icons.horizontal_split_outlined,
@@ -874,6 +1319,10 @@ class _BrowserBar extends StatelessWidget {
                   switch (value) {
                     case 'go':
                       await _go(context);
+                    case 'newtab':
+                      if (context.mounted) await _newTab(context);
+                    case 'single' || 'columns' || 'rows':
+                      if (context.mounted) await _layout(context, value);
                     case 'copy':
                       await Clipboard.setData(
                         ClipboardData(text: controller.url),
@@ -950,6 +1399,12 @@ class _BrowserBar extends StatelessWidget {
                 },
                 itemBuilder: (context) => [
                   const PopupMenuItem(value: 'go', child: Text('Go to…')),
+                  // One row for tabs keeps the menu short: New tab and the three layouts.
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    padding: const EdgeInsets.only(left: 12, right: 4),
+                    child: _TabsMenuRow(controller: controller),
+                  ),
                   if (_chat) ...[
                     const PopupMenuItem(
                       value: 'split',
@@ -1019,6 +1474,94 @@ class _BrowserBar extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// One browser tab as the Android side reports it.
+@immutable
+class BrowserTab {
+  const BrowserTab({
+    required this.id,
+    this.url = '',
+    this.title = '',
+    this.active = false,
+    this.visible = false,
+  });
+
+  factory BrowserTab.fromMap(Map<Object?, Object?> map) => BrowserTab(
+    id: '${map['id'] ?? ''}',
+    url: '${map['url'] ?? ''}',
+    title: '${map['title'] ?? ''}',
+    active: map['active'] == true,
+    visible: map['visible'] == true,
+  );
+
+  final String id;
+  final String url;
+  final String title;
+  final bool active;
+
+  /// Shown in the pane right now.
+  final bool visible;
+
+  /// What the tab list shows for it.
+  String get label => title.trim().isNotEmpty
+      ? title.trim()
+      : url.isEmpty || url == 'about:blank'
+      ? 'New tab'
+      : url;
+}
+
+/// The ⋮ menu's tab row: New tab, then one tab, two side by side or two stacked. Each button
+/// closes the menu with its choice.
+class _TabsMenuRow extends StatelessWidget {
+  const _TabsMenuRow({required this.controller});
+  final TerminalBrowserController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final current = controller.splitView ? controller.layoutMode : 'single';
+    Widget choice(String value, IconData glyph, String tip) => IconButton(
+      key: ValueKey('terminal-browser-menu-$value'),
+      tooltip: tip,
+      iconSize: 20,
+      visualDensity: VisualDensity.compact,
+      isSelected: value == current,
+      color: scheme.onSurfaceVariant,
+      selectedIcon: Icon(glyph, color: scheme.primary),
+      icon: Icon(glyph),
+      onPressed: () => Navigator.pop(context, value),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            controller.tabs.length > 1
+                ? 'Tabs (${controller.tabs.length})'
+                : 'Tabs',
+            style: Theme.of(context).textTheme.bodyLarge
+                ?.copyWith(color: scheme.onSurface),
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('terminal-browser-menu-newtab'),
+          tooltip: 'New tab',
+          iconSize: 20,
+          visualDensity: VisualDensity.compact,
+          color: scheme.onSurfaceVariant,
+          icon: const Icon(Icons.add),
+          onPressed: () => Navigator.pop(context, 'newtab'),
+        ),
+        choice('single', Icons.crop_square, 'Single tab'),
+        choice(
+          'columns',
+          Icons.vertical_split_outlined,
+          'Split tabs side by side',
+        ),
+        choice('rows', Icons.horizontal_split_outlined, 'Split tabs stacked'),
+      ],
     );
   }
 }
