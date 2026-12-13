@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.19
+
+- Meters and tmux buttons go above the terminal on phones without a gesture strip, or wherever you choose in Terminal settings.
+
 ## What's new in 0.2.18
 
 - A phone hosting a hotspot is reached directly by the devices on it, also when Android hides the hotspot from apps.

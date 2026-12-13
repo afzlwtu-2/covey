@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.19
+
+- Phones that hide the gesture bar (such as the Vivo V50) show the CPU/GPU/RAM meters and the tmux and keyboard buttons in a slim strip above the terminal. Terminal settings → Meters and tmux buttons chooses Auto, Below keyboard, Above terminal or Off.
+- The keyboard switch appears only once on screen: in the band when it shows, otherwise as a terminal button or a chat chip.
+
 ## 0.2.18
 
 - A phone that hosts a hotspot is reached directly by the devices on it, even when Android does not tell apps about the hotspot (the Vivo V50 stayed on the relay). Covey now notices the hotspot within seconds of it turning on.
