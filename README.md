@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.12
+
+- Antigravity (agy) gets the Agent Hub's MCP servers, including Covey's own.
+
 ## What's new in 0.2.11
 
 - `covey mcp` gives any coding agent Covey's tools: chat mode, questions and alerts to you, devices, browser, ports, files, commands, Developer Mode and the Agent Hub. Agents → Hub → MCP servers → Add.

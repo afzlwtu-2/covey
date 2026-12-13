@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.12
+
+- The Agent Hub's MCP server list now reaches Antigravity (agy) through its own config, `~/.gemini/config/mcp_config.json`. It used to look in the IDE's folder, so agy kept servers removed from the hub and missed new ones such as Covey's.
+
 ## 0.2.11
 
 - `covey mcp`: an MCP server that gives any coding agent Covey's own tools. They cover the chat and its attended/unattended mode (stored in Covey's settings, replacing `~/.agent-mode`), questions and alerts to you, paired devices and their links, the browser, ports, files, commands, Developer Mode, the Covey CLI and the Agent Hub. Agents → Hub → MCP servers → Add (or `covey hub mcp add-covey`) gives it to every agent; `covey mcp config` prints the lines for others. An agent that knows nothing about Covey gets the shared rules, memories and guides when it starts.
