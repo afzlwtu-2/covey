@@ -11,6 +11,8 @@ import (
 	"covey/internal/discovery"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
+	"covey/internal/netgw"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/peerlink"
 	"covey/internal/platform"
@@ -419,7 +421,7 @@ func run() error {
 				qCancel()
 				if stErr == nil {
 					if resolvedIP := tailnetResolveIP(st, targetHost); resolvedIP != "" {
-						conn, err = (&net.Dialer{Timeout: 8 * time.Second}).DialContext(sigCtx, "tcp", net.JoinHostPort(resolvedIP, targetPort))
+						conn, err = (&gwsocket.Dialer{Timeout: 8 * time.Second}).DialContext(sigCtx, "tcp", net.JoinHostPort(resolvedIP, targetPort))
 					}
 				}
 			}
@@ -1428,6 +1430,29 @@ func run() error {
 			return err
 		}
 		return output(access)
+	case "network-rule":
+		features := netgw.Features()
+		if len(a) < 3 || len(a) > 4 || !slices.Contains(features, a[2]) {
+			return fmt.Errorf("network-rule PEER <%s> [allow|deny]", strings.Join(features, "|"))
+		}
+		peer, err := (&command{state: s}).peer(a[1])
+		if err != nil {
+			return err
+		}
+		ctx := context.Background()
+		if len(a) == 4 {
+			if a[3] != "allow" && a[3] != "deny" {
+				return errors.New("network rule must be allow or deny")
+			}
+			if err := s.SetOutboundBlocked(ctx, peer.ID, a[2], a[3] == "deny"); err != nil {
+				return err
+			}
+		}
+		blocked, err := s.OutboundBlocked(ctx, peer.ID, a[2])
+		if err != nil {
+			return err
+		}
+		return output(map[string]any{"peer": peer.ID, "feature": a[2], "allowed": !blocked})
 	case "network-policy":
 		var update map[string]bool
 		if len(a) == 2 && a[1] == "-" {

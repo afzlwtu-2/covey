@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"io"
@@ -190,7 +191,7 @@ func (s *Server) operateTunnel(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_tunnel")
 		return
 	}
-	upstream, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	upstream, err := gwsocket.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		failMessage(w, http.StatusBadGateway, "tunnel_target_unreachable", "Nothing answers on "+addr+" on this device.")
 		return

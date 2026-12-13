@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/discovery"
+	"covey/internal/netgw"
 	"covey/internal/netstats"
 	"covey/internal/peerlink"
 	"covey/internal/storage"
@@ -52,6 +54,7 @@ type doctorPeer struct {
 	LAN            string            `json:"lan"` // the endpoint that answered, or why none did
 	LANMillis      int64             `json:"lan_ms,omitempty"`
 	Links          map[string]string `json:"links,omitempty"`
+	Blocked        []string          `json:"blocked_outbound,omitempty"`
 	Speed          string            `json:"speed,omitempty"`
 	Relay          string            `json:"relay,omitempty"`
 }
@@ -228,7 +231,7 @@ func doctorRelays(ctx context.Context, s *storage.Store, dial bool) []doctorRela
 			d.DNS, d.IPs = "ok", []string{d.Host}
 		} else {
 			lctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-			ips, err := net.DefaultResolver.LookupIPAddr(lctx, d.Host)
+			ips, err := gwsocket.LookupIPAddr(lctx, d.Host)
 			cancel()
 			if err != nil {
 				d.DNS = err.Error()
@@ -248,7 +251,7 @@ func doctorRelays(ctx context.Context, s *storage.Store, dial bool) []doctorRela
 			d.TCP = "no address"
 			for _, ip := range targets {
 				start := time.Now()
-				c, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+				c, err := (&gwsocket.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
 				if err == nil {
 					c.Close()
 					d.TCP = fmt.Sprintf("ok · %d ms", time.Since(start).Milliseconds())
@@ -265,6 +268,15 @@ func doctorRelays(ctx context.Context, s *storage.Store, dial bool) []doctorRela
 func doctorPeerCheck(ctx context.Context, s *storage.Store, id *auth.Identity, state string, p storage.Peer, sshName string,
 	lanProv *direct.Provider, speed int, viaRelay bool) doctorPeer {
 	d := doctorPeer{ID: p.ID, Name: protocol.DeviceDisplayName(p.Name), SSH: sshName}
+	for _, feature := range netgw.Features() {
+		if blocked, err := s.OutboundBlocked(ctx, p.ID, feature); err == nil && blocked {
+			d.Blocked = append(d.Blocked, feature)
+			if feature == netgw.All {
+				d.LAN = netgw.ErrBlocked.Error()
+				return d
+			}
+		}
+	}
 	if recs, err := s.EndpointRecords(p.ID); err == nil {
 		for _, r := range recs {
 			if lanProv != nil && lanProv.Check(r.Endpoint) == nil {
@@ -387,6 +399,9 @@ func printDoctor(w io.Writer, r doctorReport) {
 			title += " (ssh " + p.SSH + ")"
 		}
 		fmt.Fprintf(w, "  %s\n", title)
+		if len(p.Blocked) > 0 {
+			fmt.Fprintf(w, "    Outbound blocked: %s\n", strings.Join(p.Blocked, ", "))
+		}
 		if p.LANMillis > 0 {
 			fmt.Fprintf(w, "    LAN: answers at %s · %d ms\n", p.LAN, p.LANMillis)
 		} else {

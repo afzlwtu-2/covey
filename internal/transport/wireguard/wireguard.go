@@ -5,6 +5,7 @@ package wireguard
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -520,7 +521,7 @@ func tryDirectLAN(ctx context.Context, directEndpoint string) (time.Duration, bo
 	if directEndpoint == "" {
 		return 0, false
 	}
-	d := net.Dialer{Timeout: 400 * time.Millisecond}
+	d := gwsocket.Dialer{Timeout: 400 * time.Millisecond}
 	start := time.Now()
 	c, err := d.DialContext(ctx, "tcp", directEndpoint)
 	if err != nil {
@@ -549,7 +550,7 @@ func (p *Provider) Probe(ctx context.Context, c transport.Candidate) (transport.
 		if cfgErr != nil || !p.endpointInScopedRoutes(cfg, c.Endpoint) {
 			return c, errors.New("WireGuard kernel route denied: endpoint is outside app-only scoped tunnel CIDRs")
 		}
-		d := net.Dialer{Timeout: 2 * time.Second}
+		d := gwsocket.Dialer{Timeout: 2 * time.Second}
 		start := time.Now()
 		conn, err := d.DialContext(ctx, "tcp", c.Endpoint)
 		if err != nil {
@@ -584,7 +585,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	peer, hasPeer := p.findPeer(c.DeviceID, c.Endpoint)
 	if !p.TunnelOnly && hasPeer && peer.DirectLANEndpoint != "" {
 		if _, ok := tryDirectLAN(ctx, peer.DirectLANEndpoint); ok {
-			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", peer.DirectLANEndpoint)
+			conn, err := (&gwsocket.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", peer.DirectLANEndpoint)
 			if err != nil {
 				return nil, err
 			}
@@ -597,7 +598,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 		if cfgErr != nil || !p.endpointInScopedRoutes(cfg, c.Endpoint) {
 			return nil, errors.New("WireGuard kernel dial denied: endpoint is outside app-only scoped tunnel CIDRs")
 		}
-		conn, err := (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, "tcp", c.Endpoint)
+		conn, err := (&gwsocket.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, "tcp", c.Endpoint)
 		if err != nil {
 			return nil, err
 		}

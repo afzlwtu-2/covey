@@ -4,6 +4,7 @@ import (
 	"context"
 	"covey/internal/auth"
 	"covey/internal/client"
+	"covey/internal/netgw"
 	"covey/internal/remotedesk"
 	"covey/internal/storage"
 	"covey/internal/transport"
@@ -68,7 +69,7 @@ func desktopCommand(s *storage.Store, id *auth.Identity, d desktopDialArgs, a []
 	dial := func(ctx context.Context, id *auth.Identity, st *storage.Store, p transport.Provider, c transport.Candidate) (net.Conn, error) {
 		return client.DialDesktop(ctx, id, st, p, c, backend)
 	}
-	conn, _, err := dialAgentStream(ctx, dial, s, id, peer.ID, d.state, d.iface, d.cidr, d.controlSocket,
+	conn, _, err := dialAgentStream(netgw.WithFeature(ctx, "desktop"), dial, s, id, peer.ID, d.state, d.iface, d.cidr, d.controlSocket,
 		d.tailnetMode, d.wgBackend, d.wgTunnelOnly, d.transport, d.endpoint)
 	if err != nil {
 		return err

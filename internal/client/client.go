@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"covey/internal/auth"
+	"covey/internal/netgw"
 	"covey/internal/netstats"
 	"covey/internal/storage"
 	"covey/internal/transport"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"sync/atomic"
@@ -55,18 +57,42 @@ func New(id *auth.Identity, s *storage.Store, p streamDialer, c transport.Candid
 		if addr != c.Endpoint {
 			return nil, errors.New("endpoint redirect denied")
 		}
-		return p.Dial(ctx, c)
+		return netgw.Dial(ctx, s, c, p.Dial)
 	}}
+	guarded := &peerHTTPTransport{Transport: h, store: s, peer: c.DeviceID}
 	noRedirect := func(*http.Request, []*http.Request) error { return errors.New("redirect denied") }
 	return &Client{
-		HTTP:       &http.Client{Transport: h, Timeout: 3 * time.Minute, CheckRedirect: noRedirect},
-		StreamHTTP: &http.Client{Transport: h, CheckRedirect: noRedirect},
+		HTTP:       &http.Client{Transport: guarded, Timeout: 3 * time.Minute, CheckRedirect: noRedirect},
+		StreamHTTP: &http.Client{Transport: guarded, CheckRedirect: noRedirect},
 		Endpoint:   c.Endpoint,
 		PeerID:     c.DeviceID,
 		SelfID:     id.ID,
 		Store:      s,
 	}
 }
+
+type peerHTTPTransport struct {
+	*http.Transport
+	store *storage.Store
+	peer  string
+}
+
+func (t *peerHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	feature := netgw.Feature(req.URL.Path)
+	if err := netgw.Check(req.Context(), t.store, t.peer, feature); err != nil {
+		return nil, err
+	}
+	ctx := netgw.WithFeature(req.Context(), feature)
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			meter := netstats.MeterOf(info.Conn)
+			meter.SetService(netstats.ServiceForPath(req.URL.Path))
+			meter.SetPeerFeature(t.peer, feature)
+		},
+	})
+	return t.Transport.RoundTrip(req.WithContext(ctx))
+}
+
 func (c *Client) Close() { c.HTTP.CloseIdleConnections() }
 func (c *Client) request(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
 	return c.doRequest(c.HTTP, ctx, method, path, query, body)

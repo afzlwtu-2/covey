@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"covey/internal/bootstrap"
+	"covey/internal/netgw"
 	"covey/internal/storage"
 	"encoding/json"
 	"errors"
@@ -98,14 +99,7 @@ func classifySSHInterfaceKind(iface string, addr netip.Addr) string {
 }
 
 func networkAllowsTransport(policy map[string]bool, transportName string) bool {
-	if transportName == "lan" {
-		transportName = "direct"
-	}
-	if allowed, known := policy["network_"+transportName]; known && !allowed {
-		return false
-	}
-	usb, set := policy["network_usb"]
-	return transportName != "adb" || !set || usb
+	return netgw.AllowsTransport(policy, transportName)
 }
 
 func sshOptions(ctx context.Context, s *storage.Store, opts bootstrap.TailnetOptions) (bootstrap.TailnetOptions, error) {

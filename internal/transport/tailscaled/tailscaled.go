@@ -4,6 +4,7 @@ package tailscaled
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -47,7 +48,7 @@ func (p *Provider) api(ctx context.Context, method, path string, out any) error 
 		socket = "/run/tailscale/tailscaled.sock"
 	}
 	h := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		return (&gwsocket.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
 	defer h.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, method, "http://local-tailscaled.sock"+path, nil)
@@ -189,7 +190,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if local == nil {
 		return nil, errors.New("system Tailscale has no IPv4 address")
 	}
-	conn, err := (&net.Dialer{Timeout: 8 * time.Second, LocalAddr: &net.TCPAddr{IP: local}}).DialContext(ctx, "tcp4", c.Endpoint)
+	conn, err := (&gwsocket.Dialer{Timeout: 8 * time.Second, LocalAddr: &net.TCPAddr{IP: local}}).DialContext(ctx, "tcp4", c.Endpoint)
 	if err != nil {
 		return nil, err
 	}

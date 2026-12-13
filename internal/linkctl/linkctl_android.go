@@ -5,6 +5,7 @@ package linkctl
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/protocol"
 	"encoding/json"
 	"errors"
@@ -53,7 +54,7 @@ func callAndroidLinkctl(ctx context.Context, path string, body any) (protocol.Co
 	}
 	req.Header.Set("X-Covey-Token", tok)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 25 * time.Second}
+	client := gwsocket.HTTPClient(25 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return res, err

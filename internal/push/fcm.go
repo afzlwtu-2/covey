@@ -6,6 +6,7 @@ package push
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -109,7 +110,7 @@ func (f *FCM) client() *http.Client {
 	if f.HTTP != nil {
 		return f.HTTP
 	}
-	return &http.Client{Timeout: 15 * time.Second}
+	return gwsocket.HTTPClient(15 * time.Second)
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

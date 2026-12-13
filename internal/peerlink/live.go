@@ -4,7 +4,7 @@ package peerlink
 
 import (
 	"context"
-	"net"
+	gwsocket "covey/internal/netgw/socket"
 	"net/netip"
 	"sync"
 	"time"
@@ -28,7 +28,7 @@ type Prober func(ctx context.Context, endpoint string) error
 
 // TCPProbe is the default Prober: a plain TCP connect, closed at once.
 func TCPProbe(ctx context.Context, endpoint string) error {
-	var d net.Dialer
+	var d gwsocket.Dialer
 	c, err := d.DialContext(ctx, "tcp4", endpoint)
 	if err == nil {
 		_ = c.Close()
@@ -43,6 +43,7 @@ func Verify(ctx context.Context, links map[string]Link, lan netip.Prefix, probe 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	out := make(map[string]Link, len(links))
+	mu.Lock()
 	for svc, l := range links {
 		if l.Open {
 			l.Live = LiveInUse
@@ -80,6 +81,7 @@ func Verify(ctx context.Context, links map[string]Link, lan netip.Prefix, probe 
 			mu.Unlock()
 		}(svc, l)
 	}
+	mu.Unlock()
 	wg.Wait()
 	return out
 }

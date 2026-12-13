@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/storage"
 	"covey/internal/tailnetipc"
 	"net"
@@ -198,7 +199,7 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 							return
 						}
 						addr := net.JoinHostPort(j.ip.String(), strconv.Itoa(j.port))
-						d := net.Dialer{
+						d := gwsocket.Dialer{
 							Timeout:   400 * time.Millisecond,
 							LocalAddr: &net.TCPAddr{IP: net.ParseIP(j.localIP.String())},
 						}
@@ -215,7 +216,7 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 						}
 						name := ""
 						lctx, lcancel := context.WithTimeout(ctx, 150*time.Millisecond)
-						if names, le := net.DefaultResolver.LookupAddr(lctx, j.ip.String()); le == nil && len(names) > 0 {
+						if names, le := gwsocket.LookupAddr(lctx, j.ip.String()); le == nil && len(names) > 0 {
 							name = strings.TrimSuffix(names[0], ".")
 						}
 						lcancel()
@@ -265,7 +266,7 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 							return
 						}
 						ep := net.JoinHostPort(ip.String(), "8731")
-						d := net.Dialer{
+						d := gwsocket.Dialer{
 							Timeout:   350 * time.Millisecond,
 							LocalAddr: &net.TCPAddr{IP: net.ParseIP(local.String())},
 						}
@@ -363,7 +364,7 @@ func DiscoverSSH(ctx context.Context, s *storage.Store, req DiscoverRequest) ([]
 							TimeoutMS:    2000,
 						})
 					} else {
-						conn, err = (&net.Dialer{Timeout: 1500 * time.Millisecond}).DialContext(pctx, "tcp", target)
+						conn, err = (&gwsocket.Dialer{Timeout: 1500 * time.Millisecond}).DialContext(pctx, "tcp", target)
 					}
 					pcancel()
 					if err != nil {

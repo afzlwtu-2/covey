@@ -41,10 +41,10 @@ func TestMeterSwitchesService(t *testing.T) {
 	m.SetService(ServiceCovey)
 	m.Add(1, 1)
 	recs := Records()
-	if r := find(recs, Key{ServiceCovey, TransportRelay, "wlan0", false}); r.Rx != 11 || r.Tx != 21 {
+	if r := find(recs, Key{Service: ServiceCovey, Transport: TransportRelay, Link: "wlan0"}); r.Rx != 11 || r.Tx != 21 {
 		t.Fatalf("covey = %+v", r)
 	}
-	if r := find(recs, Key{ServiceFiles, TransportRelay, "wlan0", false}); r.Rx != 100 || r.Tx != 0 {
+	if r := find(recs, Key{Service: ServiceFiles, Transport: TransportRelay, Link: "wlan0"}); r.Rx != 100 || r.Tx != 0 {
 		t.Fatalf("files = %+v", r)
 	}
 	SetDefaultService(ServiceSSH)
@@ -68,7 +68,7 @@ func TestWrapCountsAndSkipsLoopback(t *testing.T) {
 	_, _ = w.Write([]byte("hello"))
 	buf := make([]byte, 3)
 	_, _ = w.Read(buf)
-	if r := find(Records(), Key{ServiceCovey, TransportLAN, "eth0", false}); r.Rx != 3 || r.Tx != 5 {
+	if r := find(Records(), Key{Service: ServiceCovey, Transport: TransportLAN, Link: "eth0"}); r.Rx != 3 || r.Tx != 5 {
 		t.Fatalf("got %+v", r)
 	}
 }
@@ -95,21 +95,21 @@ func TestServiceForPath(t *testing.T) {
 func TestReadFoldsFinishedProcesses(t *testing.T) {
 	reset()
 	state := t.TempDir()
-	Add(Key{ServiceFiles, TransportLAN, "wlan0", false}, 1000, 10)
-	Add(Key{ServiceCovey, TransportTailnet, "tsnet", true}, 50, 50)
+	Add(Key{Service: ServiceFiles, Transport: TransportLAN, Link: "wlan0"}, 1000, 10)
+	Add(Key{Service: ServiceCovey, Transport: TransportTailnet, Link: "tsnet", Inner: true}, 50, 50)
 	if err := Flush(state); err != nil {
 		t.Fatal(err)
 	}
 	// A finished process from this boot, and one from the previous boot.
-	dead := processFile{PID: 1 << 30, Start: "1", Boot: bootID(), Records: []Record{{Key: Key{ServiceSSH, TransportRelay, "wlan0", false}, Rx: 7, Tx: 8}}}
-	old := processFile{PID: 1<<30 + 1, Start: "1", Boot: "previous-boot", Records: []Record{{Key: Key{ServiceSSH, TransportRelay, "wlan0", false}, Rx: 999, Tx: 999}}}
+	dead := processFile{PID: 1 << 30, Start: "1", Boot: bootID(), Records: []Record{{Key: Key{Service: ServiceSSH, Transport: TransportRelay, Link: "wlan0"}, Rx: 7, Tx: 8}}}
+	old := processFile{PID: 1<<30 + 1, Start: "1", Boot: "previous-boot", Records: []Record{{Key: Key{Service: ServiceSSH, Transport: TransportRelay, Link: "wlan0"}, Rx: 999, Tx: 999}}}
 	_ = writeJSON(filepath.Join(Dir(state), "p-dead.json"), dead)
 	_ = writeJSON(filepath.Join(Dir(state), "p-old.json"), old)
 	snap, err := Read(state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := find(snap.Records, Key{ServiceSSH, TransportRelay, "wlan0", false}); r.Rx != 7 || r.Tx != 8 {
+	if r := find(snap.Records, Key{Service: ServiceSSH, Transport: TransportRelay, Link: "wlan0"}); r.Rx != 7 || r.Tx != 8 {
 		t.Fatalf("ssh = %+v", r)
 	}
 	if snap.WireRx != 1007 || snap.WireTx != 18 {
@@ -122,7 +122,7 @@ func TestReadFoldsFinishedProcesses(t *testing.T) {
 	}
 	// The dead process stays counted through totals.json.
 	snap, _ = Read(state)
-	if r := find(snap.Records, Key{ServiceSSH, TransportRelay, "wlan0", false}); r.Rx != 7 {
+	if r := find(snap.Records, Key{Service: ServiceSSH, Transport: TransportRelay, Link: "wlan0"}); r.Rx != 7 {
 		t.Fatalf("folded totals lost: %+v", r)
 	}
 }
@@ -132,7 +132,7 @@ func TestReadDropsTotalsFromAnotherBoot(t *testing.T) {
 	state := t.TempDir()
 	_ = os.MkdirAll(Dir(state), 0o700)
 	_ = writeJSON(filepath.Join(Dir(state), "totals.json"), totalsFile{Boot: "previous-boot", Since: 1, Created: 1,
-		Records: []Record{{Key: Key{ServiceFiles, TransportLAN, "wlan0", false}, Rx: 5, Tx: 5}}})
+		Records: []Record{{Key: Key{Service: ServiceFiles, Transport: TransportLAN, Link: "wlan0"}, Rx: 5, Tx: 5}}})
 	snap, err := Read(state)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestReadDropsTotalsFromAnotherBoot(t *testing.T) {
 func TestTerminalIsUIDBytesCoveyDidNotCarry(t *testing.T) {
 	reset()
 	state := t.TempDir()
-	Add(Key{ServiceFiles, TransportLAN, "wlan0", false}, 1000, 100)
+	Add(Key{Service: ServiceFiles, Transport: TransportLAN, Link: "wlan0"}, 1000, 100)
 	_ = Flush(state)
 	boot := bootTime().UnixMilli()
 	_ = writeJSON(filepath.Join(Dir(state), "totals.json"), totalsFile{Boot: bootID(), Since: boot, Created: boot + 60_000})
@@ -295,7 +295,7 @@ func TestActivitiesReachTheSnapshot(t *testing.T) {
 }
 
 func TestWindows(t *testing.T) {
-	k := Key{ServiceFiles, TransportLAN, "wlan0", false}
+	k := Key{Service: ServiceFiles, Transport: TransportLAN, Link: "wlan0"}
 	rec := func(rx int64) []Record { return []Record{{Key: k, Rx: rx, Tx: rx / 10}} }
 	now := time.Now()
 	h := func(hours float64) int64 { return now.Add(-time.Duration(hours * float64(time.Hour))).UnixMilli() }
@@ -346,7 +346,7 @@ func TestHistorySamplesHourly(t *testing.T) {
 func TestResetZeroesWindowsAndKeepsBootCounts(t *testing.T) {
 	reset()
 	state := t.TempDir()
-	k := Key{ServiceCovey, TransportRelay, "wlan0", false}
+	k := Key{Service: ServiceCovey, Transport: TransportRelay, Link: "wlan0"}
 	Add(k, 1000, 100)
 	_ = Flush(state)
 	uid := &[2]int64{1000, 100} // the UID moved only what Covey carried: no terminal share
@@ -391,7 +391,7 @@ func TestResetZeroesWindowsAndKeepsBootCounts(t *testing.T) {
 }
 
 func TestWindowStartsAtReset(t *testing.T) {
-	k := Key{ServiceFiles, TransportLAN, "wlan0", false}
+	k := Key{Service: ServiceFiles, Transport: TransportLAN, Link: "wlan0"}
 	rec := func(rx int64) []Record { return []Record{{Key: k, Rx: rx}} }
 	now := time.Now()
 	h := func(hours float64) int64 { return now.Add(-time.Duration(hours * float64(time.Hour))).UnixMilli() }

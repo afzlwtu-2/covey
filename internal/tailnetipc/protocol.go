@@ -5,6 +5,7 @@ package tailnetipc
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"io"
@@ -105,7 +106,7 @@ type bufferedConn struct {
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 func (c Client) Exchange(ctx context.Context, req Request) (Response, net.Conn, error) {
 	var out Response
-	d := net.Dialer{Timeout: 3 * time.Second}
+	d := gwsocket.Dialer{Timeout: 3 * time.Second}
 	conn, err := d.DialContext(ctx, "unix", c.Socket)
 	if err != nil {
 		return out, nil, errors.New("app-only Tailscale is not running")

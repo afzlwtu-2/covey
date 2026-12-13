@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"covey/internal/auth"
+	"covey/internal/netgw"
 	"covey/internal/netstats"
 	"covey/internal/storage"
 	"covey/internal/transport"
@@ -82,7 +83,7 @@ func dialUpgrade(ctx context.Context, id *auth.Identity, s *storage.Store, p tra
 	if err != nil || peer.Status != "paired" {
 		return nil, storage.ErrDenied
 	}
-	raw, err := p.Dial(ctx, c)
+	raw, err := netgw.Dial(netgw.WithFeature(ctx, netgw.Feature(path)), s, c, p.Dial)
 	if err != nil {
 		return nil, err
 	}

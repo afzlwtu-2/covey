@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"covey/internal/agentwatch"
+	"covey/internal/netgw"
 	"covey/internal/server"
 	"covey/internal/storage"
 	"covey/protocol"
@@ -72,7 +73,7 @@ func peerJSON(ctx context.Context, dial alertPeerDialer, peerID, method, path st
 		DisableKeepAlives: true,
 		DialTLSContext:    func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, peerID) },
 	}}
-	req, err := http.NewRequestWithContext(ctx, method, "https://covey.peer"+path, body)
+	req, err := http.NewRequestWithContext(netgw.WithFeature(ctx, netgw.Feature(path)), method, "https://covey.peer"+path, body)
 	if err != nil {
 		return err
 	}
@@ -271,7 +272,7 @@ func peerProjectRequest(ctx context.Context, dial alertPeerDialer, peer, method,
 			return dial(ctx, peer)
 		},
 	}}
-	req, err := http.NewRequestWithContext(ctx, method, "https://covey.peer"+path, body)
+	req, err := http.NewRequestWithContext(netgw.WithFeature(ctx, "files"), method, "https://covey.peer"+path, body)
 	if err != nil {
 		return nil, err
 	}

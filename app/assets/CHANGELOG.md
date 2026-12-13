@@ -5,6 +5,8 @@ these notes after an update and when a newer release is offered.
 
 ## Unreleased
 
+- The chat composer shows the exact model ID when the agent reports it. Claude's Default (Recommended) option stays in the model picker.
+- Covey's outbound peer connections share one gateway. Use `covey network-rule` to block a device or a feature and `covey doctor` to see the rules.
 - A chat's usage meter shows the right 5-hour and weekly limits for Claude again. Claude Code now reports each window as a fraction, and Covey read 0.38 as 0.38%, so the header stayed at 100% left. Chat screens on every device now show the same limits as the Usage screen and the Limits list, and a chat's reports count for the sign-in it runs on, not the agent's default sign-in.
 - New chats start in YOLO with High effort when the model offers it. You can still pick something else before starting.
 - ⋮ → Sign-ins… in a chat: Switch moves the chat to another sign-in. Another sign-in of the same agent continues the same session; another agent takes over in a new chat of the same group. Tick sign-ins to take turns when one reaches its usage limit, and Loop keeps the work going on the next one.

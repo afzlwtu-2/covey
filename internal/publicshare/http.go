@@ -2,6 +2,7 @@ package publicshare
 
 import (
 	"archive/zip"
+	gwsocket "covey/internal/netgw/socket"
 	"fmt"
 	"html/template"
 	"io"
@@ -147,7 +148,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func stringAddr(s string) net.Addr {
-	addr, err := net.ResolveTCPAddr("tcp", s)
+	addr, err := gwsocket.ResolveTCPAddr("tcp", s)
 	if err != nil {
 		return &net.TCPAddr{}
 	}

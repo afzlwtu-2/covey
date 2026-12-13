@@ -3,6 +3,7 @@ package direct
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/transport"
@@ -67,7 +68,7 @@ func (p *Provider) Dial(ctx context.Context, c transport.Candidate) (net.Conn, e
 	if c.Cost.Internet || c.Cost.Relayed {
 		return nil, errors.New("route policy denies bulk connection")
 	}
-	d := net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl,
+	d := gwsocket.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(p.Address.String())}, Control: platform.SocketControl,
 		// A link that vanished (Wi-Fi to a hotspot, the peer left) fails in about 30 s instead
 		// of Go's default 2.5 minutes, so terminals, chats and transfers reconnect; a healthy
 		// idle link sends no more probes than before.

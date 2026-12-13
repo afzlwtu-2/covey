@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,7 +180,7 @@ func sshNameCommand(store *storage.Store, state string, id *auth.Identity, a []s
 func sshNameUnresolved(host string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupHost(ctx, host)
+	addrs, err := gwsocket.LookupHost(ctx, host)
 	return err != nil || len(addrs) == 0
 }
 

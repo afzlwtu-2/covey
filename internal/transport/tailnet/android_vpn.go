@@ -2,6 +2,7 @@ package tailnet
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/platform"
 	"net"
 	"net/netip"
@@ -32,7 +33,7 @@ func (v *AndroidVPN) canReach(endpoint string) bool {
 }
 
 func (v *AndroidVPN) dial(ctx context.Context, endpoint string) (net.Conn, error) {
-	dialer := net.Dialer{
+	dialer := gwsocket.Dialer{
 		Timeout:   5 * time.Second,
 		LocalAddr: &net.TCPAddr{IP: net.IP(v.ip.AsSlice())},
 		Control: func(_, _ string, conn syscall.RawConn) error {

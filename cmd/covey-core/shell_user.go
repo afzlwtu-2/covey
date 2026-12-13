@@ -2,12 +2,12 @@
 package main
 
 import (
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -57,7 +57,7 @@ func shellUserCommand(state string, args []string) int {
 		shellUserUsage(os.Stdout)
 		return 0
 	}
-	conn, err := net.Dial("unix", filepath.Join(state, shellUserSocket))
+	conn, err := gwsocket.DialTimeout("unix", filepath.Join(state, shellUserSocket), 0)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "shudo: the Covey app is not running, or this version has no shell-user commands (%v)\n", err)
 		return 1

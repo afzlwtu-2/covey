@@ -38,6 +38,8 @@ type Key struct {
 	Transport string `json:"transport"`
 	Link      string `json:"link"`
 	Inner     bool   `json:"inner,omitempty"`
+	Peer      string `json:"peer,omitempty"`
+	Feature   string `json:"feature,omitempty"`
 }
 
 type counter struct{ rx, tx atomic.Int64 }
@@ -129,16 +131,26 @@ func NewMeter(k Key) *Meter {
 
 // SetService switches what the connection's next bytes count as.
 func (m *Meter) SetService(s string) {
+	m.changeKey(func(k *Key) { k.Service = s })
+}
+
+// SetPeerFeature attributes this connection's subsequent bytes without double-counting them.
+func (m *Meter) SetPeerFeature(peer, feature string) {
+	m.changeKey(func(k *Key) { k.Peer, k.Feature = peer, feature })
+}
+
+func (m *Meter) changeKey(change func(*Key)) {
 	if m == nil {
 		return
 	}
-	e := m.e.Load()
-	if e.key.Service == s {
-		return
+	for {
+		entry := m.e.Load()
+		k := entry.key
+		change(&k)
+		if k == entry.key || m.e.CompareAndSwap(entry, &meterEntry{key: k, c: get(k)}) {
+			return
+		}
 	}
-	k := e.key
-	k.Service = s
-	m.e.Store(&meterEntry{key: k, c: get(k)})
 }
 
 // Service is what the connection counts as now.

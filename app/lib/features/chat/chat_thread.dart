@@ -3732,12 +3732,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         if (m is Map) m,
     ];
     final model = '${info['model'] ?? ''}';
+    final resolvedModel = '${info['resolved_model'] ?? ''}';
     final mode = '${info['mode'] ?? ''}';
     final effort = '${info['effort'] ?? ''}';
-    final modelName = models.firstWhere(
-      (m) => m['id'] == model,
-      orElse: () => {'name': model},
-    )['name'];
+    final modelName = resolvedModel.isNotEmpty
+        ? resolvedModel
+        : switch (model) {
+            '' || 'default' => 'Model',
+            _ => model,
+          };
     final modeName = modes.firstWhere(
       (m) => m['id'] == mode,
       orElse: () => {'name': mode},
@@ -3753,23 +3756,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final unattended = _answerMode() == 'unattended';
     return LayoutBuilder(
       builder: (context, c) {
-        // Phones show icons with a tooltip; wide panes name every setting.
+        // Give the model its own line on phones so an exact ID can stay visible.
         final wide = c.maxWidth >= 640;
+        final modelChip = _chip(
+          p,
+          key: const ValueKey('pill-model'),
+          icon: Icons.auto_awesome,
+          label: [modelName, if (effort.isNotEmpty && wide) effort].join(' · '),
+          tooltip: [modelName, if (effort.isNotEmpty) effort].join(' · '),
+          maxWidth: wide ? 260 : (c.maxWidth - 76).clamp(0, 300).toDouble(),
+          onTap: models.isEmpty
+              ? null
+              : () => unawaited(_pickModel(models, model, effort)),
+        );
         final settings = [
-          _chip(
-            p,
-            key: const ValueKey('pill-model'),
-            icon: Icons.auto_awesome,
-            label: [
-              '$modelName'.isEmpty ? 'Model' : '$modelName',
-              if (effort.isNotEmpty && wide) effort,
-            ].join(' · '),
-            tooltip: 'Model${effort.isEmpty ? '' : ' and effort'}',
-            maxWidth: wide ? 220 : 120,
-            onTap: models.isEmpty
-                ? null
-                : () => unawaited(_pickModel(models, model, effort)),
-          ),
+          if (wide) modelChip,
           // Permissions are chosen when the chat starts or with /permissions, not from
           // a button; full access stays visible.
           if (yolo)
@@ -3920,6 +3921,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         ),
                         onSubmitted: (_) => unawaited(_send()),
                       ),
+                      if (!wide)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 2),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: modelChip,
+                          ),
+                        ),
                       Row(
                         children: [
                           _chip(

@@ -55,7 +55,7 @@ func checkLoopSettings(prompt, alert *string, retry *int, retryAlert *string) er
 }
 
 // Loop limits.
-var (
+const (
 	loopDelay     = 3 * time.Second
 	loopQuietMax  = 3  // loop turns in a row without a tool call
 	loopBurstMax  = 30 // continues within loopBurstSpan
@@ -660,6 +660,10 @@ func (m *Manager) loopContinue(s *Session) {
 		s.mu.Unlock()
 	}()
 	idleSince := time.Time{}
+	delay := loopDelay
+	if m.loopQuietDelay > 0 {
+		delay = m.loopQuietDelay
+	}
 	for {
 		time.Sleep(time.Second)
 		info := s.Info()
@@ -679,7 +683,7 @@ func (m *Manager) loopContinue(s *Session) {
 		if idleSince.IsZero() {
 			idleSince = time.Now()
 		}
-		if time.Since(idleSince) >= loopDelay {
+		if time.Since(idleSince) >= delay {
 			break
 		}
 	}

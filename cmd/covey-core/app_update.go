@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -86,7 +87,7 @@ func appUpdateCommand(state string, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	client := &http.Client{Timeout: 15 * time.Minute}
+	client := gwsocket.HTTPClient(15 * time.Minute)
 	check, err := checkLinuxUpdate(ctx, client, filepath.Clean(abs), *version)
 	if err != nil {
 		return err

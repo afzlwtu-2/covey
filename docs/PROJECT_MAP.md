@@ -27,6 +27,11 @@ Android-only behaviour (services, WebView, privilege tiers, Termux) lives in Kot
 `app/android/app/src/main/kotlin/com/afzaltahir/covey/`. Settings that Kotlin reads go
 through the allowlist in `DeviceSettings.kt`.
 
+Go peer requests and upgraded streams share `internal/netgw` for outbound rules and
+traffic attribution. Transport providers open OS sockets and resolve DNS through
+`internal/netgw/socket`. `covey network-rule` edits the local per-peer rules and
+`covey doctor` reports them.
+
 ## Where things are
 
 | Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
@@ -588,7 +593,7 @@ Package browserhost finds or starts the browser an agent drives over the Chrome 
 
 Package cdp is a small Chrome DevTools Protocol client for the browsers Covey lets agents drive (the Android built-in browser's bridge, a Covey-started Chromium, or eith…
 
-- `cdp.go` — Dialer opens the TCP stream to the CDP endpoint (net.Dialer, or a Covey tunnel). · Dialer, Target, ConsoleLine, Client, Targets, Connect, ConnectTarget
+- `cdp.go` — Dialer opens the TCP stream to the CDP endpoint (gwsocket.Dialer, or a Covey tunnel). · Dialer, Target, ConsoleLine, Client, Targets, Connect, ConnectTarget
 - `page.go` — Page actions agents use through the Covey MCP: open a URL, read the page as text with numbered interactive elements, click, type, run JavaScript, take screenshots, wait… · Element, Snapshot, Locator
 - `tabs.go` — Tabs and layout of a browser driven over CDP: Covey's Android browser (its /covey/ API on the bridge: tabs, a side-by-side or stacked split, the pane's size) or Chromium… · Tab, Layout, Tabs, Browser, OpenBrowser
 - tests: `cdp_test.go`, `tabs_test.go`
@@ -716,6 +721,19 @@ Package migrate carries a device's Covey state forward across releases.
 
 - `migrate.go` — Env is what a step may touch. · Env, Step, Record, HistoryEntry, Report, Steps, PendingStep, Pending, Run, UpgradeUnitText
 - tests: `migrate_test.go`
+
+### `internal/netgw/`
+
+Package netgw applies local outbound policy before Covey opens a peer stream or sends a request.
+
+- `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, WithFeature, CheckDial, Check, AllowsTransport, Dial
+- tests: `gateway_test.go`
+
+### `internal/netgw/socket/`
+
+Package socket centralizes Covey-owned OS sockets and system DNS beneath the peer gateway.
+
+- `socket.go` — Dialer carries the provider's binding, deadline and platform socket controls to the OS. · Dialer, DialTimeout, LookupIPAddr, LookupHost, LookupAddr, ResolveTCPAddr, ResolveUDPAddr, HTTPClient
 
 ### `internal/netstats/`
 
@@ -874,6 +892,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 - `link_lease.go` — LinkLease survives the control connection and contains no network credentials. · LinkLease
 - `link_operation.go` — LinkOperation journals metadata only: never SSIDs, passphrases or credentials. · LinkOperation
 - `network_policy.go` — NetworkPolicy stores availability, independently of runtime readiness.
+- `outbound_rules.go` — Stores per-device outbound connection rules using versioned local preferences.
 - `peer_access.go` — PeerAccess is one device's explicit grant. · PeerAccess, HubAllows
 - `preference.go` — Preference reads one raw preference value.
 - `relay.go` — RelayEndpoint is one covey-relay server (docs/RELAY.md). · RelayEndpoint, RelaySettings, RelayInvite
@@ -1066,6 +1085,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `build_tsnet.sh` — Isolated Go toolchain/dependencies; never replaces installed Go or Tailscale.
 - `build_wg.sh` — (no header)
 - `check.sh` — (no header)
+- `check_network_gateway.py` — Keep Covey-owned Go TCP, UDP, TLS and system DNS calls behind the gateway.
 - `checksums.py` — XXH64 checksums compatible with xxhsum's default algorithm (seed zero).
 - `covey_ssh.py` — Open an SSH alias on the currently authenticated Covey LAN or system tailnet.
 - `gen_launcher_icons.py` — Generate Covey's theme launcher icons (Android adaptive vectors + SVG previews).
@@ -1078,6 +1098,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `prepare_bundled_bins.sh` — (no header)
 - `release_local.sh` — Builds, verifies and installs a signed local Covey release: laptop (with rollback and an agent restart that waits until no chat is working) and every phone on ADB.
 - `verify_release_apks.py` — Validate signed APKs and the files required by each release build.
+- `waydroid_gateway_e2e.py` — Check outbound rules over direct LAN between two disposable Waydroid profiles.
 
 ### `spikes/tsnet/`
 
@@ -1104,4 +1125,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_872 files indexed, 99 without a descriptive header._
+_878 files indexed, 99 without a descriptive header._

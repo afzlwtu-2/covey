@@ -3,11 +3,12 @@
 # agent restart that waits until no chat is working) and every phone on ADB. One command, no
 # rediscovery: `scripts/release_local.sh all` after the release commit.
 #
-# Usage: scripts/release_local.sh [build|laptop|phones|all]   (default: all)
+# Usage: scripts/release_local.sh [build|laptop|phones|phones-idle|all]   (default: all)
 #   build   Go cores, notices, signed arm64 APK + Linux bundle, package/version/signer check
 #   laptop  install the built bundle in ~/.local/share/covey (rollback kept), grant the GPU
 #           helper CAP_PERFMON, restart when idle
 #   phones  adb install -r on every ADB device (root not needed), then check the version
+#   phones-idle  wait until active Covey chats are idle, then run phones
 # Env: SKIP_CHECK=1 skips scripts/check.sh (only when it already passed on this commit).
 #      PHONES="serial ..." limits the phones; RESTART_NOW=1 restarts the laptop agent at once.
 set -euo pipefail
@@ -102,20 +103,38 @@ phones() {
   for s in $serials; do
     [[ "$(adb -s "$s" shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || { log "$s: not arm64, skipped"; continue; }
     log "$s: installing $apk"
+    local focus
+    focus=$(adb -s "$s" shell dumpsys window | sed -n '/mCurrentFocus=/p')
     adb -s "$s" install -r "$apk"
     local got; got=$(adb -s "$s" shell dumpsys package com.termux | sed -n 's/.*versionName=\([^ ]*\).*/\1/p' | head -1 | tr -d '\r')
     [[ "$got" == "$version" ]] && log "$s: Covey $got installed" || { log "$s: version is $got, expected $version"; exit 1; }
     # Launcher aliases change with the icon theme: ask Android for the enabled one. Never use
     # monkey here: it turns the owner's rotation lock off.
     local act; act=$(adb -s "$s" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.termux | tail -1 | tr -d '\r')
-    [[ "$act" == com.termux/* ]] && adb -s "$s" shell am start -n "$act" >/dev/null 2>&1 || true
+    if [[ "$focus" == *com.termux/* && "$act" == com.termux/* ]]; then
+      adb -s "$s" shell am start -n "$act" >/dev/null 2>&1 || true
+    fi
   done
+}
+
+chats_idle() {
+  "$state/bin/covey-core" --state "$state" chat get /v1/chat 2>/dev/null |
+    jq -e '(.sessions | type == "array") and all(.sessions[]; .status != "starting" and .status != "working" and .status != "waiting")' >/dev/null
+}
+
+phones_idle() {
+  log "waiting for active Covey chats before installing on ADB"
+  until chats_idle; do sleep 15; done
+  sleep 15
+  until chats_idle; do sleep 15; done
+  phones
 }
 
 case "$step" in
   build) build ;;
   laptop) laptop ;;
   phones) phones ;;
+  phones-idle) phones_idle ;;
   all) build; laptop; phones ;;
-  *) echo "usage: $0 [build|laptop|phones|all]" >&2; exit 2 ;;
+  *) echo "usage: $0 [build|laptop|phones|phones-idle|all]" >&2; exit 2 ;;
 esac

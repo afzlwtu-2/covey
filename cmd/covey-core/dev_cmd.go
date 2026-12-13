@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"covey/internal/devmode"
+	"covey/internal/netgw"
 	"covey/internal/opgrant"
 	"covey/internal/storage"
 	"covey/protocol"
@@ -235,7 +236,7 @@ func peerDeveloperWith(ctx context.Context, dial alertPeerDialer, peerID string,
 		DisableKeepAlives: true,
 		DialTLSContext:    func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, peerID) },
 	}}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://covey.peer"+devmode.Path, bytes.NewReader(body))
+	hreq, err := http.NewRequestWithContext(netgw.WithFeature(ctx, "operator"), http.MethodPost, "https://covey.peer"+devmode.Path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

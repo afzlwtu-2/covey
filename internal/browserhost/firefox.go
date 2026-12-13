@@ -3,6 +3,7 @@ package browserhost
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -217,7 +218,7 @@ var firefoxProcess = func() bool {
 
 func browserCall(ctx context.Context, addr, method string, params, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/json/version", nil)
-	res, err := http.DefaultClient.Do(req)
+	res, err := gwsocket.HTTPClient(0).Do(req)
 	if err != nil {
 		return err
 	}
@@ -229,7 +230,7 @@ func browserCall(ctx context.Context, addr, method string, params, out any) erro
 	if err != nil || v.WS == "" {
 		return errors.New("the browser has no DevTools socket")
 	}
-	conn, _, err := websocket.Dial(ctx, v.WS, nil)
+	conn, _, err := websocket.Dial(ctx, v.WS, &websocket.DialOptions{HTTPClient: gwsocket.HTTPClient(0)})
 	if err != nil {
 		return err
 	}

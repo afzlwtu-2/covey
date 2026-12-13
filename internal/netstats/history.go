@@ -163,5 +163,11 @@ func keyLess(a, b Key) bool {
 	if a.Link != b.Link {
 		return a.Link < b.Link
 	}
+	if a.Peer != b.Peer {
+		return a.Peer < b.Peer
+	}
+	if a.Feature != b.Feature {
+		return a.Feature < b.Feature
+	}
 	return !a.Inner && b.Inner
 }

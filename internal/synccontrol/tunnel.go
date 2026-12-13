@@ -2,6 +2,7 @@ package synccontrol
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/platform"
 	"errors"
 	"io"
@@ -66,7 +67,7 @@ func newEndpointTunnel(ctx context.Context, listen, peer string) (*endpointTunne
 			go func() {
 				defer connection.Close()
 				target := engineAddress
-				dialer := net.Dialer{Timeout: 3 * time.Second}
+				dialer := gwsocket.Dialer{Timeout: 3 * time.Second}
 				if !inbound {
 					target = peer
 					dialer.LocalAddr = &net.TCPAddr{IP: net.IP(local.Addr().AsSlice())}

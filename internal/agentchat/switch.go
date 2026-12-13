@@ -109,6 +109,9 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 		s.stopDriver()
 		m.endChatUnlock(s)
 		s.update(func(i *Info) {
+			if i.Account != t.Account || (t.Model != "" && t.Model != i.Model) {
+				i.ResolvedModel = ""
+			}
 			i.Account = t.Account
 			if t.Model != "" {
 				i.Model = t.Model

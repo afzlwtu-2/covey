@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"covey/internal/agentchat"
 	"covey/internal/auth"
 	"covey/internal/browserhost"
+	"covey/internal/netgw"
 	"covey/internal/storage"
 	"covey/protocol"
 )
@@ -249,7 +251,7 @@ func (e *mcpEnv) close() {
 // chatAPI calls the running agent's chat API over its 0600 socket.
 func (e *mcpEnv) chatAPI(ctx context.Context, method, path string, in, out any) error {
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
+		var d gwsocket.Dialer
 		return d.DialContext(ctx, "unix", chatSocket(e.state))
 	}}}
 	var body io.Reader
@@ -427,6 +429,7 @@ func (e *mcpEnv) peerName(id string) string {
 
 // peerCall sends a JSON request to a paired device's Covey with extra headers.
 func (e *mcpEnv) peerCall(ctx context.Context, peer, method, path string, headers map[string]string, in, out any) error {
+	ctx = netgw.WithFeature(ctx, netgw.Feature(path))
 	dial := newPeerDialer(e.store, e.id, e.state, e.route, "", "")
 	hc := &http.Client{Transport: &http.Transport{DisableKeepAlives: true,
 		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, peer) }}}

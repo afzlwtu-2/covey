@@ -5,10 +5,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,7 +122,7 @@ func Handle(ctx context.Context, state string, req Request) (json.RawMessage, er
 }
 
 func callApp(ctx context.Context, state string, req Request) (json.RawMessage, error) {
-	var d net.Dialer
+	var d gwsocket.Dialer
 	conn, err := d.DialContext(ctx, "unix", filepath.Join(state, SocketFile))
 	if err != nil {
 		return nil, ErrAppNotRunning

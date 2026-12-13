@@ -4,6 +4,7 @@ package remotedesk
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"net"
@@ -22,7 +23,7 @@ func init() {
 		ID:       "android-app-v1",
 		Priority: 100,
 		Available: func() error {
-			c, err := net.DialTimeout("unix", androidHostSocket, 300*time.Millisecond)
+			c, err := gwsocket.DialTimeout("unix", androidHostSocket, 300*time.Millisecond)
 			if err != nil {
 				return errors.New("screen sharing is turned off on this phone")
 			}
@@ -38,7 +39,7 @@ type androidApp struct{}
 func (androidApp) ID() string { return "android-app-v1" }
 
 func (androidApp) Open(ctx context.Context, cfg Config) (Source, error) {
-	var d net.Dialer
+	var d gwsocket.Dialer
 	conn, err := d.DialContext(ctx, "unix", androidHostSocket)
 	if err != nil {
 		return nil, errors.New("screen sharing is turned off on this phone")

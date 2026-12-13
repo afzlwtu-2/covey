@@ -5,12 +5,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -449,7 +449,7 @@ func SetupTermuxEnvironment(ctx context.Context, stateDir, cliBin, mode, archive
 		return fmt.Errorf("configure Termux prefix: %w", err)
 	}
 	// Keep only the fastest few mirrors (checked once; later runs just prune again).
-	selectTermuxMirrors(ctx, prefix, &http.Client{Timeout: 10 * time.Second}, emit)
+	selectTermuxMirrors(ctx, prefix, gwsocket.HTTPClient(10*time.Second), emit)
 
 	// Ensure default shells and prompt/diagnostic packages are installed via APT.
 	requiredBins := []struct {

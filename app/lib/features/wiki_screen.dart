@@ -462,7 +462,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'connections',
-                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh relay covey-relay mobile data cloud local-only',
+                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh relay covey-relay mobile data cloud local-only outbound rules network-rule gateway',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -476,6 +476,10 @@ class _WikiScreenState extends State<WikiScreen> {
                     badges: const [],
                     summary: 'Networks (the Wi-Fi icon in the top bar) manages this device. A device’s Connections tab manages how the two devices communicate.',
                     rows: const [
+                      (
+                        'Outbound rules for paired devices',
+                        'In Termux, use covey network-rule PEER FEATURE deny to block a feature such as chat, files or ssh from reaching that device. Use all for the whole device. Use allow to clear a rule, and covey doctor PEER to see what is blocked. Rules apply to new requests and connections. Standard, Shizuku and Root use the same gateway, with the same transfer engine and battery behavior. Programs you run in Termux use their own connections.',
+                      ),
                       (
                         'SSH backends',
                         'Agent SSH, Tailscale SSH and Termux LAN OpenSSH :8022 have independent incoming controls. Switching a server off does not disable the SSH client or other backends.',

@@ -563,6 +563,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 				}
 				if l.Model != "" {
 					i.Model = modelAlias(i.Models, l.Model, i.Model)
+					i.ResolvedModel = l.Model
 				}
 				if l.Mode != "" && i.Mode != CoveyYOLO {
 					i.Mode = l.Mode
@@ -1017,6 +1018,9 @@ func (d *claudeDriver) assistant(l claudeLine) {
 		}
 		d.mu.Unlock()
 		d.s.update(func(i *Info) {
+			if msg.Model != "" && msg.Model != "<synthetic>" {
+				i.ResolvedModel = msg.Model
+			}
 			if i.Usage == nil {
 				i.Usage = &Usage{}
 			}

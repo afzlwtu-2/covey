@@ -2,6 +2,7 @@
 package netstats
 
 import (
+	gwsocket "covey/internal/netgw/socket"
 	"net"
 	"net/netip"
 	"strings"
@@ -86,9 +87,9 @@ func linkOfIP(ip netip.Addr) string {
 // DefaultLink is the interface the system would use to reach the internet now. It sends
 // nothing: connecting a UDP socket only asks the routing table.
 func DefaultLink() string {
-	c, err := net.Dial("udp4", "192.0.2.1:9")
+	c, err := gwsocket.DialTimeout("udp4", "192.0.2.1:9", 0)
 	if err != nil {
-		c, err = net.Dial("udp6", "[2001:db8::1]:9")
+		c, err = gwsocket.DialTimeout("udp6", "[2001:db8::1]:9", 0)
 		if err != nil {
 			return LinkUnknown
 		}

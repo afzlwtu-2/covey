@@ -3,6 +3,7 @@ package syncthing
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +20,7 @@ type restClient struct {
 }
 
 func newREST(socket, key string) *restClient {
-	dialer := &net.Dialer{Timeout: time.Second}
+	dialer := &gwsocket.Dialer{Timeout: time.Second}
 	return &restClient{
 		http: &http.Client{
 			Transport: &http.Transport{

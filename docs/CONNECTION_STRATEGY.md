@@ -18,6 +18,20 @@
 
 ## Selection and recovery
 
+The Go gateway checks outbound rules for paired-device traffic across LAN,
+WireGuard, Tailscale, ADB and relay. Use `covey network-rule PEER chat deny`
+to block a feature, `covey network-rule PEER all deny` to block the whole device
+or `allow` to clear the named rule. A whole-device block takes precedence.
+Rules apply to new connections and requests, including reused HTTP connections.
+Existing SSH and desktop streams end through their normal controls. Receiving
+devices still apply their own access grants. `covey doctor PEER` shows the blocks,
+and `covey netstats` can attribute peer bytes to the feature and route.
+
+The socket gateway covers Go-owned system dials and DNS. Discovery datagrams,
+encrypted providers' internal control traffic and external programs retain
+their own network stacks. On Android the peer rules use the same code in
+Standard, Shizuku and Root, with no VPN slot or elevated permission needed.
+
 - A selection made by the user saves the preferred route independently of the active route. Keep it while it authenticates. If it drops, use verified ordinary LAN, then the Covey relay (when both devices have it), then Tailscale, then WireGuard. Restore a verified preferred route when it returns. A dormant USB, hotspot or Wi-Fi Direct connection needs an explicit Start even if it was preferred earlier.
 - Failover never runs ADB, creates a Wi-Fi Direct group, starts a hotspot, changes system VPN settings or joins a manual link. It uses only existing eligible connections. An existing manual link can stay active once explicitly selected.
 - USB discovery lists wired transports and existing forwards. Starting a USB connection can create a forward and must authenticate the selected paired peer through it. A failed attempt removes only the forward it created.

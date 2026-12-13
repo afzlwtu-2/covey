@@ -4,7 +4,7 @@ package synccontrol
 
 import (
 	"context"
-	"crypto/tls"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -314,9 +314,9 @@ func (m *Manager) Handle(ctx context.Context, controller string, req protocol.Sy
 		local, _ := netip.ParseAddrPort(req.Listen)
 		probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.IP(local.Addr().AsSlice())}, Control: platform.SocketControl}, Config: identity.ClientTLS(req.PeerDeviceID)}
+		dialer := gwsocket.Dialer{Timeout: 3 * time.Second, LocalAddr: &net.TCPAddr{IP: net.IP(local.Addr().AsSlice())}, Control: platform.SocketControl}
 		started := time.Now()
-		connection, err := dialer.DialContext(probeCtx, "tcp4", req.PeerEndpoint)
+		connection, err := dialer.DialTLSContext(probeCtx, "tcp4", req.PeerEndpoint, identity.ClientTLS(req.PeerDeviceID))
 		if err != nil {
 			return nil, errors.New("the endpoints could not authenticate each other on this route")
 		}

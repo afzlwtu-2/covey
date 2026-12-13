@@ -19,7 +19,7 @@ const (
 func TestClaudeUsageCountsCacheContextAndCost(t *testing.T) {
 	m := &Manager{pending: map[*Session]bool{}, saveWake: make(chan struct{}, 1)}
 	// The chat already cost $1 in an earlier Claude process; this one starts counting at 0.
-	s := newSession(m, Info{ID: "x", Usage: &Usage{CostUSD: 1}})
+	s := newSession(m, Info{ID: "x", Model: "default", Usage: &Usage{CostUSD: 1}})
 	d := &claudeDriver{m: m, s: s, p: Provider{ID: "claude"}, closed: make(chan struct{}),
 		waiting: map[string]chan claudeControl{}, blocks: map[int]string{}, streamed: map[string]bool{}, costBase: 1}
 	feed := func(line string) {
@@ -38,6 +38,9 @@ func TestClaudeUsageCountsCacheContextAndCost(t *testing.T) {
 	feed(claudeTurn2Assistant)
 	feed(claudeSubAssistant)
 	feed(claudeTurn2Result)
+	if info := s.Info(); info.Model != "default" || info.ResolvedModel != "claude-haiku-5-5" {
+		t.Fatalf("Claude model selection %q, resolved model %q", info.Model, info.ResolvedModel)
+	}
 	u := s.Info().Usage
 	// Every request counts, the subagent's too; the larger of streamed and final output wins.
 	want := Usage{

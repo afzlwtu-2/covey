@@ -600,8 +600,8 @@ func (s *Store) RemovePeer(id string) error {
 	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?,?,?)", syncPermissionPrefix+id, syncRemotePermissionPrefix+id, termuxFilesPermissionPrefix+id, desktopAccessPrefix+id); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?) OR key GLOB ? OR key GLOB ?",
-		textPermissionPrefix+id, filePermissionPrefix+id, textMessagePrefix+id+".*", actionRequestKey(id, "*")); err != nil {
+	if _, err = tx.Exec("DELETE FROM preferences WHERE key IN (?,?) OR key GLOB ? OR key GLOB ? OR key GLOB ?",
+		textPermissionPrefix+id, filePermissionPrefix+id, textMessagePrefix+id+".*", actionRequestKey(id, "*"), outboundRulePrefix+id+":*"); err != nil {
 		return err
 	}
 	res, err := tx.Exec("DELETE FROM peers WHERE id=?", id)

@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,7 +71,7 @@ func (e *apiError) Error() string {
 func newChatClient(state string, wait int) *secretClient {
 	c := &secretClient{state: state, chat: firstNonEmptyString(os.Getenv("COVEY_CHAT_ID"), os.Getenv("COVEY_SECRET_GRANT")), wait: wait}
 	c.hc = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
+		var d gwsocket.Dialer
 		return d.DialContext(ctx, "unix", chatSocket(state))
 	}}, Timeout: time.Duration(wait)*time.Second + 90*time.Second}
 	return c

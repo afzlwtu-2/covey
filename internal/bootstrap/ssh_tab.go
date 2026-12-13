@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,7 +104,7 @@ func RunSSHTab(ctx context.Context, opts TailnetOptions, store *storage.Store, s
 	if filepath.Dir(dir) != filepath.Clean(opts.StateDir) || filepath.Base(socket) != "in" {
 		return errors.New("invalid SSH tab socket")
 	}
-	conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
+	conn, err := (&gwsocket.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
 	if err != nil {
 		return err
 	}

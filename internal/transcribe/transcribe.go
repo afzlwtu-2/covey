@@ -4,6 +4,7 @@ package transcribe
 import (
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,7 @@ const MaxAudio = 1 << 20
 var (
 	Endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
 	Model    = "gemini-flash-lite-latest" // about 3 s for a short message; Flash took 8–40 s
-	client   = &http.Client{Timeout: 60 * time.Second}
+	client   = gwsocket.HTTPClient(60 * time.Second)
 )
 
 // Request is one recording: its bytes, MIME type (audio/aac, audio/wav…) and the language the

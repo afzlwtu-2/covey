@@ -90,16 +90,18 @@ class _FakeClient extends ChatClient {
     'cwd': '/home/u/proj',
     'status': status,
     'live': true,
-    'model': 'sonnet',
+    'model': extra['model'] ?? 'sonnet',
     'mode': 'default',
-    'models': [
-      {
-        'id': 'sonnet',
-        'name': 'Sonnet',
-        'efforts': ['low', 'high'],
-      },
-      {'id': 'haiku', 'name': 'Haiku'},
-    ],
+    'models':
+        extra['models'] ??
+        [
+          {
+            'id': 'sonnet',
+            'name': 'Sonnet',
+            'efforts': ['low', 'high'],
+          },
+          {'id': 'haiku', 'name': 'Haiku'},
+        ],
     'modes': [
       {'id': 'default', 'name': 'Ask'},
       {'id': 'bypassPermissions', 'name': 'YOLO'},
@@ -534,6 +536,40 @@ Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'composer shows the runtime model while the picker keeps aliases',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..status = 'idle'
+        ..extra = {
+          'model': 'default',
+          'resolved_model': 'claude-opus-4-8',
+          'models': [
+            {'id': 'default', 'name': 'Default (Recommended)'},
+            {'id': 'sonnet', 'name': 'Sonnet'},
+          ],
+        };
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+
+      final chip = find.byKey(const ValueKey('pill-model'));
+      expect(
+        find.descendant(of: chip, matching: find.text('claude-opus-4-8')),
+        findsOneWidget,
+      );
+      expect(find.text('Default (Recommended)'), findsNothing);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(find.text('Default (Recommended)'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('wide: sections, open a chat, answer a question, YOLO, send', (
     tester,
   ) async {

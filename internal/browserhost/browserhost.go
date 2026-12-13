@@ -3,6 +3,7 @@ package browserhost
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"errors"
 	"fmt"
 	"net"
@@ -177,7 +178,7 @@ func alive(ctx context.Context, addr string) bool {
 	if err != nil {
 		return false
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := gwsocket.HTTPClient(0).Do(req)
 	if err != nil {
 		return false
 	}

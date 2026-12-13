@@ -7,6 +7,7 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/firewall"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/storage"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -361,7 +362,7 @@ func (opts TailnetOptions) allows(transport string) bool {
 }
 
 func dialDirectSSH(ctx context.Context, host string, port int) (net.Conn, error) {
-	dialer := &net.Dialer{
+	dialer := &gwsocket.Dialer{
 		Timeout: 8 * time.Second,
 		ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error {
 			ip, err := netip.ParseAddrPort(address)
@@ -386,7 +387,7 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 		if ip == nil || !ip.IsLoopback() {
 			return nil, false, "", errors.New("ADB SSH endpoint must be an owned loopback mapping")
 		}
-		conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		conn, err := (&gwsocket.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		return conn, false, host, err
 	}
 	direct := func(host string) (net.Conn, bool, string, error) {
@@ -438,7 +439,7 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 				}
 				return conn, true, ip.String(), nil
 			}
-			conn, dialErr := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", addr)
+			conn, dialErr := (&gwsocket.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", addr)
 			if dialErr != nil && !ok && sock != "" && note != "" {
 				return nil, true, ip.String(), fmt.Errorf("%w (tsnet state: %s)", dialErr, note)
 			}
@@ -470,7 +471,7 @@ func dialTargetTCP(ctx context.Context, opts TailnetOptions, host string, port i
 				}
 				return conn, true, peerIP, nil
 			}
-			conn, dialErr := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", addr)
+			conn, dialErr := (&gwsocket.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", addr)
 			if dialErr != nil {
 				return nil, true, peerIP, fmt.Errorf("SSH to Tailscale peer %s (%s): %w", peerName, addr, dialErr)
 			}

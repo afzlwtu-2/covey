@@ -21,6 +21,7 @@ import (
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/auth"
+	"covey/internal/netgw"
 	"covey/internal/server"
 	"covey/internal/storage"
 )
@@ -75,7 +76,7 @@ func postAlert(ctx context.Context, dial alertPeerDialer, peerID string, body []
 		DisableKeepAlives: true,
 		DialTLSContext:    func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, peerID) },
 	}}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://covey.peer"+alerts.Path, bytes.NewReader(body))
+	req, _ := http.NewRequestWithContext(netgw.WithFeature(ctx, "alerts"), http.MethodPost, "https://covey.peer"+alerts.Path, bytes.NewReader(body))
 	req.Header.Set("X-Covey-Version", "1")
 	req.Header.Set("Content-Type", "application/json")
 	res, err := hc.Do(req)

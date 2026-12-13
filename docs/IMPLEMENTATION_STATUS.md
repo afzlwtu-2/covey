@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-13T19:00Z · Agent chat controls and the outbound network gateway.**
+
+- Recovered the desktop usage and profile changes in `441e4d7` and `a7f96a2`. Chat usage reads the current account's windows, tracks active agent time, and uses Claude and Codex CLI token categories. New chats use YOLO and High effort where offered. A chat can switch sign-ins or hand off within a group. Antigravity uses the token data it supplies over ACP.
+- The composer displays the agent's exact model ID while the picker retains the provider's labels and the selected alias. A 360 dp Waydroid debug preview showed the full model ID and the picker. The actual app's Wiki search found **Outbound rules for paired devices** and rendered its instructions in Standard mode.
+- Two disposable x86_64 Waydroid profiles paired Go agents over Ethernet. Authenticated status worked in both directions. A files rule stopped the stream and left status reachable, clearing the rule restored the direct stream, and a whole-device rule applied only in the configured direction. The test removed its agents and state. This evidence covers Waydroid LAN.
+- `scripts/check.sh` passed with race detection and the socket gateway check. Flutter analysis of the touched screens was clean and all 326 Flutter tests passed. The local gateway handles Covey's Go dials and DNS, with per-peer rules at the authenticated client boundary. External programs and the transport libraries' own protocol traffic have independent stacks.
+
 **2026-12-13T17:20Z · 0.2.26–0.2.27 · One SSH host key per device; device use in the chat composer; Intel GPU on Linux.**
 
 - SSH host key root cause: Tailscale on the POCO was first signed in at 16:00Z. From then on MagicDNS resolved `termux`, so the generated ssh config's `ssh-name-unresolved` match no longer applied and `ssh termux` went to the sidecar's Tailscale SSH, whose host key (V951j, from `tsnet` state) differed from Covey's mTLS SSH key (SoqW) and from the stale `known_hosts` entry (oSJv). Any later sign-in or new tailnet state would do the same. Fix (`8099213`): every SSH server on a device presents the device key (`internal/sshserver.DeviceHostKeyPath`; the sidecar's `deviceKeyRoot`; Termux OpenSSH `HostKey` first), `/v1/device` carries `ssh_host_key`, a peer that resolves pins it as `db.<id>` in Covey's known_hosts, and the ssh config checks names that resolve under the same alias. `81f275e` makes the Linux agent refresh that config at start when `~/.ssh/config` includes this state's file.

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/opgrant"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/bootstrap"
+	"covey/internal/netgw"
 	"covey/internal/peerlink"
 	"covey/internal/storage"
 	"covey/internal/toolupdate"
@@ -345,7 +347,7 @@ func passwdShell() string {
 // /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
 func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial routedPeerDialer, upgrade directWatcher, grant func(peer, path string) string) {
 	path := chatSocket(state)
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+	if c, err := gwsocket.DialTimeout("unix", path, time.Second); err == nil {
 		// Another agent with this state serves chats; never take its socket.
 		_ = c.Close()
 		fmt.Fprintln(os.Stderr, `{"chat_socket":"in use by another agent"}`)
@@ -362,7 +364,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 	chatLinks := &peerlink.Recorder{StateDir: state, Service: peerlink.ServiceChat, PID: os.Getpid()}
 	defer chatLinks.Release()
 	chatDial := func(ctx context.Context, id string) (net.Conn, string, error) {
-		return dial(withLinkRecorder(ctx, chatLinks), id)
+		return dial(netgw.WithFeature(withLinkRecorder(ctx, chatLinks), "chat"), id)
 	}
 	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}, ctx: ctx, upgrade: upgrade, grant: grant}
 	proxies.followNetwork()
@@ -551,6 +553,12 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 		_ = json.NewEncoder(w).Encode(map[string]string{"code": "unknown_device", "message": "That device is not paired."})
 		return
 	}
+	if err := netgw.Check(r.Context(), p.store, peer.ID, "chat"); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": "network_rule", "message": err.Error()})
+		return
+	}
 	p.mu.Lock()
 	rp := p.m[peer.ID]
 	if rp == nil {
@@ -646,7 +654,7 @@ func chatCommand(state string, args []string, stdin io.Reader) error {
 		}
 	}
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var d net.Dialer
+		var d gwsocket.Dialer
 		return d.DialContext(ctx, "unix", chatSocket(state))
 	}}, Timeout: 90 * time.Second}
 	req, err := http.NewRequest(method, "http://covey"+path, body)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"covey/internal/auth"
+	"covey/internal/netgw"
 	"covey/internal/storage"
 	"covey/internal/transport"
 )
@@ -21,7 +22,7 @@ func mtlsPeerDial(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 	if peer, err := s.Peer(c.DeviceID); err != nil || peer.Status != "paired" {
 		return nil, storage.ErrDenied
 	}
-	raw, err := p.Dial(ctx, c)
+	raw, err := netgw.Dial(ctx, s, c, p.Dial)
 	if err != nil {
 		return nil, err
 	}

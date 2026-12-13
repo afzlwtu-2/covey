@@ -3,6 +3,7 @@ package toolupdate
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,7 +101,7 @@ type Manager struct {
 // New creates a manager and loads its last status.
 func New(state string, env func() []string, shell string) *Manager {
 	m := &Manager{State: state, Env: env, Shell: shell, Android: runtime.GOOS == "android",
-		HTTP: &http.Client{Timeout: 20 * time.Second}, NPMBase: "https://registry.npmjs.org", wake: make(chan struct{}, 1)}
+		HTTP: gwsocket.HTTPClient(20 * time.Second), NPMBase: "https://registry.npmjs.org", wake: make(chan struct{}, 1)}
 	m.status = m.load()
 	return m
 }

@@ -35,7 +35,7 @@ func newTestManager(t *testing.T) (*Manager, string) {
 	l := &Launcher{Env: func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + home} }}
 	m := NewManager(state, l)
 	m.NoKeeper = true
-	loopDelay = 50 * time.Millisecond
+	m.loopQuietDelay = 50 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()

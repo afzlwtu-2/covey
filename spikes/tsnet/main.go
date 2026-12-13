@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/platform"
 	"covey/internal/tailnetipc"
 	"encoding/json"
@@ -583,7 +584,7 @@ func run() error {
 					return
 				}
 				socket := filepath.Join(filepath.Dir(*state), "tailnet-agent.sock")
-				c, e := net.DialTimeout("unix", socket, time.Second)
+				c, e := gwsocket.DialTimeout("unix", socket, time.Second)
 				if e == nil {
 					tags := []string{}
 					query, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -607,7 +608,7 @@ func run() error {
 						return
 					}
 				} else {
-					c, e = net.DialTimeout("tcp", addr, 3*time.Second)
+					c, e = gwsocket.DialTimeout("tcp", addr, 3*time.Second)
 				}
 				if e != nil {
 					return

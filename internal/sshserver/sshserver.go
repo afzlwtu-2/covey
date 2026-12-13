@@ -3,6 +3,7 @@ package sshserver
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/platform"
 	"covey/internal/pty"
@@ -568,7 +569,7 @@ func forwardLoopback(ctx context.Context, newChan ssh.NewChannel) {
 		_ = newChan.Reject(ssh.Prohibited, "only this device's loopback ports can be forwarded")
 		return
 	}
-	var d net.Dialer
+	var d gwsocket.Dialer
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	target, err := d.DialContext(dctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(int(req.Port))))
 	cancel()

@@ -3,6 +3,7 @@ package cdp
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Dialer opens the TCP stream to the CDP endpoint (net.Dialer, or a Covey tunnel).
+// Dialer opens the TCP stream to the CDP endpoint (gwsocket.Dialer, or a Covey tunnel).
 type Dialer func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Target is one page (or worker) the endpoint lists.
@@ -66,7 +67,7 @@ type message struct {
 
 func httpClient(dial Dialer) *http.Client {
 	if dial == nil {
-		var d net.Dialer
+		var d gwsocket.Dialer
 		dial = d.DialContext
 	}
 	return &http.Client{Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true}, Timeout: 20 * time.Second}

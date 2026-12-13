@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/platform"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport/wireguard"
@@ -45,7 +46,7 @@ func resolveEndpoint(p wireguard.PeerConfig) (string, string) {
 		host, _, err := net.SplitHostPort(p.DirectLANEndpoint)
 		if err == nil {
 			// Check UDP/TCP local reachability on same LAN
-			d := net.Dialer{Timeout: 300 * time.Millisecond}
+			d := gwsocket.Dialer{Timeout: 300 * time.Millisecond}
 			if c, e := d.Dial("tcp", p.DirectLANEndpoint); e == nil {
 				_ = c.Close()
 				return net.JoinHostPort(host, "51820"), "direct-lan"
@@ -95,7 +96,7 @@ func buildUAPI(cfg wireguard.Config) (string, error) {
 		if ep, _ := resolveEndpoint(p); ep != "" {
 			if host, port, se := net.SplitHostPort(ep); se == nil {
 				if _, ipErr := netip.ParseAddr(host); ipErr != nil {
-					if udpAddr, re := net.ResolveUDPAddr("udp", ep); re == nil && udpAddr != nil {
+					if udpAddr, re := gwsocket.ResolveUDPAddr("udp", ep); re == nil && udpAddr != nil {
 						ep = net.JoinHostPort(udpAddr.IP.String(), port)
 					}
 				}
@@ -311,7 +312,7 @@ func run() error {
 				if up == "" {
 					return
 				}
-				c, e := net.DialTimeout("tcp", up, 3*time.Second)
+				c, e := gwsocket.DialTimeout("tcp", up, 3*time.Second)
 				if e != nil {
 					return
 				}

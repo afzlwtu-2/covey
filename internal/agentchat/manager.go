@@ -82,6 +82,8 @@ type Manager struct {
 	OnResolved func(Info)
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
+	// loopQuietDelay overrides the idle handoff delay for this manager in tests.
+	loopQuietDelay time.Duration
 	// DeviceKey, on Android, is the credential store's device key the app unwraps from the
 	// Keystore and hands over on stdin (nil: the key file in State).
 	DeviceKey *hubstore.HeldKey
@@ -913,7 +915,12 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		s.update(func(i *Info) { set(i, *v) })
 		return nil
 	}
-	if err := apply("model", req.Model, func(i *Info, v string) { i.Model = v }); err != nil {
+	if err := apply("model", req.Model, func(i *Info, v string) {
+		if i.Model != v {
+			i.ResolvedModel = ""
+		}
+		i.Model = v
+	}); err != nil {
 		return Info{}, err
 	}
 	if err := apply("effort", req.Effort, func(i *Info, v string) { i.Effort = v }); err != nil {

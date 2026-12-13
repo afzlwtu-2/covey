@@ -5,6 +5,7 @@ package relay
 
 import (
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -249,7 +250,7 @@ func offline(err error) bool {
 func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	// No TCP keepalive: WebSocket pings (10 s on streams, 25 s idle) already hold the NAT
 	// mapping and catch a dead path, and extra probes only wake the radio more often.
-	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
+	d := &gwsocket.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || net.ParseIP(host) != nil {
 		conn, err := d.DialContext(ctx, network, addr)
@@ -260,7 +261,7 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 	}
 	resolve := c.Resolve
 	if resolve == nil {
-		resolve = net.DefaultResolver.LookupIPAddr
+		resolve = gwsocket.LookupIPAddr
 	}
 	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	ips, lerr := resolve(lctx, host)

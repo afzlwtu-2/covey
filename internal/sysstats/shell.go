@@ -4,6 +4,7 @@ package sysstats
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -201,7 +202,7 @@ func (f stdinFrames) Write(p []byte) (int, error) {
 // startShellUser opens sh through the app's shell-user socket, which picks Shizuku, root
 // (as uid 2000) or Local ADB from the owner's settings and refuses when none is on.
 func startShellUser(ctx context.Context, socket string) (*shell, error) {
-	var d net.Dialer
+	var d gwsocket.Dialer
 	c, err := d.DialContext(ctx, "unix", socket)
 	if err != nil {
 		return nil, err

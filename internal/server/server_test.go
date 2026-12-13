@@ -5,10 +5,12 @@ import (
 	"covey/internal/auth"
 	"covey/internal/client"
 	"covey/internal/filesproviders"
+	"covey/internal/netgw"
 	"covey/internal/storage"
 	"covey/internal/transport"
 	"covey/internal/transport/direct"
 	"covey/protocol"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
@@ -99,6 +101,15 @@ func TestDeviceCapabilitiesAndConnectionsPrepareAuth(t *testing.T) {
 	}
 	if dev.Capabilities.Battery == nil || dev.Capabilities.Battery.Percent != 71 || !dev.Capabilities.Battery.Charging {
 		t.Fatalf("unexpected battery: %+v", dev.Capabilities.Battery)
+	}
+	if err := cliStore.SetOutboundBlocked(ctx, srvID.ID, "files", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SpeedTest(ctx, 1); !errors.Is(err, netgw.ErrBlocked) {
+		t.Fatalf("an open HTTP connection bypassed the file rule: %v", err)
+	}
+	if err := cliStore.SetOutboundBlocked(ctx, srvID.ID, "files", false); err != nil {
+		t.Fatal(err)
 	}
 
 	var prep protocol.ConnectionPrepareResult

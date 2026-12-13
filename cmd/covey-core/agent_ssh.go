@@ -8,6 +8,7 @@ import (
 	"covey/internal/bootstrap"
 	"covey/internal/client"
 	"covey/internal/discovery"
+	"covey/internal/netgw"
 	"covey/internal/storage"
 	"covey/internal/tailnetipc"
 	"covey/internal/transport"
@@ -167,7 +168,7 @@ func dialAgentSSHStream(
 	wgTunnelOnly bool,
 	preferredTransport, preferredEndpoint string,
 ) (net.Conn, string, error) {
-	return dialAgentStream(ctx, client.DialAgentSSH, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+	return dialAgentStream(netgw.WithFeature(ctx, "ssh"), client.DialAgentSSH, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
 		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
 }
 
@@ -188,6 +189,9 @@ func dialAgentStream(
 	wgTunnelOnly bool,
 	preferredTransport, preferredEndpoint string,
 ) (net.Conn, string, error) {
+	if err := netgw.CheckDial(ctx, store, peerID); err != nil {
+		return nil, "", err
+	}
 	preferred := normalizeAgentSSHTransport(preferredTransport)
 	// The winning route is recorded for the app's link badge (terminal, desktop).
 	var directLink linkUse
@@ -221,8 +225,10 @@ func dialAgentStream(
 	}
 	relayLink := linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID, PathKind: "relay"}}
 	viaRelay := func(ctx context.Context) (net.Conn, string, error) {
+		start := time.Now()
 		conn, err := dial(ctx, id, store, rp, transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID})
 		if err == nil {
+			relayLink.cand.RTT = time.Since(start)
 			go learnLANViaRelay(store, id, rp, peerID, ifaceName, cidrVal)
 		}
 		return conn, relay.EndpointHost, err
@@ -265,15 +271,17 @@ func dialAgentStream(
 		results <- result{conn, ep, err, true}
 	}()
 	var directErr, relayErr error
-	for range 2 {
+	for i := range 2 {
 		r := <-results
 		if r.err == nil {
 			cancel()
-			go func() { // close a slower second stream
-				if late := <-results; late.conn != nil {
-					_ = late.conn.Close()
-				}
-			}()
+			if i == 0 {
+				go func() { // close a slower second stream
+					if late := <-results; late.conn != nil {
+						_ = late.conn.Close()
+					}
+				}()
+			}
 			if r.isRelay {
 				relayLink.record(ctx, peerID)
 			} else {
@@ -412,12 +420,8 @@ func dialAgentStreamDirect(
 		if err != nil {
 			return nil, err
 		}
-		policyID := tr
-		if policyID == "lan" {
-			policyID = "direct"
-		}
-		if allowed, known := policy["network_"+policyID]; known && !allowed {
-			return nil, errors.New("SSH route disabled in Network settings")
+		if !netgw.AllowsTransport(policy, tr) {
+			return nil, errors.New("Route disabled in Network settings")
 		}
 		switch tr {
 		case "lan":
@@ -457,11 +461,13 @@ func dialAgentStreamDirect(
 		if _, err := providerFor("lan"); err != nil {
 			lanErr = err
 		} else {
+			start := time.Now()
 			conn, ep, err := raceLAN(ctx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
 				return dial(ctx, id, store, lanProv, cand)
 			})
 			if err == nil {
 				won = linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true}}
+				won.cand.RTT = time.Since(start)
 				return conn, ep, won, nil
 			}
 			var rejection *client.AgentSSHError
@@ -486,9 +492,11 @@ func dialAgentStreamDirect(
 			Direct:    a.tr == "adb",
 		}
 		dctx, dcancel := context.WithTimeout(ctx, 6*time.Second)
+		start := time.Now()
 		conn, err := dial(dctx, id, store, prov, cand)
 		dcancel()
 		if err == nil {
+			cand.RTT = time.Since(start)
 			won = linkUse{cand: cand}
 			if a.tr == "tailnet" {
 				won.refresh = prov.Probe

@@ -3,6 +3,7 @@ package filesproviders
 import (
 	"bufio"
 	"context"
+	gwsocket "covey/internal/netgw/socket"
 	"covey/protocol"
 	"encoding/json"
 	"errors"
@@ -42,7 +43,7 @@ func (p *Documents) request(ctx context.Context, rel, operation string, offset i
 	if err := ValidPath(rel); err != nil {
 		return reply, nil, nil, err
 	}
-	d := net.Dialer{Timeout: 5 * time.Second}
+	d := gwsocket.Dialer{Timeout: 5 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp4", p.endpoint)
 	if err != nil {
 		return reply, nil, nil, err
