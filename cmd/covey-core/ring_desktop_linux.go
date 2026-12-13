@@ -41,6 +41,7 @@ func desktopRing(e ring.Event) {
 		return
 	}
 	title, body := ringText(e)
+	spoken := e.Mode == ring.ModeSpeak && speakDesktop(e.Message)
 	urgency := byte(1)
 	timeout := int32(15000)
 	if e.Mode == ring.ModeRing {
@@ -52,7 +53,7 @@ func desktopRing(e ring.Event) {
 	sound := "message-new-instant"
 	if e.Mode == ring.ModeRing {
 		sound = "alarm-clock-elapsed"
-	} else if e.Mode == ring.ModeVibrate {
+	} else if e.Mode == ring.ModeVibrate || spoken {
 		sound = ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -71,4 +72,20 @@ func desktopRing(e ring.Event) {
 			return
 		}
 	}
+}
+
+// speakDesktop reads text aloud with the desktop's speech tool (speech-dispatcher's spd-say,
+// or espeak-ng), in the background. False when neither is installed.
+func speakDesktop(text string) bool {
+	for _, tool := range [][]string{{"spd-say", "--wait", "--"}, {"espeak-ng", "--"}} {
+		if p, err := exec.LookPath(tool[0]); err == nil {
+			cmd := exec.Command(p, append(tool[1:], text)...)
+			if cmd.Start() != nil {
+				continue
+			}
+			go func() { _ = cmd.Wait() }()
+			return true
+		}
+	}
+	return false
 }

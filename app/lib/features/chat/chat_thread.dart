@@ -14,6 +14,8 @@ import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
 import '../peer_link_badge.dart';
+import '../read_aloud.dart';
+import '../terminal_voice.dart' show saveVoiceLanguage;
 import '../phone_files.dart' show FileManager;
 import '../terminal_browser.dart';
 import 'accounts_screen.dart' show showSigninDialog;
@@ -27,6 +29,7 @@ import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'diff_view.dart';
 import 'hub_secrets.dart' show SecretWaitCard, hubErrorText, unlockHubChat;
+import 'live_voice.dart';
 import 'markdown.dart';
 import 'port_forward.dart';
 import 'provider_mark.dart';
@@ -114,6 +117,68 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   ChatThread get t => widget.thread;
   ChatClient get client => t.client;
 
+  /// Reads this chat aloud while Read aloud is on for chats (Settings or the menu).
+  ChatReader? _reader;
+
+  /// Live mode (hands-free talk), while on.
+  LiveVoice? _live;
+
+  void _readAloudChanged() {
+    final on = ReadAloud.instance.config.value.chats && _live == null;
+    if (on && _reader == null) {
+      _reader = ChatReader(t)..start();
+    } else if (!on && _reader != null) {
+      _reader!.stop();
+      _reader = null;
+    }
+  }
+
+  Future<void> _toggleReadAloud() async {
+    final c = ReadAloud.instance.config.value;
+    final next = c.copyWith(chats: !c.chats);
+    await ReadAloud.instance.save(widget.core, next);
+    // Turned on while the agent is idle: its last reply, so the owner hears it works.
+    if (next.chats && !t.working) _reader?.readLast();
+  }
+
+  Future<void> _startLive() async {
+    if (_live != null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _reader?.stop();
+    _reader = null;
+    final core = widget.core;
+    final live = LiveVoice(
+      thread: t,
+      ears: liveEarsFor(core),
+      language: CoveyKeyboardService.instance.keyConfig.value.voiceLanguage,
+      onLanguage: core == null
+          ? null
+          : (code) => unawaited(saveVoiceLanguage(core, code)),
+      send: (text) async {
+        try {
+          await client.prompt(t.host, t.id, text);
+          if (mounted && _notice != null) setState(() => _notice = null);
+          return true;
+        } catch (e) {
+          if (mounted) setState(() => _notice = agentsErrorText(e));
+          return false;
+        }
+      },
+      answer: _answer,
+    );
+    setState(() => _live = live);
+    await live.begin();
+  }
+
+  Future<void> _endLive() async {
+    final live = _live;
+    if (live == null) return;
+    setState(() => _live = null);
+    await live.end();
+    live.dispose();
+    _readAloudChanged();
+  }
+
   /// The sign-in's limits from its device's shared readout, for agents whose chats do not
   /// report them as they go.
   List<Map> _signinLimits = const [];
@@ -174,6 +239,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     }
     t.addListener(_changed);
     t.start();
+    ReadAloud.instance.config.addListener(_readAloudChanged);
+    _readAloudChanged();
+    final core = widget.core;
+    if (core != null) unawaited(ReadAloud.instance.load(core));
     _focus.addListener(_focusChanged);
     _focus.onKeyEvent = _composerKey;
     _input.addListener(_mentionChanged);
@@ -193,6 +262,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   void didUpdateWidget(ChatThreadView old) {
     super.didUpdateWidget(old);
     if (old.thread != widget.thread) {
+      unawaited(_endLive());
+      _reader?.stop();
+      _reader = null;
+      _readAloudChanged();
       old.thread.removeListener(_changed);
       widget.thread.addListener(_changed);
       widget.thread.start();
@@ -433,6 +506,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       unawaited(f.local.discard());
     }
     t.removeListener(_changed);
+    ReadAloud.instance.config.removeListener(_readAloudChanged);
+    _reader?.stop();
+    final live = _live;
+    if (live != null) {
+      _live = null;
+      unawaited(live.end().then((_) => live.dispose()));
+    }
     _tick?.cancel();
     final key = '${t.host}|${t.id}';
     if (_input.text.trim().isEmpty) {
@@ -1070,7 +1150,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             onEnter: () => unawaited(_enterSecretPin()),
           ),
         if (req != null) _dock(p, req),
-        _composer(p, blocked: req != null),
+        if (_live != null)
+          LivePanel(
+            live: _live!,
+            onEnd: () => unawaited(_endLive()),
+            onStopAgent: () =>
+                unawaited(_run(() => client.action(t.host, t.id, 'cancel'))),
+          )
+        else
+          _composer(p, blocked: req != null),
       ],
     );
     return Material(
@@ -1478,6 +1566,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 'MCP servers and tools',
               ),
               _menuItem(p, 'usage', Icons.speed, 'Usage and limits'),
+
               _menuItem(
                 p,
                 'hub',
@@ -1487,6 +1576,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 info['hub_unlocked'] == true
                     ? 'Lock credentials for this chat'
                     : 'Unlock credentials for this chat',
+              ),
+              const PopupMenuDivider(),
+              if (liveVoiceSupported)
+                _menuItem(
+                  p,
+                  'live',
+                  Icons.graphic_eq,
+                  _live == null ? 'Live: talk hands-free' : 'End Live mode',
+                ),
+              _menuItem(
+                p,
+                'read-aloud',
+                Icons.record_voice_over_outlined,
+                'Read replies aloud',
+                state: ReadAloud.instance.config.value.chats ? 'on' : 'off',
               ),
               const PopupMenuDivider(),
               _menuItem(
@@ -2046,6 +2150,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _openContext(1);
       case 'usage':
         await _openUsage();
+      case 'live':
+        await (_live == null ? _startLive() : _endLive());
+      case 'read-aloud':
+        await _toggleReadAloud();
       case 'hub':
         if (t.info['hub_unlocked'] == true) {
           await _run(() => client.hubLock(t.host, chat: t.id));
@@ -3570,9 +3678,24 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _input,
                             builder: (context, v, _) =>
-                                working &&
-                                    v.text.trim().isEmpty &&
-                                    _files.isEmpty
+                                v.text.trim().isEmpty &&
+                                    _files.isEmpty &&
+                                    liveVoiceSupported &&
+                                    !blocked
+                                ? Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: _roundButton(
+                                      p,
+                                      key: const ValueKey('chat-live'),
+                                      tooltip: 'Live: talk hands-free',
+                                      icon: Icons.graphic_eq,
+                                      background: sendBg,
+                                      onPressed: () => unawaited(_startLive()),
+                                    ),
+                                  )
+                                : working &&
+                                      v.text.trim().isEmpty &&
+                                      _files.isEmpty
                                 ? const SizedBox.shrink()
                                 : Padding(
                                     padding: const EdgeInsets.only(left: 6),

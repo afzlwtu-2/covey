@@ -13,6 +13,7 @@ import 'app_updates.dart';
 import 'changelog.dart';
 import 'circuit_theme.dart';
 import 'settings_section.dart';
+import 'read_aloud.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
 import 'linux_tray_settings.dart';
@@ -641,6 +642,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                   section('Keyboard', Icons.keyboard_outlined, [
                     KeyboardVoiceSettings(core: widget.core),
                   ]),
+                section('Voice', Icons.record_voice_over_outlined, [
+                  ReadAloudSettings(core: widget.core),
+                ]),
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [
                     LinuxTraySettings(core: widget.core),

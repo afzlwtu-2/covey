@@ -124,6 +124,7 @@ first comment does not describe it yet; adding one improves this map.
 - `BackgroundService.kt` — Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online while the app is in the background or removed from Recents. · BackgroundService
 - `BatterySnapshot.kt` — Observes Android's existing battery broadcast and exposes it to the native Covey agent. · BatterySnapshot
 - `CoreRuntime.kt` — Only a fixed, packaged executable; no shell and no privileged process. · CoreRuntime
+- `CoveySpeaker.kt` — Reads text aloud for Covey with Android's text-to-speech: agent chat progress, questions and summaries (Agents tab, Live mode) and agents' `speak` requests. · CoveySpeaker
 - `CoveyStatus.kt` — One ongoing notification for every long-running Covey service: staying online for paired devices, SSH and Tailscale, background Termux tabs, the SOCKS5 proxy and file tr… · CoveyStatus
 - `DesktopAccessibilityService.kt` — Opt-in remote desktop control for phones without Root or Shizuku. · DesktopAccessibilityService
 - `DesktopAudioShare.kt` — Shares what apps on this phone play (Android 10+ playback capture, through the screen-sharing grant) as Opus, 48 kHz stereo. · DesktopAudioShare
@@ -252,6 +253,7 @@ first comment does not describe it yet; adding one improves this map.
 - `phone_files.dart` — (no header) · FileManager
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
 - `quick_share.dart` — (no header) · QuickShare
+- `read_aloud.dart` — Read aloud: Covey speaks agent chats (progress notes, questions and the summary when a turn ends) and agents' `speak` requests, in English or Roman Urdu (Android text-to… · ReadAloudConfig, ReadAloud, ChatReader, ReadAloudSettings
 - `registry.dart` — (no header) · DeviceFeature, RemoteFilesFeature, FeatureRegistry
 - `relay_screen.dart` — Optional Covey relay servers (docs/RELAY.md). · RelayScreen
 - `remote_desktop.dart` — Feature advertised by hosts that can share their screen. · DesktopViewSettings, RemoteDesktopScreen, DesktopHostSettings
@@ -302,6 +304,7 @@ first comment does not describe it yet; adding one improves this map.
 - `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
 - `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves, repairs links and undoes. · HubMigrationCard, HubMigrateSheet
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
+- `live_voice.dart` — Live mode for agent chats: hands-free talk like a voice assistant. · LiveEars, AndroidEars, LivePhase, LiveVoice, LivePanel
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
 - `port_forward.dart` — Opens a paired device's loopback web address (http://localhost:8080 that an agent started there) on this device through `covey-core port-forward PEER PORT`, one forward… · PortForwards
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
@@ -311,7 +314,11 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+
+### `app/tool/`
+
+- `live_chat_preview.dart` — Debug-only preview of an agent chat with Live mode and Read aloud, served by canned data (no agent, pairing or download), for portrait Waydroid checks: flutter run -t to… · _Client, _Thread, _ScriptEars
 
 ### `cmd/covey-core/`
 
@@ -354,7 +361,7 @@ first comment does not describe it yet; adding one improves this map.
 - `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, shellQuote, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts +1
 - `mcp_context.go` — What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent… · clientAgent, rulesLinked, hubResourceURI, toolAgentRules
 - `mcp_server.go` — `covey mcp`: an MCP server (stdio, JSON-RPC 2.0) that gives coding agents Covey's tools — their chat and its operating device, the interaction mode, paired devices, the… · mcpEnv, mcpTool, mcpImage, rpcMsg, mcpCommand, toolResult, argString, argInt, argBool, argStrings +8
-- `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolDevicesList, toolDeviceInfo, browserOpts, snapshotOf, locatorOf +39
+- `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolSpeak, toolDevicesList, toolDeviceInfo, browserOpts, snapshotOf +40
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, cachedMetered, startTrafficHistory
@@ -376,7 +383,7 @@ first comment does not describe it yet; adding one improves this map.
 - `relay_cmd.go` — relayClient builds a relay client from saved settings. · relayClient, parseRelayFlags, relayPeerDigest, relayPlan, planRelayPolicy, relaysRefusedOwner, pushRelayPolicy, pushRelayPolicyWith, refreshRelayCache, addRelayHost +9
 - `relay_doze.go` — Wake on demand: the agent keeps its relay connections only while they are used, and a relay with a push gateway wakes it when a paired device dials (docs/ALERTS_AND_BATT… · pushTokenPath, readPushToken, writePushToken, dozeIdle, relayActivity, newActivity, activityListener, activityConn
 - `ring_cmd.go` — `covey ring`: rings, notifies or vibrates a paired device (to find it or get attention), and plays such requests from paired devices on this one. · ringCommand, receiveRing, ringText
-- `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · desktopRing
+- `ring_desktop_linux.go` — Plays a ring from a paired device on a Linux desktop: a notification, and for "ring" the alarm sound repeated until stopped or a minute passes. · desktopRing, speakDesktop
 - `routes.go` — Sidecars announce only their application listener address to already paired peers. · wireGuardAddresses, privateOverlayAddress, sidecarRoute, overlayBinding, overlayListeners, newOverlayListeners
 - `secret.go` — `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed… · secretClient, apiError, newChatClient, isCode, explainLocked, secretCommand, lastPart, parseEnvFile, sshPassword, runChild
 - `share_folder.go` — (no header) · sendSharedFolder
@@ -775,6 +782,7 @@ Package remotedesk implements covey-rd/1, Covey's remote desktop protocol.
 Package ring lets a paired device ring, notify or vibrate this one (to find it, or to get attention): the request format and the private inbox the app plays from.
 
 - `ring.go` — Request is what the sender posts. · Request, Event, ValidMode, InboxDir, Receive
+- tests: `ring_test.go`
 
 ### `internal/server/`
 
@@ -1031,4 +1039,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_807 files indexed, 98 without a descriptive header._
+_813 files indexed, 98 without a descriptive header._

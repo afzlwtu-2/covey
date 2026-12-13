@@ -1003,6 +1003,27 @@ class MainActivity : FlutterActivity() {
                 "installPeerApk" -> appUpdates.installFile(call.argument<String>("path"), result)
                 "requestBatteryExemption" -> result.success(BackgroundService.requestBatteryExemption(this))
                 "speechCapabilities" -> result.success(speechTyping.capabilities())
+                "speakText" -> {
+                    CoveySpeaker.speak(
+                        applicationContext,
+                        call.argument<String>("text").orEmpty(),
+                        call.argument<String>("language"),
+                        call.argument<Boolean>("flush") == true,
+                    )
+                    result.success(true)
+                }
+                "speakStop" -> {
+                    CoveySpeaker.stop()
+                    result.success(true)
+                }
+                "speakStatus" -> CoveySpeaker.status(applicationContext) { result.success(it) }
+                "speakBusy" -> result.success(CoveySpeaker.busy())
+                "liveScreenOn" -> {
+                    // Live mode's listen and speak loop runs in the app: the screen stays on while it does.
+                    if (call.argument<Boolean>("on") == true) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else applyAwakeSetting()
+                    result.success(null)
+                }
                 "speechStart" -> result.success(speechTyping.start(
                     call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
                     call.argument<String>("engine") ?: "system", call.argument<Boolean>("roman_urdu") == true))

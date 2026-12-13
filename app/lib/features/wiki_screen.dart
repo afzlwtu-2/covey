@@ -2389,6 +2389,50 @@ class _WikiScreenState extends State<WikiScreen> {
                   ),
                   _infoCard(
                     context,
+                    title: 'Live mode and Read aloud (agent chats)',
+                    badges: const [
+                      ('Standard · Shizuku · Root', false),
+                      ('English · Roman Urdu', true),
+                    ],
+                    summary:
+                        'In an agent chat, tap the wave button (or ⋮ → Live: talk hands-free) and just talk. Covey '
+                        'listens, sends what you said, shows the agent\'s text, commands and steps on screen as usual, '
+                        'reads its progress notes, questions and final summary aloud, then listens again. EN and '
+                        'Roman Urdu switch the language; Talk interrupts Covey or adds a message while the agent works.',
+                    rows: const [
+                      (
+                        'What is read',
+                        'Short progress notes during a turn, the agent\'s questions with their choices, and the '
+                            'opening sentences of its last reply. Code blocks, tables, links, inline commands, '
+                            'folder paths and tool output are never read. ⋮ → Read replies aloud (or Settings → '
+                            'Voice) does the same without Live mode. Agents can also call the covey MCP speak tool '
+                            '(or covey operator say) for an end-of-task summary; it is spoken when Read aloud is on '
+                            'and otherwise arrives as a quiet notification. Terminal agent apps are not read: their '
+                            'screens redraw, so only the Agents tab is reliable.',
+                      ),
+                      (
+                        'Listening',
+                        'The microphone is off while Covey talks (no echo) and while the agent works. Questions '
+                            'with one answer are answered by voice: say a choice\'s name, or first / doosra / third. '
+                            'Permissions are always approved on screen. After three quiet listens the microphone '
+                            'pauses until you tap Talk. The screen stays on while Live mode is open.',
+                      ),
+                      (
+                        'Voices',
+                        'Android text-to-speech: English uses the US voice, Roman Urdu the Indian English voice '
+                            '(Settings → Voice shows which are installed), Urdu script the Urdu voice. Speech '
+                            'ducks music. Linux reads with spd-say or espeak-ng when installed; Live mode needs '
+                            'Android\'s speech recognizer.',
+                      ),
+                      (
+                        'Tiers',
+                        'Standard, Shizuku and Root are identical: speech recognition and text-to-speech need no '
+                            'privilege, and battery use is the recognizer\'s and the voice\'s own.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
                     title: 'Terminal setup and backups',
                     badges: const [('Standard · Shizuku · Root', false)],
                     summary: 'The built-in Terminal uses Covey’s app-private Home. It can be set up from Terminal or Networks and does not require the standalone Termux app.',

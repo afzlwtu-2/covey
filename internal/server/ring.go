@@ -25,7 +25,7 @@ func (s *Server) receiveRing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req ring.Request
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_ring")
 		return
 	}

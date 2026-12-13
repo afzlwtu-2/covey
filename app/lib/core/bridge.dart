@@ -489,6 +489,8 @@ class LocalCore implements CoreBridge {
             entry.value is String && (entry.value as String).length <= 8192,
           'agents_layout' =>
             entry.value is String && (entry.value as String).length <= 1024,
+          'read_aloud_config' =>
+            entry.value is String && (entry.value as String).length <= 2048,
           _ => false,
         };
         if (!ok) {

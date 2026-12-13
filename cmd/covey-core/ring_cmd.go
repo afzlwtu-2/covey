@@ -13,10 +13,11 @@ import (
 	"covey/internal/storage"
 )
 
-const ringUsage = `ring PEER [ring|notify|vibrate|stop] [MESSAGE]
+const ringUsage = `ring PEER [ring|notify|vibrate|speak|stop] [MESSAGE]
   ring     alarm sound at full volume (even when silent) and vibration, until stopped or a minute passes
   notify   a notification with the device's normal sound
   vibrate  a few seconds of vibration and a silent notification
+  speak    read MESSAGE aloud where Read aloud is on (else a quiet notification)
   stop     silence a ring this device started`
 
 // ringCommand sends one ring request. A dozing phone is woken through its relay's push wake,
@@ -89,6 +90,8 @@ func ringText(e ring.Event) (string, string) {
 		title = from + " wants your attention"
 	case ring.ModeVibrate:
 		title = from + " sent a buzz"
+	case ring.ModeSpeak:
+		title = "Agent on " + from
 	}
 	return title, e.Message
 }

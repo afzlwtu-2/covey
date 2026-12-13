@@ -14,7 +14,8 @@ import (
 const operatorUsage = `operator                          which device operates this chat (JSON)
 operator open URL                 show URL in that device's Covey chat browser (localhost here is forwarded)
 operator ring [--mode notify|ring|vibrate] [MESSAGE]
-                                  alert the owner on that device (notify: its normal sound)`
+                                  alert the owner on that device (notify: its normal sound)
+operator say SUMMARY              read a short summary aloud there (when Read aloud is on; else a quiet notification)`
 
 func operatorCommand(state string, args []string, stdin io.Reader) error {
 	id := os.Getenv("COVEY_CHAT_ID")
@@ -40,6 +41,13 @@ func operatorCommand(state string, args []string, stdin io.Reader) error {
 			mode, rest = strings.TrimPrefix(rest[0], "--mode="), rest[1:]
 		}
 		b, _ := json.Marshal(map[string]string{"mode": mode, "message": strings.Join(rest, " ")})
+		return chatCommand(state, []string{"chat", "post", base + "/ring", string(b)}, stdin)
+	case "say":
+		text := strings.TrimSpace(strings.Join(args[1:], " "))
+		if text == "" {
+			return errors.New("operator say SUMMARY")
+		}
+		b, _ := json.Marshal(map[string]string{"mode": "speak", "message": text})
 		return chatCommand(state, []string{"chat", "post", base + "/ring", string(b)}, stdin)
 	case "help", "-h", "--help":
 		_, err := io.WriteString(os.Stdout, operatorUsage+"\n")

@@ -61,6 +61,7 @@ internal object DeviceRing {
     private const val TAG = "Covey.Ring"
     const val CHANNEL_RING = "device-ring"
     const val CHANNEL_PING = "device-ping"
+    const val CHANNEL_SPEECH = "agent-speech"
     const val ACTION_STOP = "com.afzaltahir.covey.STOP_RING"
     private const val NOTIFICATION_ID = 0x52494e47 // "RING"
     private const val RING_MS = 60_000L
@@ -112,6 +113,11 @@ internal object DeviceRing {
                 description = "A paired device asks for your attention"
             },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_SPEECH, "Agent summaries", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "What agents said aloud (or would have, with Read aloud off), kept to read later"
+            },
+        )
         @Suppress("DEPRECATION") // FileObserver(File) needs API 29; minSdk is 28.
         val watcher = object : FileObserver(dir.path, CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {
@@ -146,14 +152,26 @@ internal object DeviceRing {
         when (mode) {
             "stop" -> stop(context, quiet = true)
             "notify" -> notifyOnly(context, from, message)
+            "speak" -> {
+                // An agent's summary: read aloud where the owner turned Read aloud on for agent
+                // chats; the text also stays as a silent notification to read later.
+                if (CoveySpeaker.config(context).chats) CoveySpeaker.speak(context, message)
+                notifyOnly(context, from, message, title = "Agent on $from", silent = true)
+            }
             "ring", "vibrate" -> begin(context, mode, from, message)
         }
     }
 
-    private fun notifyOnly(context: Context, from: String, message: String) {
-        val builder = Notification.Builder(context, CHANNEL_PING)
+    private fun notifyOnly(
+        context: Context,
+        from: String,
+        message: String,
+        title: String = "$from wants your attention",
+        silent: Boolean = false,
+    ) {
+        val builder = Notification.Builder(context, if (silent) CHANNEL_SPEECH else CHANNEL_PING)
             .setSmallIcon(R.drawable.ic_stat_covey)
-            .setContentTitle("$from wants your attention")
+            .setContentTitle(title)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(openApp(context))

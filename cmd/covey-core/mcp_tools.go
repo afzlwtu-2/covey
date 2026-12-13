@@ -47,7 +47,9 @@ func mcpTools() []mcpTool {
 		{Name: "ask_result", Description: "The answer to an ask_user question that was still pending; waits up to `wait` seconds (default 45).",
 			Schema: schema(map[string]string{"request": "The request id ask_user returned.", "wait": "integer: Seconds to wait (0–55)."}, "request"), run: toolAskResult},
 		{Name: "notify_user", Description: "Alert the owner with a notification (or make the device ring or vibrate) on the operating device or another paired device. Use it for finished work, a blocker, or something they must look at; use ask_user for questions.",
-			Schema: schema(map[string]string{"message": "What to tell the owner (one or two sentences).", "device": "string: " + deviceArg, "mode": "notify (default), ring, vibrate or stop."}, "message"), run: toolNotify},
+			Schema: schema(map[string]string{"message": "What to tell the owner (one or two sentences).", "device": "string: " + deviceArg, "mode": "notify (default), ring, vibrate, speak or stop."}, "message"), run: toolNotify},
+		{Name: "speak", Description: "Say something aloud to the owner on the device they operate this chat from, when they turned Read aloud on there (otherwise it arrives as a quiet notification). Use it for the valuable summary at the end of a task (what changed, what works, what is left: two or three sentences) and, sparingly, for an important finding or a blocker during work. Never read command output, code, logs, paths or long lists. Write it in the language the owner uses with you: English, or Roman Urdu if they write Roman Urdu.",
+			Schema: schema(map[string]string{"text": "The words to say, plain sentences (at most about 900 characters).", "device": "string: " + deviceArg}, "text"), run: toolSpeak},
 
 		// --- devices ---
 		{Name: "devices_list", Description: "This device and every paired Covey device: name, ID, status, SSH name, last addresses and the live link per service (files, ssh, desktop, chat: transport LAN/Tailscale/WireGuard/relay/ADB, direct or relayed). Marks the device operating this chat.",
@@ -285,6 +287,14 @@ func toolNotify(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 		return nil, err
 	}
 	return json.RawMessage(out), nil
+}
+
+func toolSpeak(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	text := strings.TrimSpace(argString(a, "text"))
+	if text == "" {
+		return nil, errors.New("text is required")
+	}
+	return toolNotify(ctx, e, map[string]any{"message": text, "mode": "speak", "device": argString(a, "device")})
 }
 
 // routeFlags pass this device's LAN to commands that need one (the app's saved link, else the

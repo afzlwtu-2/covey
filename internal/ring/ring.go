@@ -36,13 +36,19 @@ const (
 	ModeVibrate = "vibrate"
 	// ModeStop silences a ring this sender started.
 	ModeStop = "stop"
+	// ModeSpeak reads the message aloud (an agent's short summary) where the owner turned
+	// Read aloud on, and posts a quiet notification otherwise.
+	ModeSpeak = "speak"
 )
 
 // MaxMessage bounds the optional message, in bytes.
 const MaxMessage = 300
 
+// MaxSpeak bounds a message read aloud: a summary of a few sentences.
+const MaxSpeak = 900
+
 // ErrMode is returned for an unknown mode.
-var ErrMode = errors.New("mode must be ring, notify, vibrate or stop")
+var ErrMode = errors.New("mode must be ring, notify, vibrate, speak or stop")
 
 // Request is what the sender posts.
 type Request struct {
@@ -64,7 +70,7 @@ type Event struct {
 // ValidMode reports whether m is a mode a sender may ask for.
 func ValidMode(m string) bool {
 	switch m {
-	case ModeRing, ModeNotify, ModeVibrate, ModeStop:
+	case ModeRing, ModeNotify, ModeVibrate, ModeStop, ModeSpeak:
 		return true
 	}
 	return false
@@ -79,7 +85,14 @@ func (r Request) Normalize() (Request, error) {
 	if !ValidMode(r.Mode) {
 		return r, ErrMode
 	}
-	r.Message = alerts.Clip(r.Message, MaxMessage, true)
+	limit := MaxMessage
+	if r.Mode == ModeSpeak {
+		limit = MaxSpeak
+		if strings.TrimSpace(r.Message) == "" {
+			return r, errors.New("speak needs a message")
+		}
+	}
+	r.Message = alerts.Clip(r.Message, limit, true)
 	if r.Mode == ModeStop {
 		r.Message = ""
 	}
