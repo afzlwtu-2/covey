@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.16
+
+- Offline Roman Urdu through Android's Hindi speech pack, always shown in Roman letters; Gemini transcription takes about 2–3 seconds.
+
 ## What's new in 0.2.15
 
 - Roman Urdu speech works on any phone: Gemini (your key, on the laptop) writes down what you say in Roman Urdu, in Live mode and the voice box.
