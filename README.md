@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.17
+
+- Borrow a Claude Code, Codex, Qwen Code or Antigravity sign-in from another device and return it with its refreshed token; token expiry and the 5-hour warm-up travel with it.
+- Borrow a project from another device's `~/@Projects` (no `.git` or build output, `.env` and chosen secrets included) and return only the changes.
+- YOLO chosen in New chat holds for every agent; agent questions and approvals notify the device you operate from; chats survive a network switch; Read aloud reads the whole reply.
+
 ## What's new in 0.2.16
 
 - Offline Roman Urdu through Android's Hindi speech pack, always shown in Roman letters; Gemini transcription takes about 2–3 seconds.

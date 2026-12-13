@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.17
 
 - Borrow a sign-in from another device: Accounts → Borrow from another device takes a Claude Code, Codex, Qwen Code or Antigravity sign-in that device lends, so an agent runs here even when this device was never signed in. The lender cannot use it until you return it; Return writes back the refreshed token, or simply removes the copy when nothing changed. Accounts shows when the access and refresh tokens expire, and the 5-hour warm-up record travels with the sign-in.
 - Borrow a project: Accounts → Projects lists this device's projects and borrowed ones. Borrowing copies a folder from `~/@Projects` without `.git`, dependencies and build output, but with `.env` files and the secrets you pick, so you can keep working when the other device is offline. Return sends back only the changed files and refuses when the owner changed the same files.
