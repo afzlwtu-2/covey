@@ -690,7 +690,7 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Linux terminals in tmux',
-                        'On Linux, opening a terminal (this computer or a paired or saved device) adds a window to your own tmux on its default socket: in the session an attached tmux client shows, else your most recent session, else a new one started as plain tmux would. When no client is attached, Covey starts a terminal window attached to that session (\$TERMINAL, xdg-terminal-exec or the first terminal found; choose one under Settings → Desktop). Without tmux, or with the setting off, terminals open inside Covey. Open here on the notice opens the same terminal in Covey instead.',
+                        'On Linux, opening a terminal (this computer or a paired or saved device) adds a window to your own tmux on its default socket: in the session an attached tmux client shows, else your most recent session, else a new one started as plain tmux would. When no client is attached, Covey starts a terminal window attached to that session (\$TERMINAL, xdg-terminal-exec or the first terminal found; choose one under Settings → Desktop). Without tmux, or with the setting off, terminals open inside Covey. Turn the setting off to open terminals inside Covey instead.',
                       ),
                       (
                         'Browser pane',

@@ -1986,20 +1986,7 @@ class _BridgeHomeState extends State<BridgeHome> {
               .then<void>((_) {}, onError: (Object _) {}),
         );
       }
-      final where = opened['shown_in'] == 'tmux_client'
-          ? 'your tmux session ${opened['session']}'
-          : 'a new ${opened['emulator'] ?? 'terminal'} window (tmux session ${opened['session']})';
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('${target?['name'] ?? 'Terminal'} opened in $where.'),
-          action: SnackBarAction(
-            label: 'Open here',
-            onPressed: () => target == null
-                ? _openLocalTerminalHere()
-                : _openRemoteTerminalHere(target),
-          ),
-        ),
-      );
+      // The new terminal window is the feedback: no notice that would stay on screen.
       return true;
     } catch (error) {
       DebugTrace.logCore('Terminal', 'tmux open failed: $error');

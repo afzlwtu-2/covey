@@ -28,6 +28,16 @@ internal fun hostedLinks(options: List<Map<String, Any?>>, tethered: Set<String>
     options.filter { it["interface"] in tethered }
         .sortedBy { if (it["kind"] == "hotspot") 0 else 1 }
 
+/**
+ * Interfaces with a local address that no Android network owns: the scan in
+ * `LanCoordinator.networks()` adds them with an empty handle. A network the phone joins is
+ * always a registered Android network, so these are links it hosts (hotspot, USB tethering,
+ * a Wi-Fi Direct group), also on phones that report no tethering to apps.
+ */
+internal fun unjoinedLocalInterfaces(options: List<Map<String, Any?>>): Set<String> =
+    options.filter { (it["network_handle"] as? String).isNullOrEmpty() }
+        .mapNotNull { it["interface"] as? String }.toSet()
+
 /** Active tethered interfaces from Android's sticky tether-state broadcast. */
 internal fun tetheredFromBroadcast(intent: android.content.Intent?): Set<String> =
     intent?.getStringArrayListExtra("tetherArray")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()

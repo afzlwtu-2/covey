@@ -80,7 +80,29 @@ class LanCoordinator(
     // callback and the tether-state broadcast each keep their own last report.
     @Volatile private var tetheredByCallback = emptySet<String>()
     @Volatile private var tetheredByBroadcast = emptySet<String>()
-    private val tethered: Set<String> get() = tetheredByCallback + tetheredByBroadcast
+    // Interfaces with a local address that the phone did not join (no Android network owns
+    // them): links it hosts. Some phones (the Vivo V50 on Android 16) report no tethering to
+    // apps at all, so this is what finds their hotspot.
+    @Volatile private var hostedByScan = emptySet<String>()
+    private val tethered: Set<String> get() = tetheredByCallback + tetheredByBroadcast + hostedByScan
+    private var apReceiver: android.content.BroadcastReceiver? = null
+    // Nothing reliable announces a hotspot turning on, so the scan repeats while watching.
+    private val scanTick = object : Runnable {
+        override fun run() {
+            if (!watching) return
+            rescanHosted()
+            main.postDelayed(this, HOSTED_SCAN_MS)
+        }
+    }
+
+    /** Re-reads the local interfaces; a hosted link that appeared or went away moves the agent. */
+    private fun rescanHosted() {
+        val now = unjoinedLocalInterfaces(networks())
+        if (now != hostedByScan) {
+            hostedByScan = now
+            refresh(tetheringChanged = true)
+        }
+    }
     // The direct listener this coordinator started on a second hosted link.
     @Volatile private var hostedDirectSig = ""
     private var tetherReceiver: android.content.BroadcastReceiver? = null
@@ -126,7 +148,10 @@ class LanCoordinator(
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
                 val name = iface.name ?: continue
-                val kind = androidLanKind(name, hotspots) ?: if (name in tethered) "tether" else continue
+                // Not a network the phone joined (those came from ConnectivityManager above), so a
+                // wlan here is its own hotspot or Wi-Fi Direct group.
+                val kind = androidLanKind(name, hotspots)?.let { if (it == "wifi") "hotspot" else it }
+                    ?: if (name in tethered) "tether" else continue
                 for (la in iface.interfaceAddresses) {
                     val addr = la.address
                     if (addr is Inet4Address && addr.isSiteLocalAddress) {
@@ -432,6 +457,20 @@ class LanCoordinator(
                     }
                 }
             }
+            apReceiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: android.content.Intent?) {
+                    // The address comes a moment after the state; look now and again shortly.
+                    main.post { rescanHosted() }
+                    main.postDelayed({ if (watching) rescanHosted() }, 2_000L)
+                }
+            }.also {
+                try {
+                    context.registerReceiver(it, android.content.IntentFilter("android.net.wifi.WIFI_AP_STATE_CHANGED"))
+                } catch (_: Exception) {}
+            }
+            hostedByScan = unjoinedLocalInterfaces(networks())
+            main.removeCallbacks(scanTick)
+            main.postDelayed(scanTick, HOSTED_SCAN_MS)
             // Android's sticky tether-state broadcast lists the active tethered
             // interfaces on every version; Android 16 also has the callback above.
             tetherReceiver = object : android.content.BroadcastReceiver() {
@@ -456,6 +495,10 @@ class LanCoordinator(
             tetheringWatcher = null
             tetherReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
             tetherReceiver = null
+            apReceiver?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
+            apReceiver = null
+            main.removeCallbacks(scanTick)
+            hostedByScan = emptySet()
             tetheredWifi = emptySet()
             tetheredByCallback = emptySet()
             tetheredByBroadcast = emptySet()
@@ -745,6 +788,7 @@ class LanCoordinator(
 
     companion object {
         const val RESTART_MIN_MS = 3_000L
+        const val HOSTED_SCAN_MS = 15_000L
         const val RESTART_MAX_MS = 60_000L
         fun nextRestartDelay(current: Long): Long = (current * 2).coerceAtMost(RESTART_MAX_MS)
 

@@ -147,4 +147,21 @@ class AndroidWifiTetheringTest {
         assertFalse(LanCoordinator.isCoveyCoreBinaryName("sync_1796677738890.bin"))
         assertFalse(LanCoordinator.isCoveyCoreBinaryName("sh"))
     }
+
+    // The Vivo V50 (Android 16, no root) hosts its hotspot on wlan2 and reports no tethering
+    // to apps: the scan finds wlan2 with no Android network, and that alone makes it hosted.
+    @Test
+    fun unreportedHotspotIsFoundByTheScan() {
+        val wlan2 = mapOf("interface" to "wlan2", "cidr" to "10.157.130.186/24", "network_handle" to "", "kind" to "hotspot")
+        val hosted = unjoinedLocalInterfaces(listOf(wlan2))
+        assertEquals(setOf("wlan2"), hosted)
+        assertEquals(wlan2, pickLanLink(null, listOf(wlan2), hosted, activeHandle = null))
+        assertEquals(listOf(wlan2), hostedLinks(listOf(wlan2), hosted))
+        assertTrue(joinedLinks(listOf(wlan2), hosted, activeHandle = null).isEmpty())
+        // A joined Wi-Fi keeps priority, and the hotspot is the second hosted link.
+        val joined = mapOf("interface" to "wlan0", "cidr" to "192.168.1.20/24", "network_handle" to "77", "kind" to "wifi")
+        val both = listOf(joined, wlan2)
+        assertEquals(setOf("wlan2"), unjoinedLocalInterfaces(both))
+        assertEquals(joined, pickLanLink(null, both, unjoinedLocalInterfaces(both), activeHandle = "77"))
+    }
 }
