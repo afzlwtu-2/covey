@@ -34,6 +34,9 @@ secret ssh NAME [-- SSH-ARGS...]   connect with a stored SSH login (password or 
 secret lease NAME [--minutes M]    take a rotating token's use lease (30 min) and print the value
 secret put NAME [--kind K] [--rotating] [--host H] [--user U] [--port P] [--url U] [--note N] < VALUE
 secret release NAME                end this device's use lease
+secret import [--remove]           encrypt ~/.config/agent-secrets into the store; --remove then
+                                   deletes each plain file whose stored value reads back identical
+                                   (store unlocked; symlinked project folders and backups stay)
 secret status
 secret shell [--minutes M] [-- COMMAND...]
                                    you type the PIN here, then COMMAND (default your shell, e.g.
@@ -202,8 +205,8 @@ func secretCommand(state string, args []string, stdin io.Reader) error {
 		case a == "--":
 			rest = args[i+1:]
 			i = len(args)
-		case a == "--rotating":
-			bools["rotating"] = true
+		case a == "--rotating", a == "--remove":
+			bools[a[2:]] = true
 		case strings.HasPrefix(a, "--"):
 			k, v, ok := strings.Cut(a[2:], "=")
 			if !ok {
@@ -244,7 +247,7 @@ func secretCommand(state string, args []string, stdin io.Reader) error {
 		minutes = n
 	}
 	name := ""
-	needName := op != "list" && op != "status" && op != "shell" && op != "lock"
+	needName := op != "list" && op != "status" && op != "shell" && op != "lock" && op != "import"
 	if needName {
 		if len(pos) != 1 {
 			return fmt.Errorf("covey secret %s needs one NAME\n%s", op, secretUsage)
@@ -259,6 +262,23 @@ func secretCommand(state string, args []string, stdin io.Reader) error {
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
+		return nil
+	case "import":
+		var out hubstore.ImportResult
+		if err := c.call("", http.MethodPost, agentchat.Prefix+"/hub/secrets/import", map[string]bool{"remove": bools["remove"]}, &out); err != nil {
+			return err
+		}
+		fmt.Printf("imported %d, skipped %d", len(out.Added), len(out.Skipped))
+		if bools["remove"] {
+			fmt.Printf(", plain copies deleted %d, kept %d", len(out.Removed), len(out.Kept))
+		}
+		fmt.Println()
+		for _, k := range out.Kept {
+			fmt.Println("kept:", k)
+		}
+		for _, k := range out.Skipped {
+			fmt.Println("skipped:", k)
+		}
 		return nil
 	case "list":
 		var out struct {

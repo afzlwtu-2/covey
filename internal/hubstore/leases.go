@@ -3,6 +3,7 @@ package hubstore
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -248,6 +249,10 @@ func ReleaseFile(root, path string) error {
 type ImportResult struct {
 	Added   []string `json:"added"`
 	Skipped []string `json:"skipped"` // already in the store, too big, backups
+	// Removed and Kept are filled by RemoveImported: plain files deleted after their stored
+	// value matched, and plain files left (different value, outside the folder, not stored).
+	Removed []string `json:"removed,omitempty"`
+	Kept    []string `json:"kept,omitempty"`
 }
 
 // Guess fills an entry's kind, host, user and port from a credential file's relative path.
@@ -347,6 +352,85 @@ func (s *Store) Import(src string) (ImportResult, error) {
 		s.Log(Activity{Action: "import", Detail: strconv.Itoa(len(res.Added)) + " from " + src})
 	}
 	return res, nil
+}
+
+// RemoveImported deletes each plain file under src whose value the store holds byte for byte
+// under the same name, then the folders left empty. A file whose real path is outside src
+// (a symlinked project folder other tools read) stays, as do backups and files the store
+// does not hold. It needs the store unlocked to compare values.
+func (s *Store) RemoveImported(src string, res *ImportResult) error {
+	s.mu.Lock()
+	locked := s.priv == nil
+	s.mu.Unlock()
+	if locked {
+		return ErrLocked
+	}
+	real, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var dirs []string
+	var walk func(d, rel string, level int)
+	walk = func(d, rel string, level int) {
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			p := filepath.Join(d, e.Name())
+			r := filepath.ToSlash(filepath.Join(rel, e.Name()))
+			st, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			resolved, err := filepath.EvalSymlinks(p)
+			inside := err == nil && strings.HasPrefix(resolved, real+string(filepath.Separator))
+			if st.IsDir() {
+				if !inside {
+					res.Kept = append(res.Kept, r+"/")
+					continue
+				}
+				if level < 3 {
+					walk(p, r, level+1)
+					dirs = append(dirs, p)
+				}
+				continue
+			}
+			if strings.EqualFold(e.Name(), "README.md") {
+				continue
+			}
+			if !inside || !st.Mode().IsRegular() {
+				res.Kept = append(res.Kept, r)
+				continue
+			}
+			_, v, err := s.Value(r)
+			data, rerr := os.ReadFile(p)
+			if err != nil || rerr != nil || !bytes.Equal(v, data) {
+				res.Kept = append(res.Kept, r)
+				continue
+			}
+			if err := os.Remove(p); err != nil {
+				res.Kept = append(res.Kept, r)
+				continue
+			}
+			res.Removed = append(res.Removed, r)
+		}
+	}
+	walk(src, "", 0)
+	for i := len(dirs) - 1; i >= 0; i-- {
+		_ = os.Remove(dirs[i]) // only when empty
+	}
+	if left, _ := os.ReadDir(src); len(left) == 1 && strings.EqualFold(left[0].Name(), "README.md") {
+		_ = os.Remove(filepath.Join(src, left[0].Name()))
+	}
+	_ = os.Remove(src)
+	if len(res.Removed) > 0 {
+		s.Log(Activity{Action: "import", Detail: strconv.Itoa(len(res.Removed)) + " plain files deleted from " + src})
+	}
+	return nil
 }
 
 // InboxDir is where an agent may drop a new credential as a plain file; SweepInbox encrypts it.

@@ -1,4 +1,4 @@
-// Moves a device's shared agent rules, memories, guides and sessions into the Agent Hub folder (~/.afzl-covey), repairs each agent's rules link, and keeps a 7-day rollback.
+// Moves a device's shared agent rules, memories, guides and sessions into the Agent Hub folder (~/.afzl-covey), repairs each agent's rules link, and deletes the originals once the hub's copies are verified and every link points at the hub.
 package hubmigrate
 
 import (
@@ -18,9 +18,6 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 )
-
-// RollbackDays is how long Undo stays available after a migration.
-const RollbackDays = 7
 
 // Options say whose home is migrated and where the hub lives.
 type Options struct {
@@ -69,7 +66,8 @@ type Link struct {
 	Want  string `json:"want"`
 }
 
-// Rollback is one migration that Undo can still reverse.
+// Rollback is the record of a migration in progress (the originals wait in it until the
+// links point at the hub); a finished migration leaves none.
 type Rollback struct {
 	ID      string `json:"id"`
 	Created int64  `json:"created"`
@@ -464,7 +462,7 @@ func Apply(o Options) (Scan, string, error) {
 	_ = os.Chmod(hub, 0o700)
 	now := o.now()
 	m := manifest{Rollback: Rollback{ID: newID(now), Created: now.UnixMilli(),
-		Expires: now.Add(RollbackDays * 24 * time.Hour).UnixMilli()}, Home: o.Home, Hub: hub, Moves: s.Moves}
+		Expires: now.UnixMilli()}, Home: o.Home, Hub: hub, Moves: s.Moves}
 	if err := os.MkdirAll(filepath.Join(rollbackRoot(hub), m.ID, "files"), 0o700); err != nil {
 		return s, "", err
 	}
@@ -547,15 +545,12 @@ func Apply(o Options) (Scan, string, error) {
 			return s, m.ID, err
 		}
 	}
-	// 5. The old paths keep working until the rollback ends.
-	compat, err := makeCompat(o, m.Moves)
-	m.Compat = compat
-	if werr := writeManifest(m); err == nil {
-		err = werr
-	}
-	if err != nil {
+	// 5. Done: the originals and the record go (owner decision 2026-12-13: no Undo, no
+	// copies left on disk).
+	if err := os.RemoveAll(filepath.Join(rollbackRoot(hub), m.ID)); err != nil {
 		return s, m.ID, err
 	}
+	_ = os.Remove(rollbackRoot(hub))
 	s, err = ScanHome(o)
 	return s, m.ID, err
 }
@@ -586,112 +581,13 @@ func saveLink(p string) savedLink {
 	return sl
 }
 
-func restoreLink(sl savedLink) error {
-	_ = os.Remove(sl.Path)
-	if !sl.Existed {
-		return nil
-	}
-	if sl.Symlink != "" {
-		return os.Symlink(sl.Symlink, sl.Path)
-	}
-	return writeAtomic(sl.Path, sl.Content, 0o644)
-}
-
-// makeCompat leaves ~/AGENTSMD as a folder of links to the moved files and
-// ~/@TempAgentSessions as a link to the hub's sessions, so a path an agent still remembers
-// keeps working during the rollback. ~/AGENTS.md is not kept (owner decision).
-func makeCompat(o Options, moves []Move) ([]string, error) {
-	var made []string
-	docs := filepath.Join(o.Home, oldDocs)
-	for _, mv := range moves {
-		if (mv.Kind != "guides" && mv.Kind != "memories") || mv.Symlink != "" {
-			continue
-		}
-		rel, err := filepath.Rel(docs, mv.From)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		link := filepath.Join(docs, rel)
-		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
-			return made, err
-		}
-		target, _ := filepath.Rel(filepath.Dir(link), mv.To)
-		if err := os.Symlink(target, link); err != nil {
-			return made, err
-		}
-		made = append(made, link)
-	}
-	if len(made) > 0 {
-		made = append(made, docs)
-	}
-	sessions := filepath.Join(o.Home, oldSessions)
-	if _, err := os.Lstat(sessions); errors.Is(err, fs.ErrNotExist) {
-		if st, err := os.Stat(filepath.Join(o.hub(), "sessions")); err == nil && st.IsDir() {
-			target, _ := filepath.Rel(o.Home, filepath.Join(o.hub(), "sessions"))
-			if err := os.Symlink(target, sessions); err != nil {
-				return made, err
-			}
-			made = append(made, sessions)
-		}
-	}
-	return made, nil
-}
-
-// Undo reverses a migration: links as they were, the originals back in place, and the hub's
-// copies kept aside in the rollback (nothing is deleted).
-func Undo(o Options, id string) error {
-	hub := o.hub()
-	m, err := readManifest(hub, id)
-	if err != nil {
-		return err
-	}
-	if m.Undone {
-		return errors.New("that migration was already undone")
-	}
-	if m.abandoned() {
-		return os.RemoveAll(filepath.Join(rollbackRoot(hub), id))
-	}
-	for i := len(m.Links) - 1; i >= 0; i-- {
-		if err := restoreLink(m.Links[i]); err != nil {
-			return err
-		}
-	}
-	removeCompat(m.Compat)
-	files := filepath.Join(rollbackRoot(hub), id, "files")
-	for _, name := range m.Originals {
-		dst := filepath.Join(o.Home, name)
-		if _, err := os.Lstat(dst); err == nil {
-			return fmt.Errorf("%s exists again; move it aside before Undo", dst)
-		}
-		if err := os.Rename(filepath.Join(files, name), dst); err != nil {
-			return err
-		}
-	}
-	aside := filepath.Join(rollbackRoot(hub), id, "hub-copies")
-	for _, mv := range m.Moves {
-		rel, err := filepath.Rel(hub, mv.To)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		if _, err := os.Lstat(mv.To); err == nil {
-			_ = os.MkdirAll(filepath.Dir(filepath.Join(aside, rel)), 0o700)
-			_ = os.Rename(mv.To, filepath.Join(aside, rel))
-		}
-	}
-	m.Undone = true
-	return writeManifest(m)
-}
-
-// Cleanup ends rollbacks older than RollbackDays: their originals and the compatibility
-// links for the old paths are removed. It returns the ids it ended.
+// Cleanup ends what earlier versions left: each migration's rollback (the originals, kept
+// for an Undo that no longer exists) and the compatibility links for the old paths. It
+// returns the ids it ended.
 func Cleanup(o Options) ([]string, error) {
 	hub := o.hub()
 	var ended []string
-	now := o.now().UnixMilli()
 	for _, r := range rollbacks(hub) {
-		if r.Expires > now {
-			continue
-		}
 		m, err := readManifest(hub, r.ID)
 		if err != nil {
 			continue
@@ -703,6 +599,9 @@ func Cleanup(o Options) ([]string, error) {
 			return ended, err
 		}
 		ended = append(ended, r.ID)
+	}
+	if len(ended) > 0 {
+		_ = os.Remove(rollbackRoot(hub))
 	}
 	return ended, nil
 }

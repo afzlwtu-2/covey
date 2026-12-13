@@ -82,9 +82,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   minLines: 1,
                   maxLines: 4,
                   decoration: const InputDecoration(
-                    labelText: 'Additional credential files (optional)',
-                    helperText:
-                        'Paths inside ~/.config/agent-secrets, one per line',
+                    labelText: 'Additional credentials (optional)',
+                    helperText: 'Agent Hub credential names (unlocked on the lending device), one per line',
                     helperMaxLines: 2,
                   ),
                 ),

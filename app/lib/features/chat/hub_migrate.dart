@@ -1,4 +1,4 @@
-// The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves, repairs links and undoes.
+// The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves (the originals are deleted once verified) and repairs links.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -35,27 +35,12 @@ class HubMigrationCard extends StatelessWidget {
         l,
   ];
 
-  static Map? undoable(Map m) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (final r in (m['rollbacks'] as List?) ?? const []) {
-      if (r is Map &&
-          r['undone'] != true &&
-          ((r['expires'] as num?) ?? 0) > now) {
-        return r;
-      }
-    }
-    return null;
-  }
-
   /// Whether the card has anything to say.
   static bool shows(Map? m) {
     if (m == null) return false;
-    if (m['migrated'] == true) {
-      return broken(m).isNotEmpty || undoable(m) != null;
-    }
+    if (m['migrated'] == true) return broken(m).isNotEmpty;
     // Nothing in the old places (a new device): no move to offer.
-    return ((m['old_paths'] as List?) ?? const []).isNotEmpty ||
-        undoable(m) != null;
+    return ((m['old_paths'] as List?) ?? const []).isNotEmpty;
   }
 
   @override
@@ -63,14 +48,13 @@ class HubMigrationCard extends StatelessWidget {
     final p = AgentsPalette.of(context);
     final migrated = migration['migrated'] == true;
     final missing = broken(migration);
-    final undo = undoable(migration);
     final String title;
     final String body;
     if (!migrated) {
       title = 'Move the agents\' files into one folder';
       body =
           'Rules, memories, guides and sessions go into ${_tilde(migration['hub'])}, and '
-          'every agent reads the same rules from there. You can undo it for 7 days.';
+          'every agent reads the same rules from there. The originals are deleted once the copies are verified.';
     } else if (missing.isNotEmpty) {
       title = missing.length == 1
           ? '1 agent does not read the hub\'s rules'
@@ -78,8 +62,7 @@ class HubMigrationCard extends StatelessWidget {
       body = missing.map((l) => '${l['agent']}').toSet().join(', ');
     } else {
       title = 'Agents\' files are in ${_tilde(migration['hub'])}';
-      body =
-          'Undo is available until ${_date(undo?['expires'])}; the old paths still work until then.';
+      body = 'Every agent reads the hub\'s rules.';
     }
     return AgentsCard(
       key: const ValueKey('hub-migration'),
@@ -116,12 +99,6 @@ class HubMigrationCard extends StatelessWidget {
             child: Wrap(
               spacing: 4,
               children: [
-                if (migrated && undo != null)
-                  TextButton(
-                    key: const ValueKey('hub-migration-undo'),
-                    onPressed: () => unawaited(_undo(context, '${undo['id']}')),
-                    child: const Text('Undo'),
-                  ),
                 if (migrated && missing.isNotEmpty)
                   FilledButton.tonal(
                     key: const ValueKey('hub-links-repair'),
@@ -159,39 +136,6 @@ class HubMigrationCard extends StatelessWidget {
       messenger?.showSnackBar(
         const SnackBar(content: Text('Every agent reads the hub\'s rules')),
       );
-    } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
-    }
-    onChanged();
-  }
-
-  Future<void> _undo(BuildContext context, String id) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Undo the move?'),
-        content: const Text(
-          'The files go back to ~/AGENTS.md, ~/AGENTSMD and ~/@TempAgentSessions, and each '
-          'agent\'s rules link is put back as it was. The hub\'s copies are kept aside.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('hub-migration-undo-confirm'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Undo'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !context.mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    try {
-      await client.hubMigrateUndo(host, id);
-      messenger?.showSnackBar(const SnackBar(content: Text('Move undone')));
     } catch (e) {
       messenger?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
     }
@@ -326,8 +270,8 @@ class _HubMigrateSheetState extends State<HubMigrateSheet> {
                     const SizedBox(height: 10),
                     Text(
                       'Paths inside AGENTS.md, memories and guides change to the new folder. '
-                      '~/AGENTS.md is removed; ~/AGENTSMD and ~/@TempAgentSessions keep working '
-                      'as links for 7 days, and Undo puts everything back until then.',
+                      '~/AGENTS.md, ~/AGENTSMD and ~/@TempAgentSessions are deleted once every copy '
+                      'is verified; nothing is kept on disk for an undo.',
                       style: TextStyle(fontSize: 12, color: p.muted),
                     ),
                     if (plaintext.isNotEmpty) ...[
@@ -409,25 +353,4 @@ String _size(num bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1 << 20) return '${(bytes / 1024).toStringAsFixed(0)} KB';
   return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
-}
-
-String _date(Object? ms) {
-  final v = (ms as num?)?.toInt();
-  if (v == null) return 'a week from the move';
-  final d = DateTime.fromMillisecondsSinceEpoch(v);
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${d.day} ${months[d.month - 1]}';
 }

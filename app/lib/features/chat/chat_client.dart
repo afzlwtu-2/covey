@@ -489,8 +489,8 @@ class ChatClient {
     if (failure != null) throw failure!;
     throw ChatError(
       'no_transcribe_key',
-      'Roman Urdu needs a Gemini API key or a signed-in agy on one of your devices: put '
-          'a key in ~/.config/agent-secrets/gemini/api-key on the laptop, or sign in to agy there.',
+      'Roman Urdu needs a Gemini API key or a signed-in agy on one of your devices: store '
+          'the key as gemini/api-key in the Agent Hub and unlock it, or sign in to agy there.',
     );
   }
 
@@ -666,14 +666,6 @@ class ChatClient {
           timeout: const Duration(seconds: 120),
         ) as Map,
       );
-
-  Future<void> hubMigrateUndo(String? host, String id) async => request(
-    'POST',
-    host,
-    '/hub/migrate/undo',
-    body: {'id': id},
-    timeout: const Duration(seconds: 60),
-  );
 
   /// The hub's MCP registry: `{registry, plan, path, editable}`.
   Future<Map<String, dynamic>> hubMcp(String? host) async =>
@@ -891,16 +883,21 @@ class ChatClient {
     query: {'name': name, 'force': '1'},
   );
 
-  /// Copies the plaintext secrets folder into the store: `{added, skipped}`.
-  Future<Map<String, dynamic>> hubImport(String? host) async =>
-      Map<String, dynamic>.from(
-        await request(
-          'POST',
-          host,
-          '/hub/secrets/import',
-          timeout: const Duration(seconds: 90),
-        ) as Map,
-      );
+  /// Copies the plaintext secrets folder into the store: `{added, skipped}`. With
+  /// [remove] (store unlocked) each plain file whose stored value reads back identical is
+  /// then deleted: `{removed, kept}` too.
+  Future<Map<String, dynamic>> hubImport(
+    String? host, {
+    bool remove = false,
+  }) async => Map<String, dynamic>.from(
+    await request(
+      'POST',
+      host,
+      '/hub/secrets/import',
+      body: remove ? {'remove': true} : null,
+      timeout: const Duration(seconds: 90),
+    ) as Map,
+  );
 
   /// The store's log: reads, writes, unlocks, wrong PINs (newest first).
   Future<List<Map<String, dynamic>>> hubActivity(String? host) async {

@@ -1626,8 +1626,8 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Borrow a project',
                         'Open Agents → Accounts & limits → Projects. Choose another device to borrow a folder '
                             'under ~/@Projects over a shared LAN. The verified copy includes working files such as '
-                            '.env and skips Git history, symlinks and generated output. Selected agent-secrets files '
-                            'stay in a private folder used by chats in the checkout. Return checks for owner edits '
+                            '.env and skips Git history, symlinks and generated output. Selected Agent Hub credentials (the '
+                            'lending device\'s store must be unlocked) stay in a private folder used by chats in the checkout. Return checks for owner edits '
                             'before applying your changes. The owner keeps their Git repository. The same transfer '
                             'runs in Termux Home on Standard, Shizuku and Root without an elevated permission.',
                       ),
@@ -1918,9 +1918,9 @@ class _WikiScreenState extends State<WikiScreen> {
                         'The move',
                         'Covey lists every file, copies it without replacing anything, checks each copy '
                             'with XXH64, then points the paths inside the rules, memories and guides at the '
-                            'new folder. ~/AGENTS.md is removed; ~/AGENTSMD and ~/@TempAgentSessions stay as '
-                            'links into the hub, and Undo puts everything back, for 7 days. Credentials are '
-                            'not moved: they go into the encrypted store below.',
+                            'new folder. Once every copy is verified and every agent\'s link points at the hub, '
+                            '~/AGENTS.md, ~/AGENTSMD and ~/@TempAgentSessions are deleted: no copy is kept for '
+                            'an undo. Credentials are not moved: they go into the encrypted store below.',
                       ),
                       (
                         'Agents\' links',
@@ -1976,6 +1976,14 @@ class _WikiScreenState extends State<WikiScreen> {
                             'off until the PIN is entered again. Both are standard Android features: the same in '
                             'Standard, Shizuku and Root, with no speed or battery difference. The laptop keeps '
                             'its device key in the agent\'s private state (0600).',
+                      ),
+                      (
+                        'Plain copies',
+                        'Import encrypts each file in ~/.config/agent-secrets; Delete plain copies (the Hub\'s '
+                            'Credentials menu, or `covey secret import --remove`) then deletes each plain file '
+                            'whose stored value reads back byte for byte, while the store is unlocked. Files in '
+                            'a symlinked project folder (another project\'s build reads them), changed files and '
+                            'backups stay and are listed. Project loans and Roman Urdu read the store.',
                       ),
                       (
                         'Keys',
@@ -2429,7 +2437,7 @@ class _WikiScreenState extends State<WikiScreen> {
                         'Android\'s recognizers have no Urdu on most phones (Google\'s on-device one has no Urdu '
                             'pack at all), so Roman Urdu is recorded on the phone (AAC, about 4 KB a second), sent '
                             'to the chat\'s device and written down by Gemini with the owner\'s own key '
-                            '(~/.config/agent-secrets/gemini/api-key or GEMINI_API_KEY; about 2 s) or, without a key, by the '
+                            '(gemini/api-key in the Agent Hub while it is unlocked, or GEMINI_API_KEY; about 2 s) or, without a key, by the '
                             'signed-in agy CLI there (about 20–30 s, on the agy plan), in Roman Urdu as it is typed '
                             'in chat, with English words kept. If that device has no key, this one and then the '
                             'other paired devices are tried. The voice box in Termux uses the same path. English '

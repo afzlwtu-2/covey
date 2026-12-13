@@ -109,14 +109,6 @@ class _HubClient extends ChatClient {
               'state': migrated ? 'ok' : 'old',
             },
           ],
-          if (migrated)
-            'rollbacks': [
-              {
-                'id': 'r1',
-                'created': 1,
-                'expires': DateTime.now().millisecondsSinceEpoch + 86400000,
-              },
-            ],
         },
       };
     }
@@ -151,10 +143,6 @@ class _HubClient extends ChatClient {
     if (path == '/hub/migrate' && method == 'POST') {
       migrated = true;
       return {'rollback': 'r1', 'scan': {}};
-    }
-    if (path == '/hub/migrate/undo') {
-      migrated = false;
-      return {'status': 'undone'};
     }
     if (path == '/hub/file') {
       return {
@@ -340,7 +328,9 @@ void main() {
     },
   );
 
-  testWidgets('move into one folder: review, move, then undo', (tester) async {
+  testWidgets('move into one folder: review, then move (no undo)', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(393, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -367,14 +357,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hub-migrate-move')));
     await tester.pumpAndSettle();
     expect(client.calls, contains('POST /hub/migrate'));
-    // Moved: the card offers Undo for the week.
-    expect(find.text('Agents\' files are in ~/.afzl-covey'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('hub-migration-undo')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('hub-migration-undo-confirm')));
-    await tester.pumpAndSettle();
-    expect(client.calls, contains('POST /hub/migrate/undo'));
-    expect(find.byKey(const ValueKey('hub-migration-review')), findsOneWidget);
+    // Moved: nothing left to say, and no Undo anywhere.
+    expect(find.byKey(const ValueKey('hub-migration')), findsNothing);
+    expect(find.text('Undo'), findsNothing);
   });
 
   testWidgets('wide: rail, list and the guide beside it', (tester) async {

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"covey/internal/hubstore"
 )
 
 type hubCall struct {
@@ -298,5 +300,30 @@ func TestSecretTerminalGrant(t *testing.T) {
 	}
 	if code, _ := c.do("GET", "/hub/secrets/item?name=svc/token&chat="+grant, "", nil); code != http.StatusLocked {
 		t.Fatalf("read after lock: %d", code)
+	}
+}
+
+func TestProjectSecretsComeFromTheStore(t *testing.T) {
+	m, _ := newTestManager(t)
+	st := m.Secrets()
+	if _, err := st.Setup("246810"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Put(hubstore.Guess("cloudflare/dns-api-token"), []byte("TOKEN")); err != nil {
+		t.Fatal(err)
+	}
+	st.Lock()
+	if _, err := m.projectSecrets([]string{"cloudflare/dns-api-token"}); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Fatalf("locked store: %v", err)
+	}
+	if _, err := m.projectSecrets([]string{"missing/file"}); err == nil || !strings.Contains(err.Error(), "not in the Agent Hub") {
+		t.Fatalf("missing credential: %v", err)
+	}
+	if err := st.Unlock("246810", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.projectSecrets([]string{"cloudflare/dns-api-token"})
+	if err != nil || string(got["cloudflare/dns-api-token"]) != "TOKEN" {
+		t.Fatalf("unlocked store: %v %q", err, got)
 	}
 }

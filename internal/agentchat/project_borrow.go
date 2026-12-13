@@ -4,6 +4,7 @@ package agentchat
 import (
 	"bytes"
 	"context"
+	"covey/internal/hubstore"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -139,25 +140,55 @@ func validSecretSelection(paths []string) bool {
 	return true
 }
 
+// projectSecrets reads the credentials a loan carries: from the Agent Hub's credential store
+// (which must be unlocked on this device), or, on a device not migrated yet, from the
+// plaintext folder ~/.config/agent-secrets.
 func (m *Manager) projectSecrets(names []string) (map[string][]byte, error) {
 	secrets := make(map[string][]byte, len(names))
-	if len(names) == 0 {
+	remaining := int64(512 << 10)
+	take := func(name string, data []byte) error {
+		if int64(len(data)) > remaining {
+			return errors.New("selected credential files exceed 512 KiB")
+		}
+		remaining -= int64(len(data))
+		secrets[name] = data
+		return nil
+	}
+	var plain []string
+	st := m.Secrets()
+	for _, name := range names {
+		if _, err := st.Find(name); err != nil {
+			plain = append(plain, name)
+			continue
+		}
+		if !st.Allowed("") {
+			return nil, fmt.Errorf("credential %s is in the Agent Hub, which is locked on this device: unlock it in Agent Hub → Credentials", name)
+		}
+		_, v, err := st.Value(name)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read credential %s: %w", name, err)
+		}
+		if err := take(name, v); err != nil {
+			return nil, err
+		}
+		st.Log(hubstore.Activity{Action: "read", Name: name, Detail: "project loan"})
+	}
+	if len(plain) == 0 {
 		return secrets, nil
 	}
 	config, err := filepath.EvalSymlinks(filepath.Join(m.home(), ".config"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("credential %s is not in the Agent Hub", plain[0])
 	}
 	root, err := os.OpenRoot(config)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	remaining := int64(512 << 10)
-	for _, name := range names {
+	for _, name := range plain {
 		resolved, err := filepath.EvalSymlinks(filepath.Join(config, "agent-secrets", name))
 		if err != nil {
-			return nil, fmt.Errorf("cannot borrow selected credential file %s", name)
+			return nil, fmt.Errorf("credential %s is not in the Agent Hub", name)
 		}
 		relative, err := filepath.Rel(config, resolved)
 		if err != nil || relative == "." || filesproviders.ValidPath(relative) != nil {
@@ -173,11 +204,12 @@ func (m *Manager) projectSecrets(names []string) (map[string][]byte, error) {
 		}
 		data, err := io.ReadAll(io.LimitReader(f, remaining+1))
 		f.Close()
-		if err != nil || int64(len(data)) > remaining {
-			return nil, errors.New("selected credential files exceed 512 KiB")
+		if err != nil {
+			return nil, err
 		}
-		remaining -= int64(len(data))
-		secrets[name] = data
+		if err := take(name, data); err != nil {
+			return nil, err
+		}
 	}
 	return secrets, nil
 }

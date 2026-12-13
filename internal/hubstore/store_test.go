@@ -328,3 +328,61 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// Removing the plain copies deletes only files whose stored value matches, inside the folder:
+// a symlinked project folder, a changed file and backups stay.
+func TestRemoveImportedKeepsWhatOthersRead(t *testing.T) {
+	s, root := newStore(t)
+	src := filepath.Join(root, "agent-secrets")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(src, "ssh-creds"), 0o700))
+	must(os.MkdirAll(filepath.Join(src, "cloudflare"), 0o700))
+	must(os.MkdirAll(filepath.Join(root, "linked", "appwrite"), 0o700))
+	must(os.Symlink(filepath.Join(root, "linked"), filepath.Join(src, "gymfi")))
+	must(os.WriteFile(filepath.Join(src, "ssh-creds", "ann@10.1.1.1"), []byte("pw1"), 0o600))
+	must(os.WriteFile(filepath.Join(src, "cloudflare", "token"), []byte("cf"), 0o600))
+	must(os.WriteFile(filepath.Join(root, "linked", "appwrite", "api-key"), []byte("k1"), 0o600))
+	must(os.WriteFile(filepath.Join(src, "notes.md.bak-1"), []byte("old"), 0o600))
+	must(os.WriteFile(filepath.Join(src, "README.md"), []byte("readme"), 0o600))
+	if _, err := s.Setup("123456"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Import(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveImported(src, &res); !errors.Is(err, ErrLocked) {
+		t.Fatalf("locked: %v", err)
+	}
+	must(s.Unlock("123456", "", time.Time{}))
+	// Changed after the import: the plain file differs from the store and stays.
+	must(os.WriteFile(filepath.Join(src, "cloudflare", "token"), []byte("cf2"), 0o600))
+	must(s.RemoveImported(src, &res))
+	if len(res.Removed) != 1 || res.Removed[0] != "ssh-creds/ann@10.1.1.1" {
+		t.Fatalf("removed %v kept %v", res.Removed, res.Kept)
+	}
+	for _, p := range []string{"ssh-creds"} {
+		if _, err := os.Lstat(filepath.Join(src, p)); err == nil {
+			t.Fatalf("%s left", p)
+		}
+	}
+	for _, p := range []string{filepath.Join(src, "cloudflare", "token"), filepath.Join(src, "notes.md.bak-1"),
+		filepath.Join(root, "linked", "appwrite", "api-key"), filepath.Join(src, "gymfi")} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("%s removed: %v", p, err)
+		}
+	}
+	// Once the folder holds only matching files and its README, it goes entirely.
+	must(os.Remove(filepath.Join(src, "cloudflare", "token")))
+	must(os.Remove(filepath.Join(src, "notes.md.bak-1")))
+	must(os.Remove(filepath.Join(src, "gymfi")))
+	must(s.RemoveImported(src, &ImportResult{}))
+	if _, err := os.Lstat(src); !os.IsNotExist(err) {
+		t.Fatalf("folder left: %v", err)
+	}
+}

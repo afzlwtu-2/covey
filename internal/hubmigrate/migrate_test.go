@@ -1,4 +1,4 @@
-// Tests the hub migration: copy and verify, path rewrite, link repair, no-overwrite, Undo and the 7-day cleanup.
+// Tests the hub migration: copy and verify, path rewrite, link repair, no-overwrite, nothing left on disk after a move, and the cleanup of older versions' rollbacks.
 package hubmigrate
 
 import (
@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 const rulesText = "# Rules\nRead ~/AGENTSMD/MEMORIES.md and ~/AGENTSMD/flutter.md.\nSessions live in `~/@TempAgentSessions/<slug>/`.\nNever create .git in `~/AGENTSMD`.\n"
@@ -113,13 +112,14 @@ func TestMigrateMovesRewritesAndLinks(t *testing.T) {
 	if read(t, filepath.Join(hub, "memories", "MEMORIES.md")) != "- owner memory\n" {
 		t.Fatal("memories not moved")
 	}
-	// ~/AGENTS.md is gone (owner decision); the other old paths still read through links.
-	if _, err := os.Lstat(filepath.Join(home, "AGENTS.md")); err == nil {
-		t.Fatal("~/AGENTS.md kept")
+	// The originals are gone and no copy or link is left behind (owner decision 2026-12-13).
+	for _, p := range []string{"AGENTS.md", "AGENTSMD", "@TempAgentSessions", ".afzl-covey/.rollback"} {
+		if _, err := os.Lstat(filepath.Join(home, p)); err == nil {
+			t.Fatalf("%s left on disk", p)
+		}
 	}
-	if read(t, filepath.Join(home, "AGENTSMD", "MEMORIES.md")) != "- owner memory\n" ||
-		read(t, filepath.Join(home, "@TempAgentSessions", "s1", "logs", "run.log")) != "log\n" {
-		t.Fatal("old paths do not read through")
+	if read(t, filepath.Join(hub, "sessions", "s1", "logs", "run.log")) != "log\n" {
+		t.Fatal("session log not moved")
 	}
 	for p, st := range states(after.Links) {
 		if st != "ok" {
@@ -136,55 +136,12 @@ func TestMigrateMovesRewritesAndLinks(t *testing.T) {
 			t.Fatalf("%s does not read the hub's rules", p)
 		}
 	}
-	if len(after.Rollbacks) != 1 || after.Rollbacks[0].ID != id {
+	if len(after.Rollbacks) != 0 {
 		t.Fatalf("rollbacks: %+v", after.Rollbacks)
 	}
 	// A second run only checks: nothing left to move.
 	if _, id2, err := Apply(o); err != nil || id2 != "" {
 		t.Fatalf("second run: %q %v", id2, err)
-	}
-}
-
-func TestMigrateUndoPutsEverythingBack(t *testing.T) {
-	home := fakeHome(t)
-	o := Options{Home: home}
-	_, id, err := Apply(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Undo(o, id); err != nil {
-		t.Fatal(err)
-	}
-	if read(t, filepath.Join(home, "AGENTS.md")) != rulesText {
-		t.Fatal("rules not back")
-	}
-	if st, err := os.Lstat(filepath.Join(home, "AGENTSMD", "flutter.md")); err != nil || !st.Mode().IsRegular() {
-		t.Fatalf("guide not back as a file: %v", err)
-	}
-	if st, err := os.Lstat(filepath.Join(home, "@TempAgentSessions")); err != nil || !st.IsDir() {
-		t.Fatalf("sessions not back as a folder: %v", err)
-	}
-	if target, _ := os.Readlink(filepath.Join(home, ".codex", "AGENTS.md")); target != "../AGENTS.md" {
-		t.Fatalf("codex link not restored: %q", target)
-	}
-	if _, err := os.Lstat(filepath.Join(home, ".gemini", "GEMINI.md")); err == nil {
-		t.Fatal("a link Covey made is still there")
-	}
-	if !strings.Contains(read(t, filepath.Join(home, ".claude", "CLAUDE.md")), "on its own") {
-		t.Fatal("CLAUDE.md not restored")
-	}
-	if read(t, filepath.Join(home, ".codex-work", "AGENTS.md")) != rulesText {
-		t.Fatal("the copied rules file not restored")
-	}
-	// The hub's copies are kept aside, never deleted.
-	if read(t, filepath.Join(home, ".afzl-covey", ".rollback", id, "hub-copies", "memories", "MEMORIES.md")) != "- owner memory\n" {
-		t.Fatal("hub copies not kept")
-	}
-	if Undo(o, id) == nil {
-		t.Fatal("undone twice")
-	}
-	if Undo(o, "../x") == nil {
-		t.Fatal("rollback id escaped the hub")
 	}
 }
 
@@ -219,33 +176,43 @@ func TestMigrateKeepsAnAgentsOwnRules(t *testing.T) {
 	}
 }
 
-func TestCleanupEndsTheRollbackAfterSevenDays(t *testing.T) {
+// A rollback an older version kept for its Undo is ended at once: its originals and the
+// links it left at the old paths go; the hub stays.
+func TestCleanupEndsOlderRollbacks(t *testing.T) {
 	home := fakeHome(t)
-	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	o := Options{Home: home, Now: func() time.Time { return now }}
-	_, id, err := Apply(o)
-	if err != nil {
+	o := Options{Home: home}
+	hub := filepath.Join(home, ".afzl-covey")
+	id := "20261212T000000Z-old"
+	write(t, filepath.Join(hub, ".rollback", id, "files", "AGENTSMD", "MEMORIES.md"), "- owner memory\n")
+	write(t, filepath.Join(hub, "memories", "MEMORIES.md"), "- owner memory\n")
+	_ = os.RemoveAll(filepath.Join(home, "AGENTSMD"))
+	if err := os.MkdirAll(filepath.Join(home, "AGENTSMD"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if ended, _ := Cleanup(o); len(ended) != 0 {
-		t.Fatal("ended early")
+	link := filepath.Join(home, "AGENTSMD", "MEMORIES.md")
+	if err := os.Symlink("../.afzl-covey/memories/MEMORIES.md", link); err != nil {
+		t.Fatal(err)
 	}
-	now = now.Add(8 * 24 * time.Hour)
+	m := manifest{Rollback: Rollback{ID: id, Created: 1, Expires: 9999999999999}, Home: home, Hub: hub,
+		Originals: []string{"AGENTSMD"}, Compat: []string{link, filepath.Join(home, "AGENTSMD")}}
+	if err := writeManifest(m); err != nil {
+		t.Fatal(err)
+	}
 	ended, err := Cleanup(o)
 	if err != nil || len(ended) != 1 || ended[0] != id {
 		t.Fatalf("ended %v %v", ended, err)
 	}
-	for _, p := range []string{"AGENTSMD", "@TempAgentSessions"} {
+	for _, p := range []string{"AGENTSMD", ".afzl-covey/.rollback"} {
 		if _, err := os.Lstat(filepath.Join(home, p)); err == nil {
-			t.Fatalf("%s still there after the rollback ended", p)
+			t.Fatalf("%s still there after cleanup", p)
 		}
 	}
-	if read(t, filepath.Join(home, ".afzl-covey", "guides", "flutter.md")) == "" {
+	if read(t, filepath.Join(hub, "memories", "MEMORIES.md")) == "" {
 		t.Fatal("cleanup touched the hub")
 	}
 }
 
-// A copy that fails before any original moves takes back what it copied and offers no Undo
+// A copy that fails before any original moves takes back what it copied and leaves no rollback
 // (Android refused the hard link the first version placed copies with).
 func TestFailedCopyLeavesNoRollback(t *testing.T) {
 	home := fakeHome(t)

@@ -1,4 +1,4 @@
-// `covey hub`: the Agent Hub migration on this device (status, scan, migrate, undo, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey).
+// `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey).
 package main
 
 import (
@@ -11,7 +11,7 @@ import (
 	"covey/internal/mcpreg"
 )
 
-const hubUsage = "hub status|scan|migrate|undo ROLLBACK_ID|repair|mcp list|plan|apply|import|add-covey"
+const hubUsage = "hub status|scan|migrate|repair|mcp list|plan|apply|import|add-covey"
 
 // hubMCPCommand reads and writes the MCP registry; credentials stay masked in its output.
 func hubMCPCommand(home string, args []string) error {
@@ -102,14 +102,6 @@ func hubCommand(args []string) error {
 			return err
 		}
 		return output(map[string]any{"rollback": id, "scan": s})
-	case "undo":
-		if len(args) != 2 {
-			return errors.New(hubUsage)
-		}
-		if err := hubmigrate.Undo(o, args[1]); err != nil {
-			return err
-		}
-		return output(map[string]string{"status": "undone", "rollback": args[1]})
 	case "repair":
 		links, err := hubmigrate.RepairLinks(o)
 		if err != nil {

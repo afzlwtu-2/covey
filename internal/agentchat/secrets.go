@@ -2,11 +2,14 @@
 package agentchat
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -574,9 +577,11 @@ func (m *Manager) DeleteSecret(name, peer string) error {
 	return nil
 }
 
-// ImportSecrets copies the plaintext secrets folder (~/.config/agent-secrets) into the store,
-// keeping the originals.
-func (m *Manager) ImportSecrets(peer string) (hubstore.ImportResult, error) {
+// ImportSecrets copies the plaintext secrets folder (~/.config/agent-secrets) into the store.
+// With remove, each plain file whose stored value then reads back identical is deleted (the
+// store must be unlocked on this device); files other tools reach through a symlinked
+// folder stay.
+func (m *Manager) ImportSecrets(peer string, remove bool) (hubstore.ImportResult, error) {
 	if peer != "" {
 		return hubstore.ImportResult{}, errLocalOnly
 	}
@@ -584,7 +589,16 @@ func (m *Manager) ImportSecrets(peer string) (hubstore.ImportResult, error) {
 	if src == "" {
 		return hubstore.ImportResult{Added: []string{}, Skipped: []string{}}, nil
 	}
-	return m.Secrets().Import(src)
+	st := m.Secrets()
+	if remove && !st.Allowed("") {
+		return hubstore.ImportResult{}, hubstore.ErrLocked
+	}
+	res, err := st.Import(src)
+	if err != nil || !remove {
+		return res, err
+	}
+	err = st.RemoveImported(src, &res)
+	return res, err
 }
 
 // HubDevice is a paired device `covey secret --device` may name.
@@ -678,8 +692,11 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		var req struct {
 			Chat string `json:"chat"`
 		}
-		if r.ContentLength != 0 && !decode(w, r, &req) {
-			return
+		if b, _ := io.ReadAll(io.LimitReader(r.Body, 4096)); len(bytes.TrimSpace(b)) > 0 {
+			if err := json.Unmarshal(b, &req); err != nil {
+				fail(w, errors.Join(ErrBadRequest, err))
+				return
+			}
 		}
 		send(w, map[string]any{"status": m.HubLock(req.Chat, peerOf(r))})
 	})
@@ -768,7 +785,16 @@ func (m *Manager) secretRoutes(mux *http.ServeMux) {
 		reply(w, map[string]string{"status": "removed"}, err)
 	})
 	mux.HandleFunc("POST "+Prefix+"/hub/secrets/import", func(w http.ResponseWriter, r *http.Request) {
-		res, err := m.ImportSecrets(peerOf(r))
+		var req struct {
+			Remove bool `json:"remove"`
+		}
+		if b, _ := io.ReadAll(io.LimitReader(r.Body, 4096)); len(bytes.TrimSpace(b)) > 0 {
+			if err := json.Unmarshal(b, &req); err != nil {
+				fail(w, errors.Join(ErrBadRequest, err))
+				return
+			}
+		}
+		res, err := m.ImportSecrets(peerOf(r), req.Remove)
 		reply(w, res, err)
 	})
 	mux.HandleFunc("GET "+Prefix+"/hub/activity", func(w http.ResponseWriter, r *http.Request) {
@@ -842,4 +868,18 @@ func (m *Manager) mayWriteBack(req SecretWrite, peer string) bool {
 		return false
 	}
 	return st.CheckUse(old.Name, m.holder(peer)) == nil
+}
+
+// geminiKey is the Agent Hub's gemini/api-key for voice transcription, when the store is
+// unlocked on this device; empty otherwise (transcription then falls back to agy).
+func (m *Manager) geminiKey() string {
+	st := m.Secrets()
+	if !st.Exists() || !st.Allowed("") {
+		return ""
+	}
+	_, v, err := st.Value("gemini/api-key")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(v))
 }

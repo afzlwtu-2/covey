@@ -1,4 +1,4 @@
-// The Agent Hub migration API: scan, move into ~/.afzl-covey, undo, and the agents' rules link check and repair (this device only).
+// The Agent Hub migration API: scan, move into ~/.afzl-covey (the originals are deleted once verified), and the agents' rules link check and repair (this device only).
 package agentchat
 
 import (
@@ -27,7 +27,7 @@ func (m *Manager) migrateOptions() hubmigrate.Options {
 }
 
 // hubMigration is the cheap part of a scan (no file hashing), for GET /hub; it also ends
-// rollbacks older than seven days, at most once an hour.
+// the rollbacks older versions kept for their Undo, at most once an hour.
 func (m *Manager) hubMigration() HubMigration {
 	o := m.migrateOptions()
 	hubCleanupMu.Lock()
@@ -62,15 +62,6 @@ func (m *Manager) migrateRoutes(mux *http.ServeMux) {
 		}
 		s, id, err := hubmigrate.Apply(m.migrateOptions())
 		reply(w, map[string]any{"scan": s, "rollback": id}, err)
-	})
-	mux.HandleFunc("POST "+Prefix+"/hub/migrate/undo", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			ID string `json:"id"`
-		}
-		if !decode(w, r, &req) || !local(w, r) {
-			return
-		}
-		reply(w, map[string]string{"status": "undone"}, hubmigrate.Undo(m.migrateOptions(), req.ID))
 	})
 	mux.HandleFunc("POST "+Prefix+"/hub/links/repair", func(w http.ResponseWriter, r *http.Request) {
 		if !local(w, r) {

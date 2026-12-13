@@ -306,7 +306,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, UsagePillPart, UsagePill, ChatUsagePanel
 - `diff_view.dart` — Unified diff rendering for edit tool calls: a file header per file with added/removed counts, hunk headers, and +/- lines tinted green and red, in monospace with horizon… · DiffLineKind, DiffLine, DiffFile, DiffView
 - `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
-- `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves, repairs links and undoes. · HubMigrationCard, HubMigrateSheet
+- `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves (the originals are deleted once verified)… · HubMigrationCard, HubMigrateSheet
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
 - `live_voice.dart` — Live mode for agent chats: hands-free talk like a voice assistant. · LiveEars, Transcriber, AndroidEars, LivePhase, LiveVoice, LivePanel
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
@@ -358,7 +358,7 @@ first comment does not describe it yet; adding one improves this map.
 - `firewall_cmd.go` — firewallCommand: firewall status \| open \| close [--port N] [--prompt]. · firewallCommand, blocksByDefault
 - `groups.go` — groupCommand manages device groups and which group each device (paired peer or SSH-only host) is in. · groupCommand
 - `guest.go` — (no header) · guestCommand
-- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, undo, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
+- `hub_cmd.go` — `covey hub`: the Agent Hub migration on this device (status, scan, migrate, repair links) and its MCP registry (mcp list, plan, apply, import, add-covey). · hubMCPCommand, hubCommand, coveyCLIPath, mcpConfigCommand
 - `introduce.go` — introduceCommand runs against TARGET (already connected as cl): it tells TARGET to pair with OTHER, another device this device is paired with. · introduceCommand
 - `link_lease.go` — A desktop rollback watcher is independent of the GUI and network uplink. · startLocalLinkLease, watchLocalLinkLease, commitLocalLink
 - `linux_integrate_linux.go` — linuxIntegrateCommand keeps the desktop integration current: the Covey launcher and icon and the tray's login entry. · linuxIntegrateCommand, dataHome, writeLauncher, writeCLIWrapper
@@ -468,7 +468,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `hub.go` — The Agent Hub's read-only index of what coding agents share on this device: the shared rules (AGENTS.md), memories and guides, temporary agent sessions, MCP servers regi… · HubFile, HubSession, HubMCP, HubCredential, Hub, MarkdownText
 - `hub_edit.go` — Edits to the Agent Hub's Markdown (shared rules, memories, guides such as the installed-tools log, session notes) from the app or the Covey MCP: writes stay inside the h… · HubWriteRequest
 - `hub_mcp.go` — The Agent Hub's MCP registry API: the servers every agent shares, with a switch per agent config, and the plan and apply that write them into Claude, Codex, Qwen, Gemini… · HubMCPState, MCPServerEdit
-- `hub_migrate.go` — The Agent Hub migration API: scan, move into ~/.afzl-covey, undo, and the agents' rules link check and repair (this device only). · HubMigration
+- `hub_migrate.go` — The Agent Hub migration API: scan, move into ~/.afzl-covey (the originals are deleted once verified), and the agents' rules link check and repair (this device only). · HubMigration
 - `instructions.go` — Instruction files per chat: which AGENTS.md, CLAUDE.md, GEMINI.md or QWEN.md files the chat's agent reads for its folder (by each agent's own lookup rules) and their tex… · InstructionFile, Instructions
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
 - `knownmodels.go` — Remembers each sign-in's models and efforts as its agent last reported them (STATE/agentchat/models.json), so New chat can offer a model and an effort before the agent s… · KnownModels
@@ -630,7 +630,7 @@ Package firewall opens (and closes) Covey's agent port in the Linux firewall.
 ### `internal/hubmigrate/`
 
 - `links.go` — Each agent's user rules file pointed at the hub's AGENTS.md: the check, the repair, and the agents it knows. · CheckLinks, RepairLinks, State, Status
-- `migrate.go` — Moves a device's shared agent rules, memories, guides and sessions into the Agent Hub folder (~/.afzl-covey), repairs each agent's rules link, and keeps a 7-day rollback. · Options, Move, Link, Rollback, Scan, ScanHome, Apply, Undo, Cleanup
+- `migrate.go` — Moves a device's shared agent rules, memories, guides and sessions into the Agent Hub folder (~/.afzl-covey), repairs each agent's rules link, and deletes the originals… · Options, Move, Link, Rollback, Scan, ScanHome, Apply, Cleanup
 - tests: `migrate_test.go`
 
 ### `internal/hubstore/`

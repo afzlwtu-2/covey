@@ -18,7 +18,7 @@ import (
 )
 
 // ErrNoKey means this device can transcribe neither with a Gemini API key nor with agy.
-var ErrNoKey = errors.New("no Gemini API key or signed-in agy on this device: put a key in ~/.config/agent-secrets/gemini/api-key (or GEMINI_API_KEY), or sign in to agy")
+var ErrNoKey = errors.New("no Gemini API key or signed-in agy on this device: store the key as gemini/api-key in the Agent Hub and unlock it (or set GEMINI_API_KEY), or sign in to agy")
 
 // MaxAudio is the largest recording accepted (about four minutes of Covey's 32 kb/s AAC).
 const MaxAudio = 1 << 20
@@ -36,10 +36,13 @@ type Request struct {
 	Audio    []byte
 	MIME     string
 	Language string
+	// Key is a Gemini API key the caller found (the Agent Hub's gemini/api-key); empty uses Key().
+	Key string
 }
 
-// Key is the Gemini API key: COVEY_GEMINI_API_KEY, GEMINI_API_KEY, then the owner's
-// plaintext store file. Empty when there is none.
+// Key is the Gemini API key from the environment (COVEY_GEMINI_API_KEY, GEMINI_API_KEY) or,
+// on a device whose credentials are not in the Agent Hub yet, the plaintext file. Empty when
+// there is none.
 func Key() string {
 	for _, env := range []string{"COVEY_GEMINI_API_KEY", "GEMINI_API_KEY"} {
 		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
@@ -135,7 +138,10 @@ func Transcribe(ctx context.Context, r Request) (string, error) {
 	if len(r.Audio) > MaxAudio {
 		return "", fmt.Errorf("recording too long (%d bytes)", len(r.Audio))
 	}
-	key := Key()
+	key := r.Key
+	if key == "" {
+		key = Key()
+	}
 	if key == "" {
 		if agy := agyPath(); agy != "" {
 			return viaAgy(ctx, agy, r)

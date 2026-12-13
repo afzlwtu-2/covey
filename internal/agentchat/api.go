@@ -236,7 +236,7 @@ func (m *Manager) Handler() http.Handler {
 	})
 	// Voice messages (Live mode's Roman Urdu): Gemini with this device's own key.
 	mux.HandleFunc("GET "+Prefix+"/transcribe", func(w http.ResponseWriter, r *http.Request) {
-		send(w, map[string]any{"available": transcribe.Available()})
+		send(w, map[string]any{"available": transcribe.Available() || m.geminiKey() != ""})
 	})
 	mux.HandleFunc("POST "+Prefix+"/transcribe", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -253,7 +253,7 @@ func (m *Manager) Handler() http.Handler {
 			fail(w, errors.Join(ErrBadRequest, err))
 			return
 		}
-		text, err := transcribe.Transcribe(r.Context(), transcribe.Request{Audio: audio, MIME: req.MIME, Language: req.Language})
+		text, err := transcribe.Transcribe(r.Context(), transcribe.Request{Audio: audio, MIME: req.MIME, Language: req.Language, Key: m.geminiKey()})
 		if errors.Is(err, transcribe.ErrNoKey) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)

@@ -162,9 +162,10 @@ works like the rest of the Agents tab (this device, or a paired device with the 
 4. **Check**: a fresh Claude Code, Codex and Qwen each report that they loaded the rules, and
    `covey secret get` works for a test entry.
 5. **Clean up**:
-   - originals go into an encrypted rollback archive;
-   - plaintext originals are removed;
-   - Undo migration stays available for 7 days.
+   - originals are deleted once every copy is verified (owner decision 2026-12-13: no Undo,
+     nothing kept on disk);
+   - plaintext credentials are deleted by `covey secret import --remove` after each value
+     reads back identical; files in symlinked project folders stay.
 6. **Phones**: the same wizard runs on each phone, and can copy shared rules and guides from
    the laptop over LAN. Credentials are never copied unless the owner picks them.
 
@@ -208,13 +209,11 @@ works like the rest of the Agents tab (this device, or a paired device with the 
   existing `~/.gemini/AGENTS.md`) and `~/.config/opencode/AGENTS.md` become symlinks. An
   agent's own rules file (other content, or an `AGENTS.override.md`) is left and shown as
   custom.
-- Old paths: `~/AGENTS.md` is removed (decision 5); `~/AGENTSMD/` becomes a folder of links to
-  the moved files and `~/@TempAgentSessions` a link to `sessions/`, until the rollback ends.
-  `Undo` restores links, originals and old paths, keeping the hub's copies aside; `Cleanup`
-  ends rollbacks after 7 days (run at most hourly from `GET /hub`).
-- API (this device only): `GET|POST /hub/migrate`, `POST /hub/migrate/undo`,
-  `POST /hub/links/repair`; `GET /hub` carries `migration` (links, old paths, rollbacks).
-  CLI: `covey hub status|scan|migrate|undo ID|repair`. App: the Hub screen's card and review
+- Old paths: `~/AGENTS.md`, `~/AGENTSMD/` and `~/@TempAgentSessions` are deleted when the move
+  finishes (owner decision 2026-12-13 replaced the 7-day Undo). `Cleanup` (at most hourly from
+  `GET /hub`) ends the rollbacks and compatibility links older versions left.
+- API (this device only): `GET|POST /hub/migrate`, `POST /hub/links/repair`; `GET /hub`
+  carries `migration` (links, old paths). CLI: `covey hub status|scan|migrate|repair`. App: the Hub screen's card and review
   sheet (`app/lib/features/chat/hub_migrate.dart`).
 - Not moved: credentials (the encrypted store's own import needs the owner's PIN). Secret
   paths in the rules are rewritten to `covey secret` only after that import.

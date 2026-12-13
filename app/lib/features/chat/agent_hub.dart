@@ -843,6 +843,43 @@ extension on _AgentHubScreenState {
           },
         );
         if (changed) _snack('PIN changed');
+      case 'remove':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Delete the plain copies?'),
+            content: const Text(
+              'Each plain file is imported first, then deleted only when the store holds the '
+              'same bytes. Files in symlinked project folders, changed files and backups stay; '
+              'tools that read a deleted path should use covey secret instead.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('hub-store-remove-plain-confirm'),
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+        try {
+          final r = await widget.client.hubImport(_host, remove: true);
+          final removed = (r['removed'] as List?)?.length ?? 0;
+          final kept = (r['kept'] as List?)?.length ?? 0;
+          _snack(
+            kept == 0
+                ? '$removed plain files deleted; the store holds them'
+                : '$removed plain files deleted; $kept kept (other tools read them or they differ)',
+          );
+        } catch (e) {
+          _snack(hubErrorText(e));
+        }
+        await _load();
       case 'activity':
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -1037,6 +1074,12 @@ extension on _AgentHubScreenState {
               PopupMenuItem(
                 value: 'import',
                 child: Text('Import $_plainCount plain files'),
+              ),
+            if (local && plainLeft && open)
+              const PopupMenuItem(
+                key: ValueKey('hub-store-remove-plain'),
+                value: 'remove',
+                child: Text('Delete plain copies'),
               ),
             if (local)
               const PopupMenuItem(value: 'pin', child: Text('Change PIN')),
