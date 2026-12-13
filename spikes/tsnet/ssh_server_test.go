@@ -1,7 +1,9 @@
 package main
 
 import (
+	"covey/internal/sshserver"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +89,34 @@ func TestAndroidTermuxAliasUsesAppAccountPolicy(t *testing.T) {
 	} {
 		if got := mapAppSSHUser(tc.users, app); got != tc.want {
 			t.Errorf("users %v: got %q, want %q", tc.users, got, tc.want)
+		}
+	}
+}
+
+// Tailscale SSH presents the device's one Covey host key, kept outside the tailnet node, so a
+// first sign-in (or a sign-out and another sign-in) does not change it.
+func TestTailscaleSSHUsesDeviceHostKey(t *testing.T) {
+	covey := filepath.Join(t.TempDir(), "covey")
+	if got := deviceKeyRoot(filepath.Join(covey, "tailnet")); got != covey {
+		t.Fatalf("device key root = %q, want %q", got, covey)
+	}
+	if deviceKeyRoot(filepath.Join(covey, "other")) != "" {
+		t.Fatal("a state directory outside Covey's layout must not borrow its parent")
+	}
+	device, err := sshserver.LoadOrCreateHostKeys(covey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := deviceStateDir
+	deviceStateDir = covey
+	t.Cleanup(func() { deviceStateDir = old })
+	for _, node := range []string{"node", "node-after-sign-in-again"} {
+		got, err := getTailscaleSSHHostKeys(filepath.Join(covey, "tailnet", node))
+		if err != nil || len(got) != 1 {
+			t.Fatalf("keys: %v %v", got, err)
+		}
+		if string(got[0].PublicKey().Marshal()) != string(device[0].PublicKey().Marshal()) {
+			t.Fatalf("tailscale ssh key differs from the device key (node %s)", node)
 		}
 	}
 }

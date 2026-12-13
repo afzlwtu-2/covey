@@ -30,6 +30,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -112,6 +113,8 @@ type Server struct {
 	SharedFiles     *os.Root
 	TermuxFiles     bool
 	StateDir        string
+	hostKeyOnce     sync.Once
+	hostKey         string
 	ActionState     string
 	DisableAgentSSH bool
 	Capabilities    func(context.Context) *protocol.DeviceCapabilities
@@ -434,7 +437,8 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 		available = append(available, protocol.AppUpdateFeature)
 	}
 	send(w, 200, protocol.Device{Version: 1, ID: s.Identity.ID, Name: s.Identity.Name, SSHName: s.Store.SelfSSHName(),
-		Features: available, Capabilities: caps, Software: &software,
+		SSHHostKey: s.sshHostKey(),
+		Features:   available, Capabilities: caps, Software: &software,
 		DesktopUnavailable: desktopReason})
 }
 

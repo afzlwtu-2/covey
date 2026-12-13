@@ -1071,9 +1071,23 @@ func isTermuxSSHDRunning(prefix string) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-func termuxSSHDConfig(prefix, home string, address netip.Addr) string {
+// termuxSSHDConfig is Covey's OpenSSH configuration. With deviceKey (the device's one SSH host
+// key, which Covey's other SSH servers present too) it replaces Termux's own ed25519 key, so
+// port 8022 shows ssh clients the same identity as every other route.
+func termuxSSHDConfig(prefix, home string, address netip.Addr, deviceKey string) string {
 	var keyLines strings.Builder
+	if deviceKey != "" {
+		if _, err := os.Stat(deviceKey); err != nil {
+			deviceKey = ""
+		}
+	}
+	if deviceKey != "" {
+		fmt.Fprintf(&keyLines, "HostKey %s\n", deviceKey)
+	}
 	for _, k := range []string{"ssh_host_ed25519_key", "ssh_host_rsa_key", "ssh_host_ecdsa_key"} {
+		if k == "ssh_host_ed25519_key" && deviceKey != "" {
+			continue
+		}
 		kp := filepath.Join(prefix, "etc", "ssh", k)
 		if _, err := os.Stat(kp); err == nil {
 			fmt.Fprintf(&keyLines, "HostKey %s\n", kp)
@@ -1117,7 +1131,11 @@ func EnsureTermuxSSHWithMode(stateDir, cliBin string, enableSSHD *bool, iface, c
 		return errors.New("set up OpenSSH in Networks first")
 	}
 	configPath := filepath.Join(prefix, "etc", "ssh", "covey_sshd_config")
-	config := termuxSSHDConfig(prefix, home, address)
+	deviceKey := ""
+	if _, err := sshserver.LoadOrCreateHostKeys(stateDir); err == nil {
+		deviceKey = sshserver.DeviceHostKeyPath(stateDir)
+	}
+	config := termuxSSHDConfig(prefix, home, address, deviceKey)
 	if existing, err := os.ReadFile(configPath); err != nil || string(existing) != config {
 		stopTermuxSSHDIfRunning(prefix)
 		if err := writeTermuxConfig(configPath, []byte(config), 0600); err != nil {

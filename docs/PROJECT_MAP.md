@@ -403,6 +403,7 @@ first comment does not describe it yet; adding one improves this map.
 - `secret.go` — `covey secret`: agents read and write the Agent Hub's encrypted credentials through the Covey agent (never by path), asking for the owner's PIN in their chat when needed… · secretClient, apiError, newChatClient, isCode, explainLocked, secretCommand, lastPart, parseEnvFile, sshPassword, runChild
 - `share_folder.go` — (no header) · sendSharedFolder
 - `shell_user.go` — shell_user.go is `covey shell-user` (the `shudo` command): it runs a command as Android's shell user through the Covey app's Shizuku, root or Local ADB access. · shellUserRequest, shellUserUsage, shellUserCommand, shellUserSignals, shellFrameWriter, writeShellFrame, readShellFrame, runShellUser
+- `ssh_hostkeys.go` — Pins each paired device's SSH host key, learned over its mTLS identity, in Covey's known_hosts under the alias every route uses (db.ID), so ssh never asks and never warn… · sshHostAlias, recordPeerSSHHostKey, knownHostsHas, pinKnownHost, namesHost
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +11
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
@@ -822,20 +823,20 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `sessions.go` — Counts live Agent SSH and remote desktop sessions in this agent, whatever transport carries them, so wake on demand never dozes (and pauses tsnet or WireGuard) under an… · LiveSessions, LastSessionEnded, HoldSession
 - `share_file.go` — (no header) · shareFile, shareDeadline, respondSharedPayload
 - `share_text.go` — (no header) · shareText
-- `ssh.go` — agentSSHOffFeature tells a paired device that the owner switched Agent SSH off here, so its Terminal button can say where to turn it on instead of only being greyed out. · hijackedSSHConn
+- `ssh.go` — sshHostKey is this device's SSH host key in authorized_keys form, read once (every Covey SSH server presents it); empty when no state directory holds one. · hijackedSSHConn
 - `stream_deadline.go` — Renew a stream's I/O budget while bytes move, without updating the socket's timer on every small read or write. · streamDeadline, streamReader, beginStreamUpload, streamWriter, beginStreamDownload
 - `sync.go` — (no header) · folderSync
 - `tailnet_pair.go` — TailnetTagSource is attached only to a listener whose ingress is authenticated by Tailscale. · TailnetTagSource
 - `terminal_files.go` — (no header)
 - `termux_files.go` — Verified copy and move into a paired device's granted Termux Home export, for peers with the per-device Termux files grant. · termuxFiles, managedFileError
 - `update.go` — UpdateOffer is shown to the owner, who decides whether to install it. · UpdateOffer, ReadUpdateOffers, EditUpdateOffers
-- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `link_lease_test.go`, `main_test.go`, `operate_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
+- tests: `acl_test.go`, `actions_test.go`, `agents_test.go`, `alerts_test.go`, `announce_test.go`, `chat_test.go`, `devmode_test.go`, `hostkey_test.go`, `link_lease_test.go`, `main_test.go`, `operate_test.go`, `ring_test.go`, `server_test.go`, `share_text_test.go`, `ssh_test.go`, `sync_test.go`, `tailnet_pair_test.go`, `termux_files_test.go`, `traffic_test.go`, `update_test.go`
 
 ### `internal/sshserver/`
 
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
-- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, LoadOrCreateHostKeys, AllowEnvKey, WithPeer, ServeSessionChannel, HandleMTLSConn
+- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, DeviceHostKeyPath, LoadOrCreateHostKeys, AllowEnvKey, WithPeer, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
 - tests: `activity_test.go`, `sshserver_test.go`, `workspace_test.go`
 
@@ -1050,7 +1051,7 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `network_android.go` — Android denies app UIDs netlink enumeration. · configureNetworkMonitor
 - `network_other.go` — (no header) · configureNetworkMonitor
 - `proxy_stats.go` — A proxy listener owns its telemetry and client sockets. · proxyBytes, monitoredProxy, newMonitoredProxy, proxyClient, halfCloseWrite, proxyUpstream
-- `ssh_server.go` — mapAppSSHUser preserves explicit alias policy and otherwise evaluates the actual app account. · resolveTailscaleSSHShell, getTailscaleSSHHostKeys, getTailscaleSSHHostKeyPublicStrings, activeTailscaleSSHStats, tailscaleSSHServer, newTailscaleSSHServer, policyEvalResult, evalSSHPolicy, sshPrincipalsMatch, mapSSHLocalUser +6
+- `ssh_server.go` — deviceKeyRoot is where the device's SSH host key lives for a sidecar state directory. · resolveTailscaleSSHShell, deviceKeyRoot, getTailscaleSSHHostKeys, getTailscaleSSHHostKeyPublicStrings, activeTailscaleSSHStats, tailscaleSSHServer, newTailscaleSSHServer, policyEvalResult, evalSSHPolicy, sshPrincipalsMatch +7
 - `traffic.go` — Counts the app Tailscale node's tunnel, SOCKS proxy and Tailscale SSH bytes for Covey's traffic card. · trafficSampler, peerDelta, recordTraffic
 - tests: `main_test.go`, `proxy_stats_test.go`, `ssh_server_test.go`
 
@@ -1069,4 +1070,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_849 files indexed, 98 without a descriptive header._
+_851 files indexed, 98 without a descriptive header._

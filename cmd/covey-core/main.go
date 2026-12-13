@@ -2279,6 +2279,7 @@ func run() error {
 		s.RecordHandshake(peer.ID, handshake)
 		if c.verifiedDevice.ID == peer.ID {
 			_ = s.RecordPeerSSHName(peer.ID, c.verifiedDevice.SSHName)
+			recordPeerSSHHostKey(s, c.stateDir, peer.ID, c.verifiedDevice.SSHHostKey)
 		}
 		switch *transportID {
 		case "lan":

@@ -78,3 +78,20 @@ func (s *Store) SetPeerSSHAlias(id, name string) error {
 	}
 	return s.setOptionalSSHName(peerSSHAliasPrefix+id, name)
 }
+
+const peerSSHHostKeyPrefix = "peer-ssh-host-key."
+
+// PeerSSHHostKey is the SSH host key a paired device reported over its pinned mTLS identity
+// (authorized_keys form), or "".
+func (s *Store) PeerSSHHostKey(id string) string {
+	v, _, _ := s.Preference(peerSSHHostKeyPrefix + id)
+	return v
+}
+
+// RecordPeerSSHHostKey saves the device's reported SSH host key; it reports whether it changed.
+func (s *Store) RecordPeerSSHHostKey(id, key string) (bool, error) {
+	if key == "" || s.PeerSSHHostKey(id) == key {
+		return false, nil
+	}
+	return true, s.SetPreference(peerSSHHostKeyPrefix+id, key)
+}

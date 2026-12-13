@@ -145,6 +145,8 @@ func TestCoveySSHConfigRendersReachableNames(t *testing.T) {
 		`Match host termux-vivo,vivo-v50 exec "'/opt/covey 100%%/covey-core' --state '/state' ssh-name-unresolved %h"`,
 		"HostKeyAlias db." + sshTestVivo,
 		"ProxyCommand '/opt/covey 100%%/covey-core' --state '/state' agent-ssh-proxy " + sshTestVivo,
+		// The Tailscale route checks the same key under the same alias.
+		"Host termux-vivo vivo-v50\n    HostKeyAlias db." + sshTestVivo + "\n    UserKnownHostsFile \"/state/terminal/home/.ssh/known_hosts\"\n",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("missing %q in\n%s", want, cfg)
@@ -152,5 +154,44 @@ func TestCoveySSHConfigRendersReachableNames(t *testing.T) {
 	}
 	if strings.Contains(cfg, sshTestPoco) {
 		t.Fatal("a device without usable names must not appear")
+	}
+}
+
+// A device's key learned over mTLS replaces a key first accepted on trust, keeps the other
+// entries, and is not rewritten when nothing changed.
+func TestRecordPeerSSHHostKeyPinsKnownHosts(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	s, err := storage.Open(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	file := coveyKnownHosts(state)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const other = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+	stale := sshHostAlias(sshTestPoco) + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM6ImcRNrK8XtEk0go+4Vuu0QkgYh1GC6ex+vUshsjNq\n"
+	if err := os.WriteFile(file, []byte(other+stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDjlf6Cm1hl/IdMVQmCVuN6NolJ/Xr49loy/qm8SthxA"
+	recordPeerSSHHostKey(s, state, sshTestPoco, key)
+	data, _ := os.ReadFile(file)
+	want := other + sshHostAlias(sshTestPoco) + " " + key + "\n"
+	if string(data) != want {
+		t.Fatalf("known_hosts:\n%s\nwant:\n%s", data, want)
+	}
+	if s.PeerSSHHostKey(sshTestPoco) != key {
+		t.Fatal("key not saved")
+	}
+	st, _ := os.Stat(file)
+	recordPeerSSHHostKey(s, state, sshTestPoco, key)
+	if st2, _ := os.Stat(file); !st2.ModTime().Equal(st.ModTime()) {
+		t.Fatal("an unchanged key must not rewrite known_hosts")
+	}
+	recordPeerSSHHostKey(s, state, sshTestPoco, "not a key")
+	if data2, _ := os.ReadFile(file); string(data2) != want {
+		t.Fatal("an invalid key must be ignored")
 	}
 }

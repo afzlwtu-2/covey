@@ -80,6 +80,15 @@ func ResolveShell(varRoot string) (string, string) {
 	return "/bin/sh", home
 }
 
+// DeviceHostKeyPath is the file holding the device's one SSH host key under Covey's state
+// directory: Covey's mTLS SSH, its Tailscale SSH and its managed OpenSSH all present it.
+func DeviceHostKeyPath(stateDir string) string {
+	if runtime.GOOS == "android" {
+		return filepath.Join(stateDir, "ssh", "covey_host_ed25519_key")
+	}
+	return filepath.Join(stateDir, "ssh", "ssh_host_ed25519_key")
+}
+
 // LoadOrCreateHostKeys retains the first selected key across Termux setup.
 func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
 	if varRoot == "" {
@@ -93,13 +102,11 @@ func LoadOrCreateHostKeys(varRoot string) ([]ssh.Signer, error) {
 		}
 		return []ssh.Signer{signer}, nil
 	}
-	keyDir := filepath.Join(varRoot, "ssh")
-	keyPath := filepath.Join(keyDir, "ssh_host_ed25519_key")
+	keyPath := DeviceHostKeyPath(varRoot)
 	var previous []string
 	if runtime.GOOS == "android" {
 		home := ResolveAppFilesDir(varRoot)
-		previous = []string{filepath.Join(home, "usr", "etc", "ssh", "ssh_host_ed25519_key"), keyPath}
-		keyPath = filepath.Join(keyDir, "covey_host_ed25519_key")
+		previous = []string{filepath.Join(home, "usr", "etc", "ssh", "ssh_host_ed25519_key"), filepath.Join(varRoot, "ssh", "ssh_host_ed25519_key")}
 	}
 	key, err := persistedHostKey(keyPath, previous...)
 	if err != nil {

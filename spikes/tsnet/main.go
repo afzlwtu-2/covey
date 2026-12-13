@@ -463,6 +463,7 @@ func run() error {
 	if *state == "" {
 		return errors.New("--state required")
 	}
+	deviceStateDir = deviceKeyRoot(*state)
 	if os.Getenv("COVEY_EXTRA_INTERFACE") == "" {
 		if err := platform.BindNetwork(); err != nil {
 			return err

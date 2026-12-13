@@ -113,7 +113,11 @@ type Device struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	// SSHName is the name this device asks paired devices to use for `ssh NAME`.
-	SSHName      string              `json:"ssh_name,omitempty"`
+	SSHName string `json:"ssh_name,omitempty"`
+	// SSHHostKey is the device's one SSH host key (authorized_keys form), the same on every
+	// route (Covey's mTLS SSH, Tailscale SSH). It arrives over the pinned mTLS identity, so a
+	// paired device can trust it without asking.
+	SSHHostKey   string              `json:"ssh_host_key,omitempty"`
 	Features     []string            `json:"features"`
 	Capabilities *DeviceCapabilities `json:"capabilities,omitempty"`
 	Software     *Software           `json:"software,omitempty"`

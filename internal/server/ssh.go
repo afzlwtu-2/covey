@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 const AgentSSHFeature = "agent-ssh-v1"
@@ -136,4 +138,20 @@ func (s *Server) agentSSH(w http.ResponseWriter, r *http.Request) {
 	}
 	wrapped := &hijackedSSHConn{Conn: conn, r: rw.Reader, rx: rx, tx: tx}
 	_ = sshserver.HandleMTLSConn(sessionCtx, wrapped, s.StateDir, peerID(r))
+}
+
+// sshHostKey is this device's SSH host key in authorized_keys form, read once (every Covey SSH
+// server presents it); empty when no state directory holds one.
+func (s *Server) sshHostKey() string {
+	s.hostKeyOnce.Do(func() {
+		if s.StateDir == "" {
+			return
+		}
+		signers, err := sshserver.LoadOrCreateHostKeys(s.StateDir)
+		if err != nil || len(signers) == 0 {
+			return
+		}
+		s.hostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signers[0].PublicKey())))
+	})
+	return s.hostKey
 }

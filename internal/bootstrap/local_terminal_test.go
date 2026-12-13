@@ -347,9 +347,22 @@ func TestTermuxSSHDUsesSelectedLANAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := termuxSSHDConfig("/prefix", "/home", address)
+	config := termuxSSHDConfig("/prefix", "/home", address, "")
 	if !strings.Contains(config, "ListenAddress 192.168.1.10\n") ||
 		strings.Count(config, "ListenAddress ") != 1 {
+		t.Fatal(config)
+	}
+	// With the device key, OpenSSH presents it instead of Termux's own ed25519 key.
+	prefix := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(prefix, "etc", "ssh"), 0o700)
+	_ = os.WriteFile(filepath.Join(prefix, "etc", "ssh", "ssh_host_ed25519_key"), []byte("x"), 0o600)
+	_ = os.WriteFile(filepath.Join(prefix, "etc", "ssh", "ssh_host_rsa_key"), []byte("x"), 0o600)
+	device := filepath.Join(t.TempDir(), "covey_host_ed25519_key")
+	_ = os.WriteFile(device, []byte("x"), 0o600)
+	config = termuxSSHDConfig(prefix, "/home", address, device)
+	if !strings.Contains(config, "HostKey "+device+"\n") ||
+		strings.Contains(config, "etc/ssh/ssh_host_ed25519_key") ||
+		!strings.Contains(config, "etc/ssh/ssh_host_rsa_key") {
 		t.Fatal(config)
 	}
 	for _, name := range []string{"rmnet0", "tun0", "wg0", "tailscale0"} {

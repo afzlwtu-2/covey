@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -38,11 +39,28 @@ func resolveTailscaleSSHShell(varRoot string) (string, string) {
 	return sshserver.ResolveShell(varRoot)
 }
 
+// deviceStateDir is the Covey state directory that holds this device's SSH host key (the
+// sidecar's --state is its "tailnet" folder). Every Covey SSH server presents that one key, so
+// signing in to Tailscale, out of it or into another tailnet never changes the device's key.
+var deviceStateDir string
+
+// deviceKeyRoot is where the device's SSH host key lives for a sidecar state directory.
+func deviceKeyRoot(sidecarState string) string {
+	if sidecarState == "" || filepath.Base(filepath.Clean(sidecarState)) != "tailnet" {
+		return ""
+	}
+	return filepath.Dir(filepath.Clean(sidecarState))
+}
+
 func getTailscaleSSHHostKeys(varRoot string) ([]ssh.Signer, error) {
-	if varRoot == "" {
+	root := deviceStateDir
+	if root == "" {
+		root = varRoot // a sidecar run outside Covey's layout
+	}
+	if root == "" {
 		return nil, errors.New("no varRoot for SSH host keys")
 	}
-	return sshserver.LoadOrCreateHostKeys(varRoot)
+	return sshserver.LoadOrCreateHostKeys(root)
 }
 
 func getTailscaleSSHHostKeyPublicStrings(varRoot string, _ logger.Logf) ([]string, error) {

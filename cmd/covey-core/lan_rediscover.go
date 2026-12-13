@@ -75,6 +75,7 @@ func rediscoverPeers(ctx context.Context, s *storage.Store, id *auth.Identity, s
 					cl.Close()
 					return nil, errors.New("authenticated identity mismatch")
 				}
+				recordPeerSSHHostKey(s, state, peer, dev.SSHHostKey)
 				return cl, nil
 			})
 			if err == nil {
