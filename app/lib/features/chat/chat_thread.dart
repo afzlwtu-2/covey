@@ -2040,25 +2040,31 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           Future<void> run(
             Future<List<Map<String, dynamic>>> Function() f,
           ) async {
+            if (!sheet.mounted || busy) return;
             setSheet(() => busy = true);
             try {
               final l = await f();
-              setSheet(() => (list, error) = (l, null));
+              if (sheet.mounted) setSheet(() => (list, error) = (l, null));
             } catch (e) {
-              setSheet(() => error = agentsErrorText(e));
+              if (sheet.mounted) setSheet(() => error = agentsErrorText(e));
+            } finally {
+              if (sheet.mounted) setSheet(() => busy = false);
             }
-            setSheet(() => busy = false);
           }
 
           if (list == null && error == null && !busy) {
-            unawaited(run(() => client.chatAlerts(t.host, t.id)));
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (list == null && error == null) {
+                unawaited(run(() => client.chatAlerts(t.host, t.id)));
+              }
+            });
           }
           final mine = list?.any((d) => d['you'] == true) ?? false;
           return SafeArea(
-            child: Column(
+            child: ListView(
               key: const ValueKey('chat-alerts'),
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
@@ -2074,7 +2080,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                   child: Text(
-                    'Only these devices are told when the agent asks or finishes.',
+                    'These devices receive chat alerts. Questions also go to the device operating the chat.',
                     style: TextStyle(fontSize: 13, color: p.muted),
                   ),
                 ),
@@ -2088,10 +2094,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     key: ValueKey('chat-alert-${d['device']}'),
                     leading: const Icon(Icons.notifications_active_outlined),
                     title: Text(
-                      d['you'] == true
-                          ? '${d['name']} (this device)'
-                          : '${d['name']}',
-                      maxLines: 1,
+                      d['you'] == true ? 'This device' : '${d['name']}',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: IconButton(

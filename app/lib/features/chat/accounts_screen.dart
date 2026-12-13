@@ -225,7 +225,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: Text('Accounts & limits · ${widget.hostName}'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Accounts & limits'),
+            if (widget.host != null)
+              Text(
+                widget.hostName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Read the limits again',
