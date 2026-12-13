@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.24
+
+- The keyboard button below Covey's keyboard switches to your system keyboard in agent chats, and back, in one tap.
+- Read aloud speaks an agent's newest message as soon as it is complete, and Claude chats show context used from the first reply.
+
 ## What's new in 0.2.23
 
 - Laptop and phones find each other right after a network change, also on a phone's own hotspot or without internet, and device lists show only links that still work.
