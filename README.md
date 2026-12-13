@@ -84,6 +84,14 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.11
+
+- `covey mcp` gives any coding agent Covey's tools: chat mode, questions and alerts to you, devices, browser, ports, files, commands, Developer Mode and the Agent Hub. Agents → Hub → MCP servers → Add.
+- The chat you operate from another device can use that device's browser and ports for a limited time (an operator grant), so a laptop dev server opens on the phone.
+- Covey's Android browser has tabs and a side-by-side or stacked split view that agents can drive too.
+- Agents can use a laptop's signed-in browser (Chrome, Edge, Brave, Chromium, or Firefox cookies with refreshed tokens written back).
+- Edit rules, memories and guides right in the Agent Hub.
+
 ## What's new in 0.2.10
 
 - A looping chat whose agents are all at their usage limits waits instead of stopping: it checks the 5-hour and weekly limits every 2 minutes and continues on the first agent with room in both.

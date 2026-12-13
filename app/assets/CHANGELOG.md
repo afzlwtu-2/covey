@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.11
+
+- `covey mcp`: an MCP server that gives any coding agent Covey's own tools. They cover the chat and its attended/unattended mode (stored in Covey's settings, replacing `~/.agent-mode`), questions and alerts to you, paired devices and their links, the browser, ports, files, commands, Developer Mode, the Covey CLI and the Agent Hub. Agents → Hub → MCP servers → Add (or `covey hub mcp add-covey`) gives it to every agent; `covey mcp config` prints the lines for others. An agent that knows nothing about Covey gets the shared rules, memories and guides when it starts.
+- Operator grant: when you drive a chat on another device, that chat's agent may use this device's browser and ports (Developer Mode if you allow it) until the grant ends. Set it in Agents → settings → Chats I operate on other devices. A dev server on the laptop can be opened in the phone's browser, Chrome or an app through `port_expose`.
+- Covey's Android browser has tabs and a split view (side by side or stacked, with a draggable divider). Agents can open, switch, close and lay out tabs, maximize the pane and set a page's viewport size.
+- Signed-in browser: on a laptop, agents can use your signed-in Chrome, Edge, Brave or Chromium profile (a copy), or your Firefox sign-ins (its cookies, with refreshed tokens written back once Firefox is closed and a backup kept). Another device's agent needs the Signed-in browser grant, which is off by default.
+- Rules, memories and guides can be edited in the Agent Hub (Edit → Save, with the old text kept in `.rollback`).
+
 ## 0.2.10
 
 - A looping chat whose agents are all at their usage limits no longer stops. It waits ("Waiting for quota", with Check now and Stop loop) and checks the 5-hour and weekly limits every 2 minutes, then continues on the first agent with room in both: in the same chat when its own agent has quota again, else in a new chat.
