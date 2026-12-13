@@ -40,6 +40,20 @@ class _Client extends ChatClient {
       return {};
     }
     if (path.endsWith('/quota')) return {'quotas': const []};
+    if (path == '/system') {
+      // The chat device's use, as `GET /v1/chat/system` reports it.
+      final t = DateTime.now().second;
+      return {
+        'cpu_available': true,
+        'cpu_percent': 10 + t % 40,
+        'ram_available': true,
+        'ram_percent': 52,
+        'ram_used_gb': 4.1,
+        'ram_total_gb': 7.8,
+        'gpu_available': true,
+        'gpu_percent': 3 + t % 7,
+      };
+    }
     return {};
   }
 

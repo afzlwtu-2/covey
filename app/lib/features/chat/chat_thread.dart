@@ -23,6 +23,7 @@ import 'accounts_screen.dart' show showSigninDialog;
 import 'agents_style.dart';
 import 'chat_attachments.dart';
 import 'chat_client.dart';
+import 'chat_device_stats.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
 import 'chat_limits_panel.dart';
@@ -280,6 +281,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     if (core != null) {
       unawaited(ReadAloud.instance.load(core));
       unawaited(_loadChatFocus(core));
+      unawaited(loadChatStatsInterval(core));
     }
     _focus.addListener(_focusChanged);
     _focus.onKeyEvent = _composerKey;
@@ -3829,18 +3831,29 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                             ),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintMaxLines: 1,
-                          hintText: blocked
-                              ? 'Answer the agent above first'
-                              : working
-                              ? (Platform.isAndroid ||
-                                        MediaQuery.sizeOf(context).width < 600
-                                    ? 'Queue a message'
-                                    : 'Queue a message · Ctrl+Enter sends it now')
-                              : Platform.isAndroid ||
-                                    MediaQuery.sizeOf(context).width < 600
-                              ? 'Message'
-                              : 'Message · / commands · @ files',
+                          // The hint fades out on the first character and back in once
+                          // the message is sent; beside it, the chat device's CPU, RAM and GPU.
+                          hintFadeDuration: const Duration(milliseconds: 180),
+                          hint: ChatDeviceStatsHint(
+                            client: client,
+                            host: t.host,
+                            input: _input,
+                            hint: blocked
+                                ? 'Answer the agent above first'
+                                : working
+                                ? (Platform.isAndroid ||
+                                          MediaQuery.sizeOf(context).width < 600
+                                      ? 'Queue a message'
+                                      : 'Queue a message · Ctrl+Enter sends it now')
+                                : Platform.isAndroid ||
+                                      MediaQuery.sizeOf(context).width < 600
+                                ? 'Message'
+                                : 'Message · / commands · @ files',
+                            hintStyle: TextStyle(color: p.muted),
+                            foreground: p.foreground,
+                            muted: p.muted,
+                            accent: p.primary,
+                          ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,

@@ -13,6 +13,7 @@ import 'app_updates.dart';
 import 'changelog.dart';
 import 'circuit_theme.dart';
 import 'settings_section.dart';
+import 'chat/chat_device_stats.dart' show ChatStatsSettings;
 import 'read_aloud.dart';
 import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
@@ -649,6 +650,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                   section('Keyboard', Icons.keyboard_outlined, [
                     KeyboardVoiceSettings(core: widget.core),
                   ]),
+                section('Agent chats', Icons.forum_outlined, [
+                  ChatStatsSettings(core: widget.core),
+                ]),
                 section('Voice', Icons.record_voice_over_outlined, [
                   ReadAloudSettings(core: widget.core),
                   if (android) ...[

@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- The empty message box of an agent chat shows the CPU, RAM and GPU use of the device the chat runs on; it fades as you type and returns once the message is sent. Set how often it refreshes, or turn it off, in Settings → Agent chats.
+
 ## 0.2.25
 
 - Agent chats have one keyboard switch, the button in the message box; the band below Covey's keyboard no longer repeats it.

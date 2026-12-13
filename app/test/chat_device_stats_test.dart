@@ -1,0 +1,114 @@
+// Tests the chat device's CPU/RAM/GPU hint in the empty message box: read only while empty, at the chosen interval, and never from a Covey without the endpoint.
+import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_device_stats.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakeClient extends ChatClient {
+  _FakeClient({this.old = false}) : super('/nonexistent.sock');
+  final bool old;
+  final hosts = <String?>[];
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    expect(path, '/system');
+    hosts.add(host);
+    if (old) throw const FormatException('404 page not found');
+    return {
+      'cpu_available': true,
+      'cpu_percent': 12,
+      'ram_available': true,
+      'ram_percent': 48,
+      'gpu_available': false,
+    };
+  }
+}
+
+Future<TextEditingController> _pump(WidgetTester tester, ChatClient c) async {
+  final input = TextEditingController();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: input,
+            decoration: InputDecoration(
+              hint: ChatDeviceStatsHint(
+                client: c,
+                host: 'laptop',
+                input: input,
+                hint: 'Message',
+                hintStyle: null,
+                foreground: Colors.white,
+                muted: Colors.grey,
+                accent: Colors.blue,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  return input;
+}
+
+void main() {
+  setUp(() => chatStatsIntervalMs.value = 1000);
+
+  testWidgets('the empty box shows the chat device and pauses while typing', (
+    tester,
+  ) async {
+    final c = _FakeClient();
+    final input = await _pump(tester, c);
+    expect(c.hosts, ['laptop']);
+    expect(find.text('Message'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-device-stats')), findsOneWidget);
+    expect(find.textContaining('12%', findRichText: true), findsOneWidget);
+    expect(find.textContaining('GPU', findRichText: true), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(c.hosts.length, 2);
+
+    // Typing: no more reads.
+    input.text = 'hello';
+    await tester.pump(const Duration(seconds: 5));
+    expect(c.hosts.length, 2);
+
+    // Sent (the box empties): reading resumes at once.
+    input.clear();
+    await tester.pump();
+    expect(c.hosts.length, 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Off in Settings reads nothing and shows only the hint', (
+    tester,
+  ) async {
+    chatStatsIntervalMs.value = 0;
+    final c = _FakeClient();
+    await _pump(tester, c);
+    await tester.pump(const Duration(seconds: 3));
+    expect(c.hosts, isEmpty);
+    expect(find.byKey(const ValueKey('chat-device-stats')), findsNothing);
+    expect(find.text('Message'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a Covey without the endpoint is asked once', (tester) async {
+    final c = _FakeClient(old: true);
+    await _pump(tester, c);
+    await tester.pump(const Duration(seconds: 4));
+    expect(c.hosts.length, 1);
+    expect(find.byKey(const ValueKey('chat-device-stats')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

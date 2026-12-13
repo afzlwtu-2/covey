@@ -82,26 +82,31 @@ class SystemStatsService {
             );
       if (raw is! Map) return;
       _sampled = true;
-      stats.value = TerminalSystemStats(
-        rooted: raw['rooted'] == true,
-        shizuku: raw['shizuku'] == true,
-        cpuAvailable: raw['cpu_available'] == true,
-        ramAvailable: raw['ram_available'] != false,
-        gpuAvailable: raw['gpu_available'] == true,
-        cpuSource: '${raw['cpu_source'] ?? ''}',
-        gpuSource: '${raw['gpu_source'] ?? ''}',
-        cpuPercent: (raw['cpu_percent'] as num?)?.toInt() ?? 0,
-        ramPercent: (raw['ram_percent'] as num?)?.toInt() ?? 0,
-        ramUsedGb: (raw['ram_used_gb'] as num?)?.toDouble() ?? 0.0,
-        ramTotalGb: (raw['ram_total_gb'] as num?)?.toDouble() ?? 0.0,
-        gpuPercent: (raw['gpu_percent'] as num?)?.toInt() ?? 0,
-      );
+      stats.value = systemStatsFromMap(raw);
     } catch (_) {
     } finally {
       _busy = false;
     }
   }
 }
+
+/// CPU, RAM and GPU figures as Android's sampler and a Covey agent's `GET /v1/chat/system`
+/// report them (the same keys).
+TerminalSystemStats systemStatsFromMap(Map<dynamic, dynamic> raw) =>
+    TerminalSystemStats(
+      rooted: raw['rooted'] == true,
+      shizuku: raw['shizuku'] == true,
+      cpuAvailable: raw['cpu_available'] == true,
+      ramAvailable: raw['ram_available'] != false,
+      gpuAvailable: raw['gpu_available'] == true,
+      cpuSource: '${raw['cpu_source'] ?? ''}',
+      gpuSource: '${raw['gpu_source'] ?? ''}',
+      cpuPercent: (raw['cpu_percent'] as num?)?.toInt() ?? 0,
+      ramPercent: (raw['ram_percent'] as num?)?.toInt() ?? 0,
+      ramUsedGb: (raw['ram_used_gb'] as num?)?.toDouble() ?? 0.0,
+      ramTotalGb: (raw['ram_total_gb'] as num?)?.toDouble() ?? 0.0,
+      gpuPercent: (raw['gpu_percent'] as num?)?.toInt() ?? 0,
+    );
 
 /// The gesture-navigation strip at the bottom of the screen is a band apps may draw in (taps
 /// reach the app; only swipes from the edge go to the system). Three-button navigation is a
@@ -254,36 +259,16 @@ class _NavBandState extends State<NavBand> {
   Widget _meters(TerminalSystemStats s) {
     if (!_service.sampled) return const SizedBox.shrink();
     final c = widget.config;
-    final items = [
-      if (c.showCpuUsage && s.cpuAvailable) ('CPU', s.cpuPercent),
-      if (c.showRamUsage && s.ramAvailable) ('RAM', s.ramPercent),
-      if (c.showGpuUsage && s.gpuAvailable) ('GPU', s.gpuPercent),
-    ];
-    return Row(
+    return SystemStatsMeters(
       key: const ValueKey('nav-band-meters'),
-      spacing: 8,
-      children: [
-        for (final (label, pct) in items)
-          Flexible(
-            child: Tooltip(
-              message: label == 'RAM' && s.ramTotalGb > 0
-                  ? 'RAM ${s.ramUsedGb.toStringAsFixed(1)} of ${s.ramTotalGb.toStringAsFixed(1)} GB'
-                  : '$label $pct%',
-              child: _Meter(
-                label: label,
-                percent: pct,
-                foreground: widget.foreground,
-                muted: widget.muted,
-                accent: pct >= 85
-                    ? const Color(0xffff6b6b)
-                    : pct >= 60
-                    ? const Color(0xffffc857)
-                    : widget.accent,
-                height: widget.height,
-              ),
-            ),
-          ),
-      ],
+      stats: s,
+      cpu: c.showCpuUsage,
+      ram: c.showRamUsage,
+      gpu: c.showGpuUsage,
+      foreground: widget.foreground,
+      muted: widget.muted,
+      accent: widget.accent,
+      height: widget.height,
     );
   }
 
@@ -313,6 +298,67 @@ class _NavBandState extends State<NavBand> {
       ),
     ),
   );
+}
+
+/// CPU, RAM and GPU meters for one device: the terminal's status band and the empty agent
+/// chat box (for the device the chat runs on) share them.
+class SystemStatsMeters extends StatelessWidget {
+  const SystemStatsMeters({
+    super.key,
+    required this.stats,
+    required this.foreground,
+    required this.muted,
+    required this.accent,
+    required this.height,
+    this.cpu = true,
+    this.ram = true,
+    this.gpu = true,
+  });
+
+  final TerminalSystemStats stats;
+  final Color foreground;
+  final Color muted;
+  final Color accent;
+  final double height;
+  final bool cpu;
+  final bool ram;
+  final bool gpu;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = stats;
+    final items = [
+      if (cpu && s.cpuAvailable) ('CPU', s.cpuPercent),
+      if (ram && s.ramAvailable) ('RAM', s.ramPercent),
+      if (gpu && s.gpuAvailable) ('GPU', s.gpuPercent),
+    ];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        for (final (label, pct) in items)
+          Flexible(
+            child: Tooltip(
+              message: label == 'RAM' && s.ramTotalGb > 0
+                  ? 'RAM ${s.ramUsedGb.toStringAsFixed(1)} of ${s.ramTotalGb.toStringAsFixed(1)} GB'
+                  : '$label $pct%',
+              child: _Meter(
+                label: label,
+                percent: pct,
+                foreground: foreground,
+                muted: muted,
+                accent: pct >= 85
+                    ? const Color(0xffff6b6b)
+                    : pct >= 60
+                    ? const Color(0xffffc857)
+                    : accent,
+                height: height,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// "CPU 12%" over a hairline bar, sized to the band.
