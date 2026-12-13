@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.26
+
+- One SSH host key per device on every route, so signing in to Tailscale no longer warns that a host key changed.
+- An empty agent-chat message box shows the CPU, RAM and GPU use of the chat's device, now including Intel graphics on Linux.
+
 ## What's new in 0.2.25
 
 - Agent chats have one keyboard switch, in the message box.

@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.26
 
 - Each device keeps one SSH host key on every route (Covey, Tailscale SSH, OpenSSH), and paired devices learn it automatically, so signing in to Tailscale no longer triggers a "host key changed" warning.
 - The empty message box of an agent chat shows the CPU, RAM and GPU use of the device the chat runs on; it fades as you type and returns once the message is sent. Set how often it refreshes, or turn it off, in Settings → Agent chats.
