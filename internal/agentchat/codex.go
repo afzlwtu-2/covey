@@ -624,6 +624,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 				Cached     int64 `json:"cachedInputTokens"`
 				CacheWrite int64 `json:"cacheWriteInputTokens"`
 				Output     int64 `json:"outputTokens"`
+				Reasoning  int64 `json:"reasoningOutputTokens"`
 				Total      int64 `json:"totalTokens"`
 			} `json:"total"`
 			Last struct {
@@ -685,6 +686,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			t := p.TokenUsage.Total
 			i.Usage.InputTokens, i.Usage.OutputTokens = t.Input, t.Output
 			i.Usage.CacheReadTokens, i.Usage.CacheWriteTokens = t.Cached, t.CacheWrite
+			i.Usage.ReasoningTokens = t.Reasoning
 			i.Usage.ContextUsed, i.Usage.ContextSize = p.TokenUsage.Last.Total, p.TokenUsage.Window
 			i.Usage.ContextCompactAt = codexCompactPoint(p.TokenUsage.Window, limit)
 		})

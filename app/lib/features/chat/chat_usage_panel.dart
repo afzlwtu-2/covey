@@ -7,12 +7,80 @@ import 'agents_style.dart';
 import 'chat_controls.dart' show chatLeftColor, chatWindowTitle;
 import 'provider_mark.dart';
 
-/// Token counts as 980, 34k, 1.2M.
-String chatTokens(num n) => n >= 1e6
-    ? '${(n / 1e6).toStringAsFixed(1)}M'
-    : n >= 1e3
-    ? '${(n / 1e3).round()}k'
-    : '${n.round()}';
+/// Token counts the way the agents' CLIs print them: 980, 9.6k, 94.2k, 367k, 1.2M.
+String chatTokens(num n) {
+  String one(double v) {
+    final s = v.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
+  if (n >= 1e6) return '${one(n / 1e6)}M';
+  if (n >= 1e5) return '${(n / 1e3).round()}k';
+  if (n >= 1e3) return '${one(n / 1e3)}k';
+  return '${n.round()}';
+}
+
+/// A chat's tokens in one line, in its agent's own terms: Claude Code's `/cost` (input,
+/// output, cache read, cache write), Codex's "Token usage" (total, input + cached, output and
+/// reasoning) and the input, cached and output of Gemini-style ACP agents.
+String chatTokenLine(Map info) {
+  final usage = info['usage'] is Map ? info['usage'] as Map : const {};
+  double n(String k) => (usage[k] as num?)?.toDouble() ?? 0;
+  final input = n('input_tokens');
+  final read = n('cache_read_tokens');
+  final write = n('cache_write_tokens');
+  final output = n('output_tokens');
+  final reasoning = n('reasoning_tokens');
+  final cost = n('cost_usd');
+  final fresh = (input - read - write).clamp(0, double.infinity).toDouble();
+  final provider = '${info['provider'] ?? ''}';
+  final dollars = cost <= 0
+      ? null
+      : '\$${cost < 1 ? cost.toStringAsFixed(3) : cost.toStringAsFixed(2)}';
+  if (input <= 0 && output <= 0) return dollars ?? '';
+  if (provider == 'claude' || provider == 'claude-acp') {
+    return [
+      '${chatTokens(fresh)} in',
+      '${chatTokens(output)} out',
+      if (read > 0) '${chatTokens(read)} cache read',
+      if (write > 0) '${chatTokens(write)} cache write',
+      ?dollars,
+    ].join(' · ');
+  }
+  if (provider == 'codex') {
+    // Codex's total leaves out cached input (its blended total).
+    return [
+      'total ${chatTokens(input - read + output)}',
+      'in ${chatTokens(input - read)}${read > 0 ? ' (+${chatTokens(read)} cached)' : ''}',
+      'out ${chatTokens(output)}${reasoning > 0 ? ' (reasoning ${chatTokens(reasoning)})' : ''}',
+      ?dollars,
+    ].join(' · ');
+  }
+  return [
+    'in ${chatTokens(input)}',
+    if (read > 0)
+      'cached ${chatTokens(read)} (${(read * 100 / input).round()}%)',
+    'out ${chatTokens(output)}',
+    ?dollars,
+  ].join(' · ');
+}
+
+/// How long the chat's agent has worked: its ended turns and the running one.
+Duration chatWorked(Map info, [DateTime? now]) {
+  final done = (info['worked_ms'] as num?)?.toInt() ?? 0;
+  final started = (info['turn_started'] as num?)?.toInt() ?? 0;
+  final running = started > 0
+      ? (now ?? DateTime.now()).millisecondsSinceEpoch - started
+      : 0;
+  return Duration(milliseconds: done + (running > 0 ? running : 0));
+}
+
+/// A duration as the CLIs print it: 45s, 4m 20s, 1h 12m.
+String chatDuration(Duration d) {
+  if (d.inHours > 0) return '${d.inHours}h ${d.inMinutes % 60}m';
+  if (d.inMinutes > 0) return '${d.inMinutes}m ${d.inSeconds % 60}s';
+  return '${d.inSeconds}s';
+}
 
 /// A chat's limit windows: its sign-in's last readout ([fallback], then the one the agent
 /// sends with the chat) with what the chat itself reported on top, one per window.
@@ -272,12 +340,15 @@ class ChatUsagePanel extends StatelessWidget {
     final size = n('context_size');
     final used = n('context_used');
     final input = n('input_tokens');
-    final read = n('cache_read_tokens');
-    final output = n('output_tokens');
     final cost = n('cost_usd');
     final limit = chatContextLimit(usage);
     final now = DateTime.now();
-    if (size <= 0 && limits.isEmpty && input <= 0 && cost <= 0) {
+    final worked = chatWorked(info, now);
+    if (size <= 0 &&
+        limits.isEmpty &&
+        input <= 0 &&
+        cost <= 0 &&
+        worked.inSeconds < 1) {
       return const SizedBox.shrink();
     }
     final small = TextStyle(fontSize: 11, color: p.muted);
@@ -332,13 +403,7 @@ class ChatUsagePanel extends StatelessWidget {
       );
     }
 
-    final tokens = [
-      if (input > 0)
-        'in ${chatTokens(input)}${read > 0 ? ' (${(read * 100 / input).round()}% cached)' : ''}',
-      if (output > 0) 'out ${chatTokens(output)}',
-      if (cost > 0)
-        'US\$${cost < 1 ? cost.toStringAsFixed(3) : cost.toStringAsFixed(2)}',
-    ];
+    final tokens = chatTokenLine(info);
     return InkWell(
       key: const ValueKey('chat-usage-panel'),
       onTap: onOpen,
@@ -372,6 +437,17 @@ class ChatUsagePanel extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (worked.inSeconds >= 1)
+                  Tooltip(
+                    message: 'How long the agent has worked in this chat',
+                    child: Text(
+                      key: const ValueKey('chat-usage-panel-worked'),
+                      '⏱ ${chatDuration(worked)}',
+                      style: small.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
               ],
             ),
             if (size > 0)
@@ -391,7 +467,7 @@ class ChatUsagePanel extends StatelessWidget {
                     .clamp(0.0, 100.0)
                     .toDouble(),
                 [
-                  '${(100 - ((l['used_percent'] as num?)?.toDouble() ?? 0)).clamp(0, 100).round()}% left',
+                  '${((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100).round()}% used',
                   if (((l['resets_at'] as num?) ?? 0) > 0)
                     agentsResetLabel(
                       DateTime.fromMillisecondsSinceEpoch(
@@ -401,12 +477,14 @@ class ChatUsagePanel extends StatelessWidget {
                     ).replaceFirst('resets in ', '↻ '),
                 ].join(' · '),
                 key: ValueKey('chat-usage-panel-${l['window']}'),
+                fillUsed: true,
               ),
             if (tokens.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 5),
                 child: Text(
-                  tokens.join(' · '),
+                  tokens,
+                  key: const ValueKey('chat-usage-panel-tokens'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: small,

@@ -420,7 +420,14 @@ func textLimits(text string) []Limit {
 
 // parseLimits reads usage windows from Claude's get_usage or rate_limit_event, whatever their
 // exact shape: any object with a used percentage, named by its key or its type.
-func parseLimits(raw json.RawMessage) []Limit {
+func parseLimits(raw json.RawMessage) []Limit { return readLimits(raw, false) }
+
+// parseEventLimits reads a Claude rate_limit_event's rate_limit_info, whose "utilization" is a
+// fraction of the window (0.38 is 38%) both at the top level and in its per-window
+// "unifiedWindows" (Claude Code 2.1.3xx sends every window there, without rateLimitType).
+func parseEventLimits(raw json.RawMessage) []Limit { return readLimits(raw, true) }
+
+func readLimits(raw json.RawMessage, fraction bool) []Limit {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
@@ -433,7 +440,7 @@ func parseLimits(raw json.RawMessage) []Limit {
 	walk = func(name string, v any) {
 		switch x := v.(type) {
 		case map[string]any:
-			if l, ok := limitFrom(name, x); ok {
+			if l, ok := limitFrom(name, x, fraction); ok {
 				out = append(out, l)
 				return
 			}
@@ -455,14 +462,14 @@ func parseLimits(raw json.RawMessage) []Limit {
 	return out
 }
 
-func limitFrom(name string, x map[string]any) (Limit, bool) {
+func limitFrom(name string, x map[string]any, fraction bool) (Limit, bool) {
 	var used float64
 	found := false
 	for _, k := range []string{"used_percentage", "usedPercent", "used_percent", "percent_used", "utilization"} {
 		if f, ok := x[k].(float64); ok {
 			used, found = f, true
-			if k == "utilization" && f <= 1 {
-				if _, isEvent := x["rateLimitType"]; isEvent {
+			if k == "utilization" {
+				if _, isEvent := x["rateLimitType"]; fraction || (isEvent && f <= 1) {
 					used = f * 100
 				}
 			}

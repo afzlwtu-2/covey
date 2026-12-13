@@ -1016,6 +1016,14 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 			}
 		}
 	}
+	if req.Plan != nil {
+		if err := m.setPlan(s, req.Plan); err != nil {
+			return Info{}, err
+		}
+	}
+	if req.Switch != nil {
+		return m.switchTarget(s, *req.Switch)
+	}
 	// Turning YOLO on approves what is already waiting.
 	if req.Mode != nil && *req.Mode == CoveyYOLO {
 		s.mu.Lock()

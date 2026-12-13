@@ -10,7 +10,7 @@ import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
-import 'chat_thread.dart' show ModeSheet, ModelSheet;
+import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
@@ -197,39 +197,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
         '${(accts.firstWhere((a) => a['active'] == true, orElse: () => accts.first))['account']}';
   }
 
-  /// Every sign-in a plan can use: each agent's accounts, or its default sign-in.
-  List<Map<String, dynamic>> get _targets {
-    final out = <Map<String, dynamic>>[];
-    final installed = {
-      for (final pr in _providers(overview ?? const {}))
-        if (pr['available'] == true) '${pr['id']}',
-    };
-    for (final pr in _providers(overview ?? const {})) {
-      if (pr['available'] != true) continue;
-      // The Claude ACP adapter runs Claude Code's own sign-ins; with Claude Code installed it
-      // would only repeat them.
-      if (pr['id'] == 'claude-acp' && installed.contains('claude')) continue;
-      final accts = [
-        for (final a in (overview?['accounts'] as List?) ?? const [])
-          if (a is Map && a['provider'] == pr['id']) a,
-      ];
-      if (accts.isEmpty) {
-        out.add({
-          'provider': '${pr['id']}',
-          'account': '',
-          'name': '${pr['name']}',
-        });
-      }
-      for (final a in accts) {
-        out.add({
-          'provider': '${pr['id']}',
-          'account': '${a['account']}',
-          'name': '${a['name'] ?? pr['name']}',
-        });
-      }
-    }
-    return out;
-  }
+  /// Every sign-in a plan can use (see [signinTargets]).
+  List<Map<String, dynamic>> get _targets => signinTargets(overview);
 
   static String _key(Map t) =>
       '${t['provider']}'
@@ -237,12 +206,36 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   Map<String, dynamic> _target(Map t) {
     final c = choices[_key(t)] ?? const {};
+    final effort = _effort(t);
     return {
       'provider': t['provider'],
       if ('${t['account']}'.isNotEmpty) 'account': t['account'],
       if ((c['model'] ?? '').isNotEmpty) 'model': c['model'],
-      if ((c['effort'] ?? '').isNotEmpty) 'effort': c['effort'],
+      if (effort.isNotEmpty) 'effort': effort,
     };
+  }
+
+  /// The picked effort, else High when the model offers it (the owner's default for new
+  /// chats, 2026-12-13), else empty (the agent's default).
+  String _effort(Map t) {
+    final c = choices[_key(t)] ?? const {};
+    if ((c['effort'] ?? '').isNotEmpty) return c['effort']!;
+    final k = _known(t);
+    final model = (c['model'] ?? '').isNotEmpty
+        ? c['model']!
+        : '${k['model'] ?? ''}';
+    final models = [
+      for (final m in (k['models'] as List?) ?? const [])
+        if (m is Map) m,
+    ];
+    // The agent's default model when none is known by name; a custom model gets no default.
+    final m = models.firstWhere(
+      (m) => m['id'] == model,
+      orElse: () =>
+          model.isEmpty && models.isNotEmpty ? models.first : const {},
+    );
+    final efforts = [for (final e in (m['efforts'] as List?) ?? const []) '$e'];
+    return efforts.contains('high') ? 'high' : '';
   }
 
   /// The sign-in's models from its last chat here, else the agent's default sign-in's.
@@ -269,7 +262,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
         name = '${m['name']}';
       }
     }
-    final effort = c['effort'] ?? '';
+    final effort = _effort(t);
     return effort.isEmpty ? name : '$name · $effort';
   }
 
@@ -287,7 +280,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
             if (m is Map) m,
         ],
         model: c['model'] ?? '',
-        effort: c['effort'] ?? '',
+        effort: _effort(t),
         offerDefault: true,
         defaultModel: '${k['model'] ?? ''}',
         offerCustom: true,
@@ -313,8 +306,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
       if (m is Map) m,
   ];
 
-  /// The chosen mode if the picked agent offers it, else empty (the agent's default).
-  String get _mode => _modes(provider).any((m) => m['id'] == mode) ? mode : '';
+  /// The chosen mode if the picked agent offers it, else its YOLO mode (the owner's default
+  /// for new chats, 2026-12-13), else empty (the agent's default).
+  String get _mode {
+    final modes = _modes(provider);
+    if (modes.any((m) => m['id'] == mode)) return mode;
+    return '${modes.firstWhere(isYoloMode, orElse: () => const {})['id'] ?? ''}';
+  }
 
   Future<void> _pickMode() async {
     final picked = await showModalBottomSheet<String>(
@@ -334,11 +332,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       orElse: () => const {},
     );
     final name = '${m['name'] ?? ''}';
-    final yolo =
-        current == 'covey-yolo' ||
-        current == 'yolo' ||
-        current == 'bypassPermissions' ||
-        name.toLowerCase().contains('yolo');
+    final yolo = isYoloMode(m.isEmpty ? {'id': current} : m);
     return ActionChip(
       key: const ValueKey('new-chat-mode'),
       visualDensity: VisualDensity.compact,
@@ -1331,4 +1325,43 @@ class _HistorySheetState extends State<HistorySheet> {
       ),
     );
   }
+}
+
+/// Every sign-in a chat can run on, from a device's chat overview: each installed agent's
+/// accounts, or its default sign-in (provider, account, name maps).
+List<Map<String, dynamic>> signinTargets(Map? overview) {
+  List<Map> providers() => [
+    for (final p in (overview?['providers'] as List?) ?? const [])
+      if (p is Map) p,
+  ];
+  final out = <Map<String, dynamic>>[];
+  final installed = {
+    for (final pr in providers())
+      if (pr['available'] == true) '${pr['id']}',
+  };
+  for (final pr in providers()) {
+    if (pr['available'] != true) continue;
+    // The Claude ACP adapter runs Claude Code's own sign-ins; with Claude Code installed it
+    // would only repeat them.
+    if (pr['id'] == 'claude-acp' && installed.contains('claude')) continue;
+    final accts = [
+      for (final a in (overview?['accounts'] as List?) ?? const [])
+        if (a is Map && a['provider'] == pr['id']) a,
+    ];
+    if (accts.isEmpty) {
+      out.add({
+        'provider': '${pr['id']}',
+        'account': '',
+        'name': '${pr['name']}',
+      });
+    }
+    for (final a in accts) {
+      out.add({
+        'provider': '${pr['id']}',
+        'account': '${a['account']}',
+        'name': '${a['name'] ?? pr['name']}',
+      });
+    }
+  }
+  return out;
 }

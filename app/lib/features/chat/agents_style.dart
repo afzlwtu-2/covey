@@ -327,15 +327,18 @@ String agentsWindowLabel(String w) {
 }
 
 /// A draggable divider between two panes (mouse: the resize cursor). [onDrag] gets the
-/// horizontal movement; [onDragEnd] is the time to save the new width.
+/// movement along [axis] (horizontal: between side-by-side panes; vertical: between stacked
+/// ones); [onDragEnd] is the time to save the new size.
 class PaneResizeHandle extends StatefulWidget {
   const PaneResizeHandle({
     super.key,
     required this.onDrag,
     this.onDragEnd,
     required this.color,
+    this.axis = Axis.horizontal,
   });
 
+  final Axis axis;
   final ValueChanged<double> onDrag;
   final VoidCallback? onDragEnd;
   final Color color;
@@ -350,27 +353,39 @@ class _PaneResizeHandleState extends State<PaneResizeHandle> {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    final across = widget.axis == Axis.horizontal;
+    void start(DragStartDetails _) => setState(() => _hot = true);
+    void end(DragEndDetails _) {
+      setState(() => _hot = false);
+      widget.onDragEnd?.call();
+    }
+
+    final line = AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      width: across ? (_hot ? 3 : 1) : null,
+      height: across ? null : (_hot ? 3 : 1),
+      color: _hot ? accent : widget.color,
+    );
     return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
+      cursor: across
+          ? SystemMouseCursors.resizeColumn
+          : SystemMouseCursors.resizeRow,
       onEnter: (_) => setState(() => _hot = true),
       onExit: (_) => setState(() => _hot = false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => _hot = true),
-        onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
-        onHorizontalDragEnd: (_) {
-          setState(() => _hot = false);
-          widget.onDragEnd?.call();
-        },
+        onHorizontalDragStart: across ? start : null,
+        onHorizontalDragUpdate: across
+            ? (d) => widget.onDrag(d.delta.dx)
+            : null,
+        onHorizontalDragEnd: across ? end : null,
+        onVerticalDragStart: across ? null : start,
+        onVerticalDragUpdate: across ? null : (d) => widget.onDrag(d.delta.dy),
+        onVerticalDragEnd: across ? null : end,
         child: SizedBox(
-          width: 9,
-          child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              width: _hot ? 3 : 1,
-              color: _hot ? accent : widget.color,
-            ),
-          ),
+          width: across ? 9 : double.infinity,
+          height: across ? null : 9,
+          child: Center(child: line),
         ),
       ),
     );

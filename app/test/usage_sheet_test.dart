@@ -28,13 +28,13 @@ void main() {
     );
     expect(find.text('Tokens in this chat'), findsOneWidget);
     expect(find.text('1.2M'), findsOneWidget);
-    expect(find.text('1.0M'), findsOneWidget);
+    expect(find.text('1M'), findsOneWidget);
     expect(find.text('83%'), findsOneWidget);
     expect(find.text('150k'), findsOneWidget);
     expect(find.text('50k'), findsOneWidget); // new input
     expect(find.text('12k'), findsOneWidget);
     expect(find.text('US\$1.23'), findsOneWidget);
-    expect(find.text('50k of 1.0M tokens'), findsOneWidget);
+    expect(find.text('50k of 1M tokens'), findsOneWidget);
     expect(find.text('5% used'), findsOneWidget);
   });
 
@@ -86,11 +86,11 @@ void main() {
         ),
       );
       expect(find.text('9% used · 34k / 400k'), findsOneWidget);
-      expect(find.text('62% left · ↻ 2h 05m'), findsOneWidget);
+      expect(find.text('38% used · ↻ 2h 05m'), findsOneWidget);
       expect(find.text('Weekly'), findsOneWidget);
-      expect(find.text('25% left'), findsOneWidget);
+      expect(find.text('75% used'), findsOneWidget);
       expect(
-        find.text('in 1.0M (90% cached) · out 21k · US\$2.50'),
+        find.text('100k in · 21k out · 900k cache read · \$2.50'),
         findsOneWidget,
       );
       expect(find.byIcon(Icons.compress), findsNothing);
@@ -120,7 +120,7 @@ void main() {
     expect(find.text('59% used'), findsOneWidget);
     expect(
       find.text(
-        '234k of 400k tokens; the agent compacts by itself at 400k (1.0M window)',
+        '234k of 400k tokens; the agent compacts by itself at 400k (1M window)',
       ),
       findsOneWidget,
     );

@@ -60,8 +60,12 @@ class AccountLimitsPanel extends StatelessWidget {
     this.onSignIn,
     this.highlight,
     this.maxHeight = 320,
+    this.fill = false,
     this.foldable = true,
   });
+
+  /// The list takes [maxHeight] even when its rows need less (a height the owner dragged).
+  final bool fill;
 
   /// Whether the header folds the list (off in the usage card, which is the list).
   final bool foldable;
@@ -183,7 +187,10 @@ class AccountLimitsPanel extends StatelessWidget {
           ),
           if (open)
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
+              constraints: BoxConstraints(
+                maxHeight: maxHeight,
+                minHeight: fill ? maxHeight : 0,
+              ),
               child: ListView(
                 key: const ValueKey('sidebar-limits-list'),
                 shrinkWrap: true,

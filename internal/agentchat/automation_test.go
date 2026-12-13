@@ -479,3 +479,58 @@ func TestFailoverWhenAccountCannotSignIn(t *testing.T) {
 		return i.Status == StatusIdle && findText(items, KindError, "Verification Required")
 	})
 }
+
+func TestSwitchSignInInPlaceAndAgentInGroup(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: dir, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ = waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusWaiting && i.NativeID != "" })
+	// A Covey sign-in of the same agent shares its transcripts: the chat switches in place.
+	signin := m.signinDir("claude", "work")
+	if err := os.MkdirAll(signin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(signin, ".credentials.json"), []byte(`{"x":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	same, err := m.Configure(info.ID, ConfigRequest{Switch: &Target{Provider: "claude", Account: "work"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.ID != info.ID || same.Account != "work" || same.Next != "" || same.NativeID != info.NativeID || same.Live {
+		t.Fatalf("in place: %#v", same)
+	}
+	// A plan set later turns failover on; another agent takes over in a linked chat.
+	pl := &Plan{Targets: []Target{{Provider: "claude", Account: "work"}, {Provider: "codex"}}}
+	withPlan, err := m.Configure(info.ID, ConfigRequest{Plan: pl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withPlan.Plan == nil || len(withPlan.Plan.Targets) != 2 || !withPlan.Failover {
+		t.Fatalf("plan: %#v", withPlan)
+	}
+	if _, err := m.Configure(info.ID, ConfigRequest{Plan: &Plan{Targets: []Target{{Provider: "codex"}, {Provider: "codex"}}}}); err == nil {
+		t.Fatal("duplicate plan accepted")
+	}
+	next, err := m.Configure(info.ID, ConfigRequest{Switch: &Target{Provider: "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID == info.ID || next.Provider != "codex" || next.From != info.ID || next.Plan == nil {
+		t.Fatalf("handoff: %#v", next)
+	}
+	old, _ := m.Get(info.ID)
+	if old.Info().Next != next.ID {
+		t.Fatalf("old chat not linked: %#v", old.Info())
+	}
+	if _, err := m.Configure(info.ID, ConfigRequest{Switch: &Target{Provider: "claude"}}); err == nil {
+		t.Fatal("a moved chat switched again")
+	}
+	waitFor(t, m, next.ID, "next chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "Covey handoff") && i.Status != StatusStarting
+	})
+	_ = m.Stop(next.ID)
+}

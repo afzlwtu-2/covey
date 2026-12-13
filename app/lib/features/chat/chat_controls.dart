@@ -9,7 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_thread.dart' show McpSheet;
-import 'chat_usage_panel.dart' show chatContextLimit, chatContextUsed;
+import 'chat_usage_panel.dart'
+    show chatContextLimit, chatContextUsed, chatDuration, chatTokens;
 
 /// The default number of automatic retries after a temporary service error.
 const kDefaultRetries = 6;
@@ -440,10 +441,14 @@ class UsageSheet extends StatelessWidget {
     this.account = '',
     this.provider = '',
     this.footer,
+    this.worked,
   });
 
   final List<Map> limits;
   final Map? usage;
+
+  /// How long the agent has worked in the chat ([chatWorked]).
+  final Duration? worked;
   final String account;
   final String provider;
 
@@ -566,7 +571,10 @@ class UsageSheet extends StatelessWidget {
     final read = n('cache_read_tokens');
     final write = n('cache_write_tokens');
     final cost = n('cost_usd');
-    if (input <= 0 && output <= 0 && cost <= 0) return const [];
+    final reasoning = n('reasoning_tokens');
+    final worked = this.worked;
+    final hasWorked = worked != null && worked.inSeconds >= 1;
+    if (input <= 0 && output <= 0 && cost <= 0 && !hasWorked) return const [];
     final fresh = (input - read - write).clamp(0, double.infinity).toDouble();
     Widget row(String key, String label, String value, {String? note}) =>
         Padding(
@@ -621,17 +629,16 @@ class UsageSheet extends StatelessWidget {
         row('usage-input-new', '    New', _tokens(fresh)),
       ],
       if (output > 0) row('usage-output', 'Output', _tokens(output)),
+      if (reasoning > 0)
+        row('usage-reasoning', '    Reasoning', _tokens(reasoning)),
+      if (hasWorked) row('usage-worked', 'Agent worked', chatDuration(worked)),
       if (cost > 0)
         row('usage-cost', 'Cost', 'US\$$dollars', note: 'at API prices'),
     ];
   }
 }
 
-String _tokens(double n) => n >= 1e6
-    ? '${(n / 1e6).toStringAsFixed(1)}M'
-    : n >= 1e3
-    ? '${(n / 1e3).round()}k'
-    : '${n.round()}';
+String _tokens(double n) => chatTokens(n);
 
 /// What the chat's agent works with: its instruction files and its MCP servers and tools.
 class ChatContextSheet extends StatelessWidget {
@@ -823,4 +830,145 @@ String _shortPath(String path) {
   final parts = path.split('/').where((s) => s.isNotEmpty).toList();
   if (parts.length <= 3) return path;
   return '…/${parts.sublist(parts.length - 3).join('/')}';
+}
+
+/// Which sign-ins a chat runs on: Switch moves it to another one now (another sign-in of the
+/// same agent continues this session; another agent continues in a new chat of the same
+/// group), and ticked sign-ins take turns, in the order ticked, when one stops at its usage
+/// limit, with loop mode keeping the work going. Returns the change for `/config`, or null.
+class SigninsSheet extends StatefulWidget {
+  const SigninsSheet({super.key, required this.info, required this.targets});
+
+  final Map<String, dynamic> info;
+
+  /// Every sign-in on the chat's device ([signinTargets]).
+  final List<Map<String, dynamic>> targets;
+
+  @override
+  State<SigninsSheet> createState() => _SigninsSheetState();
+}
+
+String _targetKey(Map t) => '${t['provider']}/${t['account'] ?? ''}';
+
+class _SigninsSheetState extends State<SigninsSheet> {
+  late final Map? fallback = (widget.info['plan'] as Map?)?['fallback'] as Map?;
+  late final List<String> order = [
+    for (final t
+        in ((widget.info['plan'] as Map?)?['targets'] as List?) ?? const [])
+      if (t is Map) _targetKey(t),
+  ];
+  late bool loop = widget.info['loop'] == true;
+
+  String get _current =>
+      '${widget.info['provider']}/${widget.info['account'] ?? ''}';
+
+  Map<String, dynamic> _plan() {
+    final byKey = {for (final t in widget.targets) _targetKey(t): t};
+    return {
+      'targets': [
+        for (final k in order)
+          if (byKey[k] != null)
+            {
+              'provider': byKey[k]!['provider'],
+              if ('${byKey[k]!['account']}'.isNotEmpty)
+                'account': byKey[k]!['account'],
+            },
+      ],
+      'fallback': ?fallback,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final moved = '${widget.info['next'] ?? ''}'.isNotEmpty;
+    return _sheetBody(context, [
+      _sheetTitle(context, Icons.manage_accounts_outlined, 'Sign-ins'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Text(
+          'Tick the sign-ins that take turns when one reaches its usage limit. '
+          'Switch moves the chat now.',
+          style: TextStyle(fontSize: 13, color: p.muted),
+        ),
+      ),
+      for (final t in widget.targets)
+        Builder(
+          builder: (context) {
+            final k = _targetKey(t);
+            final i = order.indexOf(k);
+            final now = k == _current;
+            return CheckboxListTile(
+              key: ValueKey('signin-$k'),
+              dense: true,
+              value: i >= 0,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: (v) => setState(() {
+                if (v == true) {
+                  order.add(k);
+                } else {
+                  order.remove(k);
+                }
+              }),
+              title: Text(
+                '${t['name']}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: i >= 0 || now
+                  ? Text(
+                      [
+                        if (i >= 0) 'turn ${i + 1}',
+                        if (now) 'running now',
+                      ].join(' · '),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: now ? p.primary : p.muted,
+                      ),
+                    )
+                  : null,
+              secondary: now || moved
+                  ? null
+                  : TextButton(
+                      key: ValueKey('signin-switch-$k'),
+                      onPressed: () => Navigator.pop(context, {
+                        'switch': {
+                          'provider': t['provider'],
+                          if ('${t['account']}'.isNotEmpty)
+                            'account': t['account'],
+                        },
+                      }),
+                      child: const Text('Switch'),
+                    ),
+            );
+          },
+        ),
+      SwitchListTile(
+        key: const ValueKey('signins-loop'),
+        value: loop,
+        onChanged: (v) => setState(() => loop = v),
+        title: const Text('Loop'),
+        subtitle: const Text('Keep the work going on the next sign-in'),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const ValueKey('signins-save'),
+              onPressed: () =>
+                  Navigator.pop(context, {'plan': _plan(), 'loop': loop}),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
 }

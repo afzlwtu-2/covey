@@ -163,8 +163,11 @@ type Usage struct {
 	// Of InputTokens, those read from the prompt cache and those written to it.
 	CacheReadTokens  int64 `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
-	ContextUsed      int64 `json:"context_used,omitempty"`
-	ContextSize      int64 `json:"context_size,omitempty"`
+	// Of OutputTokens, the model's reasoning (Codex's reasoningOutputTokens, Claude's
+	// thinking tokens), which the CLIs report apart.
+	ReasoningTokens int64 `json:"reasoning_tokens,omitempty"`
+	ContextUsed     int64 `json:"context_used,omitempty"`
+	ContextSize     int64 `json:"context_size,omitempty"`
 	// ContextCompactAt is where the agent compacts by itself (Claude Code compacts
 	// 1M-token models at 400k), or 0 when it does not say.
 	ContextCompactAt int64   `json:"context_compact_at,omitempty"`
@@ -201,6 +204,9 @@ type Info struct {
 	Unread        bool     `json:"unread,omitempty"`
 	TurnStarted   int64    `json:"turn_started,omitempty"` // unix ms of the running turn
 	TurnTokens    int64    `json:"turn_tokens,omitempty"`  // output tokens of the running turn so far
+	// WorkedMS is how long the agent has worked in this chat over its ended turns (add the
+	// running turn's time since TurnStarted for the total).
+	WorkedMS int64 `json:"worked_ms,omitempty"`
 	// Images is true when the agent takes images in a message (see Option.NoImages per model).
 	Images   bool  `json:"images,omitempty"`
 	turnBase int64 // Usage.OutputTokens when the turn started
@@ -358,6 +364,13 @@ type ConfigRequest struct {
 	// Remember makes the loop or retry settings in this request the device's defaults for new
 	// chats.
 	Remember bool `json:"remember,omitempty"`
+	// Plan replaces the chat's work plan (sign-ins in order and a fallback; empty clears it),
+	// so loop mode continues on the next one when this one stops at its limit (switch.go).
+	Plan *Plan `json:"plan,omitempty"`
+	// Switch moves the chat to another sign-in or agent now: in place for another sign-in of
+	// the same agent, else in a new chat of the same group. The reply is the chat that holds
+	// the work.
+	Switch *Target `json:"switch,omitempty"`
 }
 
 // HistoryEntry is a session saved by an agent itself (started in a terminal or in Covey).

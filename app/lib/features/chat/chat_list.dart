@@ -124,10 +124,27 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   /// Project groups folded in the sidebar (host|folder).
   final Set<String> _folded = {};
 
+  /// Project groups whose idle chats the owner unfolded (host|folder). Otherwise a folder
+  /// lists only its chats at work, waiting or looping, and the open one (or its newest when
+  /// none works), so busy folders get the room.
+  final Set<String> _idleShown = {};
+
+  /// Whether a chat is at work or will be soon: working, starting, waiting for the owner,
+  /// looping, waiting for quota or retrying.
+  static bool _active(_Chat c) =>
+      const {'working', 'starting', 'waiting'}.contains(c.status) ||
+      c.info['loop'] == true ||
+      ((c.info['quota_wait'] as num?) ?? 0) > 0 ||
+      ((c.info['retrying'] as num?) ?? 0) > 0;
+
   /// Wide screens: the sidebar's width and the step viewer's, dragged by the owner and kept
   /// in the desktop settings.
   double _sidebarWidth = 290;
   double? _stepWidth;
+
+  /// The Limits list's height in the sidebar, dragged by the owner (null: up to 38% of the
+  /// window, as its rows need).
+  double? _limitsHeight;
 
   Future<void> _loadLayout() async {
     if (Platform.isAndroid) return;
@@ -141,6 +158,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           560.0,
         );
         _stepWidth = (m['step'] as num?)?.toDouble();
+        _limitsHeight = (m['limits'] as num?)?.toDouble();
       });
     } catch (_) {}
   }
@@ -154,6 +172,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               'agents_layout': jsonEncode({
                 'sidebar': _sidebarWidth.round(),
                 if (_stepWidth != null) 'step': _stepWidth!.round(),
+                if (_limitsHeight != null) 'limits': _limitsHeight!.round(),
               }),
             },
           )
@@ -835,6 +854,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 focusComposer: _focusOnOpen.remove(thread),
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => Navigator.pop(c),
+                onOpenChat: (info) => _open(thread.host, info, wide: false),
               ),
               Positioned.fill(
                 child: IgnorePointer(
@@ -1351,6 +1371,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           _stepWidth = w;
           _saveLayout();
         },
+        onOpenChat: (info) => _open(t.host, info, wide: true),
         onDeleted: () {
           _thread?.dispose();
           setState(() => _thread = null);
@@ -1543,13 +1564,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       key: const ValueKey('chats-need-you'),
                       label: 'Needs you · $waiting',
                     ),
-                  for (final k in order) ...[
-                    _projectHeader(p, k, groups[k]!),
-                    // A folded folder still shows a chat that needs you.
-                    for (final c in groups[k]!)
-                      if (!_folded.contains(k) || c.status == 'waiting')
-                        ..._rows(p, c, wide: true),
-                  ],
+                  for (final k in order) ..._folder(p, k, groups[k]!),
                   if (chats.isEmpty && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
@@ -1564,6 +1579,20 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               ),
             ),
           ),
+          if (_limitsOpen)
+            PaneResizeHandle(
+              key: const ValueKey('agents-limits-resize'),
+              axis: Axis.vertical,
+              color: p.border,
+              onDrag: (dy) => setState(() {
+                final screen = MediaQuery.sizeOf(context).height;
+                _limitsHeight = ((_limitsHeight ?? screen * 0.38) - dy).clamp(
+                  60.0,
+                  max(60.0, screen * 0.75),
+                );
+              }),
+              onDragEnd: _saveLayout,
+            ),
           AccountLimitsPanel(
             quotas: _quotaHost == _quotaTarget ? _quotas : const [],
             open: _limitsOpen,
@@ -1577,7 +1606,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             highlight: _thread != null && _thread!.host == _quotaHost
                 ? '${_thread!.info['provider'] ?? ''}/${_thread!.info['account'] ?? ''}'
                 : null,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.38,
+            maxHeight:
+                (_limitsHeight ?? MediaQuery.sizeOf(context).height * 0.38)
+                    .clamp(
+                      60.0,
+                      max(60.0, MediaQuery.sizeOf(context).height * 0.75),
+                    ),
+            fill: _limitsHeight != null,
           ),
           if (_thread != null && _composing == null) _openChatUsage(_thread!),
           Container(height: 1, color: p.border),
@@ -1693,7 +1728,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     builder: (context, _) => ChatUsagePanel(
       key: ValueKey('usage-panel-${t.id}'),
       info: t.info,
-      limits: _chatInLimits(t) ? const [] : _chatLimits(t),
+      // The Limits list shows the sign-in already while it is open.
+      limits: _limitsOpen && _chatInLimits(t) ? const [] : _chatLimits(t),
       onOpen: () => unawaited(
         showModalBottomSheet<void>(
           context: context,
@@ -1701,6 +1737,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           isScrollControlled: true,
           builder: (_) => UsageSheet(
             limits: _chatLimits(t),
+            worked: chatWorked(t.info),
             usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
             provider: '${t.info['provider_name'] ?? ''}',
             account: '${t.info['account'] ?? ''}',
@@ -1709,6 +1746,54 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       ),
     ),
   );
+
+  /// A folder's header and rows. A folded folder still shows a chat that needs you; an open
+  /// one shows its active chats and the open chat, with its idle chats behind one row.
+  List<Widget> _folder(AgentsPalette p, String k, List<_Chat> chats) {
+    final folded = _folded.contains(k);
+    final idleShown = _idleShown.contains(k);
+    final current = _currentKey;
+    // A folder with nothing at work keeps its newest chat in sight.
+    final newest = chats.any(_active) ? null : chats.first.key;
+    final shown = [
+      for (final c in chats)
+        if (folded
+            ? c.status == 'waiting'
+            : idleShown || _active(c) || c.key == current || c.key == newest)
+          c,
+    ];
+    final hidden = folded ? 0 : chats.length - shown.length;
+    return [
+      _projectHeader(p, k, chats),
+      for (final c in shown) ..._rows(p, c, wide: true),
+      if (!folded && (hidden > 0 || idleShown && chats.any((c) => !_active(c))))
+        InkWell(
+          key: ValueKey('project-idle-$k'),
+          onTap: () => setState(
+            () => idleShown ? _idleShown.remove(k) : _idleShown.add(k),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(38, 6, 14, 6),
+            child: Row(
+              children: [
+                Icon(
+                  idleShown ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: p.tertiary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  idleShown
+                      ? 'Hide idle chats'
+                      : '$hidden idle chat${hidden == 1 ? '' : 's'}',
+                  style: TextStyle(fontSize: 12, color: p.tertiary),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
 
   /// A project folder in the sidebar: fold it, or start a chat there.
   Widget _projectHeader(AgentsPalette p, String key, List<_Chat> chats) {

@@ -934,10 +934,12 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
+    // New chats default to High effort where the model offers it.
     expect(client.bodies['POST /sessions'], {
       'provider': 'codex',
       'cwd': '/home/u/proj',
       'prompt': 'Fix the tests',
+      'effort': 'high',
     });
     // The new chat opens.
     expect(find.text('Fruit chat'), findsWidgets);
@@ -955,7 +957,15 @@ void main() {
     await tester.pumpAndSettle();
     final chip = find.byKey(const ValueKey('new-chat-model-claude'));
     expect(
-      find.descendant(of: chip, matching: find.text('default model')),
+      find.descendant(of: chip, matching: find.text('default model · high')),
+      findsOneWidget,
+    );
+    // New chats start in YOLO.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('new-chat-mode')),
+        matching: find.text('YOLO'),
+      ),
       findsOneWidget,
     );
     await tester.tap(chip);
@@ -1014,7 +1024,10 @@ void main() {
     await tester.pumpAndSettle();
     final codex = find.byKey(const ValueKey('new-chat-model-codex-gem'));
     expect(
-      find.descendant(of: codex, matching: find.text('2 · default model')),
+      find.descendant(
+        of: codex,
+        matching: find.text('2 · default model · high'),
+      ),
       findsOneWidget,
     );
     await tester.tap(codex);
@@ -1034,7 +1047,7 @@ void main() {
     await tester.pumpAndSettle();
     final body = client.bodies['POST /sessions']! as Map;
     expect((body['plan'] as Map)['targets'], [
-      {'provider': 'claude'},
+      {'provider': 'claude', 'effort': 'high'},
       {'provider': 'codex', 'account': 'gem', 'model': 'gpt-6-mini'},
     ]);
     expect(body.containsKey('model'), isFalse);
@@ -1753,7 +1766,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('YOLO'));
+    await tester.tap(find.text('YOLO').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('new-chat-prompt')),
@@ -2080,9 +2093,9 @@ void main() {
     expect(body.containsKey('provider'), false);
     expect(body['plan'], {
       'targets': [
-        {'provider': 'codex', 'account': 'gem'},
+        {'provider': 'codex', 'account': 'gem', 'effort': 'high'},
       ],
-      'fallback': {'provider': 'claude'},
+      'fallback': {'provider': 'claude', 'effort': 'high'},
     });
     await tester.pumpWidget(const SizedBox());
   });

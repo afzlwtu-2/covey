@@ -403,6 +403,11 @@ func TestParseLimitsShapes(t *testing.T) {
 	if len(l) != 1 || l[0].Window != "week" || l[0].UsedPercent != 80 || l[0].ResetsAt != 1797000000 {
 		t.Fatalf("event: %+v", l)
 	}
+	// Claude Code 2.1.3xx: windows under unifiedWindows, fractions, no rateLimitType beside them.
+	l = parseEventLimits(json.RawMessage(`{"status":"allowed","resetsAt":1797199800,"rateLimitType":"five_hour","overageStatus":"rejected","unifiedWindows":{"five_hour":{"utilization":0.38,"resetsAt":1797199800,"status":"allowed"},"seven_day":{"utilization":0.11,"resetsAt":1797199200,"status":"allowed"}}}`))
+	if len(l) != 2 || l[0].Window != "5h" || l[0].UsedPercent != 38 || l[1].Window != "week" || int(l[1].UsedPercent+0.5) != 11 || l[1].ResetsAt != 1797199200 {
+		t.Fatalf("unified windows: %+v", l)
+	}
 	if got := textLimits("Gemini 5-hour: 40% used\nWeekly quota 75% remaining\nnothing here"); len(got) != 2 || got[0].Window != "5h" || got[1].UsedPercent != 25 {
 		t.Fatalf("text: %+v", got)
 	}
@@ -963,5 +968,25 @@ func TestChatAlertSubscriptions(t *testing.T) {
 	got, _ := m.Get(s.ID)
 	if d := got.Info().AlertDevices(); len(d) != 2 || d[0] != "tablet" || d[1] != SelfDevice {
 		t.Fatalf("saved: %v", d)
+	}
+}
+
+func TestWorkedTimeAddsEndedTurns(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := m.Get(info.ID)
+	s.stopDriver()
+	s.setStatus(StatusIdle, "")
+	before := s.Info().WorkedMS
+	s.setStatus(StatusWorking, "Thinking")
+	s.mu.Lock()
+	s.info.TurnStarted -= 1500 // the turn began 1.5 s ago
+	s.mu.Unlock()
+	s.setStatus(StatusIdle, "")
+	if w := s.Info().WorkedMS - before; w < 1500 || w > 60_000 {
+		t.Fatalf("worked %d ms", w)
 	}
 }

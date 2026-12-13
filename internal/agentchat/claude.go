@@ -612,7 +612,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 		}
 		d.userMessage(l)
 	case "rate_limit_event":
-		if limits := parseLimits(l.RateLimit); len(limits) > 0 {
+		if limits := parseEventLimits(l.RateLimit); len(limits) > 0 {
 			d.s.update(func(i *Info) { i.Limits = mergeLimits(i.Limits, limits) })
 			d.m.noteLimits(d.p, limits)
 		}

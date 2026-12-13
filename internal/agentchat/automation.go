@@ -1196,26 +1196,12 @@ func (m *Manager) permitNow(s *Session, it Item, why string) bool {
 // agent with quota (else the fallback).
 func (m *Manager) checkPlan(req *CreateRequest) error {
 	pl := req.Plan
-	if len(pl.Targets) == 0 && pl.Fallback == nil {
-		return fmt.Errorf("%w: a plan needs at least one agent", ErrBadRequest)
-	}
-	if len(pl.Targets) > 12 {
-		return fmt.Errorf("%w: a plan has at most 12 metered agents", ErrBadRequest)
+	if err := m.validatePlan(pl); err != nil {
+		return err
 	}
 	all := append([]Target(nil), pl.Targets...)
 	if pl.Fallback != nil {
 		all = append(all, *pl.Fallback)
-	}
-	for i, t := range all {
-		if _, err := m.provider(t.Provider); err != nil {
-			return fmt.Errorf("%w: unknown agent %q in the plan", ErrBadRequest, t.Provider)
-		}
-		for _, u := range all[:i] {
-			if sameTarget(t, u) {
-				// The fallback's limits are never checked, so it cannot also be a metered agent.
-				return fmt.Errorf("%w: %s%s is in the plan twice", ErrBadRequest, t.Provider, accountSuffix(t.Account))
-			}
-		}
 	}
 	if req.Provider != "" {
 		return nil

@@ -27,6 +27,7 @@ import 'chat_device_stats.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
 import 'chat_limits_panel.dart';
+import 'chat_new.dart' show signinTargets;
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
 import 'diff_view.dart';
@@ -58,7 +59,11 @@ class ChatThreadView extends StatefulWidget {
     this.onStepWidth,
     this.focusComposer = false,
     this.selfId,
+    this.onOpenChat,
   });
+
+  /// Opens another chat of the same device (the one a switch to another agent started).
+  final ValueChanged<Map<String, dynamic>>? onOpenChat;
 
   /// This device's ID: pages an agent opens for it (`covey operator open`) open here.
   final String? selfId;
@@ -1312,7 +1317,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       out.add(
         _banner(
           p,
-          'The usage limit was reached; the work continues in a new chat (see Working).',
+          'The work continues in a new chat of this group (see Working).',
           p.primary,
           p.primary.withValues(alpha: 0.10),
           Icons.swap_horiz,
@@ -1322,7 +1327,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       out.add(
         _banner(
           p,
-          'Took over from a chat that reached its usage limit.',
+          'Took over from an earlier chat of this group.',
           p.muted,
           p.subtle,
           Icons.swap_horiz,
@@ -1693,6 +1698,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ),
               _menuItem(
                 p,
+                'signins',
+                Icons.manage_accounts_outlined,
+                'Sign-ins…',
+                state: _signinState(info),
+              ),
+              _menuItem(
+                p,
                 'failover',
                 Icons.swap_horiz,
                 'Fail over at usage limits',
@@ -1770,6 +1782,43 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       ],
     ),
   );
+
+  /// Sign-ins in short: how many take turns, else the one the chat runs on.
+  String _signinState(Map info) {
+    final n =
+        (((info['plan'] as Map?)?['targets'] as List?) ?? const []).length;
+    if (n > 1) return '$n in turn';
+    final a = '${info['account_label'] ?? info['account'] ?? ''}';
+    return a.isEmpty || a == 'default' ? 'default' : a;
+  }
+
+  /// The chat's sign-ins: switch now, or the ones that take turns at usage limits.
+  Future<void> _pickSignins() async {
+    final List<Map<String, dynamic>> targets;
+    try {
+      targets = signinTargets(await client.overview(t.host));
+    } catch (e) {
+      if (mounted) setState(() => _notice = agentsErrorText(e));
+      return;
+    }
+    if (!mounted) return;
+    final change = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SigninsSheet(
+        info: Map<String, dynamic>.from(t.info),
+        targets: targets,
+      ),
+    );
+    if (change == null || !mounted) return;
+    await _run(() async {
+      final info = await client.configure(t.host, t.id, change);
+      if (info['id'] != null && info['id'] != t.id) {
+        widget.onOpenChat?.call(info);
+      }
+    });
+  }
 
   /// Retries in short: "6×", "off", or "retrying" while one waits.
   String _retryState(Map info) {
@@ -2276,6 +2325,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     isScrollControlled: true,
     builder: (_) => UsageSheet(
       limits: _limits(t.info),
+      worked: chatWorked(t.info),
       usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
       provider: '${t.info['provider_name'] ?? ''}',
       account: '${t.info['account'] ?? ''}',
@@ -2376,6 +2426,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _pickLoop();
       case 'retry':
         await _pickRetry();
+      case 'signins':
+        await _pickSignins();
       case 'failover':
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':
@@ -3690,7 +3742,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       (m) => m['id'] == mode,
       orElse: () => {'name': mode},
     )['name'];
-    final yolo = _isYolo(mode, '$modeName');
+    final yolo = isYolo(mode, '$modeName');
     final activeMode = '${info['active_mode'] ?? ''}';
     final changesNextTurn = activeMode.isNotEmpty && activeMode != mode;
     final working = t.working;
@@ -4290,11 +4342,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 }
 
-bool _isYolo(String id, String name) =>
+/// Whether a permission mode approves everything (Claude's bypassPermissions, Codex's and
+/// ACP agents' YOLO).
+bool isYolo(String id, String name) =>
     id == 'covey-yolo' ||
     id == 'yolo' ||
     id == 'bypassPermissions' ||
     name.toLowerCase().contains('yolo');
+
+/// [isYolo] for a mode map with an id and a name.
+bool isYoloMode(Map m) => isYolo('${m['id'] ?? ''}', '${m['name'] ?? ''}');
 
 /// Short names for limit windows: 5h, wk, mo, and the model group when there is one.
 String _windowName(String w) {
@@ -4543,10 +4600,10 @@ class ModeSheet extends StatelessWidget {
             ListTile(
               selected: m['id'] == mode,
               leading: Icon(
-                _isYolo('${m['id']}', '${m['name']}')
+                isYolo('${m['id']}', '${m['name']}')
                     ? Icons.bolt
                     : Icons.shield_outlined,
-                color: _isYolo('${m['id']}', '${m['name']}') ? p.danger : null,
+                color: isYolo('${m['id']}', '${m['name']}') ? p.danger : null,
               ),
               title: Text('${m['name'] ?? m['id']}'),
               subtitle: '${m['description'] ?? ''}'.isEmpty

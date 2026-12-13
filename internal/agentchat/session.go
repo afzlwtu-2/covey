@@ -143,8 +143,12 @@ func (s *Session) updateQuiet(fn func(*Info)) { s.updateAt(fn, false) }
 
 func (s *Session) updateAt(fn func(*Info), touch bool) {
 	s.mu.Lock()
-	at := s.info.Updated
+	at, started := s.info.Updated, s.info.TurnStarted
 	fn(&s.info)
+	// Every way a turn ends clears TurnStarted: its time adds to the chat's running time.
+	if started > 0 && s.info.TurnStarted != started {
+		s.info.WorkedMS += max(0, nowMS()-started)
+	}
 	s.m.fillCompactPoint(&s.info)
 	if i := &s.info; i.TurnStarted > 0 && i.Usage != nil {
 		i.TurnTokens = max(i.TurnTokens, i.Usage.OutputTokens-i.turnBase)

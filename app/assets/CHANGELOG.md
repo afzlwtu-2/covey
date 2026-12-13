@@ -3,6 +3,14 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- A chat's usage meter shows the right 5-hour and weekly limits for Claude again. Claude Code now reports each window as a fraction, and Covey read 0.38 as 0.38%, so the header stayed at 100% left.
+- New chats start in YOLO with High effort when the model offers it. You can still pick something else before starting.
+- ⋮ → Sign-ins… in a chat: Switch moves the chat to another sign-in. Another sign-in of the same agent continues the same session; another agent takes over in a new chat of the same group. Tick sign-ins to take turns when one reaches its usage limit, and Loop keeps the work going on the next one.
+- On wide screens each folder lists only its chats at work, waiting or looping, plus the open one; its other chats fold under "N idle chats". The Limits panel's height can be dragged like the sidebar's width.
+- The usage panel under the chat list shows how long the agent has worked in the chat, its limits as "% used" (while the Limits list is folded) and tokens the way each CLI reports them: Claude Code's input, output, cache read and cache write; Codex's total, cached input and reasoning.
+
 ## 0.2.27
 
 - After an update the Linux agent refreshes Covey's SSH names at start, so `ssh <device>` over Tailscale checks the device's own key even before the window opens.
