@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.28
 
 - The chat composer shows the exact model ID when the agent reports it. Claude's Default (Recommended) option stays in the model picker.
 - Covey's outbound peer connections share one gateway. Use `covey network-rule` to block a device or a feature and `covey doctor` to see the rules.

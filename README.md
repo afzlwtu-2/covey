@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.28
+
+- The composer shows the exact model ID when the agent reports it. New chats default to YOLO and High effort where supported.
+- Switch sign-ins in a chat, keep handoffs together, and see live account limits, agent running time and CLI-style token counts.
+- Covey shares outbound peer rules across transports. Use `covey network-rule` to block a device or feature.
+
 ## What's new in 0.2.27
 
 - The Linux agent applies updated SSH names on start, without waiting for the window.
