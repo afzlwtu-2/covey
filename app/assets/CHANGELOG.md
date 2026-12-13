@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.15
+
+- Roman Urdu speech now works on phones whose recognizers have no Urdu (the POCO's Google recognizer has no Urdu pack at all). Covey records what you say and Gemini, with your own key on the laptop, writes it down in Roman Urdu the way it is typed in chat, keeping English words and commands. This works in Live mode and in the voice box. Each message uses about 4 KB of data per second of speech.
+
 ## 0.2.14
 
 - Live mode in agent chats: tap the wave button (or ⋮ → Live: talk hands-free) and just talk. Covey listens, sends what you said, shows the agent's text and commands on screen, reads its progress, questions and summary aloud, then listens again. Switch English ⇄ Roman Urdu in the panel; Talk interrupts it, Pause stops the microphone. Questions with one answer can be answered by voice ("the second one", "doosra"); permissions stay on screen.
