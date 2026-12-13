@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.25
+
+- Agent chats have one keyboard switch, the button in the message box; the band below Covey's keyboard no longer repeats it.
+
 ## 0.2.24
 
 - The keyboard button below Covey's keyboard switches to your system keyboard in agent chats and every text box, and back, in one tap; an open browser page follows the switch.

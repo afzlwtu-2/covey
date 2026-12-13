@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.25
+
+- Agent chats have one keyboard switch, in the message box.
+
 ## What's new in 0.2.24
 
 - The keyboard button below Covey's keyboard switches to your system keyboard in agent chats, and back, in one tap.
