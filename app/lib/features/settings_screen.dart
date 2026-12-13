@@ -30,6 +30,11 @@ typedef _SettingsSnapshot = ({
 });
 
 /// App-wide access, execution-mode submenus, verbose logging, and Go library management.
+
+/// What a computer runs once so Local ADB can turn adb on after reboots.
+const adbBootGrantCommand =
+    'adb shell pm grant com.termux android.permission.WRITE_SECURE_SETTINGS';
+
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -361,6 +366,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (mounted) setState(() => _backupRequest = false);
     }
   }
+
+  bool _adbGrantCopied = false;
 
   Future<void> copyTermuxPackages() async {
     try {
@@ -838,6 +845,39 @@ class _SettingsScreenState extends State<SettingsScreen>
                       'Local ADB for flutter run',
                       '${values['self_adb_status'] ?? 'Off'}',
                     ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('local-adb-boot'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: Icon(
+                        values['self_adb_boot_ready'] == true
+                            ? Icons.check_circle_outline
+                            : Icons.restart_alt,
+                      ),
+                      title: const Text('Start after reboot'),
+                      subtitle: Text(
+                        values['self_adb_boot_ready'] == true
+                            ? values['self_adb_enabled'] == true
+                                  ? 'Allowed: adb comes back after each reboot (Wireless debugging needs Wi-Fi)'
+                                  : 'Allowed: turn on Local ADB above and adb comes back after each reboot'
+                            : _adbGrantCopied
+                            ? 'Command copied. Run it once from a computer with adb, then reopen Settings'
+                            : 'Needs a one-time permission. Shizuku, Root or the first connection grant it; tap to copy the adb command',
+                      ),
+                      onTap: values['self_adb_boot_ready'] == true
+                          ? null
+                          : () async {
+                              await Clipboard.setData(
+                                const ClipboardData(text: adbBootGrantCommand),
+                              );
+                              if (mounted) {
+                                setState(() => _adbGrantCopied = true);
+                              }
+                            },
+                    ),
                     if (values['self_adb_enabled'] == true) ...[
                       const Divider(height: 1),
                       ListTile(
@@ -848,10 +888,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         leading: const Icon(Icons.link),
                         title: const Text('Connect now'),
-                        subtitle: Text(
-                          values['self_adb_boot_ready'] == true
-                              ? 'Reboots reconnect on their own (needs Wi-Fi once per boot)'
-                              : 'After the first connection, reboots reconnect on their own',
+                        subtitle: const Text(
+                          'Turns Wireless debugging on and keeps adbd on 127.0.0.1:5555',
                         ),
                         onTap: saving
                             ? null

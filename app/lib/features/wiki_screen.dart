@@ -1105,7 +1105,9 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Standard',
                         'Turning Wireless debugging on from an app needs WRITE_SECURE_SETTINGS. Covey grants it to itself over its '
-                            'first adb connection (pm grant), so only the first setup needs the Settings screen.',
+                            'first adb connection (pm grant), so only the first setup needs the Settings screen. A computer can grant it '
+                            'once instead: adb shell pm grant com.termux android.permission.WRITE_SECURE_SETTINGS (Settings → Local ADB → '
+                            'Start after reboot copies the command). The grant survives reboots and app updates.',
                       ),
                       (
                         'Shizuku',
@@ -1120,7 +1122,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Limits and cost',
-                        'Wireless debugging needs Wi-Fi: a boot on mobile data waits for Wi-Fi (except with the Root feature). '
+                        'Wireless debugging needs Wi-Fi: a boot on mobile data, or a phone that hosts the hotspot instead of joining '
+                            'Wi-Fi, waits for Wi-Fi (except with the Root feature). '
                             'Android may ask once per network to allow wireless debugging (Always allow). Port 5555 listens on every '
                             'interface, but adbd still accepts only trusted keys. Covey does this once per boot and when you tap '
                             'Connect now; nothing runs in between, so there is no battery cost. Some banking apps refuse to run '
@@ -1380,8 +1383,9 @@ class _WikiScreenState extends State<WikiScreen> {
                             'Installer (Covey asks for Install unknown apps once); add --chooser to pick another app, such as an '
                             'archive viewer. URLs and termux-open-url open in the browser. Files must be under Termux’s '
                             'files folder or shared storage. Covey’s own Open with uses the same link. Other apps cannot '
-                            'read Termux files unless one was opened for them. Android may block the app from opening '
-                            'while Covey is in the background, for example from an SSH session; open Covey first. '
+                            'read Termux files unless one was opened for them. Android does not let an app open another app '
+                            'while it is in the background, for example from an SSH session: Covey then posts a notification '
+                            '(Tap to install or Tap to open) that does it when tapped, unless Display over other apps is allowed. '
                             'Standard, Shizuku and Root work the same: no privilege is involved, so Root or '
                             'Shizuku add nothing here.',
                       ),

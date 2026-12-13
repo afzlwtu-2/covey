@@ -1,19 +1,29 @@
 /** Termux's termux-open receiver and com.termux.files content provider, ported from termux-app so the unmodified termux-tools scripts (termux-open, xdg-open) work. */
 package com.termux.app
 
+import android.Manifest
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
+import com.afzaltahir.covey.R
 import com.afzaltahir.covey.TermuxPaths
 import java.io.File
 import java.io.FileNotFoundException
@@ -25,10 +35,11 @@ import java.io.IOException
  * `TermuxOpenReceiver`. URLs are opened as they are; a readable file is handed to the
  * opening app as `content://com.termux.files/<absolute path>` with a read grant.
  *
- * Covey differs from upstream in two places, both documented in the wiki:
+ * Covey differs from upstream in three places, all documented in the wiki:
  * an APK opened for viewing (no `--chooser`) goes to the system Package Installer through
- * `ACTION_INSTALL_PACKAGE` instead of a chooser that also lists archive apps, and the
- * provider is not exported, so other apps read only the files they were granted.
+ * `ACTION_INSTALL_PACKAGE` instead of a chooser that also lists archive apps, the
+ * provider is not exported, so other apps read only the files they were granted, and a
+ * request Android would block in the background becomes a notification to tap.
  */
 class TermuxOpenReceiver : BroadcastReceiver() {
 
@@ -93,10 +104,16 @@ class TermuxOpenReceiver : BroadcastReceiver() {
         if (useChooser) {
             sendIntent = Intent.createChooser(sendIntent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        start(context, sendIntent, data)
+        start(context, sendIntent, data, fileToShare.name, contentTypeToUse == APK_MIME && !useChooser)
     }
 
-    private fun start(context: Context, intent: Intent, data: Uri) {
+    private fun start(context: Context, intent: Intent, data: Uri, name: String? = null, install: Boolean = false) {
+        // Android ignores activity starts from the background (termux-open over SSH or from a
+        // script while Covey is not on screen). Upstream asks for Display over other apps;
+        // without it, the request becomes a notification the owner taps.
+        if (!onScreen() && !Settings.canDrawOverlays(context) &&
+            notifyInstead(context, intent, name ?: data.toString(), install)
+        ) return
         try {
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
@@ -104,6 +121,35 @@ class TermuxOpenReceiver : BroadcastReceiver() {
         } catch (e: SecurityException) {
             Log.e(LOG_TAG, "Android refused to open $data: ${e.message}")
         }
+    }
+
+    private fun onScreen(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun notifyInstead(context: Context, intent: Intent, name: String, install: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        val id = NOTIFICATION_BASE + (name.hashCode() and 0xfff)
+        val tap = PendingIntent.getActivity(
+            context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Open requests", NotificationManager.IMPORTANCE_HIGH))
+        val notification = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_covey)
+            .setContentTitle(if (install) "Tap to install $name" else "Tap to open $name")
+            .setContentText("Android does not open it while Covey is in the background.")
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setTimeoutAfter(OPEN_TIMEOUT_MS)
+            .build()
+        nm.notify(id, notification)
+        Log.i(LOG_TAG, "Covey is in the background: posted a notification to open $name")
+        return true
     }
 
     /**
@@ -167,6 +213,9 @@ class TermuxOpenReceiver : BroadcastReceiver() {
     companion object {
         private const val LOG_TAG = "TermuxOpenReceiver"
         const val APK_MIME = "application/vnd.android.package-archive"
+        private const val CHANNEL = "termux_open"
+        private const val NOTIFICATION_BASE = 7600
+        private const val OPEN_TIMEOUT_MS = 30 * 60 * 1000L
 
         /** `content://<package>.files/<absolute path>`, built with Uri.Builder as upstream's UriUtils.getContentUri does. */
         fun contentUri(context: Context, file: File): Uri = Uri.Builder()
