@@ -19,7 +19,7 @@ func TestTranscribeSendsAudioAndReturnsText(t *testing.T) {
 	t.Setenv("COVEY_GEMINI_API_KEY", "k-test")
 	var got map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-goog-api-key") != "k-test" || !strings.HasSuffix(r.URL.Path, "/gemini-flash-latest:generateContent") {
+		if r.Header.Get("x-goog-api-key") != "k-test" || !strings.HasSuffix(r.URL.Path, "/gemini-flash-lite-latest:generateContent") {
 			http.Error(w, "bad", 400)
 			return
 		}

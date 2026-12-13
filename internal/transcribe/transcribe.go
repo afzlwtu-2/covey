@@ -26,7 +26,7 @@ const MaxAudio = 1 << 20
 // Endpoint and Model can be changed by tests and by COVEY_TRANSCRIBE_MODEL.
 var (
 	Endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
-	Model    = "gemini-flash-latest"
+	Model    = "gemini-flash-lite-latest" // about 3 s for a short message; Flash took 8–40 s
 	client   = &http.Client{Timeout: 60 * time.Second}
 )
 
