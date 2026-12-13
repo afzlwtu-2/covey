@@ -338,7 +338,9 @@ func fakeClaude() {
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]string{"type": "text"}}})
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]string{"type": "text_delta", "text": "On it"}}})
 			f.send(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": map[string]any{"type": "content_block_stop", "index": 0}})
-			f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg1", "content": []map[string]any{{"type": "text", "text": "On it"}}}})
+			f.send(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": "msg1", "model": "claude-sonnet",
+				"usage":   map[string]int{"input_tokens": 3, "cache_read_input_tokens": 12000, "cache_creation_input_tokens": 400, "output_tokens": 2},
+				"content": []map[string]any{{"type": "text", "text": "On it"}}}})
 			f.send(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.3, "resetsAt": 1797000000}})
 			if strings.Contains(text, "bg") {
 				// A background subagent: the turn ends, the task finishes later and Claude

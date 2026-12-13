@@ -47,6 +47,8 @@ type claudeDriver struct {
 	costBase   float64        // the chat's cost before this process (Claude's total starts at 0)
 	model      string         // the main conversation's model, from its last reply
 	compactFor string         // the model whose auto-compact point Covey last read
+	// compactTried is when a mid-turn reading was last started.
+	compactTried time.Time
 	// Messages sent during a turn (gatherer): handed to Claude Code, not yet read.
 	pend     []queuedMsg
 	lateAcks int // messages Claude read since its last reply (it answers them next)
@@ -1006,6 +1008,13 @@ func (d *claudeDriver) assistant(l claudeLine) {
 		if msg.Model != "" {
 			d.model = msg.Model
 		}
+		// The window and auto-compact point used to arrive only with the turn's result, so a
+		// long first turn showed no context gauge on any device. Ask as soon as the model is
+		// known; a failed reading retries at most once a minute.
+		ask := d.model != "" && d.model != d.compactFor && time.Since(d.compactTried) > time.Minute
+		if ask {
+			d.compactFor, d.compactTried = d.model, time.Now()
+		}
 		d.mu.Unlock()
 		d.s.update(func(i *Info) {
 			if i.Usage == nil {
@@ -1013,6 +1022,9 @@ func (d *claudeDriver) assistant(l claudeLine) {
 			}
 			i.Usage.ContextUsed = u.In + u.Cache + u.New + u.Out
 		})
+		if ask {
+			go d.readCompactPoint()
+		}
 	}
 	if msg.ID != "" && msg.Usage.Out > 0 && !sub {
 		// The turn's output so far (the totals come with the result).

@@ -296,6 +296,11 @@ func TestClaudeQuestionPermissionAndUsage(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("streamed text shown %d times: %+v", n, items)
 	}
+	// The context gauge needs the window size while the first turn still runs: it used to
+	// arrive only with the turn's result, so a long turn showed no "context used".
+	waitFor(t, m, info.ID, "context window mid-turn", func(i Info, items []Item) bool {
+		return openRequest(items) != nil && i.Usage != nil && i.Usage.ContextUsed > 0 && i.Usage.ContextSize == 1000000
+	})
 	if err := m.Answer(info.ID, Answer{Request: req.ID, Answers: map[string][]string{"0": {"Blue"}}}); err != nil {
 		t.Fatal(err)
 	}
