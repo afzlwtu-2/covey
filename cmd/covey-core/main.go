@@ -570,7 +570,7 @@ func run() error {
 		// The Agent Hub migration (~/.afzl-covey) and the agents' rules links on this device.
 		return hubCommand(a[1:])
 	}
-	if a[0] == "browser-endpoint" || a[0] == "browser-stop" {
+	if a[0] == "browser-endpoint" || a[0] == "browser-stop" || a[0] == "browser-profiles" || a[0] == "browser-sync" {
 		// The browser an agent drives on this device (`covey mcp` reaches it over agent SSH).
 		return browserCommand(*state, a)
 	}

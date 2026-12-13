@@ -1,4 +1,4 @@
-// Package browserhost finds or starts the browser an agent drives over the Chrome DevTools Protocol on this device: Covey's built-in browser on Android (its CDP bridge on 127.0.0.1:9222, on while Browser → Agent control is on), or on Linux a Chromium, Chrome, Edge or Brave that Covey starts headless (or visible) with its own profile.
+// Package browserhost finds or starts the browser an agent drives over the Chrome DevTools Protocol on this device: Covey's built-in browser on Android (its CDP bridge on 127.0.0.1:9222, on while Browser → Agent control is on), or on Linux a Chromium, Chrome, Edge or Brave that Covey starts headless (or visible) with its own clean profile or with a copy of the owner's signed-in profile (accounts).
 package browserhost
 
 import (
@@ -29,10 +29,50 @@ var Candidates = []string{"chromium", "chromium-browser", "google-chrome-stable"
 
 var mu sync.Mutex
 
+// Options choose the browser Covey starts on Linux.
+type Options struct {
+	// Visible asks for a window instead of headless (when a display is available).
+	Visible bool `json:"visible,omitempty"`
+	// Accounts starts it from a copy of the owner's signed-in profile instead of Covey's clean
+	// one, so sites the owner is logged in to stay logged in.
+	Accounts bool `json:"accounts,omitempty"`
+	// Browser picks chromium, chrome, edge, brave or firefox for Accounts (default: the one
+	// used last). Firefox's cookies run in a Chromium (see firefox.go).
+	Browser string `json:"browser,omitempty"`
+	// Profile is the browser's profile folder for Accounts ("Default", "Profile 1"; default:
+	// the one used last).
+	Profile string `json:"profile,omitempty"`
+}
+
+func (o Options) dir(state string) string {
+	if !o.Accounts {
+		return filepath.Join(state, "browser")
+	}
+	return filepath.Join(state, "browser-accounts")
+}
+
+func accountsDir(state string, src AccountsSource) string {
+	if src.Cookies {
+		return firefoxDir(state)
+	}
+	return Options{Accounts: true}.dir(state)
+}
+
+// browserDirs are the folders of every browser Covey starts here.
+func browserDirs(state string) []string {
+	return []string{Options{}.dir(state), Options{Accounts: true}.dir(state), firefoxDir(state)}
+}
+
 // Endpoint returns the host:port of a CDP endpoint on this device. On Linux it starts a
 // browser when none of Covey's runs; visible asks for a window instead of headless (only when a
 // display is available).
 func Endpoint(ctx context.Context, state string, visible bool) (string, error) {
+	return EndpointWith(ctx, state, Options{Visible: visible})
+}
+
+// EndpointWith is Endpoint with every option. On Android the built-in browser is the owner's
+// own (its sign-ins persist), so Accounts changes nothing there.
+func EndpointWith(ctx context.Context, state string, o Options) (string, error) {
 	if runtime.GOOS == "android" {
 		if alive(ctx, AndroidCDP) {
 			return AndroidCDP, nil
@@ -41,11 +81,57 @@ func Endpoint(ctx context.Context, state string, visible bool) (string, error) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	dir := filepath.Join(state, "browser")
+	dir := o.dir(state)
+	if !o.Accounts {
+		if addr, ok := running(ctx, dir); ok {
+			return addr, nil
+		}
+		bin, err := Find()
+		if err != nil {
+			return "", err
+		}
+		return start(ctx, dir, bin, o.Visible, false, nil)
+	}
+	src, err := FindAccounts(o.Browser, o.Profile)
+	if err != nil {
+		return "", err
+	}
+	dir = accountsDir(state, src)
 	if addr, ok := running(ctx, dir); ok {
+		if cur, err := readSource(dir); err == nil && cur.Browser == src.Browser && cur.Profile == src.Profile {
+			if src.Cookies {
+				_, _ = loadFirefoxCookies(ctx, state, addr, src.Data) // what Firefox changed meanwhile
+			}
+			return addr, nil
+		}
+		stopDir(dir) // another profile: start again with the one asked for
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if src.Cookies {
+		// A Chromium with its own lasting profile; Firefox's cookies come over CDP.
+		addr, err := start(ctx, dir, src.Bin, o.Visible, false, nil)
+		if err != nil {
+			return "", err
+		}
+		_ = writeSource(dir, src)
+		if s := loadSync(state, src.Data); s.Pending > 0 {
+			_, _ = syncFirefox(ctx, state, addr, src.Data) // last session's refreshed tokens
+		}
+		if _, err := loadFirefoxCookies(ctx, state, addr, src.Data); err != nil {
+			return addr, fmt.Errorf("reading Firefox's cookies: %w", err)
+		}
 		return addr, nil
 	}
-	return start(ctx, dir, visible)
+	if err := copyProfile(src, filepath.Join(dir, "profile")); err != nil {
+		return "", fmt.Errorf("copying the %s profile: %w", src.Browser, err)
+	}
+	addr, err := start(ctx, dir, src.Bin, o.Visible, true, []string{"--profile-directory=" + src.Profile})
+	if err == nil {
+		_ = writeSource(dir, src)
+	}
+	return addr, err
 }
 
 // Running reports Covey's browser on this device without starting one.
@@ -56,14 +142,24 @@ func Running(ctx context.Context, state string) (string, bool) {
 	return running(ctx, filepath.Join(state, "browser"))
 }
 
-// Stop ends the browser Covey started on Linux.
+// Stop ends the browsers Covey started on Linux (the clean one and the signed-in ones),
+// writing refreshed Firefox cookies back first.
 func Stop(state string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	_, _ = SyncFirefox(ctx, state)
+	cancel()
 	mu.Lock()
 	defer mu.Unlock()
-	dir := filepath.Join(state, "browser")
+	for _, dir := range browserDirs(state) {
+		stopDir(dir)
+	}
+	return nil
+}
+
+func stopDir(dir string) {
 	b, err := os.ReadFile(filepath.Join(dir, "pid"))
 	if err != nil {
-		return nil
+		return
 	}
 	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	if pid > 0 {
@@ -72,7 +168,6 @@ func Stop(state string) error {
 	}
 	_ = os.Remove(filepath.Join(dir, "pid"))
 	_ = os.Remove(filepath.Join(dir, "profile", "DevToolsActivePort"))
-	return nil
 }
 
 func alive(ctx context.Context, addr string) bool {
@@ -110,23 +205,29 @@ func Find() (string, error) {
 	return "", errors.New("no Chromium-based browser is installed on this device (tried " + strings.Join(Candidates, ", ") + ")")
 }
 
-func start(ctx context.Context, dir string, visible bool) (string, error) {
-	bin, err := Find()
-	if err != nil {
-		return "", err
-	}
+func start(ctx context.Context, dir, bin string, visible, accounts bool, extra []string) (string, error) {
 	profile := filepath.Join(dir, "profile")
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return "", err
 	}
 	_ = os.Remove(filepath.Join(profile, "DevToolsActivePort"))
 	args := []string{"--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile,
-		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--password-store=basic"}
-	if !visible || (os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "") {
-		args = append(args, "--headless=new", "--window-size=1280,900")
+		"--no-first-run", "--no-default-browser-check", "--disable-background-networking"}
+	if !accounts {
+		// The clean profile keeps nothing secret; the accounts copy must read the owner's
+		// cookies, which the desktop keyring encrypts.
+		args = append(args, "--password-store=basic")
 	}
+	env := desktopEnv(os.Environ())
+	if !visible || !hasDisplay(env) {
+		args = append(args, "--headless=new", "--window-size=1280,900")
+	} else if envOf(env, "WAYLAND_DISPLAY") != "" {
+		args = append(args, "--ozone-platform-hint=auto")
+	}
+	args = append(args, extra...)
 	args = append(args, "about:blank")
 	cmd := exec.Command(bin, args...)
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	logf, _ := os.OpenFile(filepath.Join(dir, "browser.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	cmd.Stdout, cmd.Stderr = logf, logf

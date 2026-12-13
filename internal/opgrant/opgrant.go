@@ -24,10 +24,13 @@ const (
 	ScopeBrowser = "browser" // the built-in browser (Android) or a Covey-started browser (Linux) over CDP
 	ScopePorts   = "ports"   // this device's localhost services, and the chat device's ports exposed here
 	ScopeDev     = "dev"     // Developer Mode on this device
+	// ScopeAccounts lets the browser start from a copy of the owner's signed-in profile
+	// (with ScopeBrowser); off unless the owner turns it on.
+	ScopeAccounts = "accounts"
 )
 
 // AllScopes lists every scope, in the order settings show them.
-var AllScopes = []string{ScopeBrowser, ScopePorts, ScopeDev}
+var AllScopes = []string{ScopeBrowser, ScopeAccounts, ScopePorts, ScopeDev}
 
 // DefaultScopes are on until the owner changes them.
 var DefaultScopes = []string{ScopeBrowser, ScopePorts}

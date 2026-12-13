@@ -225,6 +225,18 @@ func toolResult(v any, err error) map[string]any {
 
 func (e *mcpEnv) close() {
 	if e.browsers != nil {
+		// Refreshed Firefox cookies go back before the sessions end.
+		e.browsers.mu.Lock()
+		var firefox []*mcpBrowser
+		for _, b := range e.browsers.open {
+			if b.opts.Accounts && b.opts.Browser == "firefox" {
+				firefox = append(firefox, b)
+			}
+		}
+		e.browsers.mu.Unlock()
+		for _, b := range firefox {
+			_ = e.syncFirefox(context.Background(), b.device, b)
+		}
 		e.browsers.closeAll()
 	}
 	if e.ports != nil {
@@ -547,16 +559,43 @@ func mcpMain(s *storage.Store, state string, id *auth.Identity, route func() (st
 	return mcpCommand(e, os.Stdin, os.Stdout)
 }
 
-// browserCommand: `browser-endpoint [--visible]` prints {"address":"127.0.0.1:N"} of the
-// browser agents drive here (starting one on Linux); `browser-stop` quits it.
+const browserUsage = "browser-endpoint [--visible] [--accounts] [--browser chromium|chrome|edge|brave|firefox] [--profile NAME] | browser-profiles | browser-sync | browser-stop"
+
+// browserCommand: `browser-endpoint` prints {"address":"127.0.0.1:N"} of the browser agents
+// drive here (starting one on Linux; --accounts with the owner's sign-ins), `browser-profiles`
+// lists the signed-in profiles, `browser-sync` writes refreshed Firefox cookies back and
+// `browser-stop` quits Covey's browsers.
 func browserCommand(state string, a []string) error {
-	if a[0] == "browser-stop" {
-		return browserhost.Stop(state)
-	}
-	visible := len(a) > 1 && a[1] == "--visible"
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	addr, err := browserhost.Endpoint(ctx, state, visible)
+	switch a[0] {
+	case "browser-stop":
+		return browserhost.Stop(state)
+	case "browser-profiles":
+		return output(browserhost.Profiles())
+	case "browser-sync":
+		res, err := browserhost.SyncFirefox(ctx, state)
+		if err != nil {
+			return err
+		}
+		return output(res)
+	}
+	var o browserhost.Options
+	for i := 1; i < len(a); i++ {
+		switch {
+		case a[i] == "--visible":
+			o.Visible = true
+		case a[i] == "--accounts":
+			o.Accounts = true
+		case a[i] == "--browser" && i+1 < len(a):
+			o.Browser, i = a[i+1], i+1
+		case a[i] == "--profile" && i+1 < len(a):
+			o.Profile, i = a[i+1], i+1
+		default:
+			return errors.New(browserUsage)
+		}
+	}
+	addr, err := browserhost.EndpointWith(ctx, state, o)
 	if err != nil {
 		return err
 	}

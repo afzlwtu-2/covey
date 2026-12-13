@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -29,8 +30,13 @@ type ExposedPort struct {
 // OperateHooks connect the operate routes to the agent.
 type OperateHooks struct {
 	Grants *opgrant.Store
-	// Browser is the address of this device's browser CDP endpoint, starting one when needed.
-	Browser func(ctx context.Context) (string, error)
+	// Browser is the address of this device's browser CDP endpoint, starting one when needed;
+	// opts is the tunnel target's query (accounts, visible, browser, profile).
+	Browser func(ctx context.Context, opts url.Values) (string, error)
+	// Profiles lists the signed-in browser profiles here (for the accounts scope).
+	Profiles func() any
+	// BrowserDone runs when a browser tunnel with these options ends (Firefox write-back).
+	BrowserDone func(opts url.Values)
 	// Expose serves peer's 127.0.0.1:remotePort on this device's 127.0.0.1:port (another free
 	// port when that one is taken) until the time given, and returns the port used.
 	Expose func(ctx context.Context, peer string, port, remotePort int, until time.Time) (int, error)
@@ -79,6 +85,9 @@ func (s *Server) operateInfo(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"scopes": g.Scopes, "expires": g.Expires, "exposed": []ExposedPort{}}
 	if s.Operate.Exposed != nil {
 		out["exposed"] = s.Operate.Exposed(peerID(r))
+	}
+	if g.Allows(opgrant.ScopeAccounts) && s.Operate.Profiles != nil {
+		out["browser_profiles"] = s.Operate.Profiles()
 	}
 	send(w, http.StatusOK, out)
 }
@@ -136,10 +145,20 @@ func (s *Server) operateTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	target := strings.TrimSpace(r.Header.Get(TunnelHeader))
 	scope := opgrant.ScopePorts
-	if target == "browser" {
+	// "browser", or "browser?accounts=1&visible=1&browser=edge&profile=Default".
+	name, rawOpts, _ := strings.Cut(target, "?")
+	opts, _ := url.ParseQuery(rawOpts)
+	if name == "browser" {
 		scope = opgrant.ScopeBrowser
+		target = "browser"
 	}
-	if _, ok := s.operateGrant(w, r, scope); !ok {
+	g, ok := s.operateGrant(w, r, scope)
+	if !ok {
+		return
+	}
+	if target == "browser" && opts.Get("accounts") == "1" && !g.Allows(opgrant.ScopeAccounts) {
+		failMessage(w, http.StatusForbidden, "operator_scope_off", "The owner does not let agents use this device's signed-in browser profile "+
+			"(Agents → settings → Chats I operate on other devices → Signed-in browser).")
 		return
 	}
 	var addr string
@@ -150,13 +169,16 @@ func (s *Server) operateTunnel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		a, err := s.Operate.Browser(ctx)
+		a, err := s.Operate.Browser(ctx, opts)
 		cancel()
 		if err != nil {
 			failMessage(w, http.StatusServiceUnavailable, "browser_unavailable", err.Error())
 			return
 		}
 		addr = a
+		if done := s.Operate.BrowserDone; done != nil {
+			defer done(opts)
+		}
 	case strings.HasPrefix(target, "port:"):
 		n, err := strconv.Atoi(strings.TrimPrefix(target, "port:"))
 		if err != nil || n < 1 || n > 65535 {

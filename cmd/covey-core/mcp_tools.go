@@ -57,7 +57,7 @@ func mcpTools() []mcpTool {
 
 		// --- browser ---
 		{Name: "browser_open", Description: "Open a URL in a device's browser: Covey's built-in browser on Android (the owner turns on ⋮ → Agent control in a browser pane once), or on a laptop a Chromium/Chrome/Edge/Brave Covey starts (headless unless visible). A localhost URL of this device opened on another device is exposed there first (port_expose), so a dev server here can be tested on the phone. Returns the page snapshot.",
-			Schema: schema(map[string]string{"url": "The URL (http, https, file, about:).", "device": "string: " + deviceArg, "visible": "boolean: On a laptop, show a browser window instead of headless (when a display is available).", "expose": "boolean: Expose a localhost URL's port on that device (default true).", "tab": tabArg, "new_tab": "boolean: Open it in a new tab.", "background": "boolean: With new_tab, keep the current tab shown."}, "url"), run: toolBrowserOpen},
+			Schema: schema(map[string]string{"url": "The URL (http, https, file, about:).", "device": "string: " + deviceArg, "visible": "boolean: On a laptop, show a browser window instead of headless (when a display is available).", "accounts": "boolean: On a laptop, use the owner's signed-in browser profile (its cookies and sessions) instead of Covey's clean one, so pages that need a login work there. On another device this needs its Signed-in browser grant.", "browser": "string: With accounts: chromium, chrome, edge, brave or firefox (default: the most recently used; see browser_profiles).", "profile": "string: With accounts: the profile directory or name from browser_profiles.", "expose": "boolean: Expose a localhost URL's port on that device (default true).", "tab": tabArg, "new_tab": "boolean: Open it in a new tab.", "background": "boolean: With new_tab, keep the current tab shown."}, "url"), run: toolBrowserOpen},
 		{Name: "browser_snapshot", Description: "The current page as text: URL, title, visible text and the numbered interactive elements (ref) to click or type into.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "max_text": "integer: Characters of page text (default 12000).", "max_elements": "integer: Elements listed (default 150)."}), run: toolBrowserSnapshot},
 		{Name: "browser_click", Description: "Click an element by snapshot ref, CSS selector or visible text, then return the new snapshot.",
@@ -94,6 +94,10 @@ func mcpTools() []mcpTool {
 			}}, run: toolBrowserLayout},
 		{Name: "browser_resize", Description: "Set a tab's viewport in CSS pixels (for example 390x844 with mobile=true to test a phone layout on a laptop, or 1280x800 for desktop on a phone); width 0 restores the browser's own size.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg, "tab": tabArg, "width": "integer: CSS px (0 resets).", "height": "integer: CSS px.", "scale": "number: Device pixel ratio (default 1).", "mobile": "boolean: Emulate a phone (touch, mobile viewport)."}), run: toolBrowserResize},
+		{Name: "browser_profiles", Description: "The signed-in browser profiles on a laptop (Chromium, Chrome, Edge, Brave, Firefox) that browser_open with accounts can use. Chromium-family profiles are copied (logins made in the copy stay in Covey); Firefox's cookies are loaded into Covey's Chromium and refreshed ones are written back to Firefox when it is closed. Site data other than cookies (localStorage, IndexedDB) does not come from Firefox.",
+			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolBrowserProfiles},
+		{Name: "browser_cookies_sync", Description: "Write cookies the Firefox-backed session refreshed (new tokens, new sign-ins) back to that Firefox profile now. Firefox must be closed; otherwise they wait. browser_close and the end of this MCP session do it too.",
+			Schema: schema(map[string]string{"device": "string: " + deviceArg}), run: toolBrowserCookiesSync},
 		{Name: "browser_close", Description: "Let go of a device's browser; on this device, stop also quits the browser Covey started.",
 			Schema: schema(map[string]string{"device": "string: " + deviceArg, "stop": "boolean: Quit Covey's browser on this device."}), run: toolBrowserClose},
 
@@ -426,7 +430,22 @@ func (e *mcpEnv) browserFor(ctx context.Context, a map[string]any) (*mcpBrowser,
 	}
 	cctx, cancel := withTimeout(ctx, 60*time.Second)
 	defer cancel()
-	return e.browser(cctx, dev, argBool(a, "visible"))
+	return e.browser(cctx, dev, nil)
+}
+
+// browserOpts are browser_open's choice of browser, or nil to keep the device's open session.
+func browserOpts(a map[string]any) *browserhost.Options {
+	_, acc := a["accounts"]
+	_, vis := a["visible"]
+	if !acc && !vis && argString(a, "browser") == "" && argString(a, "profile") == "" {
+		return nil
+	}
+	o := browserhost.Options{Accounts: argBool(a, "accounts"), Visible: argBool(a, "visible"),
+		Browser: argString(a, "browser"), Profile: argString(a, "profile")}
+	if o.Browser != "" || o.Profile != "" {
+		o.Accounts = true
+	}
+	return &o
 }
 
 // pageFor is the page of the `tab` argument (the active tab when omitted).
@@ -478,7 +497,7 @@ func toolBrowserOpen(ctx context.Context, e *mcpEnv, a map[string]any) (any, err
 	}
 	cctx, cancel := withTimeout(ctx, 60*time.Second)
 	defer cancel()
-	b, err := e.browser(cctx, dev, argBool(a, "visible"))
+	b, err := e.browser(cctx, dev, browserOpts(a))
 	if err != nil {
 		return nil, err
 	}
@@ -734,10 +753,56 @@ func toolBrowserClose(ctx context.Context, e *mcpEnv, a map[string]any) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if err := e.closeBrowser(dev, argBool(a, "stop")); err != nil {
+	note, err := e.closeBrowser(ctx, dev, argBool(a, "stop"))
+	if err != nil {
 		return nil, err
 	}
-	return "closed", nil
+	return strings.TrimSpace("closed. " + note), nil
+}
+
+func toolBrowserProfiles(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	dev, err := e.device(ctx, argString(a, "device"))
+	if err != nil {
+		return nil, err
+	}
+	if dev == "" {
+		return browserhost.Profiles(), nil
+	}
+	cctx, cancel := withTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if token := e.grant(ctx, dev); token != "" {
+		var g map[string]any
+		if err := e.peerCall(cctx, dev, http.MethodGet, "/v1/operate", map[string]string{opgrant.Header: token}, nil, &g); err == nil {
+			if p, ok := g["browser_profiles"]; ok {
+				return p, nil
+			}
+		}
+	}
+	sc, err := e.sshClient(cctx, dev)
+	if err != nil {
+		return nil, fmt.Errorf("%s does not let this chat see its signed-in profiles (no Signed-in browser grant, and agent SSH: %v)", e.peerName(dev), err)
+	}
+	defer sc.Close()
+	out, err := sshOutput(cctx, sc, "covey browser-profiles")
+	var list any
+	if err != nil || json.Unmarshal([]byte(lastLine(out)), &list) != nil {
+		return nil, fmt.Errorf("%s: %s", e.peerName(dev), lastLine(out))
+	}
+	return list, nil
+}
+
+func toolBrowserCookiesSync(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
+	dev, err := e.device(ctx, argString(a, "device"))
+	if err != nil {
+		return nil, err
+	}
+	e.browsers.mu.Lock()
+	b := e.browsers.open[dev]
+	e.browsers.mu.Unlock()
+	if b == nil {
+		b = &mcpBrowser{device: dev}
+	}
+	return e.syncFirefox(ctx, dev, b), nil
 }
 
 // --- ports ---

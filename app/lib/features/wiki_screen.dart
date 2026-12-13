@@ -1867,6 +1867,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'revoked, and open tunnels close within a second.',
                       ),
                       (
+                        'Signed-in browser',
+                        'When the work needs an account this device is not signed in to, browser_open with '
+                            'accounts runs a laptop\'s browser with your logins (Signed-in browser in Chats I '
+                            'operate on other devices, off by default). Chrome, Edge, Brave and Chromium profiles '
+                            'are copied for the session; Firefox\'s cookies go into Covey\'s Chromium, and '
+                            'tokens the session refreshes are written back to Firefox once it is closed, with a '
+                            'backup of the old cookies.',
+                      ),
+                      (
                         'Dev servers on the phone',
                         'browser_open with a localhost address of the laptop serves that port on the phone\'s '
                             'localhost first (port_expose), so the built-in browser, Chrome or an installed APK '

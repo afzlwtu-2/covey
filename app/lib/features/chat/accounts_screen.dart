@@ -127,6 +127,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
       'Open pages in this device\'s browser and click through them (Covey\'s built-in browser on a phone, a headless one on a laptop)',
     ),
     (
+      'accounts',
+      'Signed-in browser',
+      'On a laptop, let agents use your signed-in browser profiles (Chrome, Edge, Brave, Chromium, Firefox cookies) for pages that need a login',
+    ),
+    (
       'ports',
       'Ports',
       'Reach this device\'s localhost ports, and serve the chat device\'s dev servers here for apps and Chrome',
@@ -257,7 +262,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     style: TextStyle(fontSize: 12, color: p.muted),
                   ),
                 ),
-                ..._operatorGrants(p),
                 const AgentsSectionHeader(label: 'Accounts'),
                 SwitchListTile(
                   key: const ValueKey('warmups-all'),
@@ -369,6 +373,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ..._signins(p),
                 const AgentsSectionHeader(label: 'Protocol checks'),
                 ..._checks(p, now),
+                ..._operatorGrants(p),
               ],
             ),
     );

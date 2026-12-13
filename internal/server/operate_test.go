@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,10 +76,14 @@ func TestOperateGrantRoutes(t *testing.T) {
 	browser, port := echoServer(t), echoServer(t)
 	grants := opgrant.Open(t.TempDir())
 	var exposed []ExposedPort
+	var gotOpts url.Values
+	done := make(chan struct{}, 8)
 	srv := New(phone, phoneID, &filesproviders.Registry{})
 	srv.StateDir = t.TempDir()
 	srv.Operate = &OperateHooks{Grants: grants,
-		Browser: func(context.Context) (string, error) { return browser, nil },
+		Browser:     func(_ context.Context, opts url.Values) (string, error) { gotOpts = opts; return browser, nil },
+		Profiles:    func() any { return []string{"chromium/Default"} },
+		BrowserDone: func(url.Values) { done <- struct{}{} },
 		Expose: func(_ context.Context, peer string, p, remote int, until time.Time) (int, error) {
 			if p == 0 {
 				p = 40000 + remote%1000
@@ -187,6 +192,33 @@ func TestOperateGrantRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	echo(b)
+
+	// The signed-in browser needs the accounts scope, which the owner turns on separately.
+	signedIn := "browser?accounts=1&browser=firefox"
+	noAccounts, _, _ := grants.Issue(laptopID.ID, "chat", []string{opgrant.ScopeBrowser}, time.Hour)
+	if _, err := tunnel(noAccounts, signedIn); err == nil || !strings.Contains(err.Error(), "operator_scope_off") {
+		t.Fatalf("signed-in browser without the accounts scope: %v", err)
+	}
+	if code, out := call("GET", "/v1/operate", noAccounts, nil); code != http.StatusOK || out["browser_profiles"] != nil {
+		t.Fatalf("profiles listed without the accounts scope: %v", out)
+	}
+	if _, out := call("GET", "/v1/operate", full, nil); out["browser_profiles"] == nil {
+		t.Fatalf("no profiles with the accounts scope: %v", out)
+	}
+	sb, err := tunnel(full, signedIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echo(sb)
+	if gotOpts.Get("accounts") != "1" || gotOpts.Get("browser") != "firefox" {
+		t.Fatalf("options: %v", gotOpts)
+	}
+	_ = sb.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("BrowserDone did not run when the tunnel ended")
+	}
 
 	// Revoking the grants ends open tunnels and refuses new ones.
 	grants.Revoke(laptopID.ID)

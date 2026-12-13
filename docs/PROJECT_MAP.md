@@ -351,16 +351,16 @@ first comment does not describe it yet; adding one improves this map.
 - `live_lan.go` — Live LAN: the agent publishes its current interface and address so commands started earlier (terminal reconnects, transfers) follow a network change. · liveLAN, onLANChange, writeLiveLAN, readLiveLAN, addressHere, currentLAN
 - `local_files.go` — renameLocal moves within one filesystem with a single atomic rename that never replaces an existing name. · localFileRef, trashEntryMeta, localFiles, copyLocalFile, renameLocal, trashMetaPath, withRecycleLock, readLocalTrash, writeLocalTrash, openRecycleParent +7
 - `main.go` — The covey-core command line: run parses the global flags, opens the state and dispatches each subcommand, reaching paired devices over the selected transport. · command, fileSendProgress, output, openOverlay, isManualLAN, run, adbDeviceInfo, discoverADBDevices, tailnetResolveIP, tailnetHostMatches +1
-- `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts, pipeBoth
+- `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, shellQuote, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts +1
 - `mcp_context.go` — What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent… · clientAgent, rulesLinked, hubResourceURI, toolAgentRules
 - `mcp_server.go` — `covey mcp`: an MCP server (stdio, JSON-RPC 2.0) that gives coding agents Covey's tools — their chat and its operating device, the interaction mode, paired devices, the… · mcpEnv, mcpTool, mcpImage, rpcMsg, mcpCommand, toolResult, argString, argInt, argBool, argStrings +8
-- `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolDevicesList, toolDeviceInfo, snapshotOf, locatorOf, toolBrowserOpen +36
+- `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolDevicesList, toolDeviceInfo, browserOpts, snapshotOf, locatorOf +39
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, cachedMetered, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
-- `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath
+- `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath, browserOptions, browserQuery, debouncer
 - `operator_cmd.go` — `covey operator`: for an agent in a Covey chat, the device the owner operates the chat from, and opening a page in that device's chat browser or ringing it. · operatorCommand
 - `pairing.go` — (no header) · invitationLANEndpoint, invitationTailnetEndpoint
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
@@ -544,7 +544,10 @@ Package bootstrap sets up, schedules (systemd), firewall-opens, and pairs a targ
 
 Package browserhost finds or starts the browser an agent drives over the Chrome DevTools Protocol on this device: Covey's built-in browser on Android (its CDP bridge on…
 
-- `browserhost.go` — Endpoint returns the host:port of a CDP endpoint on this device. · Endpoint, Running, Stop, Find
+- `accounts.go` — The owner's signed-in browser profile for agents: finding Chromium's, Chrome's, Edge's or Brave's last-used profile, copying it (without caches) into Covey's state becau… · AccountsSource, Profiles, AccountsSources, FindAccounts
+- `browserhost.go` — Options choose the browser Covey starts on Linux. · Options, Endpoint, EndpointWith, Running, Stop, Find
+- `firefox.go` — Firefox sign-ins for agents: Firefox has no CDP, so Covey reads its profile's cookies (cookies.sqlite, plain values), loads them into a Chromium with its own profile, an… · FirefoxProfile, FirefoxProfiles, Cookie, FirefoxRunning, SyncResult, SyncFirefox
+- tests: `accounts_test.go`, `firefox_test.go`
 
 ### `internal/cdp/`
 
@@ -1028,4 +1031,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_800 files indexed, 98 without a descriptive header._
+_804 files indexed, 98 without a descriptive header._

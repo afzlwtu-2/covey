@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -134,8 +135,14 @@ func (e *exposer) Unexpose(peer string, port int) error {
 func operateHooks(state string, grants *opgrant.Store, ex *exposer) *server.OperateHooks {
 	return &server.OperateHooks{
 		Grants: grants,
-		Browser: func(ctx context.Context) (string, error) {
-			return browserhost.Endpoint(ctx, state, false)
+		Browser: func(ctx context.Context, opts url.Values) (string, error) {
+			return browserhost.EndpointWith(ctx, state, browserOptions(opts))
+		},
+		Profiles: func() any { return browserhost.Profiles() },
+		BrowserDone: func(opts url.Values) {
+			if o := browserOptions(opts); o.Accounts && o.Browser == "firefox" {
+				firefoxWriteBack.after(state, 20*time.Second)
+			}
 		},
 		Expose:   ex.Expose,
 		Exposed:  ex.Exposed,
@@ -179,4 +186,50 @@ func grantedPath(method, path string) bool {
 	}
 	rest, ok := strings.CutPrefix(path, agentchat.Prefix+"/sessions/")
 	return ok && strings.HasSuffix(rest, "/prompt") && strings.Count(rest, "/") == 1
+}
+
+// browserOptions reads a browser tunnel's or CLI's options (accounts, visible, browser, profile).
+func browserOptions(q url.Values) browserhost.Options {
+	return browserhost.Options{Accounts: q.Get("accounts") == "1", Visible: q.Get("visible") == "1",
+		Browser: q.Get("browser"), Profile: q.Get("profile")}
+}
+
+// browserQuery is the inverse of browserOptions ("" for Covey's clean headless browser).
+func browserQuery(o browserhost.Options) string {
+	q := url.Values{}
+	if o.Accounts {
+		q.Set("accounts", "1")
+	}
+	if o.Visible {
+		q.Set("visible", "1")
+	}
+	if o.Browser != "" {
+		q.Set("browser", o.Browser)
+	}
+	if o.Profile != "" {
+		q.Set("profile", o.Profile)
+	}
+	return q.Encode()
+}
+
+// firefoxWriteBack writes cookies an agent's Firefox-backed session refreshed back to Firefox
+// once its tunnels have been quiet for a while (each CDP request is its own tunnel).
+var firefoxWriteBack debouncer
+
+type debouncer struct {
+	mu sync.Mutex
+	t  *time.Timer
+}
+
+func (d *debouncer) after(state string, wait time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.t != nil {
+		d.t.Stop()
+	}
+	d.t = time.AfterFunc(wait, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = browserhost.SyncFirefox(ctx, state)
+	})
 }
