@@ -162,6 +162,38 @@ func TestCoveyYOLOApprovesPermissions(t *testing.T) {
 	}
 }
 
+// New chat offers Covey's YOLO before an ACP agent has reported its modes. When the
+// agent then reports its own YOLO mode (Qwen, Gemini, Claude ACP), the chat switches to it.
+func TestACPNewChatYOLOSelectsNativeMode(t *testing.T) {
+	m, state := newTestManager(t)
+	list, _ := loadProviders(state)
+	var custom []Provider
+	for _, p := range list {
+		if p.ID == "fake-acp" {
+			p.ID, p.Name, p.YOLO = "fake-acp-yolo", "Fake ACP with YOLO", "auto"
+			custom = append(custom, p)
+		}
+	}
+	raw, _ := os.ReadFile(CustomProvidersFile(state))
+	var existing []Provider
+	_ = json.Unmarshal(raw, &existing)
+	b, _ := json.Marshal(append(existing, custom...))
+	if err := os.WriteFile(CustomProvidersFile(state), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if modes := m.providerModes()["fake-acp-yolo"]; len(modes) == 0 || modes[len(modes)-1].ID != CoveyYOLO {
+		t.Fatalf("New chat modes before the first chat: %+v", modes)
+	}
+	info, err := m.Create(CreateRequest{Provider: "fake-acp-yolo", Cwd: t.TempDir(), Mode: CoveyYOLO, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := waitFor(t, m, info.ID, "native YOLO mode", func(i Info, items []Item) bool { return i.Mode == "auto" })
+	if got.Mode != "auto" {
+		t.Fatalf("mode: %q", got.Mode)
+	}
+}
+
 func TestACPResumeImportsHistoryAndConfig(t *testing.T) {
 	m, _ := newTestManager(t)
 	info, err := m.Create(CreateRequest{Provider: "fake-acp", Cwd: t.TempDir(), Resume: "acp-old"})

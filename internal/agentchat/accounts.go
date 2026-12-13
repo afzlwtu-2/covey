@@ -238,6 +238,12 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				names = append(names, l.Name)
 			}
 		}
+		for key, lease := range m.leases() {
+			if family, name, ok := strings.Cut(key, "/"); ok && family == p.ID && lease.Persistent &&
+				name != defaultLoanProfile && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
 		borrowedFrom := map[string]string{}
 		for _, b := range set.Borrow {
 			if b.Provider == p.ID && !slices.Contains(names, b.Local) {
@@ -260,7 +266,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			}
 			names = names[1:]
 		}
-		if p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) <= 1 && (len(names) == 0 || names[0] == "") {
+		if p.ID != "qwen" && p.Protocol != ProtoClaude && p.Protocol != ProtoCodex && len(p.Usage) == 0 && len(names) <= 1 && (len(names) == 0 || names[0] == "") {
 			// An agent without usage limits or accounts: nothing to show.
 			continue
 		}
@@ -269,17 +275,15 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				CanWarmup: (p.ID == "codex" || p.ID == "agy") && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
-			if a.Covey && p.ID != "agy" || n == "" && m.canLendDefault(p.ID) {
+			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {
 				a.Lendable = true
 				a.Lent = slices.Contains(set.Lend, leaseKey(p.ID, n))
 				a.LentTo = m.lentTo(p.ID, n)
 				if m.leases()[leaseKey(p.ID, n)].Persistent {
 					a.HoldState = "lent"
-					dir := m.signinDir(p.ID, n)
-					if n == "" {
-						dir = m.defaultLoanDir(p.ID)
-					}
-					a.tokenExpiry = m.signinExpiry(p.ID, dir, parkedSignin)
+					lease := m.leases()[leaseKey(p.ID, n)]
+					_, parked := ownerLoanPaths(p.ID, firstNonEmpty(lease.OwnerDir, m.loanDir(p.ID, n)), lease.Credential)
+					a.tokenExpiry = m.signinExpiry(p.ID, filepath.Dir(parked), filepath.Base(parked))
 				}
 				if a.LentTo != "" {
 					a.CanWarmup, a.CanTerminal = false, false
@@ -293,11 +297,11 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				case fileExists(filepath.Join(dir, returningSignin)):
 					a.HoldState = "returning"
 					a.tokenExpiry = m.signinExpiry(p.ID, dir, returningSignin)
-				case b.Ready && fileExists(filepath.Join(dir, signinCredential(p.ID))):
+				case b.Ready && fileExists(filepath.Join(dir, b.credential())):
 					a.HoldState = "borrowed"
-					a.CanTerminal = ps.Available
-					a.CanWarmup = ps.Available && (p.ID == "codex" || p.ID == "claude")
-					a.tokenExpiry = m.signinExpiry(p.ID, dir, signinCredential(p.ID))
+					a.CanTerminal = ps.Available && p.ID != "agy"
+					a.CanWarmup = ps.Available && (p.ID == "codex" || p.ID == "claude" || p.ID == "agy")
+					a.tokenExpiry = m.signinExpiry(p.ID, dir, b.credential())
 				default:
 					a.HoldState = "pending"
 				}
@@ -358,6 +362,9 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 			q.Limits, q.Text, err = m.agyQuota(ctx, p, account)
 			break
 		}
+		if p.ID == "qwen" {
+			break
+		}
 		ap, _, prepErr := m.prepareAccount(ctx, p, "")
 		if prepErr != nil {
 			err = prepErr
@@ -371,6 +378,9 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 		q.Limits, err = m.loginUsage(ctx, *m.login(p.ID, account))
 	case m.lentTo(p.ID, account) != "":
 		err = fmt.Errorf("lent to %s", m.lentTo(p.ID, account))
+	case p.ID == "qwen":
+		// Qwen exposes different quota schemes across its account types.
+		// No verified five-hour reset is available from this CLI integration.
 	case m.login(p.ID, account) != nil || ((m.isCoveySignin(p.ID, account) || m.heldBorrow(p.ID, account) != nil) && p.ID != "agy" && p.Protocol != ProtoCodex):
 		var ap Provider
 		var done func()
@@ -416,12 +426,16 @@ func shortError(err error) string {
 func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string) (Provider, func(), error) {
 	noop := func() {}
 	if account == "" {
-		if slices.Contains(signinAgents, loginFamily(p.ID)) {
+		if slices.Contains(loanProviders, loginFamily(p.ID)) && p.ID != "agy" {
 			m.lendMu.Lock()
 			lease := m.leases()[leaseKey(p.ID, "")]
 			if lease.active() {
 				m.lendMu.Unlock()
 				return p, noop, fmt.Errorf("%w: the default profile is lent to %s", ErrBusy, firstNonEmpty(lease.HolderName, lease.Holder))
+			}
+			if fileExists(filepath.Join(m.defaultLoanDir(p.ID), parkedSignin)) {
+				m.lendMu.Unlock()
+				return p, noop, fmt.Errorf("%w: the sign-in is checked out under another profile", ErrBusy)
 			}
 			p.hold = m.pinSigninLocked(m.defaultLoanDir(p.ID))
 			m.lendMu.Unlock()
@@ -429,12 +443,22 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 		return p, noop, nil
 	}
 	if b := m.heldBorrow(p.ID, account); b != nil {
-		return m.prepareHeldBorrow(p, *b)
+		return m.prepareHeldBorrow(ctx, p, *b)
 	}
 	if err := m.checkNotLent(p.ID, account); err != nil {
 		return p, noop, err
 	}
 	if l := m.login(p.ID, account); l != nil {
+		if l.ConfigDir != "" && len(l.Command) == 0 && slices.Contains(loanProviders, loginFamily(p.ID)) {
+			m.lendMu.Lock()
+			lease := m.leases()[leaseKey(p.ID, account)]
+			if lease.active() || fileExists(filepath.Join(m.loanDir(p.ID, account), parkedSignin)) {
+				m.lendMu.Unlock()
+				return p, noop, fmt.Errorf("%w: the sign-in is lent", ErrBusy)
+			}
+			p.hold = m.pinSigninLocked(m.loanDir(p.ID, account))
+			m.lendMu.Unlock()
+		}
 		return m.applyLogin(p, *l), noop, nil
 	}
 	if b := m.borrowed(p.ID, account); b != nil {
@@ -447,23 +471,25 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 	if !m.isCoveySignin(p.ID, account) {
 		return p, noop, fmt.Errorf("%w: %s has no sign-in %q on this device", ErrBadRequest, p.Name, account)
 	}
-	if p.ID == "agy" {
-		env, hold, err := m.agyAccountEnv(ctx, account)
-		if err != nil {
-			return p, noop, err
-		}
-		p.Env = withEnv(p.Env, env)
-		p.hold = hold
-		return p, noop, nil
-	}
 	m.lendMu.Lock()
 	lease := m.leases()[leaseKey(p.ID, account)]
 	if lease.active() {
 		m.lendMu.Unlock()
 		return p, noop, fmt.Errorf("%w: %s is lent to %s", ErrBusy, account, firstNonEmpty(lease.HolderName, lease.Holder))
 	}
-	p.hold = m.pinSigninLocked(m.signinDir(p.ID, account))
+	pin := m.pinSigninLocked(m.loanDir(p.ID, account))
+	p.hold = pin
 	m.lendMu.Unlock()
+	if p.ID == "agy" {
+		env, hold, err := m.agyAccountEnv(ctx, account)
+		if err != nil {
+			pin()
+			return p, noop, err
+		}
+		p.Env = withEnv(p.Env, env)
+		p.hold = func() { hold(); pin() }
+		return p, noop, nil
+	}
 	env, err := m.signinEnv(p.ID, account)
 	if err != nil {
 		p.finish()
@@ -567,12 +593,13 @@ func (m *Manager) agyQuota(ctx context.Context, p Provider, account string) ([]L
 	if account == "" {
 		return run()
 	}
-	env, hold, err := m.agyAccountEnv(ctx, account)
+	prepared, release, err := m.prepareAccount(ctx, p, account)
 	if err != nil {
 		return nil, "", err
 	}
-	defer hold()
-	p.Env = withEnv(p.Env, env)
+	release()
+	defer prepared.finish()
+	p = prepared
 	return run()
 }
 

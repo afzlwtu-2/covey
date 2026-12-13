@@ -453,7 +453,8 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `ask.go` — Questions an agent asks the owner through Covey (the Covey MCP's ask_user): a question item in the chat that the owner answers there or from the notification's buttons o… · AskRequest, AskResult
 - `attach.go` — Chat attachments: files the owner uploads or pastes into a chat (kept in the chat's own folder), the lines that hand them to the agent, image blocks for agents whose mod… · Attachment, FileMatch
 - `automation.go` — Chat automation: attended/unattended answers (like ~/.agent-mode), loop mode that sends "continue" once a turn and its background work end, failover to the next account… · AlertAgent, AlertOptions, ChatAgent
-- `borrow_hold.go` — Holds a Claude or Codex sign-in on one device until the borrower returns it. · heldBorrow, storeBorrowRecord, storeBorrowFile, syncBorrowDir, moveBorrowFile, lendNameOK, borrowLabel, loanID, readLoanCredential, processUsesSignin +5
+- `borrow_hold.go` — Holds a Claude or Codex sign-in on one device until the borrower returns it. · heldBorrow, storeBorrowRecord, storeBorrowFile, syncBorrowDir, moveBorrowFile, lendNameOK, borrowLabel, loanID, readLoanCredential, processUsesSignin +7
+- `borrow_providers.go` — Selects the native credential file and runtime for each supported loan provider. · loanFilename, qwenLoanKind, qwenAuthSetting, qwenLoanFile, ownerLoanPaths, nativeLoanToken, loanNativeToken, agyLoanItem, validLoanCredential, agyLoanToken +1
 - `claude.go` — Claude Code driver: runs `claude -p` with stream-json input and output and the Agent SDK control protocol (permissions and AskUserQuestion over stdio, model and mode cha… · claudeDriver, claudeRequest, claudeControl, newClaudeDriver, claudeLine, claudeCompactPoint, claudeNotice, claudeRetryWhy, claudeContent, shortCount +13
 - `codex.go` — Codex driver: runs `codex app-server` and maps its threads, turns, items, approvals and questions onto a Covey chat. · codexPolicy, codexDriver, codexPending, newCodexDriver, startCodex, codexCompactPoint, firstOptionID, isClosed, codexToolConfirmation, codexAgentState +2
 - `compact.go` — Context compaction Covey starts itself: before the owner's next message when asked (CompactNext), or when a turn ends with the context past the chat's limit (CompactAt,… · contextPercent
@@ -491,7 +492,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `signins.go` — Covey-held sign-ins for Claude Code and Codex: each account keeps only its credentials in STATE/agentchat/signins/<agent>/<name>, while instructions, MCP servers, skills… · AiswImport
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1055,4 +1056,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_828 files indexed, 98 without a descriptive header._
+_830 files indexed, 98 without a descriptive header._

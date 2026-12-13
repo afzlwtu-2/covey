@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-13T08:59Z · Borrowing for all four agents: Qwen Code and Antigravity (source, automated checks, portrait Waydroid).**
+
+- Qwen Code lends its `oauth_creds.json` (either native format) and runs it on the borrower under `QWEN_HOME`; Antigravity lends a Covey private keyring file, and the borrower runs it on its own keyring. Lending checks running processes and the desktop keyring, parks the owner's file, and Return restores refreshed bytes (`internal/agentchat/borrow_providers.go`, `borrow_hold.go`, `agykeyring.go`, `accounts.go`). ACP agents (Qwen, Gemini, Claude ACP) offered YOLO before the first chat and now switch to their own YOLO mode when the session reports it (`acp.go`, `knownmodels.go`; `TestACPNewChatYOLOSelectsNativeMode` fails without the fix).
+- Waydroid (two disposable x86_64 portrait instances on one bridge, paired over Ethernet with synthetic fixture credentials): checkout of Qwen, Antigravity, Claude and Codex recorded on both sides; Accounts showed the borrowed Qwen and Antigravity cards with expiry lines and the lent offer greyed out in Borrow; UI Return of Antigravity and Qwen restored the lender's `~/.qwen/oauth_creds.json` and cleared `lent_to`; a borrowed project (no `.git` or `node_modules`, `.env` kept) returned its new file to the owner over LAN. Antigravity on Waydroid has no `dbus-daemon`, so its chats there stop with the install hint; real agents were not run (fixtures use `/system/bin/true`).
+- Checks: `scripts/check.sh` (vet, race suite, project map), Flutter 312 tests. Physical POCO notification, network-switch and DTD acceptance still need the installed build.
+
 **2026-12-13T08:19:53Z · Borrowing, hosted chat fixes and full-reply speech (source and automated checks).**
 
 - Exclusive OAuth checkout parks the owner's Claude or Codex credential until return. A profile starts on the borrower without the lender online, carries 5-hour warm-up receipts, displays expiry fields when the provider supplies them and restores refreshed bytes on return.

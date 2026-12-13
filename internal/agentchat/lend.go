@@ -40,6 +40,8 @@ type Lease struct {
 	HolderName string `json:"holder_name,omitempty"`
 	Since      int64  `json:"since"`
 	Expires    int64  `json:"expires"`
+	Credential string `json:"credential,omitempty"`
+	OwnerDir   string `json:"owner_dir,omitempty"`
 	Persistent bool   `json:"persistent,omitempty"`
 	Returning  bool   `json:"returning,omitempty"`
 	Key        string `json:"key,omitempty"`
@@ -61,6 +63,7 @@ type LendRequest struct {
 type LendReply struct {
 	Lease       string           `json:"lease,omitempty"`
 	Expires     int64            `json:"expires,omitempty"`
+	Credential  string           `json:"credential,omitempty"`
 	Credentials []byte           `json:"credentials,omitempty"` // take only
 	Warmup      map[string]int64 `json:"warmup,omitempty"`
 }
@@ -75,7 +78,7 @@ type Lendable struct {
 }
 
 func leaseKey(provider, name string) string {
-	if name == "" && slices.Contains(signinAgents, loginFamily(provider)) {
+	if name == "" && slices.Contains(loanProviders, loginFamily(provider)) {
 		name = defaultLoanProfile
 	}
 	return loginFamily(provider) + "/" + name
@@ -108,7 +111,12 @@ func (m *Manager) Lendables() []Lendable {
 	out := []Lendable{}
 	for _, k := range set.Lend {
 		provider, name, _ := strings.Cut(k, "/")
-		if m.isCoveySignin(provider, name) || name == defaultLoanProfile && m.canLendDefault(provider) {
+		account := name
+		if name == defaultLoanProfile {
+			account = ""
+		}
+		// Legacy timed borrowing remains available for previously saved offers.
+		if m.canOfferLoan(provider, account) || slices.Contains(signinAgents, provider) && m.isCoveySignin(provider, account) {
 			out = append(out, Lendable{Provider: provider, Name: name, Label: borrowLabel(name), LentTo: m.lentTo(provider, name), CanHold: true})
 		}
 	}
@@ -123,6 +131,9 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	}
 	if req.Action == "hold" || req.Action == "release-hold" {
 		return m.holdLend(provider, name, peer, peerName, req)
+	}
+	if !slices.Contains(signinAgents, provider) {
+		return LendReply{}, fmt.Errorf("%w: use explicit checkout and return for this agent", ErrBadRequest)
 	}
 	if !slices.Contains(m.Settings().Lend, key) || !m.isCoveySignin(provider, name) {
 		return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)

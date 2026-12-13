@@ -31,7 +31,7 @@ type Login struct {
 var loginNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]{0,47}$`)
 
 // configDirEnv names the variable that points each agent at another configuration folder.
-var configDirEnv = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "claude-acp": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+var configDirEnv = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "claude-acp": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "qwen": "QWEN_HOME"}
 
 // loginFamily is the agent whose logins a provider shares (the ACP adapter runs Claude Code).
 func loginFamily(provider string) string {

@@ -101,9 +101,13 @@ func (m *Manager) providerModes() map[string][]Option {
 		case p.Protocol == ProtoCodex:
 			out[p.ID] = codexModes
 		default:
-			if k, ok := known[p.ID]; ok && len(k.Modes) > 0 {
-				out[p.ID] = k.Modes
+			modes := known[p.ID].Modes
+			if len(modes) == 0 {
+				// ACP reports its native modes at session/new. Offer YOLO before
+				// the first chat and select the native mode once it is known.
+				modes = []Option{{Name: "Default permissions"}, coveyYOLOOption}
 			}
+			out[p.ID] = modes
 		}
 	}
 	return out

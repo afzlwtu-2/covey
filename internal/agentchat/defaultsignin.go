@@ -58,6 +58,14 @@ func (m *Manager) defaultSignin(provider string) defaultSignin {
 		v = m.claudeDefault()
 	case "agy":
 		v = m.agyDefault()
+	case "qwen":
+		auth := qwenAuthSetting(m.defaultLoanDir("qwen"))
+		if auth == "" || auth == "qwen-oauth" || auth == "qwen-subscription" {
+			env := m.Launcher.environ()
+			v.signedOut = qwenLoanFile(m.defaultLoanDir("qwen")) == "" &&
+				envValue(env, "OPENAI_API_KEY") == "" && envValue(env, "QWEN_API_KEY") == "" &&
+				envValue(env, "DASHSCOPE_API_KEY") == "" && envValue(env, "ANTHROPIC_API_KEY") == ""
+		}
 	}
 	defaultSigninMu.Lock()
 	defaultSigninCache[key] = struct {
@@ -183,20 +191,7 @@ func (m *Manager) agyDefault() defaultSignin {
 		if email == "" {
 			continue
 		}
-		keys := make([]string, 0, len(item.Attributes))
-		for k := range item.Attributes {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		args := []string{"lookup"}
-		for _, k := range keys {
-			args = append(args, k, item.Attributes[k])
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		cmd := exec.CommandContext(ctx, tool, args...)
-		cmd.Env = m.Launcher.environ()
-		out, err := cmd.Output()
-		cancel()
+		out, err := m.lookupDesktopAgyItem(tool, item)
 		if err != nil || len(bytes.TrimSpace(out)) == 0 {
 			if i == 0 && err == nil {
 				// The keyring answered and holds no Antigravity sign-in.
@@ -209,4 +204,21 @@ func (m *Manager) agyDefault() defaultSignin {
 		}
 	}
 	return defaultSignin{}
+}
+
+func (m *Manager) lookupDesktopAgyItem(tool string, item ssStored) ([]byte, error) {
+	keys := make([]string, 0, len(item.Attributes))
+	for k := range item.Attributes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	args := []string{"lookup"}
+	for _, k := range keys {
+		args = append(args, k, item.Attributes[k])
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Env = m.Launcher.environ()
+	return cmd.Output()
 }

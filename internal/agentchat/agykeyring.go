@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -90,7 +91,11 @@ func (m *Manager) agyEnv(ctx context.Context, account string, empty bool) (map[s
 	if k == nil || k.dead() {
 		var err error
 		if k, err = m.startKeyring(ctx, account, empty); err != nil {
-			return nil, nil, fmt.Errorf("%w: Antigravity account %q needs its own keyring: %w", ErrBadRequest, account, err)
+			label := account
+			if b := m.heldBorrow("agy", account); b != nil {
+				label = "borrowed from " + firstNonEmpty(b.PeerName, b.Peer)
+			}
+			return nil, nil, fmt.Errorf("%w: this Antigravity sign-in (%s) needs its own keyring: %w", ErrBadRequest, label, err)
 		}
 		m.keyrings[account] = k
 	}
@@ -147,7 +152,10 @@ func (m *Manager) startKeyring(ctx context.Context, account string, empty bool) 
 		return nil, errNoDbus
 	}
 	k := &agyKeyring{account: account, items: map[dbus.ObjectPath]*ssStored{}, props: map[dbus.ObjectPath]*prop.Properties{},
-		file: filepath.Join(m.State, "agentchat", "agy-keyrings", account+".json")}
+		file: m.agyKeyringFile(account)}
+	if b := m.heldBorrow("agy", account); b != nil {
+		k.file = filepath.Join(m.heldBorrowDir(*b), b.credential())
+	}
 	if err := os.MkdirAll(filepath.Dir(k.file), 0o700); err != nil {
 		return nil, err
 	}
@@ -605,11 +613,12 @@ func (m *Manager) coveyAgyAccounts() []string {
 	entries, _ := os.ReadDir(dir)
 	var out []string
 	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".json")
+		file := strings.TrimSuffix(e.Name(), "."+parkedSignin)
+		name, ok := strings.CutSuffix(file, ".json")
 		if !ok || e.IsDir() || !loginNameRE.MatchString(name) {
 			continue
 		}
-		if m.isCoveyAgy(name) {
+		if m.isCoveyAgy(name) && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
@@ -622,7 +631,14 @@ func (m *Manager) isCoveyAgy(account string) bool {
 	if account == "" {
 		return false
 	}
-	raw, err := os.ReadFile(filepath.Join(m.State, "agentchat", "agy-keyrings", account+".json"))
+	if !loginNameRE.MatchString(account) {
+		return false
+	}
+	file := m.agyKeyringFile(account)
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		raw, err = os.ReadFile(file + "." + parkedSignin)
+	}
 	if err != nil {
 		return false
 	}

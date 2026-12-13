@@ -412,6 +412,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   static const _agentNames = {
     'claude': 'Claude Code',
     'codex': 'Codex',
+    'qwen': 'Qwen Code',
     'agy': 'Antigravity',
   };
 
@@ -575,9 +576,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                           'with ${l['lent_to']} now',
                       ].join(' · '),
                     ),
-                    onTap: '${l['lent_to'] ?? ''}'.isEmpty
-                        ? () => Navigator.pop(context, (h, l))
-                        : null,
+                    enabled: '${l['lent_to'] ?? ''}'.isEmpty,
+                    onTap: () => Navigator.pop(context, (h, l)),
                   ),
                 for (final e in problems)
                   Text(e, style: TextStyle(fontSize: 12, color: p.warning)),
@@ -728,6 +728,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   segments: const [
                     ButtonSegment(value: 'claude', label: Text('Claude Code')),
                     ButtonSegment(value: 'codex', label: Text('Codex')),
+                    ButtonSegment(value: 'qwen', label: Text('Qwen')),
                   ],
                   selected: {provider},
                   showSelectedIcon: false,
@@ -751,9 +752,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   controller: folder,
                   decoration: InputDecoration(
                     labelText: 'Configuration folder (optional)',
-                    hintText: provider == 'claude'
-                        ? '~/.claude-work'
-                        : '~/.codex-work',
+                    hintText: switch (provider) {
+                      'claude' => '~/.claude-work',
+                      'qwen' => '~/.qwen-work',
+                      _ => '~/.codex-work',
+                    },
                   ),
                 ),
               ],
@@ -1031,17 +1034,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ].join(' · '),
                   ),
                 ),
-              SwitchListTile(
-                key: ValueKey('alerts-$k'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: a['alerts'] == true,
-                onChanged: (v) => unawaited(_setPref(a, 'alerts', v)),
-                title: const Text('Notify when a window is full again'),
-                subtitle: const Text(
-                  'Including early or free resets of the 5-hour and weekly limits.',
+              if (a['provider'] != 'qwen')
+                SwitchListTile(
+                  key: ValueKey('alerts-$k'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: a['alerts'] == true,
+                  onChanged: (v) => unawaited(_setPref(a, 'alerts', v)),
+                  title: const Text('Notify when a window is full again'),
+                  subtitle: const Text(
+                    'Including early or free resets of the 5-hour and weekly limits.',
+                  ),
                 ),
-              ),
               if (canWarm)
                 Align(
                   alignment: Alignment.centerLeft,

@@ -3,6 +3,16 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Borrow a sign-in from another device: Accounts → Borrow from another device takes a Claude Code, Codex, Qwen Code or Antigravity sign-in that device lends, so an agent runs here even when this device was never signed in. The lender cannot use it until you return it; Return writes back the refreshed token, or simply removes the copy when nothing changed. Accounts shows when the access and refresh tokens expire, and the 5-hour warm-up record travels with the sign-in.
+- Borrow a project: Accounts → Projects lists this device's projects and borrowed ones. Borrowing copies a folder from `~/@Projects` without `.git`, dependencies and build output, but with `.env` files and the secrets you pick, so you can keep working when the other device is offline. Return sends back only the changed files and refuses when the owner changed the same files.
+- A chat started in YOLO now stays in YOLO for Codex, Claude Code, Qwen Code and Antigravity, instead of falling back to Auto on the first turn.
+- Questions and approvals from an agent (also in Auto mode and from MCP tools such as the Flutter DTD) now notify the device you operate the chat from.
+- Switching networks on the phone no longer leaves chats stuck; Covey keeps following the same chat.
+- Read aloud reads the whole reply, not just its first sentences.
+- Unlock credentials for a chat that runs on another device asks for that device's Agent Hub PIN, and says where to set one up when it has none. Agents can also read and store credentials through the covey MCP.
+
 ## 0.2.16
 
 - Roman Urdu without the internet: Settings → Voice → Roman Urdu speech can use Android's offline Hindi pack (spoken Hindi and Urdu are the same everyday language). Covey turns what it hears into Roman letters on the phone, Bollywood/chat style ("yaar yeh test chala ke batao"), so Hindi script is never shown, and the text appears while you speak. Automatic uses the pack when it is installed and Gemini or agy otherwise; Download asks Android to fetch the pack.

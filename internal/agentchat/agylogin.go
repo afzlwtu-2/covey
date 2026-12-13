@@ -81,13 +81,13 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	} else if m.isCoveySignin(provider, account) || m.login(provider, account) != nil || m.borrowed(provider, account) != nil {
 		return AgyLogin{}, fmt.Errorf("%w: %s already has a sign-in %q; pick another name", ErrBadRequest, p.Name, account)
 	}
-	if provider != "agy" {
+	if !own || provider != "agy" {
 		m.lendMu.Lock()
 		if m.leases()[leaseKey(provider, account)].active() {
 			m.lendMu.Unlock()
 			return AgyLogin{}, fmt.Errorf("%w: return the sign-in before signing in again", ErrBusy)
 		}
-		dir := m.signinDir(provider, account)
+		dir := m.loanDir(provider, account)
 		if own {
 			dir = m.defaultLoanDir(provider)
 		}
@@ -318,6 +318,11 @@ func (m *Manager) dropAgyLogin(id string) {
 
 // RemoveAgyAccount forgets an Antigravity account Covey signed in.
 func (m *Manager) RemoveAgyAccount(account string) error {
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	if m.leases()[leaseKey("agy", account)].active() {
+		return fmt.Errorf("%w: return this Antigravity sign-in first", ErrBusy)
+	}
 	if !m.isCoveyAgy(account) {
 		return fmt.Errorf("%w: %q is not an Antigravity account signed in through Covey", ErrBadRequest, account)
 	}

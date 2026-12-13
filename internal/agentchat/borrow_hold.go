@@ -28,9 +28,10 @@ const returningSignin = ".covey-returning"
 
 type heldBorrow struct {
 	Borrow
-	ID       string   `json:"id"`
-	Original [32]byte `json:"original"`
-	Ready    bool     `json:"ready,omitempty"`
+	ID         string   `json:"id"`
+	Original   [32]byte `json:"original"`
+	Credential string   `json:"credential,omitempty"`
+	Ready      bool     `json:"ready,omitempty"`
 }
 
 func storeBorrowRecord(path string, value any) error {
@@ -82,25 +83,17 @@ func lendNameOK(name string) bool {
 }
 
 func (m *Manager) defaultLoanDir(provider string) string {
-	if loginFamily(provider) == "codex" {
+	switch loginFamily(provider) {
+	case "codex":
 		return m.configDir("CODEX_HOME", ".codex")
+	case "qwen":
+		return m.configDir("QWEN_HOME", ".qwen")
+	default:
+		if dir := envValue(m.Launcher.environ(), "CLAUDE_SECURESTORAGE_CONFIG_DIR"); dir != "" {
+			return dir
+		}
+		return m.configDir("CLAUDE_CONFIG_DIR", ".claude")
 	}
-	if dir := envValue(m.Launcher.environ(), "CLAUDE_SECURESTORAGE_CONFIG_DIR"); dir != "" {
-		return dir
-	}
-	return m.configDir("CLAUDE_CONFIG_DIR", ".claude")
-}
-
-func (m *Manager) canLendDefault(provider string) bool {
-	if !slices.Contains(signinAgents, loginFamily(provider)) {
-		return false
-	}
-	dir := m.defaultLoanDir(provider)
-	data, err := readLoanCredential(filepath.Join(dir, signinCredential(provider)))
-	if errors.Is(err, os.ErrNotExist) {
-		data, err = readLoanCredential(filepath.Join(dir, parkedSignin))
-	}
-	return err == nil && validBorrowOAuth(loginFamily(provider), data)
 }
 
 func borrowLabel(name string) string {
@@ -125,7 +118,7 @@ func (m *Manager) heldBorrowDir(b heldBorrow) string {
 
 func (m *Manager) heldBorrow(provider, name string) *heldBorrow {
 	provider = loginFamily(provider)
-	if !slices.Contains(signinAgents, provider) || !loginNameRE.MatchString(name) {
+	if !slices.Contains(loanProviders, provider) || !loginNameRE.MatchString(name) {
 		return nil
 	}
 	var b heldBorrow
@@ -138,7 +131,7 @@ func (m *Manager) heldBorrow(provider, name string) *heldBorrow {
 
 func (m *Manager) heldBorrows(provider string) []heldBorrow {
 	var out []heldBorrow
-	if !slices.Contains(signinAgents, provider) {
+	if !slices.Contains(loanProviders, provider) {
 		return out
 	}
 	entries, _ := os.ReadDir(filepath.Join(m.heldBorrowRoot(), provider))
@@ -153,8 +146,8 @@ func (m *Manager) heldBorrows(provider string) []heldBorrow {
 func (m *Manager) acquireSignin(ctx context.Context, req Borrow) (Borrow, error) {
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
-	if !slices.Contains(signinAgents, req.Provider) || !lendNameOK(req.Name) || req.Peer == "" || m.PeerJSON == nil {
-		return Borrow{}, fmt.Errorf("%w: select a paired device and a Claude or Codex sign-in it lends", ErrBadRequest)
+	if !slices.Contains(loanProviders, req.Provider) || !lendNameOK(req.Name) || req.Peer == "" || m.PeerJSON == nil {
+		return Borrow{}, fmt.Errorf("%w: select a paired device and a sign-in it lends", ErrBadRequest)
 	}
 	b := heldBorrow{Borrow: Borrow{Provider: req.Provider, Name: req.Name, Peer: req.Peer, PeerName: m.deviceName(req.Peer)}, ID: newID()}
 	b.Local = "borrower-" + b.ID
@@ -172,13 +165,13 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow) error {
 	if _, err := os.Stat(filepath.Join(dir, returningSignin)); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w: finish returning this sign-in first", ErrBusy)
 	}
-	if _, err := os.Stat(filepath.Join(dir, signinCredential(b.Provider))); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, b.credential())); b.credential() != "" && err == nil {
 		if b.Ready {
 			return nil
 		}
 		b.Ready = true
 		return storeBorrowRecord(filepath.Join(dir, "borrow.json"), b)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if b.credential() != "" && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if b.Ready {
@@ -199,15 +192,21 @@ func (m *Manager) completeBorrow(ctx context.Context, b heldBorrow) error {
 	if err := m.PeerJSON(ctx, b.Peer, http.MethodPost, path, LendRequest{Action: "hold", Lease: b.ID}, &rep); err != nil {
 		return err
 	}
-	if rep.Lease != b.ID || !validBorrowOAuth(b.Provider, rep.Credentials) {
+	b.Credential = loanFilename(b.Provider, rep.Credential)
+	if rep.Lease != b.ID || b.Credential == "" || !validLoanCredential(b.Provider, b.Credential, rep.Credentials) {
 		return errors.New("the lender returned an invalid sign-in")
+	}
+	if b.Provider == "qwen" {
+		if err := m.initializeQwenLoan(dir, b.Credential); err != nil {
+			return err
+		}
 	}
 	b.Original = sha256.Sum256(rep.Credentials)
 	if err := storeBorrowRecord(filepath.Join(dir, "borrow.json"), b); err != nil {
 		return err
 	}
 	m.mergeWarmup(b.Provider, b.Local, rep.Warmup)
-	if err := storeBorrowFile(filepath.Join(dir, signinCredential(b.Provider)), rep.Credentials); err != nil {
+	if err := storeBorrowFile(filepath.Join(dir, b.credential()), rep.Credentials); err != nil {
 		return err
 	}
 	b.Ready = true
@@ -226,10 +225,18 @@ func (m *Manager) returnSignin(ctx context.Context, provider, name string) error
 		return fmt.Errorf("%w: no such borrowed sign-in", ErrBadRequest)
 	}
 	dir := m.heldBorrowDir(*b)
-	current := filepath.Join(dir, signinCredential(b.Provider))
+	current := filepath.Join(dir, b.credential())
+	if b.credential() == "" {
+		current = filepath.Join(dir, ".no-credential")
+	}
 	parked := filepath.Join(dir, returningSignin)
 	if m.signinBusy(provider, name, dir) {
 		return fmt.Errorf("%w: close chats and terminal agents using this sign-in before returning it", ErrBusy)
+	}
+	if provider == "agy" {
+		if err := m.retireAgyLoanKeyring(name); err != nil {
+			return err
+		}
 	}
 	if _, err := os.Lstat(parked); errors.Is(err, os.ErrNotExist) {
 		if err := moveBorrowFile(current, parked); err != nil {
@@ -279,7 +286,7 @@ func (m *Manager) returnSignin(ctx context.Context, provider, name string) error
 }
 
 func (m *Manager) holdLend(provider, name, peer, peerName string, req LendRequest) (LendReply, error) {
-	if !slices.Contains(signinAgents, provider) || !lendNameOK(name) || !loanID(req.Lease) {
+	if !slices.Contains(loanProviders, provider) || !lendNameOK(name) || !loanID(req.Lease) {
 		return LendReply{}, fmt.Errorf("%w: invalid sign-in or loan", ErrBadRequest)
 	}
 	m.lendMu.Lock()
@@ -287,13 +294,16 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 	key := leaseKey(provider, name)
 	leases := m.leases()
 	cur := leases[key]
-	dir := m.signinDir(provider, name)
 	if name == defaultLoanProfile {
 		name = ""
-		dir = m.defaultLoanDir(provider)
 	}
-	cred := filepath.Join(dir, signinCredential(provider))
-	parked := filepath.Join(dir, parkedSignin)
+	dir := m.loanDir(provider, name)
+	if cur.Persistent && cur.OwnerDir != "" {
+		dir = cur.OwnerDir
+	}
+	if dir == "" || provider == "agy" && name == "" {
+		return LendReply{}, fmt.Errorf("%w: select a lendable profile", ErrBadRequest)
+	}
 	receipt := filepath.Join(filepath.Dir(m.leasesFile()), "returned", req.Lease+".json")
 	var returned Lease
 	readJSON(receipt, &returned)
@@ -308,26 +318,39 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		return LendReply{}, ErrConflict
 	}
 	same := cur.Persistent && cur.Holder == peer && cur.ID == req.Lease
+	file := loanFilename(provider, cur.Credential)
+	if !same {
+		file = m.selectedLoanFile(provider, dir)
+	}
+	cred, parked := ownerLoanPaths(provider, dir, file)
 	if req.Action == "hold" {
 		if cur.active() && !same {
 			return LendReply{}, fmt.Errorf("%w: this sign-in is lent to %s", ErrBusy, firstNonEmpty(cur.HolderName, cur.Holder))
 		}
 		if !same {
-			if !slices.Contains(m.Settings().Lend, key) || name != "" && !m.isCoveySignin(provider, name) {
+			if !slices.Contains(m.Settings().Lend, key) || !m.canOfferLoan(provider, name) || file == "" {
 				return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
 			}
 			// This check runs inside lendMu, including starting (not yet live) Covey agents.
 			if m.signinBusyLocked(provider, name, dir) {
 				return LendReply{}, fmt.Errorf("%w: close chats and terminal agents using this sign-in on the lending device", ErrBusy)
 			}
+			if provider == "agy" {
+				if m.agyLoanOnDesktop(name) {
+					return LendReply{}, fmt.Errorf("%w: the desktop keyring also uses this Antigravity sign-in; switch it to another account first", ErrBusy)
+				}
+				if err := m.retireAgyLoanKeyring(name); err != nil {
+					return LendReply{}, err
+				}
+			}
 			data, err := readLoanCredential(cred)
 			if err != nil {
 				return LendReply{}, err
 			}
-			if !validBorrowOAuth(provider, data) {
-				return LendReply{}, errors.New("this profile does not hold a Claude or Codex OAuth sign-in")
+			if !validLoanCredential(provider, file, data) {
+				return LendReply{}, errors.New("this profile does not hold a supported OAuth sign-in")
 			}
-			cur = Lease{ID: req.Lease, Key: key, Holder: peer, HolderName: peerName, Since: time.Now().Unix(), Persistent: true}
+			cur = Lease{ID: req.Lease, Key: key, Holder: peer, HolderName: peerName, Since: time.Now().Unix(), Persistent: true, Credential: file, OwnerDir: dir}
 			leases[key] = cur
 			if err := storeBorrowRecord(m.leasesFile(), leases); err != nil {
 				return LendReply{}, err
@@ -344,7 +367,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 			return LendReply{}, err
 		}
 		data, err := readLoanCredential(parked)
-		return LendReply{Lease: cur.ID, Credentials: data, Warmup: m.warmupReceipts(provider, name)}, err
+		return LendReply{Lease: cur.ID, Credentials: data, Credential: file, Warmup: m.warmupReceipts(provider, name)}, err
 	}
 	if !same {
 		if len(req.Credentials) != 0 {
@@ -354,7 +377,7 @@ func (m *Manager) holdLend(provider, name, peer, peerName string, req LendReques
 		// cancellation so a retry cannot acquire it after the borrower leaves.
 		return LendReply{}, storeBorrowRecord(receipt, Lease{ID: req.Lease, Holder: peer, Key: key})
 	}
-	if len(req.Credentials) != 0 && !validBorrowOAuth(provider, req.Credentials) {
+	if len(req.Credentials) != 0 && !validLoanCredential(provider, file, req.Credentials) {
 		return LendReply{}, fmt.Errorf("%w: invalid returned sign-in file", ErrBadRequest)
 	}
 	if !cur.Returning {
@@ -417,10 +440,24 @@ func (m *Manager) signinBusyLocked(provider, name, dir string) bool {
 // Check unmanaged terminal processes owned by this UID. Shells can retain the
 // environment after returning a sign-in, so only provider processes count.
 func processUsesSignin(provider, dir string, defaultProfile bool) bool {
-	key, fromHome := "CODEX_HOME=", ".codex"
-	if loginFamily(provider) == "claude" {
-		key, fromHome = "CLAUDE_SECURESTORAGE_CONFIG_DIR=", ".claude"
+	key, fromHome := "CODEX_HOME", ".codex"
+	switch loginFamily(provider) {
+	case "agy":
+		return false // The private bus address is checked as the keyring is retired.
+	case "qwen":
+		key, fromHome = "QWEN_HOME", ".qwen"
+	case "claude":
+		key, fromHome = "CLAUDE_SECURESTORAGE_CONFIG_DIR", ".claude"
 	}
+	return scanSigninProcesses(provider, key, dir, fromHome, defaultProfile)
+}
+
+func userProcessHasEnv(provider, key, value string) bool {
+	return scanSigninProcesses(provider, key, value, "", false)
+}
+
+func scanSigninProcesses(provider, key, dir, fromHome string, defaultProfile bool) bool {
+	key += "="
 	processes, _ := os.ReadDir("/proc")
 	for _, p := range processes {
 		if _, err := strconv.Atoi(p.Name()); err != nil {
@@ -454,7 +491,7 @@ func processUsesSignin(provider, dir string, defaultProfile bool) bool {
 		if defaultProfile && home != "" {
 			agentDir = firstNonEmpty(agentDir, config, filepath.Join(home, fromHome))
 		}
-		if agentDir != "" && filepath.Clean(agentDir) == dir {
+		if agentDir != "" && (agentDir == dir || filepath.Clean(agentDir) == dir) {
 			return true
 		}
 	}
@@ -482,6 +519,9 @@ type tokenExpiry struct {
 }
 
 func expiryOf(provider string, data []byte) tokenExpiry {
+	if provider == "qwen" || provider == "agy" {
+		return expiryOfPortableSignin(provider, data)
+	}
 	var doc struct {
 		Claude struct {
 			Access         string `json:"accessToken"`
@@ -586,19 +626,37 @@ func (m *Manager) signinExpiry(provider, dir, name string) tokenExpiry {
 
 func (m *Manager) heldBorrowEnv(b heldBorrow) (map[string]string, error) {
 	dir := m.heldBorrowDir(b)
-	if !b.Ready || !fileExists(filepath.Join(dir, signinCredential(b.Provider))) || fileExists(filepath.Join(dir, returningSignin)) {
+	if !b.Ready || !fileExists(filepath.Join(dir, b.credential())) || fileExists(filepath.Join(dir, returningSignin)) {
 		return nil, fmt.Errorf("%w: complete or return this borrowed sign-in in Accounts", ErrBusy)
 	}
-	if b.Provider == "codex" {
+	switch b.Provider {
+	case "codex":
 		return map[string]string{"CODEX_HOME": dir, "CODEX_SQLITE_HOME": m.sharedCodexHome()}, nil
+	case "qwen":
+		return map[string]string{"QWEN_HOME": dir}, nil
+	case "agy":
+		return nil, fmt.Errorf("%w: open an Antigravity chat to use its private keyring", ErrBadRequest)
+	default:
+		return map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": dir}, nil
 	}
-	return map[string]string{"CLAUDE_SECURESTORAGE_CONFIG_DIR": dir}, nil
 }
 
-func (m *Manager) prepareHeldBorrow(p Provider, b heldBorrow) (Provider, func(), error) {
+func (m *Manager) prepareHeldBorrow(ctx context.Context, p Provider, b heldBorrow) (Provider, func(), error) {
 	m.borrowActionMu.Lock()
 	defer m.borrowActionMu.Unlock()
 	noop := func() {}
+	if b.Provider == "agy" {
+		if !b.Ready || !fileExists(filepath.Join(m.heldBorrowDir(b), b.credential())) {
+			return p, noop, fmt.Errorf("%w: complete the borrowed Antigravity sign-in first", ErrBusy)
+		}
+		env, hold, err := m.agyAccountEnv(ctx, b.Local)
+		if err != nil {
+			return p, noop, err
+		}
+		p.Env = withEnv(p.Env, env)
+		p.hold = hold
+		return p, noop, nil
+	}
 	env, err := m.heldBorrowEnv(b)
 	if err != nil {
 		return p, noop, err
@@ -606,6 +664,11 @@ func (m *Manager) prepareHeldBorrow(p Provider, b heldBorrow) (Provider, func(),
 	m.lendMu.Lock()
 	p.hold = m.pinSigninLocked(m.heldBorrowDir(b))
 	m.lendMu.Unlock()
+	if b.Provider == "qwen" {
+		// Pin the checked-out login even when a project declares a different auth type.
+		p.Command = append(slices.Clone(p.Command), "--auth-type", qwenLoanKind(b.credential()))
+		p.Terminal = append(slices.Clone(p.Terminal), "--auth-type", qwenLoanKind(b.credential()))
+	}
 	return m.withSigninEnv(p, env), noop, nil
 }
 

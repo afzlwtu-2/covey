@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -190,15 +191,23 @@ func (d *acpDriver) start(ctx context.Context) error {
 	if info.Model != "" && info.Model != d.s.Info().Model {
 		_ = d.configure(ctx, "model", info.Model)
 	}
-	if info.Mode != "" && info.Mode != CoveyYOLO && info.Mode != d.s.Info().Mode {
-		_ = d.configure(ctx, "mode", info.Mode)
+	mode := info.Mode
+	reported := d.s.Info()
+	if mode == CoveyYOLO && d.p.YOLO != "" &&
+		slices.ContainsFunc(reported.Modes, func(option Option) bool { return option.ID == d.p.YOLO }) {
+		mode = d.p.YOLO
+	}
+	if mode != "" && mode != CoveyYOLO && mode != reported.Mode {
+		if err := d.configure(ctx, "mode", mode); err != nil {
+			return fmt.Errorf("%s could not apply permissions mode %q: %w", d.p.Name, mode, err)
+		}
 	}
 	if info.Effort != "" {
 		_ = d.configure(ctx, "effort", info.Effort)
 	}
 	d.s.update(func(i *Info) {
-		if info.Mode != "" {
-			i.Mode = info.Mode
+		if mode != "" {
+			i.Mode = mode
 		}
 		if info.Model != "" {
 			i.Model = info.Model
@@ -279,6 +288,8 @@ func (d *acpDriver) applyOptions(i *Info, res acpSessionResult) {
 	addCoveyYOLO(i, d.p)
 }
 
+var coveyYOLOOption = Option{ID: CoveyYOLO, Name: "YOLO", Description: "Approve routine permission requests through Covey"}
+
 // addCoveyYOLO offers Covey's approve-everything mode when the agent has none of its own.
 func addCoveyYOLO(i *Info, p Provider) {
 	for _, m := range i.Modes {
@@ -286,7 +297,7 @@ func addCoveyYOLO(i *Info, p Provider) {
 			return
 		}
 	}
-	i.Modes = append(i.Modes, Option{ID: CoveyYOLO, Name: "YOLO", Description: "Covey approves every request"})
+	i.Modes = append(i.Modes, coveyYOLOOption)
 }
 
 func (d *acpDriver) exitError(err error) error {

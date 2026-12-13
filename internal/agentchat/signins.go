@@ -275,7 +275,7 @@ func (m *Manager) UseInTerminal(provider, name string) error {
 // terminalEnv is what new shells export for the chosen sign-ins.
 func (m *Manager) terminalEnv(t map[string]string) []string {
 	var env []string
-	for _, fam := range signinAgents {
+	for _, fam := range append(slices.Clone(signinAgents), "qwen") {
 		name := t[fam]
 		if name == "" || m.lentTo(fam, name) != "" {
 			continue
@@ -380,6 +380,11 @@ func writeIfChanged(path string, body []byte) error {
 // agyToDesktop copies an Antigravity sign-in into the desktop keyring (Secret Service), which
 // is what agy in a terminal reads.
 func (m *Manager) agyToDesktop(name string) error {
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	if m.leases()[leaseKey("agy", name)].active() {
+		return fmt.Errorf("%w: return this Antigravity sign-in first", ErrBusy)
+	}
 	if busy := m.agyBusy(); busy != "" {
 		return fmt.Errorf("%w: %s; stop them before switching the terminal's Antigravity account", ErrBadRequest, busy)
 	}
@@ -488,13 +493,7 @@ func (m *Manager) ImportAisw() (AiswImport, error) {
 			r.Skipped = append(r.Skipped, "agy/"+name+": not signed in")
 			continue
 		}
-		k := &agyKeyring{account: name, file: filepath.Join(m.State, "agentchat", "agy-keyrings", name+".json"),
-			items: map[dbus.ObjectPath]*ssStored{}}
-		if err := os.MkdirAll(filepath.Dir(k.file), 0o700); err != nil {
-			return r, err
-		}
-		// Brings the private keyring up to the aisw copy when aisw's is newer.
-		if err := k.load(dir, false); err != nil {
+		if err := m.importAgySignin(name, dir); err != nil {
 			r.Skipped = append(r.Skipped, "agy/"+name+": "+err.Error())
 			continue
 		}
@@ -525,6 +524,19 @@ func (m *Manager) ImportAisw() (AiswImport, error) {
 	writeJSON(marker,
 		map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "result": r})
 	return r, nil
+}
+
+func (m *Manager) importAgySignin(name, dir string) error {
+	m.lendMu.Lock()
+	defer m.lendMu.Unlock()
+	if m.leases()[leaseKey("agy", name)].active() {
+		return ErrBusy
+	}
+	k := &agyKeyring{account: name, file: m.agyKeyringFile(name), items: map[dbus.ObjectPath]*ssStored{}}
+	if err := os.MkdirAll(filepath.Dir(k.file), 0o700); err != nil {
+		return err
+	}
+	return k.load(dir, false)
 }
 
 // importAiswOnce imports aisw's profiles the first time Covey starts with aisw installed.
