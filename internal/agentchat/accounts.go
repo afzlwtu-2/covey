@@ -26,20 +26,24 @@ type Account struct {
 	Name     string `json:"name"`    // for display: "Codex · gem"
 	Active   bool   `json:"active"`  // the sign-in new terminals use
 	// Warmup is whether Covey starts this account's 5-hour window as soon as it is free.
-	Warmup       bool   `json:"warmup"`
-	CanWarmup    bool   `json:"can_warmup"`
-	Alerts       bool   `json:"alerts"` // notify when a 5-hour or weekly window is full again
-	Quota        *Quota `json:"quota,omitempty"`
-	LastWarmup   int64  `json:"last_warmup,omitempty"`   // unix seconds
-	WarmupUntil  int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
-	NextCheck    int64  `json:"next_check,omitempty"`    // unix seconds
-	WarmupError  string `json:"warmup_error,omitempty"`  // the last warm-up's failure
-	Covey        bool   `json:"covey,omitempty"`         // a sign-in Covey holds (it can sign it out)
-	CanTerminal  bool   `json:"can_terminal,omitempty"`  // it can be made the terminal's sign-in
-	Lendable     bool   `json:"lendable,omitempty"`      // it can be lent to paired devices
-	Lent         bool   `json:"lent,omitempty"`          // the owner lends it
-	LentTo       string `json:"lent_to,omitempty"`       // the device holding it now
-	BorrowedFrom string `json:"borrowed_from,omitempty"` // the device it is borrowed from
+	Warmup        bool   `json:"warmup"`
+	CanWarmup     bool   `json:"can_warmup"`
+	Alerts        bool   `json:"alerts"` // notify when a 5-hour or weekly window is full again
+	Quota         *Quota `json:"quota,omitempty"`
+	LastWarmup    int64  `json:"last_warmup,omitempty"`   // unix seconds
+	WarmupUntil   int64  `json:"warmup_until,omitempty"`  // the window Covey started ends then
+	NextCheck     int64  `json:"next_check,omitempty"`    // unix seconds
+	WarmupError   string `json:"warmup_error,omitempty"`  // the last warm-up's failure
+	Covey         bool   `json:"covey,omitempty"`         // a sign-in Covey holds (it can sign it out)
+	CanTerminal   bool   `json:"can_terminal,omitempty"`  // it can be made the terminal's sign-in
+	Lendable      bool   `json:"lendable,omitempty"`      // it can be lent to paired devices
+	Lent          bool   `json:"lent,omitempty"`          // the owner lends it
+	LentTo        string `json:"lent_to,omitempty"`       // the device holding it now
+	BorrowedFrom  string `json:"borrowed_from,omitempty"` // the device it is borrowed from
+	HoldState     string `json:"hold_state,omitempty"`    // pending, borrowed, returning or lent
+	Peer          string `json:"peer,omitempty"`          // lender, for retrying a checkout
+	SourceAccount string `json:"source_account,omitempty"`
+	tokenExpiry
 }
 
 // AccountPrefs are the owner's choices for one account.
@@ -218,10 +222,11 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 	term := m.terminalChoice()
 	var out []Account
 	for _, ps := range m.Providers() {
-		if !ps.Available {
+		p := ps.Provider
+		held := m.heldBorrows(p.ID)
+		if !ps.Available && len(held) == 0 {
 			continue
 		}
-		p := ps.Provider
 		if p.ID == "claude-acp" {
 			continue // runs Claude Code's sign-ins, listed under Claude
 		}
@@ -240,8 +245,16 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				borrowedFrom[b.Local] = firstNonEmpty(b.PeerName, b.Peer)
 			}
 		}
+		heldByName := map[string]heldBorrow{}
+		for _, b := range held {
+			if !slices.Contains(names, b.Local) {
+				names = append(names, b.Local)
+				borrowedFrom[b.Local] = firstNonEmpty(b.PeerName, b.Peer)
+			}
+			heldByName[b.Local] = b
+		}
 		// The default sign-in is left out when it repeats a listed one or holds none.
-		if m.hideDefault(p.ID, names[1:]) {
+		if m.lentTo(p.ID, "") == "" && !slices.Contains(set.Lend, leaseKey(p.ID, "")) && m.hideDefault(p.ID, names[1:]) {
 			if same := m.defaultSignin(p.ID).same; same != "" && term[loginFamily(p.ID)] == "" && p.ID != "agy" {
 				term[loginFamily(p.ID)] = same // the terminal runs that account
 			}
@@ -256,12 +269,39 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				CanWarmup: (p.ID == "codex" || p.ID == "agy") && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
-			if a.Covey && p.ID != "agy" {
+			if a.Covey && p.ID != "agy" || n == "" && m.canLendDefault(p.ID) {
 				a.Lendable = true
 				a.Lent = slices.Contains(set.Lend, leaseKey(p.ID, n))
 				a.LentTo = m.lentTo(p.ID, n)
+				if m.leases()[leaseKey(p.ID, n)].Persistent {
+					a.HoldState = "lent"
+					dir := m.signinDir(p.ID, n)
+					if n == "" {
+						dir = m.defaultLoanDir(p.ID)
+					}
+					a.tokenExpiry = m.signinExpiry(p.ID, dir, parkedSignin)
+				}
+				if a.LentTo != "" {
+					a.CanWarmup, a.CanTerminal = false, false
+				}
 			}
-			if n != "" {
+			if b, ok := heldByName[n]; ok {
+				a.Name += " · Borrower · " + borrowLabel(b.Name)
+				a.Peer, a.SourceAccount = b.Peer, b.Name
+				dir := m.heldBorrowDir(b)
+				switch {
+				case fileExists(filepath.Join(dir, returningSignin)):
+					a.HoldState = "returning"
+					a.tokenExpiry = m.signinExpiry(p.ID, dir, returningSignin)
+				case b.Ready && fileExists(filepath.Join(dir, signinCredential(p.ID))):
+					a.HoldState = "borrowed"
+					a.CanTerminal = ps.Available
+					a.CanWarmup = ps.Available && (p.ID == "codex" || p.ID == "claude")
+					a.tokenExpiry = m.signinExpiry(p.ID, dir, signinCredential(p.ID))
+				default:
+					a.HoldState = "pending"
+				}
+			} else if n != "" {
 				a.Name += " · " + n
 			}
 			pref := set.Accounts[accountKey(p.ID, n)]
@@ -311,18 +351,27 @@ func (m *Manager) readAccountQuota(ctx context.Context, p Provider, account stri
 	var err error
 	switch {
 	case account == "":
+		if err = m.checkNotLent(p.ID, ""); err != nil {
+			break
+		}
 		if p.ID == "agy" {
 			q.Limits, q.Text, err = m.agyQuota(ctx, p, account)
 			break
 		}
-		return m.readQuota(ctx, p)
-	case m.borrowed(p.ID, account) != nil:
+		ap, _, prepErr := m.prepareAccount(ctx, p, "")
+		if prepErr != nil {
+			err = prepErr
+			break
+		}
+		defer ap.finish()
+		return m.readQuota(ctx, ap)
+	case m.heldBorrow(p.ID, account) == nil && m.borrowed(p.ID, account) != nil:
 		err = errors.New("borrowed: its limits show on the device that lends it")
 	case m.login(p.ID, account) != nil && len(m.login(p.ID, account).Usage) > 0:
 		q.Limits, err = m.loginUsage(ctx, *m.login(p.ID, account))
 	case m.lentTo(p.ID, account) != "":
 		err = fmt.Errorf("lent to %s", m.lentTo(p.ID, account))
-	case m.login(p.ID, account) != nil || (m.isCoveySignin(p.ID, account) && p.ID != "agy" && p.Protocol != ProtoCodex):
+	case m.login(p.ID, account) != nil || ((m.isCoveySignin(p.ID, account) || m.heldBorrow(p.ID, account) != nil) && p.ID != "agy" && p.Protocol != ProtoCodex):
 		var ap Provider
 		var done func()
 		if ap, done, err = m.prepareAccount(ctx, p, account); err == nil {
@@ -367,7 +416,23 @@ func shortError(err error) string {
 func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string) (Provider, func(), error) {
 	noop := func() {}
 	if account == "" {
+		if slices.Contains(signinAgents, loginFamily(p.ID)) {
+			m.lendMu.Lock()
+			lease := m.leases()[leaseKey(p.ID, "")]
+			if lease.active() {
+				m.lendMu.Unlock()
+				return p, noop, fmt.Errorf("%w: the default profile is lent to %s", ErrBusy, firstNonEmpty(lease.HolderName, lease.Holder))
+			}
+			p.hold = m.pinSigninLocked(m.defaultLoanDir(p.ID))
+			m.lendMu.Unlock()
+		}
 		return p, noop, nil
+	}
+	if b := m.heldBorrow(p.ID, account); b != nil {
+		return m.prepareHeldBorrow(p, *b)
+	}
+	if err := m.checkNotLent(p.ID, account); err != nil {
+		return p, noop, err
 	}
 	if l := m.login(p.ID, account); l != nil {
 		return m.applyLogin(p, *l), noop, nil
@@ -382,9 +447,6 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 	if !m.isCoveySignin(p.ID, account) {
 		return p, noop, fmt.Errorf("%w: %s has no sign-in %q on this device", ErrBadRequest, p.Name, account)
 	}
-	if err := m.checkNotLent(p.ID, account); err != nil {
-		return p, noop, err
-	}
 	if p.ID == "agy" {
 		env, hold, err := m.agyAccountEnv(ctx, account)
 		if err != nil {
@@ -394,8 +456,17 @@ func (m *Manager) prepareAccount(ctx context.Context, p Provider, account string
 		p.hold = hold
 		return p, noop, nil
 	}
+	m.lendMu.Lock()
+	lease := m.leases()[leaseKey(p.ID, account)]
+	if lease.active() {
+		m.lendMu.Unlock()
+		return p, noop, fmt.Errorf("%w: %s is lent to %s", ErrBusy, account, firstNonEmpty(lease.HolderName, lease.Holder))
+	}
+	p.hold = m.pinSigninLocked(m.signinDir(p.ID, account))
+	m.lendMu.Unlock()
 	env, err := m.signinEnv(p.ID, account)
 	if err != nil {
+		p.finish()
 		return p, noop, err
 	}
 	return m.withSigninEnv(p, env), noop, nil

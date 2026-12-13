@@ -105,7 +105,28 @@ void main() {}
   });
 
   test(
-    'the chat reader reads progress, questions and the summary, not history',
+    'read aloud keeps the full reply when several paragraphs arrive together',
+    () {
+      final reader = ChatReader(thread)..start();
+      addTearDown(reader.stop);
+      final reply = List.generate(
+        75,
+        (i) => 'Paragraph $i remains audible.',
+      ).join(' ');
+      thread.items.addAll([
+        {'id': 'user', 'kind': 'user', 'text': 'Tell me what changed.'},
+        {'id': 'first', 'kind': 'text', 'text': reply},
+        {'id': 'last', 'kind': 'text', 'text': 'Final paragraph.'},
+      ]);
+      thread.state = 'idle';
+      expect(spoken, [(reply, false), ('Final paragraph.', false)]);
+      reader.readLast();
+      expect(spoken.last, ('$reply Final paragraph.', true));
+    },
+  );
+
+  test(
+    'the chat reader reads progress, questions, and replies after it starts',
     () async {
       thread.items.add({'id': 'old', 'kind': 'text', 'text': 'Old reply.'});
       final reader = ChatReader(thread)..start();
@@ -156,7 +177,7 @@ void main() {}
       expect(spoken.length, 2, reason: 'streaming text is not read');
       thread.items.last.remove('streaming');
       thread.poke();
-      expect(spoken.last, ('All tests pass.', true));
+      expect(spoken.last, ('All tests pass.', false));
       expect(spoken.where((s) => s.$1.contains('Old')), isEmpty);
     },
   );

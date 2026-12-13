@@ -39,6 +39,14 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			"Turn on Terminal and commands for this device on the other one first.")
 		return
 	}
+	// A peer controlling a hosted chat also needs Hub read access to unlock it.
+	if strings.HasPrefix(r.URL.Path, chatPrefix+"/sessions/") && strings.HasSuffix(r.URL.Path, "/credentials") {
+		if level, err := s.Store.HubAccess(r.Context(), peerID(r)); err != nil || !storage.HubAllows(level, storage.HubRead) {
+			failMessage(w, http.StatusForbidden, "hub_access_required",
+				"On the device running this chat, open Devices, select this device, then set Access → Agent Hub to Read or Manage.")
+			return
+		}
+	}
 	if r.URL.Path != chatPrefix && !strings.HasPrefix(r.URL.Path, chatPrefix+"/") {
 		fail(w, http.StatusNotFound, "not_found")
 		return
@@ -50,7 +58,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if level, err := s.Store.HubAccess(r.Context(), peerID(r)); err == nil {
 		r.Header.Set(chatHubHeader, level)
 	}
-	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/attachments") {
+	if projectArchive(r.URL.Path) {
+		w = chatStreamWriter{ResponseWriter: w, output: beginStreamDownload(w)}
+	}
+	if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/attachments") || projectReturn(r.URL.Path)) {
 		// A file can take longer than the server's read timeout: keep the deadline moving
 		// while its bytes arrive.
 		body, done := beginStreamUpload(w, r.Body)
@@ -60,11 +71,29 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	s.Chat.ServeHTTP(w, r)
 }
 
+type chatStreamWriter struct {
+	http.ResponseWriter
+	output io.Writer
+}
+
+func (w chatStreamWriter) Write(p []byte) (int, error) { return w.output.Write(p) }
+
+func projectReturn(path string) bool {
+	return strings.HasPrefix(path, chatPrefix+"/projects/loan/") && strings.HasSuffix(path, "/return")
+}
+
+func projectArchive(path string) bool {
+	return strings.HasPrefix(path, chatPrefix+"/projects/loan/") && strings.HasSuffix(path, "/archive")
+}
+
 // chatMaxAttachment is agentchat's limit for one attached file (64 MiB).
 const chatMaxAttachment = 64 << 20
 
 // chatBodyLimit caps a POST to the chat API: an attached file, or a JSON request.
 func chatBodyLimit(path string) int64 {
+	if projectReturn(path) {
+		return (1 << 30) + (64 << 20)
+	}
 	if strings.HasSuffix(path, "/attachments") {
 		return chatMaxAttachment + 1
 	}

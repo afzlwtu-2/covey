@@ -65,7 +65,8 @@ type Alert struct {
 	Options []Option `json:"options,omitempty"`
 	// Also names one more device to tell besides the subscribers: the device that started the
 	// chat. Only the sender's outbox reads it; it is never sent.
-	Also string `json:"also,omitempty"`
+	Also     string `json:"also,omitempty"`
+	OnlyAlso bool   `json:"only_also,omitempty"` // skip subscribers for a targeted notification
 	// Set by the receiver from the authenticated sender.
 	From   string `json:"from,omitempty"`
 	FromID string `json:"from_id,omitempty"`

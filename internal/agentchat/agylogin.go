@@ -81,6 +81,20 @@ func (m *Manager) StartSignin(ctx context.Context, provider, account string, aga
 	} else if m.isCoveySignin(provider, account) || m.login(provider, account) != nil || m.borrowed(provider, account) != nil {
 		return AgyLogin{}, fmt.Errorf("%w: %s already has a sign-in %q; pick another name", ErrBadRequest, p.Name, account)
 	}
+	if provider != "agy" {
+		m.lendMu.Lock()
+		if m.leases()[leaseKey(provider, account)].active() {
+			m.lendMu.Unlock()
+			return AgyLogin{}, fmt.Errorf("%w: return the sign-in before signing in again", ErrBusy)
+		}
+		dir := m.signinDir(provider, account)
+		if own {
+			dir = m.defaultLoanDir(provider)
+		}
+		release := m.pinSigninLocked(dir)
+		m.lendMu.Unlock()
+		defer release()
+	}
 	m.agyLoginMu.Lock()
 	for _, r := range m.agyLogins {
 		if r.Account == account && (r.Provider == provider || account != "") {

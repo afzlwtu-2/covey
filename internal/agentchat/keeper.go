@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -70,6 +71,7 @@ func (m *Manager) keeperState() map[string]*keepState {
 	out := make(map[string]*keepState, len(m.keep))
 	for k, v := range m.keep {
 		c := *v
+		c.Receipts = maps.Clone(v.Receipts)
 		out[k] = &c
 	}
 	return out
@@ -88,9 +90,9 @@ func (m *Manager) editKeeper(key string, fn func(*keepState)) {
 	}
 	fn(ks)
 	b, _ := json.MarshalIndent(m.keep, "", " ")
-	m.keepMu.Unlock()
 	_ = os.MkdirAll(filepath.Dir(m.keeperFile()), 0o700)
 	_ = writeAtomic(m.keeperFile(), b)
+	m.keepMu.Unlock()
 }
 
 func (m *Manager) wakeKeeper() {
@@ -383,6 +385,9 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 			return err
 		}
 		cmd.Stdin = nil
+		if ap.Protocol == ProtoClaude {
+			cmd.Env = filterEnv(cmd.Env, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION")
+		}
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			text := strings.TrimSpace(ansiRE.ReplaceAllString(string(b), ""))
@@ -394,6 +399,9 @@ func (m *Manager) ping(ctx context.Context, p Provider, account, window string, 
 		return nil
 	}
 	switch p.ID {
+	case "claude":
+		model := firstNonEmpty(set.WarmupModels["claude"], "haiku")
+		return run("-p", warmupPrompt, "--model", model, "--tools", "")
 	case "codex":
 		model := set.WarmupModels["codex"]
 		effort := "low"

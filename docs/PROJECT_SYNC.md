@@ -47,6 +47,40 @@ Ordinary transfers and Full pull use Covey's TLS 1.3 mutually authenticated TCP 
 
 Syncthing already reuses matching blocks for registered-folder updates. Rsync is useful for repeated mirroring over an SSH-accessible filesystem, but an additional provider would still need Android packaging, filesystem adapters, permissions, route consent, verification and conflict handling. It would not remove those requirements. No comparative speed or battery result has been measured; rsync is not integrated or required. [Syncthing synchronization](https://docs.syncthing.net/users/syncing.html), [rsync manual](https://download.samba.org/pub/rsync/rsync.1)
 
+
+## Borrow a project for local agent work
+
+Open **Agents → Accounts & limits → Projects**. Select another paired device
+and choose a listed project or enter a path relative to `~/@Projects`. The owner
+device must give this device **Terminal and commands** access. The checkout
+streams compressed tar over the paired LAN connection, verifies target bytes
+with XXH64, and stores a private working copy under
+`~/@Projects/.covey-borrowed/`. Select a local or borrowed project to start a
+chat in that folder.
+
+The checkout includes regular working files, including untracked files and
+`.env`. It skips Git metadata, symlinks and generated directories such as
+`node_modules`, `.dart_tool`, `.gradle`, `target` and `build`. To carry a file
+from `~/.config/agent-secrets`, enter its relative path explicitly when
+borrowing. Selected credential files stay in a separate private directory
+available to Covey chats through `COVEY_PROJECT_SECRETS`. They work while the
+owner is offline and Covey removes the credential directory on successful
+return. An explicitly selected credential can use a registry symlink to a file inside the owner’s `~/.config`. Runtime
+dependencies excluded from the copy must already be installed or recreated.
+
+Close agents using the checkout before selecting **Return**. Covey sends
+the changed files and deletions, then checks the owner's working files
+against the checkout baseline before applying them. An owner edit to the
+same file blocks the return. The owner keeps their Git metadata and can check,
+commit and push the returned edits using their existing repository. Replaced
+and deleted files are kept in a private recovery directory on the owner.
+The temporary checkout becomes a local copy after return. Working files
+remain available there.
+
+The same transfer and checksum path runs as the Android app UID in its private
+Termux Home on Standard, Shizuku and Root. Neither elevated tier is involved
+in this transfer.
+
 ## Developer reference: legacy signed Git project workflow
 
 The following command reference documents the existing low-level project engine and its tests. Ordinary GUI folder sync above does not require these commands.

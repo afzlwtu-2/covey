@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'provider_mark.dart';
+import 'projects_screen.dart';
 
 /// Shows and edits one device's agent accounts and chat settings.
 class AccountsScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class AccountsScreen extends StatefulWidget {
     required this.host,
     required this.hostName,
     this.peers = const [],
+    this.openProject,
   });
 
   final ChatClient client;
@@ -26,6 +28,7 @@ class AccountsScreen extends StatefulWidget {
 
   /// The paired devices this one can borrow sign-ins from (when [host] is this device).
   final List<ChatHost> peers;
+  final ValueChanged<String>? openProject;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -233,6 +236,28 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(error!, style: TextStyle(color: p.danger)),
+                  ),
+                if (widget.openProject != null)
+                  ListTile(
+                    key: const ValueKey('agent-projects'),
+                    leading: const Icon(Icons.folder_outlined),
+                    title: const Text('Projects'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final directory = await Navigator.of(context)
+                          .push<String>(
+                            MaterialPageRoute(
+                              builder: (_) => ProjectsScreen(
+                                client: widget.client,
+                                peers: widget.peers,
+                              ),
+                            ),
+                          );
+                      if (directory != null && context.mounted) {
+                        Navigator.pop(context);
+                        widget.openProject!(directory);
+                      }
+                    },
                   ),
                 const AgentsSectionHeader(label: 'Questions from agents'),
                 Padding(
@@ -445,7 +470,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 key: ValueKey('login-${l['provider']}-${l['name']}'),
                 dense: true,
                 leading: ProviderMark(providerId: '${l['provider']}', size: 20),
-                title: Text('${l['provider']} · ${l['name']}'),
+                title: Text('${l['provider']} · ${l['label'] ?? l['name']}'),
                 subtitle: Text(
                   [
                     if ((l['command'] as List?)?.isNotEmpty ?? false)
@@ -490,7 +515,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ];
   }
 
-  /// Picks a sign-in another device lends and saves it as a borrowed account here.
+  /// Takes a sign-in from another device and creates a local borrower profile.
   Future<void> _borrow() async {
     final offers = <(ChatHost, Map)>[];
     final problems = <String>[];
@@ -499,16 +524,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
         if (h.id != null)
           widget.client
               .lendable(h.id)
-              .then((l) => offers.addAll([for (final x in l) (h, x)]))
+              .then(
+                (l) => offers.addAll([
+                  for (final x in l)
+                    if (x['can_hold'] == true) (h, x),
+                ]),
+              )
               .catchError((Object e) {
                 problems.add('${h.name}: ${agentsErrorText(e)}');
               }),
     ]);
     if (!mounted) return;
-    final borrowed = [
-      for (final b in (_settings['borrow'] as List?) ?? const [])
-        if (b is Map) b,
-    ];
     final pick = await showDialog<(ChatHost, Map)>(
       context: context,
       builder: (context) {
@@ -521,9 +547,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
               shrinkWrap: true,
               children: [
                 Text(
-                  'Another device lends one of its sign-ins (Accounts → ⋮ → Lend to my '
-                  'devices). Only one device uses it at a time: it is borrowed while a chat '
-                  'here runs and goes back a few minutes after, with its refreshed token.',
+                  'Choose a sign-in offered in Accounts → Lend to my devices. '
+                  'Use it here until you return it. The other device waits for your return.',
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
                 if (offers.isEmpty)
@@ -541,23 +566,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       size: 20,
                     ),
                     title: Text(
-                      '${_agentNames[l['provider']] ?? l['provider']} · ${l['name']}',
+                      '${_agentNames[l['provider']] ?? l['provider']} · ${l['label'] ?? l['name']}',
                     ),
                     subtitle: Text(
                       [
                         'on ${h.name}',
                         if ('${l['lent_to'] ?? ''}'.isNotEmpty)
                           'with ${l['lent_to']} now',
-                        if (borrowed.any(
-                          (b) =>
-                              b['peer'] == h.id &&
-                              b['name'] == l['name'] &&
-                              b['provider'] == l['provider'],
-                        ))
-                          'already here',
                       ].join(' · '),
                     ),
-                    onTap: () => Navigator.pop(context, (h, l)),
+                    onTap: '${l['lent_to'] ?? ''}'.isEmpty
+                        ? () => Navigator.pop(context, (h, l))
+                        : null,
                   ),
                 for (final e in problems)
                   Text(e, style: TextStyle(fontSize: 12, color: p.warning)),
@@ -575,21 +595,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
     if (pick == null) return;
     final (h, l) = pick;
-    final short = h.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-    final local = '${l['name']}-$short'.replaceAll(RegExp(r'-+$'), '');
-    await _save(
-      _settings
-        ..['borrow'] = [
-          ...borrowed,
-          {
-            'provider': l['provider'],
-            'name': l['name'],
-            'peer': h.id,
-            'peer_name': h.name,
-            'local': local.length > 48 ? local.substring(0, 48) : local,
-          },
-        ],
-    );
+    try {
+      await widget.client.borrowSignin(
+        '${l['provider']}',
+        '${l['name']}',
+        h.id!,
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      await _load();
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
   }
 
   Future<void> _accountAction(Map a, String action) async {
@@ -601,7 +618,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
           await widget.client.useInTerminal(widget.host, provider, name);
         case 'lend':
         case 'unlend':
-          final key = '$provider/$name';
+          final key = '$provider/${name.isEmpty ? '~default' : name}';
           final lend = [
             for (final k in (_settings['lend'] as List?) ?? const [])
               if ('$k' != key) '$k',
@@ -611,6 +628,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
           return;
         case 'takeback':
           await widget.client.takeBack(widget.host, provider, name);
+        case 'return':
+          await widget.client.returnSignin(provider, name);
+        case 'retry-borrow':
+          await widget.client.borrowSignin(
+            provider,
+            '${a['source_account']}',
+            '${a['peer']}',
+          );
         case 'unborrow':
           await _save(
             _settings
@@ -860,13 +885,26 @@ class _AccountsScreenState extends State<AccountsScreen> {
         const PopupMenuItem(value: 'lend', child: Text('Lend to my devices')),
       if (a['lent'] == true)
         const PopupMenuItem(value: 'unlend', child: Text('Stop lending')),
-      if ('${a['lent_to'] ?? ''}'.isNotEmpty)
+      if ('${a['lent_to'] ?? ''}'.isNotEmpty && a['hold_state'] != 'lent')
         const PopupMenuItem(value: 'takeback', child: Text('Take back now')),
-      if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
+      if (widget.host == null && a['hold_state'] == 'pending')
+        const PopupMenuItem(
+          value: 'retry-borrow',
+          child: Text('Retry borrowing'),
+        ),
+      if (widget.host == null &&
+          ['pending', 'borrowed', 'returning'].contains(a['hold_state']))
+        PopupMenuItem(
+          value: 'return',
+          child: Text(
+            a['hold_state'] == 'pending' ? 'Cancel checkout' : 'Return sign-in',
+          ),
+        ),
+      if ('${a['borrowed_from'] ?? ''}'.isNotEmpty && a['hold_state'] == null)
         const PopupMenuItem(value: 'unborrow', child: Text('Stop borrowing')),
-      if (a['covey'] == true)
+      if (a['covey'] == true && a['hold_state'] != 'lent')
         const PopupMenuItem(value: 'again', child: Text('Sign in again')),
-      if (a['covey'] == true)
+      if (a['covey'] == true && a['hold_state'] != 'lent')
         const PopupMenuItem(value: 'signout', child: Text('Sign out')),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
@@ -877,6 +915,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
       onSelected: (v) => unawaited(_accountAction(a, v)),
       itemBuilder: (_) => items,
     );
+  }
+
+  String _expiry(Object? value) {
+    if (value is! num || value <= 0) return 'at an unknown time';
+    final utc = DateTime.fromMillisecondsSinceEpoch(
+      value.toInt() * 1000,
+      isUtc: true,
+    );
+    return '${utc.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}Z';
   }
 
   Widget _account(AgentsPalette p, Map a, DateTime now) {
@@ -944,10 +991,19 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   style: TextStyle(fontSize: 12, color: p.warning),
                 ),
               if ('${a['lent_to'] ?? ''}${a['borrowed_from'] ?? ''}'.isNotEmpty)
+                Text(switch (a['hold_state']) {
+                  'lent' => 'Lent to ${a['lent_to']} until they return it',
+                  'pending' => 'Checkout pending from ${a['borrowed_from']}',
+                  'returning' => 'Return pending to ${a['borrowed_from']}',
+                  'borrowed' => 'Borrowed from ${a['borrowed_from']}',
+                  _ when '${a['lent_to'] ?? ''}'.isNotEmpty =>
+                    'Lent to ${a['lent_to']} while in use',
+                  _ => 'Borrowed from ${a['borrowed_from']} while in use',
+                }, style: TextStyle(fontSize: 12, color: p.muted)),
+              if (['borrowed', 'returning', 'lent'].contains(a['hold_state']))
                 Text(
-                  '${a['lent_to'] ?? ''}'.isNotEmpty
-                      ? 'Lent to ${a['lent_to']}: it comes back when that device is done'
-                      : 'Borrowed from ${a['borrowed_from']} while a chat here uses it',
+                  'Access token expires ${_expiry(a['access_expires_at'])}\n'
+                  'Refresh token expires ${_expiry(a['refresh_expires_at'])}',
                   style: TextStyle(fontSize: 12, color: p.muted),
                 ),
               if (canWarm)

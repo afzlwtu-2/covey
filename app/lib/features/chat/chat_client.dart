@@ -145,6 +145,9 @@ class ChatClient {
     'active': ChatPresence.active ? '1' : '0',
   };
 
+  /// Connect again immediately when Android switches the route under a long poll.
+  static void networkChanged() => ChatPresence.changes.value++;
+
   /// Ends open long polls so they start again with the owner's new presence.
   void _interrupt() {
     for (final r in _polls.toList()) {
@@ -187,10 +190,11 @@ class ChatClient {
       path: '${_base(host)}/v1/chat$path',
       queryParameters: query == null || query.isEmpty ? null : query,
     );
-    HttpClientRequest? poll;
+    HttpClientRequest? pending;
     try {
       final req = await _http.openUrl(method, uri).timeout(timeout);
-      if ((query?['wait'] ?? '0') != '0') _polls.add(poll = req);
+      pending = req;
+      if ((query?['wait'] ?? '0') != '0') _polls.add(req);
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode(body));
@@ -216,9 +220,10 @@ class ChatClient {
         'The Covey agent on this device is not running.',
       );
     } on TimeoutException {
+      pending?.abort();
       throw ChatError('timeout', 'The device did not answer in time.');
     } finally {
-      if (poll != null) _polls.remove(poll);
+      if (pending != null) _polls.remove(pending);
     }
   }
 
@@ -791,6 +796,36 @@ class ChatClient {
   Future<void> hubLock(String? host, {String? chat}) async =>
       request('POST', host, '/hub/store/lock', body: {'chat': ?chat});
 
+  Future<Map<String, dynamic>> chatCredentialStatus(
+    String? host,
+    String chat,
+  ) async => Map<String, dynamic>.from(
+    await request('GET', host, '/sessions/$chat/credentials') as Map,
+  );
+
+  Future<void> unlockChatCredentials(
+    String? host,
+    String chat, {
+    String? pin,
+    String? device,
+    String? recovery,
+    String? newPin,
+  }) => request(
+    'POST',
+    host,
+    '/sessions/$chat/credentials',
+    body: {
+      'pin': ?pin,
+      'device': ?device,
+      'recovery': ?recovery,
+      'new_pin': ?newPin,
+    },
+    timeout: const Duration(seconds: 60),
+  );
+
+  Future<void> lockChatCredentials(String? host, String chat) =>
+      request('DELETE', host, '/sessions/$chat/credentials');
+
   Future<void> hubChangePin(String? host, String pin, String newPin) async =>
       request(
         'POST',
@@ -1014,6 +1049,48 @@ class ChatClient {
         if (l is Map) l,
     ];
   }
+
+  Future<List<Map>> projects(String? host) async {
+    final result = await request('GET', host, '/projects');
+    return [
+      for (final project in (result as Map?)?['projects'] as List? ?? const [])
+        if (project is Map) project,
+    ];
+  }
+
+  Future<void> checkoutProject(
+    String peer,
+    String relative,
+    List<String> secrets,
+  ) => request(
+    'POST',
+    null,
+    '/projects/checkout',
+    body: {'peer': peer, 'relative': relative, 'secret_files': secrets},
+    timeout: const Duration(minutes: 15),
+  );
+
+  Future<void> returnProject(String id) => request(
+    'POST',
+    null,
+    '/projects/return/${Uri.encodeComponent(id)}',
+    timeout: const Duration(minutes: 15),
+  );
+
+  /// Takes a sign-in for this device until it is explicitly returned.
+  Future<void> borrowSignin(String provider, String name, String peer) =>
+      request(
+        'POST',
+        null,
+        '/borrow/signin',
+        body: {'provider': provider, 'name': name, 'peer': peer},
+      );
+
+  Future<void> returnSignin(String provider, String name) => request(
+    'DELETE',
+    null,
+    '/borrow/signin/$provider/${Uri.encodeComponent(name)}',
+  );
 
   /// Ends another device's lease on one of this device's sign-ins.
   Future<void> takeBack(String? host, String provider, String name) => request(

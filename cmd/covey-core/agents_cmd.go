@@ -262,3 +262,20 @@ func agentEndpoint(state string) string {
 	}
 	return ""
 }
+
+// peerProjectRequest leaves the verified paired connection open for a tar stream.
+func peerProjectRequest(ctx context.Context, dial alertPeerDialer, peer, method, path string, body io.Reader) (*http.Response, error) {
+	hc := &http.Client{Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dial(ctx, peer)
+		},
+	}}
+	req, err := http.NewRequestWithContext(ctx, method, "https://covey.peer"+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Covey-Version", "1")
+	req.Header.Set("Content-Type", "application/octet-stream")
+	return hc.Do(req)
+}

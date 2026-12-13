@@ -9,6 +9,7 @@ import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
+import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,7 @@ class _FakeClient extends ChatClient {
   final calls = <String>[];
   final bodies = <String, Object?>{};
   final queries = <String, Map<String, String>?>{};
+  String? borrowedProjectStatus;
 
   /// When set, /quota numbers its readouts and holds requests that wait for a newer one.
   List<({String since, Completer<dynamic> reply})>? quotaWaits;
@@ -417,10 +419,31 @@ class _FakeClient extends ChatClient {
           'url': 'https://accounts.google.com/o/oauth2/auth?x=1',
           'needs_code': true,
         };
+      case ('GET', '/projects'):
+        return {
+          'projects': [
+            if (host != null)
+              {'relative': 'work/sample'}
+            else if (borrowedProjectStatus != null)
+              {
+                'id': 'project',
+                'relative': 'work/sample',
+                'peer_name': 'ProBook',
+                'path': '/home/u/@Projects/.covey-borrowed/project/work/sample',
+                'status': borrowedProjectStatus,
+              },
+          ],
+        };
+      case ('POST', '/projects/checkout'):
+        borrowedProjectStatus = 'borrowed';
+        return {'status': 'borrowed'};
+      case ('POST', '/projects/return/project'):
+        borrowedProjectStatus = 'returned';
+        return {'status': 'returned'};
       case ('GET', '/signins/lendable'):
         return {
           'lendable': [
-            {'provider': 'claude', 'name': 'max'},
+            {'provider': 'claude', 'name': 'max', 'can_hold': true},
           ],
         };
       case ('POST', '/sessions'):
@@ -1728,6 +1751,10 @@ void main() {
     // Each sign-in is its own tile; Claude starts picked and Codex's gem joins the line.
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('YOLO'));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('new-chat-prompt')),
       'Split the work',
@@ -1738,11 +1765,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.creates, hasLength(1));
     final first = client.creates.first as Map;
+    expect(first['mode'], 'bypassPermissions');
     expect(first.containsKey('loop'), isFalse);
     expect(first.containsKey('group'), isFalse);
     final targets = (first['plan'] as Map)['targets'] as List;
     expect(targets.map((t) => (t as Map)['account'] ?? ''), contains('gem'));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('projects: borrow with a selected credential and return', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FakeClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProjectsScreen(
+          client: client,
+          peers: const [ChatHost('laptop', 'ProBook')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('This device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ProBook').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('sample'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'service/dev.env');
+    await tester.tap(find.text('Borrow'));
+    await tester.pumpAndSettle();
+    expect(client.bodies['POST /projects/checkout'], {
+      'peer': 'laptop',
+      'relative': 'work/sample',
+      'secret_files': ['service/dev.env'],
+    });
+    expect(find.textContaining('Borrowed from ProBook'), findsOneWidget);
+    await tester.tap(find.text('Return'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Returned to ProBook'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    client.close();
   });
 
   testWidgets('accounts: limits, warm-up switch and device mode', (
@@ -1940,15 +2006,11 @@ void main() {
     expect(client.calls, contains('GET phone/signins/lendable'));
     await tester.tap(find.byKey(const ValueKey('borrow-phone-claude-max')));
     await tester.pumpAndSettle();
-    expect((client.bodies['POST /settings'] as Map)['borrow'], [
-      {
-        'provider': 'claude',
-        'name': 'max',
-        'peer': 'phone',
-        'peer_name': 'POCO',
-        'local': 'max-poco',
-      },
-    ]);
+    expect(client.bodies['POST /borrow/signin'], {
+      'provider': 'claude',
+      'name': 'max',
+      'peer': 'phone',
+    });
 
     // The command and folder logins sit under Advanced.
     await show(find.byKey(const ValueKey('advanced-logins')));

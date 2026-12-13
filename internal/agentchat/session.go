@@ -69,7 +69,8 @@ type Session struct {
 	waiters   int       // long polls from clients in front
 	// alertedAway: the last alert about this chat went to the owner's other devices, so they
 	// are told when it is answered or the chat moves on (Manager.resolved).
-	alertedAway bool
+	alertedAway     bool
+	alertedOperator string // pending-action notification recipient
 	// busy serializes starting the agent, so a prompt waits for a start in progress.
 	busy sync.Mutex
 
@@ -167,6 +168,7 @@ func (s *Session) setStatus(status, activity string) {
 		}
 		if status == StatusIdle || status == StatusSleeping || status == StatusError {
 			i.TurnStarted = 0
+			i.ActiveMode = ""
 			if status == StatusIdle {
 				i.Unread = true
 			}
@@ -693,7 +695,7 @@ func loadSession(m *Manager, dir string) (*Session, error) {
 		}
 		it.Queued = false // the agent that held it has gone
 	}
-	s.info.Live = false
+	s.info.Live, s.info.ActiveMode = false, ""
 	if s.info.Status != StatusError {
 		s.info.Status = StatusSleeping
 	}

@@ -721,6 +721,49 @@ func TestNewChatKnowsEachSignInsModels(t *testing.T) {
 
 // Codex fixes a turn's sandbox when the turn starts: YOLO chosen mid-turn applies from the next
 // turn and never interrupts the running one.
+func TestCodexMCPConfirmationWaitsForOwnerInYOLO(t *testing.T) {
+	m, _ := newTestManager(t)
+	notices := make(chan Attention, 4)
+	m.OnAttention = func(a Attention) { notices <- a }
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Mode: "yolo",
+		Interaction: ModeUnattended, Prompt: "Check Flutter DTD", origin: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, items := waitFor(t, m, info.ID, "MCP confirmation", func(i Info, items []Item) bool {
+		req := openRequest(items)
+		return i.Status == StatusWaiting && req != nil && req.Request.Title == "flutter asks for approval"
+	})
+	select {
+	case a := <-notices:
+		if a.OperatorTarget() != "phone" || a.RequestID != "" || a.Body != "Open the chat to review the tool request." {
+			t.Fatalf("MCP confirmation wasn't routed to the operating device: %+v", a)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("MCP confirmation did not request the owner's attention")
+	}
+	if err := m.Answer(info.ID, Answer{Request: openRequest(items).ID, Choice: "accept"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "accepted MCP confirmation", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "DTD confirmed")
+	})
+}
+
+func TestNewCodexChatStartsWithYOLOPermissions(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Mode: "yolo", Prompt: "Run the first turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, items := waitFor(t, m, info.ID, "full access first turn", func(i Info, items []Item) bool {
+		return i.Status == StatusIdle && findText(items, KindText, "full access now")
+	})
+	if got.Mode != "yolo" || got.ActiveMode != "" || openRequest(items) != nil {
+		t.Fatalf("new Codex chat did not apply YOLO on its first turn: mode=%q active=%q", got.Mode, got.ActiveMode)
+	}
+}
+
 func TestCodexModeChangeAppliesNextTurn(t *testing.T) {
 	m, _ := newTestManager(t)
 	info, err := m.Create(CreateRequest{Provider: "codex", Cwd: t.TempDir(), Prompt: "list files"})
@@ -745,6 +788,9 @@ func TestCodexModeChangeAppliesNextTurn(t *testing.T) {
 	ev := s.Events(context.Background(), 0, 0)
 	if !ev.Info.busy() || openRequest(ev.Items) == nil {
 		t.Fatalf("the running turn was interrupted: %+v %+v", *ev.Info, items)
+	}
+	if ev.Info.Mode != "yolo" || ev.Info.ActiveMode != "auto" {
+		t.Fatalf("the configured and active modes are wrong: %+v", *ev.Info)
 	}
 }
 

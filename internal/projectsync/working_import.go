@@ -266,3 +266,91 @@ func currentWorkingMatches(ctx context.Context, root int, entry protocol.Manifes
 	}
 	return n == entry.Size && hex.EncodeToString(hash.Sum(nil)) == entry.XXH64, nil
 }
+
+// CheckWorkingDeletes validates a returned deletion against the checkout's
+// baseline. An already missing file also satisfies an interrupted return.
+func CheckWorkingDeletes(ctx context.Context, folder string, names []string, baseline WorkingState) error {
+	root, err := os.Open(folder)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range names {
+		old, ok := baseline[name]
+		if !ok || name == "." || old.Path != name || filesproviders.ValidPath(name) != nil || workingControl(path.Base(name)) {
+			return errors.New("invalid working deletion")
+		}
+		same, err := currentWorkingMatches(ctx, int(root.Fd()), old)
+		if !same && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("owner file changed since checkout: %s", name)
+		}
+	}
+	return nil
+}
+
+// ApplyWorkingDeletes moves deleted files into a private recovery directory.
+// The inode moved is checked again to catch edits racing the initial check.
+func ApplyWorkingDeletes(ctx context.Context, folder string, names []string, baseline WorkingState) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if err := CheckWorkingDeletes(ctx, folder, names, baseline); err != nil {
+		return err
+	}
+	root, err := os.Open(folder)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	stagePath, err := os.MkdirTemp(fmt.Sprintf("/proc/self/fd/%d", root.Fd()), ".covey-sync-recovery-")
+	if err != nil {
+		return err
+	}
+	stage, err := os.Open(stagePath)
+	if err != nil {
+		return err
+	}
+	defer stage.Close()
+	retained := false
+	defer func() {
+		if !retained {
+			_ = os.RemoveAll(stagePath)
+		}
+	}()
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		parent, err := openWorkingParent(int(root.Fd()), name, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		recovery, err := openWorkingParent(int(stage.Fd()), name, true)
+		if err != nil {
+			unix.Close(parent)
+			return err
+		}
+		base := path.Base(name)
+		err = unix.Renameat2(parent, base, recovery, base, unix.RENAME_NOREPLACE)
+		if err == nil {
+			retained = true
+			match, checkErr := currentWorkingMatches(ctx, int(stage.Fd()), baseline[name])
+			if !match || checkErr != nil {
+				restore := unix.Renameat2(recovery, base, parent, base, unix.RENAME_NOREPLACE)
+				err = errors.Join(fmt.Errorf("owner file changed during return: %s (recovery %s)", name, filepath.Base(stagePath)), restore)
+			}
+			err = errors.Join(err, unix.Fsync(parent), unix.Fsync(recovery))
+		} else if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		unix.Close(recovery)
+		unix.Close(parent)
+		if err != nil {
+			return err
+		}
+	}
+	return errors.Join(root.Sync(), stage.Sync())
+}

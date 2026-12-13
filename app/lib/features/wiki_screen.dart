@@ -1623,6 +1623,15 @@ class _WikiScreenState extends State<WikiScreen> {
                             'notification channel, no privileged sound control.',
                       ),
                       (
+                        'Borrow a project',
+                        'Open Agents → Accounts & limits → Projects. Choose another device to borrow a folder '
+                            'under ~/@Projects over a shared LAN. The verified copy includes working files such as '
+                            '.env and skips Git history, symlinks and generated output. Selected agent-secrets files '
+                            'stay in a private folder used by chats in the checkout. Return checks for owner edits '
+                            'before applying your changes. The owner keeps their Git repository. The same transfer '
+                            'runs in Termux Home on Standard, Shizuku and Root without an elevated permission.',
+                      ),
+                      (
                         'Accounts, warm-up and failover',
                         'Accounts & limits (the fuel pump) lists each sign-in. Sign in to Claude Code, Codex or '
                             'Antigravity from that screen (Claude: open the page and paste its code; Codex: enter the '
@@ -1636,10 +1645,11 @@ class _WikiScreenState extends State<WikiScreen> {
                             'command. ⋮ → Use in new terminals sets the sign-in terminals run (shell drop-ins; '
                             'covey-core chat use <agent> [name] does the same). aisw profiles are copied in once, the '
                             'first time this Covey starts, after which aisw can be uninstalled. Lend to my devices '
-                            'lets another paired device borrow a sign-in when it cannot sign in itself: one device '
-                            'holds it at a time under a 10-minute lease, renewed while its chats run and returned '
-                            'with the refreshed token about 3 minutes after; the lender cannot use it meanwhile and can '
-                            'take it back. Advanced: a wrapper command (Claude through ch run --, found automatically) or '
+                            'offers an OAuth sign-in. Borrow from another device takes it immediately. The lender '
+                            'cannot use the sign-in until the borrower returns it. Return writes back a refreshed token '
+                            'and removes the borrower’s copy. Accounts lists the token expiry times the provider exposes. '
+                            'The borrower can warm a free 5-hour window and carries its warm-up record back. '
+                            'Advanced sign-ins use a wrapper command (for example Claude through ch run --) or '
                             'a configuration folder (CLAUDE_CONFIG_DIR, CODEX_HOME). The keeper starts a free 5-hour window with one tiny prompt '
                             '(cheapest model, lowest effort, read-only, throwaway folder) so its reset clock runs, '
                             'never twice per window. Only one of your devices sends it: the agent reads the account\'s own '
@@ -2399,7 +2409,7 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'In an agent chat, tap the wave button (or ⋮ → Live: talk hands-free) and just talk. Covey '
                         'listens, sends what you said, shows the agent\'s text, commands and steps on screen as usual, '
-                        'reads its progress notes, questions and final summary aloud, then listens again. EN and '
+                        'reads its progress notes, questions and complete reply aloud, then listens again. EN and '
                         'Roman Urdu switch the language; Talk interrupts Covey or adds a message while the agent works.',
                     rows: const [
                       (

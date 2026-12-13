@@ -57,15 +57,21 @@ func newChatManager(state string) *agentchat.Manager {
 // only this device is told while its owner is using the app here. Each chat keeps one
 // notification: a newer alert replaces it, and chatResolved clears it once answered anywhere.
 func chatAlert(state string, a agentchat.Attention) {
-	if a.Watched {
+	operator := a.OperatorTarget()
+	mobileAction := runtime.GOOS == "android" && a.Waiting
+	if a.Watched && operator == "" && !mobileAction {
 		return
 	}
 	kind := alerts.KindDone
 	switch {
 	case a.Waiting:
-		kind = alerts.KindApproval
-		if a.Request == agentchat.RequestQuestion {
+		switch a.Request {
+		case agentchat.RequestPermission:
+			kind = alerts.KindApproval
+		case agentchat.RequestQuestion:
 			kind = alerts.KindQuestion
+		default:
+			kind = alerts.KindAttention
 		}
 	case a.Failed:
 		kind = alerts.KindFailed
@@ -101,6 +107,14 @@ func chatAlert(state string, a agentchat.Attention) {
 		}
 	}
 	alert.Also = a.Info.Origin
+	if operator != "" {
+		alert.Also = operator
+		if a.Watched || a.Here {
+			alert.OnlyAlso = true
+			_, _ = alerts.Queue(state, alert.Sanitize())
+			return
+		}
+	}
 	showChatAlert(state, alert.Sanitize(), !a.Here)
 }
 
@@ -350,12 +364,13 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 }
 
 type peerProxies struct {
-	state string
-	dial  routedPeerDialer
-	store *storage.Store
-	mu    sync.Mutex
-	m     map[string]*httputil.ReverseProxy
-	conns map[*proxyConn]struct{}
+	state    string
+	dial     routedPeerDialer
+	store    *storage.Store
+	mu       sync.Mutex
+	m        map[string]*httputil.ReverseProxy
+	conns    map[*proxyConn]struct{}
+	lanEpoch uint64
 	// ctx and upgrade watch for a direct route while a peer's chats ride the relay.
 	ctx      context.Context
 	upgrade  directWatcher
@@ -387,12 +402,20 @@ func (c *proxyConn) Close() error {
 }
 
 func (p *peerProxies) dialTracked(ctx context.Context, id string) (net.Conn, error) {
+	p.mu.Lock()
+	epoch := p.lanEpoch
+	p.mu.Unlock()
 	conn, ep, err := p.dial(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	c := &proxyConn{Conn: conn, p: p, peer: id, relay: ep == relay.EndpointHost}
 	p.mu.Lock()
+	if epoch != p.lanEpoch {
+		p.mu.Unlock()
+		_ = conn.Close()
+		return nil, errors.New("the network changed while connecting")
+	}
 	if p.conns == nil {
 		p.conns = map[*proxyConn]struct{}{}
 	}
@@ -453,6 +476,7 @@ func (p *peerProxies) watchDirect(peer string) {
 // network this device is on now instead of waiting on a link that is gone.
 func (p *peerProxies) dropConnections() int {
 	p.mu.Lock()
+	p.lanEpoch++
 	conns := make([]*proxyConn, 0, len(p.conns))
 	for c := range p.conns {
 		conns = append(conns, c)

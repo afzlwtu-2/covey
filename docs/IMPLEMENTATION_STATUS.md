@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-13T08:19:53Z · Borrowing, hosted chat fixes and full-reply speech (source and automated checks).**
+
+- Exclusive OAuth checkout parks the owner's Claude or Codex credential until return. A profile starts on the borrower without the lender online, carries 5-hour warm-up receipts, displays expiry fields when the provider supplies them and restores refreshed bytes on return.
+- Projects transfers verified working trees over LAN, skips Git and generated content, carries selected private credential files and checks the owner's baseline before applying changed files and deletions. The original repository remains on the owner.
+- An Android network change rebinds the primary listener within the same agent process. The app interrupts outstanding event polls and follows the existing chat. A waiting approval, question or PIN prompt targets the device operating the chat using the existing notification and relay wake paths.
+- Initial chat permissions apply on the first Codex turn. A mode change during a turn shows the active mode and the queued change. Codex MCP consent requests use explicit chat approval for empty-object and single-Boolean forms. Full agent reply prose is queued for speech.
+- Probook inspection on the installed build found no Agent Hub store, and the active Codex rollout showed workspace-write even after its configured mode changed to YOLO. The existing source returned decline for every MCP elicitation. The fake server verifies that a Flutter consent request waits for explicit approval and returns the accepted field.
+- Checks: Go race suite passes sequentially and focused final regressions pass, Flutter 312 tests and targeted analysis pass, Android debug Kotlin and arm64 core compile. Portrait Waydroid and physical notification, network and DTD acceptance are pending. The version and the devices still carry the prior release.
+
 **2026-12-12T14:35Z — 0.2.6: leaving a Quick terminal returns to Home (physical Vivo evidence; laptop and Vivo installed; not pushed).**
 
 - The owner's POCO report: ctrl-b d in a Quick terminal landed in a local terminal they never opened. The terminal screen started a local Termux tab on its first open even when it opened for another device; detaching the remote tmux left that tab. Now a first open for a device starts no local tab (`LocalTerminalScreen.startsRemote`), a device tab opened from Home or a device page leaves the screen when it ends (`openRemote(leaveOnExit:)`, `onLeave`), and Workspace reattaches detached local tabs or opens one (`ensureLocalSession`).

@@ -57,6 +57,7 @@ func TestSigninsShareEverythingButCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
+	ap.finish()
 	dir := m.signinDir("codex", "work")
 	if ap.Env["CODEX_HOME"] != dir || ap.Env["CODEX_SQLITE_HOME"] != shared {
 		t.Fatalf("env: %v", ap.Env)
@@ -100,6 +101,7 @@ func TestSigninsShareEverythingButCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
+	ap.finish()
 	if ap.Env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] != m.signinDir("claude", "team") || ap.Env["CLAUDE_CONFIG_DIR"] != "" {
 		t.Fatalf("claude env: %v", ap.Env)
 	}

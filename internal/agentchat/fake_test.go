@@ -221,6 +221,16 @@ func fakeCodex() {
 			reply(map[string]any{})
 			note("turn/completed", map[string]any{"turn": map[string]any{"id": "turn-1", "status": "interrupted"}})
 		case "turn/start":
+			if strings.Contains(string(m.Params), "Check Flutter DTD") {
+				reply(map[string]any{"turn": map[string]any{"id": "turn-dtd", "status": "inProgress"}})
+				note("turn/started", map[string]any{"turn": map[string]any{"id": "turn-dtd"}})
+				f.send(map[string]any{"id": 78, "method": "mcpServer/elicitation/request", "params": map[string]any{
+					"serverName": "flutter", "threadId": "thread-1", "mode": "form", "message": "List Dart Tooling Daemon sessions?",
+					"requestedSchema": map[string]any{"type": "object", "required": []string{"confirm"},
+						"properties": map[string]any{"confirm": map[string]string{"type": "boolean"}}},
+				}})
+				continue
+			}
 			if strings.Contains(string(m.Params), `"dangerFullAccess"`) {
 				// A turn without the sandbox just answers.
 				reply(map[string]any{"turn": map[string]any{"id": "turn-2", "status": "inProgress"}})
@@ -239,6 +249,20 @@ func fakeCodex() {
 			f.send(map[string]any{"id": 77, "method": "item/commandExecution/requestApproval", "params": map[string]any{"itemId": "c1", "command": "ls", "threadId": "thread-1", "turnId": "turn-1"}})
 			turnReq = m.ID
 		case "":
+			if string(m.ID) == "78" {
+				var response struct {
+					Action  string          `json:"action"`
+					Content map[string]bool `json:"content"`
+				}
+				_ = json.Unmarshal(m.Result, &response)
+				text := "DTD declined"
+				if response.Action == "accept" && response.Content["confirm"] {
+					text = "DTD confirmed"
+				}
+				note("item/completed", map[string]any{"item": map[string]any{"type": "agentMessage", "id": "m-dtd", "text": text}})
+				note("turn/completed", map[string]any{"turn": map[string]any{"id": "turn-dtd", "status": "completed"}})
+				continue
+			}
 			if string(m.ID) == "77" {
 				var r struct{ Decision string }
 				_ = json.Unmarshal(m.Result, &r)

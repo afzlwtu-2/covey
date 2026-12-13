@@ -140,6 +140,12 @@ func mcpTools() []mcpTool {
 		// --- hub ---
 		{Name: "agent_rules", Description: "The owner's shared agent rules (~/.afzl-covey/AGENTS.md), the list of guides, and a project's own rules files (AGENTS.md, CLAUDE.md, GEMINI.md, QWEN.md… from the folder up to home). Read them at the start of work in a project if your own rules file does not include them.",
 			Schema: schema(map[string]string{"folder": "Absolute path of the project folder (default: this server's working folder).", "memories": "boolean: Include the shared memories too."}), run: toolAgentRules},
+		{Name: "credential_names", Description: "List named credentials on the device hosting this agent. Values stay in the credential store.",
+			Schema: schema(nil), run: toolCredentialNames},
+		{Name: "credential_run", Description: "Run a program on this device with a named credential in its environment after the normal Agent Hub unlock. The result contains only the exit code. Program output and credentials never enter the MCP response.",
+			Schema: schema(map[string]string{"name": "Credential name.", "argv": "array: Program and each argument separately.", "variable": "Environment variable for a single token or password. Omit for an Env file.", "wait": "integer: Seconds to wait for the owner to unlock (0–55).", "timeout": "integer: Program timeout in seconds."}, "name", "argv"), run: toolCredentialRun},
+		{Name: "credential_store_file", Description: "Seal a local credential file into the Agent Hub under a name. Pass only the filename and metadata. The result contains no credential value.",
+			Schema: schema(map[string]string{"name": "Credential name.", "file": "Absolute path of the existing file on this device.", "kind": "Optional Agent Hub credential kind.", "rotating": "boolean: This credential refreshes."}, "name", "file"), run: toolCredentialStoreFile},
 		{Name: "hub_overview", Description: "The Agent Hub on this device: shared rules (AGENTS.md), memories, guides (including the installed-tools log), resumable sessions, MCP servers per agent, credential names (never values) and agent CLI versions.",
 			Schema: schema(nil), run: toolHubOverview},
 		{Name: "hub_read", Description: "Read a hub Markdown file (a path from hub_overview).",
@@ -176,6 +182,14 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	} else {
 		out["chat"] = map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
 			"folder": info.Cwd, "model": info.Model, "loop": info.Loop, "account": info.Account}
+		if info.Mode != "" {
+			permissions := map[string]any{"configured": info.Mode}
+			if info.ActiveMode != "" {
+				permissions["running_turn"] = info.ActiveMode
+				permissions["change_applies_next_turn"] = info.ActiveMode != info.Mode
+			}
+			out["permissions"] = permissions
+		}
 		if info.Interaction != "" {
 			mode["chat_override"] = info.Interaction
 			effective = info.Interaction

@@ -31,7 +31,7 @@ func codexPolicy(mode string) (approval string, sandboxMode string, sandboxPolic
 		return "on-request", "read-only", map[string]any{"type": "readOnly"}
 	case "ask":
 		return "untrusted", "workspace-write", map[string]any{"type": "workspaceWrite"}
-	case "yolo":
+	case "yolo", CoveyYOLO:
 		return "never", "danger-full-access", map[string]any{"type": "dangerFullAccess"}
 	default:
 		return "on-request", "workspace-write", map[string]any{"type": "workspaceWrite"}
@@ -59,8 +59,9 @@ type codexDriver struct {
 }
 
 type codexPending struct {
-	id     json.RawMessage
-	method string
+	id           json.RawMessage
+	method       string
+	confirmation map[string]bool
 }
 
 // projectConfigRE finds the file of Codex's "Ignored unsupported project-local config keys in
@@ -290,8 +291,8 @@ func isClosed(ch chan struct{}) bool {
 
 func (d *codexDriver) prompt(ctx context.Context, text string) error {
 	info := d.s.Info()
-	_, _, sandbox := codexPolicy(info.Mode)
-	approval, _, _ := codexPolicy(info.Mode)
+	mode := firstNonEmpty(info.Mode, "auto")
+	approval, _, sandbox := codexPolicy(mode)
 	params := map[string]any{"threadId": d.thread(), "input": d.input(text),
 		"approvalPolicy": approval, "sandboxPolicy": sandbox}
 	if info.Model != "" {
@@ -305,7 +306,9 @@ func (d *codexDriver) prompt(ctx context.Context, text string) error {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
+	d.s.updateQuiet(func(i *Info) { i.ActiveMode = mode })
 	if err := d.rpc.Call(ctx, "turn/start", params, &res); err != nil {
+		d.s.updateQuiet(func(i *Info) { i.ActiveMode = "" })
 		return d.exitError(err)
 	}
 	d.mu.Lock()
@@ -406,6 +409,12 @@ func (d *codexDriver) answer(ctx context.Context, a Answer) error {
 			answers[id] = map[string]any{"answers": v}
 		}
 		d.rpc.reply(p.id, map[string]any{"answers": answers}, nil)
+	case "mcpServer/elicitation/request":
+		if a.Choice == "accept" {
+			d.rpc.reply(p.id, map[string]any{"action": "accept", "content": p.confirmation}, nil)
+		} else {
+			d.rpc.reply(p.id, map[string]any{"action": "decline"}, nil)
+		}
 	case "item/permissions/requestApproval":
 		if a.Choice == "accept" || a.Choice == "acceptForSession" {
 			// Grant what was asked for.
@@ -482,6 +491,7 @@ func (d *codexDriver) onRequest(id json.RawMessage, method string, params json.R
 	_ = json.Unmarshal(params, &p)
 	itemID := "r-" + newID()
 	var r *Request
+	var confirmation map[string]bool
 	switch method {
 	case "item/commandExecution/requestApproval":
 		r = &Request{Kind: "permission", Title: "Run this command?", Detail: firstNonEmpty(p.Command, p.Reason), Choices: codexChoices}
@@ -508,16 +518,62 @@ func (d *codexDriver) onRequest(id json.RawMessage, method string, params json.R
 			r.Title = r.Questions[0].Question
 		}
 	case "mcpServer/elicitation/request":
-		d.rpc.reply(id, map[string]any{"action": "decline"}, nil)
-		return
+		r, confirmation = codexToolConfirmation(params)
+		if r == nil {
+			d.rpc.reply(id, map[string]any{"action": "decline"}, nil)
+			d.s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice,
+				Text: "An MCP tool requested a form or sign-in link that needs a client with form support."})
+			return
+		}
 	default:
 		d.rpc.reply(id, nil, &rpcError{Code: rpcMethodNotFound, Message: "Covey does not provide " + method})
 		return
 	}
 	d.mu.Lock()
-	d.pending[itemID] = codexPending{id: id, method: method}
+	d.pending[itemID] = codexPending{id: id, method: method, confirmation: confirmation}
 	d.mu.Unlock()
 	d.m.openRequest(d.s, Item{ID: itemID, Request: r})
+}
+
+// codexToolConfirmation supports consent prompts with an empty object or one
+// boolean field. Form contents must reflect an explicit answer by the owner.
+func codexToolConfirmation(params json.RawMessage) (*Request, map[string]bool) {
+	var p struct {
+		Server  string `json:"serverName"`
+		Mode    string `json:"mode"`
+		Message string `json:"message"`
+		Schema  struct {
+			Type       string   `json:"type"`
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Type        string `json:"type"`
+				Title       string `json:"title"`
+				Description string `json:"description"`
+			} `json:"properties"`
+		} `json:"requestedSchema"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.Message == "" || p.Schema.Type != "object" ||
+		(p.Mode != "" && p.Mode != "form" && p.Mode != "openai/form" && p.Mode != "openaiForm") ||
+		len(p.Schema.Properties) > 1 {
+		return nil, nil
+	}
+	if len(p.Schema.Required) > len(p.Schema.Properties) {
+		return nil, nil
+	}
+	content := map[string]bool{}
+	message := p.Message
+	for field, option := range p.Schema.Properties {
+		if option.Type != "boolean" || len(p.Schema.Required) == 1 && p.Schema.Required[0] != field {
+			return nil, nil
+		}
+		content[field] = true
+		message += "\n" + firstNonEmpty(option.Description, option.Title, field)
+	}
+	return &Request{
+		Kind: RequestPermission, Title: clipN(firstNonEmpty(p.Server, "MCP tool")+" asks for approval", 120),
+		Detail: clipN(message, 3000), requireOwner: true,
+		Choices: []Choice{{ID: "accept", Label: "Allow once", Kind: "allow"}, {ID: "decline", Label: "Deny", Kind: "deny"}},
+	}, content
 }
 
 func (d *codexDriver) onNotify(method string, params json.RawMessage) {
@@ -639,7 +695,9 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 			d.s.update(func(i *Info) { i.Model = p.ToModel })
 		}
 	case "error":
-		if !p.WillRetry && p.Error.Message != "" {
+		if p.WillRetry {
+			d.s.setStatusIfWorking("Codex is retrying")
+		} else if p.Error.Message != "" {
 			d.s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: p.Error.Message})
 		}
 	case "turn/completed":

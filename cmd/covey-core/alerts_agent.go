@@ -164,12 +164,15 @@ func (o *alertOutbox) scan() {
 			continue
 		}
 		a = a.Sanitize()
-		to := o.subscribers()
+		var to []string
+		if !a.OnlyAlso {
+			to = o.subscribers()
+		}
 		if a.Also != "" && !slices.Contains(to, a.Also) && o.allowed(a.Also) {
 			// The device that started the chat hears about it without subscribing.
 			to = append(to, a.Also)
 		}
-		a.Also = ""
+		a.Also, a.OnlyAlso = "", false
 		body, _ := json.Marshal(a)
 		item := &outboxItem{alert: a, body: body, pending: map[string]string{}, results: map[string]string{}, next: o.now()}
 		for _, id := range to {

@@ -158,12 +158,13 @@ func (m *Manager) answerAfter() time.Duration {
 // recommended option, attended waits answerAfter for the owner first. Permissions are never
 // answered by a timeout; only YOLO approves them.
 func (m *Manager) autoAnswer(s *Session, it Item) {
-	if it.Request == nil {
+	if it.Request == nil || it.Request.requireOwner {
 		return
 	}
 	info := s.Info()
 	mode := m.interaction(info)
-	if it.Request.Kind == RequestPermission && info.Mode != "" && info.Mode == providerYOLO(info.Provider, m) {
+	permissions := firstNonEmpty(info.ActiveMode, info.Mode)
+	if it.Request.Kind == RequestPermission && permissions != "" && permissions == providerYOLO(info.Provider, m) {
 		// The agent's YOLO asked anyway (a safety check) while the owner is attended: answer
 		// like the unattended case once the owner has had answerAfter to decide.
 		go func() {
@@ -1163,6 +1164,9 @@ func (m *Manager) AlertAnswer(agent, option, text string) error {
 // permitNow answers a permission request by AutoPermit: allow, or deny with the reason when it
 // would remove a top-level path. It reports whether a choice was sent.
 func (m *Manager) permitNow(s *Session, it Item, why string) bool {
+	if it.Request.requireOwner {
+		return false
+	}
 	home := envValue(m.Launcher.environ(), "HOME")
 	allow, refused := AutoPermit(it.Request.tool, it.Request.input, home)
 	want := "deny"

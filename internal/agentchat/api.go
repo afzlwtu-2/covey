@@ -169,6 +169,9 @@ func (m *Manager) Handler() http.Handler {
 		res, err := m.ImportAisw()
 		reply(w, res, err)
 	})
+	m.holdBorrowRoutes(mux)
+	m.chatCredentialRoutes(mux)
+	m.projectRoutes(mux)
 	// Lending sign-ins to the owner's other devices (lend.go).
 	mux.HandleFunc("GET "+Prefix+"/signins/lendable", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"lendable": m.Lendables()})
@@ -632,6 +635,9 @@ func mine(list []Info, peer string) []Info {
 // Codex, Antigravity): the Covey sign-in, or what the agent's own login is.
 func (m *Manager) accountLabel(i Info) string {
 	if i.Account != "" {
+		if b := m.heldBorrow(i.Provider, i.Account); b != nil {
+			return "Borrower · " + borrowLabel(b.Name)
+		}
 		return i.Account
 	}
 	switch loginFamily(i.Provider) {

@@ -1,0 +1,587 @@
+// Checks out projects over the paired LAN and returns verified changes to their owner.
+package agentchat
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"covey/internal/filesproviders"
+	"covey/internal/projectsync"
+	"covey/internal/transfer"
+
+	"github.com/cespare/xxhash/v2"
+)
+
+const projectAPI = Prefix + "/projects"
+const projectFrameLimit = 4 << 20
+
+type projectItem struct {
+	Relative string `json:"relative"`
+	Path     string `json:"path,omitempty"`
+	Peer     string `json:"peer,omitempty"`
+	PeerName string `json:"peer_name,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Secrets  string `json:"secrets_dir,omitempty"`
+}
+
+type projectCheckout struct {
+	projectItem
+	SecretFiles []string `json:"secret_files,omitempty"`
+}
+
+type projectLoan struct {
+	projectCheckout
+	Base          projectSnapshot `json:"base"`
+	Device        uint64          `json:"device"`
+	Inode         uint64          `json:"inode"`
+	ReturnedXXH64 uint64          `json:"returned_xxh64,omitempty"`
+}
+
+func (m *Manager) projectLocalFile(id string) string {
+	return filepath.Join(m.State, "agentchat", "projects", "local", id+".json")
+}
+
+func (m *Manager) projectOwnerFile(id string) string {
+	return filepath.Join(m.State, "agentchat", "projects", "owner", id+".json")
+}
+
+func (m *Manager) projectWorkRoot() string {
+	return filepath.Join(m.home(), "@Projects", ".covey-borrowed")
+}
+
+func (m *Manager) projectList(local bool) []projectItem {
+	var result = []projectItem{}
+	base := filepath.Join(m.home(), "@Projects")
+	var walk func(string, int)
+	visited := 0
+	walk = func(relative string, depth int) {
+		if depth > 5 || len(result) >= 250 || visited >= 4000 {
+			return
+		}
+		visited++
+		dir := filepath.Join(base, relative)
+		entries, _ := os.ReadDir(dir)
+		if relative != "" {
+			for _, e := range entries {
+				switch e.Name() {
+				case ".git", "go.mod", "package.json", "Cargo.toml", "pubspec.yaml", "pom.xml",
+					"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
+					"pyproject.toml", "PROGRESS.md":
+					item := projectItem{Relative: relative}
+					if local {
+						item.Path = dir
+					}
+					result = append(result, item)
+					goto children
+				}
+			}
+		}
+	children:
+		for _, e := range entries {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !omitProjectEntry(e.Name(), true) {
+				walk(path.Join(relative, e.Name()), depth+1)
+			}
+		}
+	}
+	if info, err := os.Lstat(base); err == nil && info.IsDir() {
+		walk("", 0)
+	}
+	if local {
+		for _, l := range m.localProjectLoans() {
+			result = append(result, l.projectItem)
+		}
+	}
+	return result
+}
+
+func (m *Manager) localProjectLoans() []projectLoan {
+	var result []projectLoan
+	entries, _ := os.ReadDir(filepath.Dir(m.projectLocalFile("")))
+	for _, entry := range entries {
+		id := strings.TrimSuffix(entry.Name(), ".json")
+		if !loanID(id) {
+			continue
+		}
+		var loan projectLoan
+		readJSON(m.projectLocalFile(id), &loan)
+		if loan.ID == id {
+			result = append(result, loan)
+		}
+	}
+	return result
+}
+
+func validSecretSelection(paths []string) bool {
+	if len(paths) > 24 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if p == "" || p == "." || len(p) > 220 || filesproviders.ValidPath(p) != nil || seen[p] {
+			return false
+		}
+		seen[p] = true
+	}
+	return true
+}
+
+func (m *Manager) projectSecrets(names []string) (map[string][]byte, error) {
+	secrets := make(map[string][]byte, len(names))
+	if len(names) == 0 {
+		return secrets, nil
+	}
+	config, err := filepath.EvalSymlinks(filepath.Join(m.home(), ".config"))
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(config)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	remaining := int64(512 << 10)
+	for _, name := range names {
+		resolved, err := filepath.EvalSymlinks(filepath.Join(config, "agent-secrets", name))
+		if err != nil {
+			return nil, fmt.Errorf("cannot borrow selected credential file %s", name)
+		}
+		relative, err := filepath.Rel(config, resolved)
+		if err != nil || relative == "." || filesproviders.ValidPath(relative) != nil {
+			return nil, fmt.Errorf("credential file %s points outside ~/.config", name)
+		}
+		info, err := root.Stat(relative)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining {
+			return nil, fmt.Errorf("cannot borrow selected credential file %s", name)
+		}
+		f, err := root.Open(relative)
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, remaining+1))
+		f.Close()
+		if err != nil || int64(len(data)) > remaining {
+			return nil, errors.New("selected credential files exceed 512 KiB")
+		}
+		remaining -= int64(len(data))
+		secrets[name] = data
+	}
+	return secrets, nil
+}
+
+func folderIdentity(dir *os.File) (device, inode uint64) {
+	if info, err := dir.Stat(); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			return uint64(st.Dev), st.Ino
+		}
+	}
+	return 0, 0
+}
+
+func (m *Manager) ownerProject(ctx context.Context, peer string, req projectCheckout) (projectSnapshot, error) {
+	if !loanID(req.ID) || !validProjectPath(req.Relative) || !validSecretSelection(req.SecretFiles) {
+		return projectSnapshot{}, fmt.Errorf("%w: invalid project or credential selection", ErrBadRequest)
+	}
+	m.projectLendMu.Lock()
+	defer m.projectLendMu.Unlock()
+	file := m.projectOwnerFile(req.ID)
+	var prior projectLoan
+	readJSON(file, &prior)
+	if prior.ID != "" {
+		if prior.Peer != peer || prior.Relative != req.Relative || prior.Status == "returned" || !slices.Equal(prior.SecretFiles, req.SecretFiles) {
+			return projectSnapshot{}, ErrConflict
+		}
+		return prior.Base, nil
+	}
+	dir, err := openProject(m.home(), req.Relative)
+	if err != nil {
+		return projectSnapshot{}, err
+	}
+	defer dir.Close()
+	base, err := projectManifest(ctx, projectFD(dir))
+	if err != nil {
+		return projectSnapshot{}, err
+	}
+	if !validProjectSnapshot(base) {
+		return projectSnapshot{}, errors.New("invalid project snapshot")
+	}
+	if _, err := m.projectSecrets(req.SecretFiles); err != nil {
+		return projectSnapshot{}, err
+	}
+	device, inode := folderIdentity(dir)
+	if inode == 0 {
+		return projectSnapshot{}, errors.New("could not identify project directory")
+	}
+	loan := projectLoan{projectCheckout: projectCheckout{
+		projectItem: projectItem{Relative: req.Relative, Peer: peer, ID: req.ID, Status: "lent"},
+		SecretFiles: req.SecretFiles,
+	}, Base: base, Device: device, Inode: inode}
+	return base, storeBorrowRecord(file, loan)
+}
+
+func (m *Manager) openLoanProject(loan projectLoan) (*os.File, error) {
+	dir, err := openProject(m.home(), loan.Relative)
+	if err != nil {
+		return nil, err
+	}
+	device, inode := folderIdentity(dir)
+	if device != loan.Device || inode != loan.Inode {
+		dir.Close()
+		return nil, fmt.Errorf("%w: the owner's project directory moved or was replaced", ErrConflict)
+	}
+	return dir, nil
+}
+
+// HTTP calls that can carry a project archive use the LAN-only peer client.
+func (m *Manager) projectCall(ctx context.Context, peer, method, endpoint string, body io.Reader) (*http.Response, error) {
+	if m.ProjectRequest == nil {
+		return nil, errors.New("project borrowing needs a direct LAN connection")
+	}
+	res, err := m.ProjectRequest(ctx, peer, method, projectAPI+endpoint, body)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 {
+		defer res.Body.Close()
+		var failure struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&failure)
+		return nil, errors.New(firstNonEmpty(failure.Message, res.Status))
+	}
+	return res, nil
+}
+
+func (m *Manager) checkoutProject(ctx context.Context, req projectCheckout) (projectItem, error) {
+	if !validProjectPath(req.Relative) || req.Peer == "" || !validSecretSelection(req.SecretFiles) {
+		return projectItem{}, fmt.Errorf("%w: choose a paired device and a project under @Projects", ErrBadRequest)
+	}
+	m.projectBorrowMu.Lock()
+	defer m.projectBorrowMu.Unlock()
+	loan := projectLoan{projectCheckout: projectCheckout{
+		projectItem: projectItem{Relative: req.Relative, Peer: req.Peer, PeerName: m.deviceName(req.Peer), ID: newID(), Status: "pending"},
+		SecretFiles: req.SecretFiles,
+	}}
+	for _, prior := range m.localProjectLoans() {
+		if prior.Peer == req.Peer && prior.Relative == req.Relative && prior.Status != "returned" {
+			if prior.Status == "borrowed" {
+				return prior.projectItem, nil
+			}
+			loan = prior
+			break
+		}
+	}
+	root := m.projectWorkRoot()
+	dest := projectLocation(root, loan.ID, loan.Relative)
+	loan.Path = dest
+	if len(loan.SecretFiles) > 0 {
+		loan.Secrets = filepath.Join(root, loan.ID, "secrets")
+	}
+	file := m.projectLocalFile(loan.ID)
+	if err := storeBorrowRecord(file, loan); err != nil {
+		return projectItem{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return projectItem{}, err
+	}
+	raw, _ := json.Marshal(loan.projectCheckout)
+	res, err := m.projectCall(ctx, loan.Peer, http.MethodPost, "/loan", bytes.NewReader(raw))
+	if err != nil {
+		return projectItem{}, err
+	}
+	var base projectSnapshot
+	err = json.NewDecoder(io.LimitReader(res.Body, projectFrameLimit)).Decode(&base)
+	res.Body.Close()
+	if err != nil || !validProjectSnapshot(base) {
+		return projectItem{}, errors.New("the owner returned an invalid project snapshot")
+	}
+	loan.Base = base
+	if err := storeBorrowRecord(file, loan); err != nil {
+		return projectItem{}, err
+	}
+	if _, err := os.Lstat(dest); errors.Is(err, os.ErrNotExist) {
+		res, err = m.projectCall(ctx, loan.Peer, http.MethodGet, "/loan/"+loan.ID+"/archive", nil)
+		if err != nil {
+			return projectItem{}, err
+		}
+		if _, err := transfer.PullTar(ctx, res.Body, "gzip", loan.Peer, base.Manifest, dest, nil); err != nil {
+			return projectItem{}, err
+		}
+	} else if err != nil {
+		return projectItem{}, err
+	} else {
+		actual, err := projectManifest(ctx, dest)
+		if err != nil || !slices.Equal(actual.Manifest.Entries, base.Manifest.Entries) {
+			return projectItem{}, errors.New("the pending checkout's working files changed before verification")
+		}
+	}
+	if err := setProjectModes(dest, base); err != nil {
+		return projectItem{}, err
+	}
+	if loan.Secrets != "" {
+		if err := m.receiveProjectSecrets(ctx, loan); err != nil {
+			return projectItem{}, err
+		}
+	}
+	loan.Status = "borrowed"
+	return loan.projectItem, storeBorrowRecord(file, loan)
+}
+
+func (m *Manager) receiveProjectSecrets(ctx context.Context, loan projectLoan) error {
+	res, err := m.projectCall(ctx, loan.Peer, http.MethodGet, "/loan/"+loan.ID+"/secrets", nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	var secrets map[string][]byte
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&secrets); err != nil {
+		return err
+	}
+	if len(secrets) != len(loan.SecretFiles) {
+		return errors.New("the owner's credential selection changed")
+	}
+	var size int
+	for _, name := range loan.SecretFiles {
+		data, ok := secrets[name]
+		size += len(data)
+		if !ok || size > 512<<10 {
+			return errors.New("the owner returned an invalid credential selection")
+		}
+		if err := storeBorrowFile(filepath.Join(loan.Secrets, filepath.FromSlash(name)), data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) returnProject(ctx context.Context, id string) (projectItem, error) {
+	if !loanID(id) {
+		return projectItem{}, ErrBadRequest
+	}
+	m.projectBorrowMu.Lock()
+	defer m.projectBorrowMu.Unlock()
+	file := m.projectLocalFile(id)
+	var loan projectLoan
+	readJSON(file, &loan)
+	if loan.Status == "returned" {
+		return loan.projectItem, nil
+	}
+	if loan.ID != id || loan.Status != "borrowed" {
+		return projectItem{}, fmt.Errorf("%w: finish the project checkout first", ErrBadRequest)
+	}
+	for _, s := range m.List() {
+		if s.Live && (s.Cwd == loan.Path || strings.HasPrefix(s.Cwd, loan.Path+string(os.PathSeparator))) {
+			return projectItem{}, fmt.Errorf("%w: close local chats using this project before returning it", ErrBusy)
+		}
+	}
+	current, err := projectManifest(ctx, loan.Path)
+	if err != nil {
+		return projectItem{}, err
+	}
+	delta, include := makeProjectChanges(loan.Base, current)
+	root, err := os.OpenRoot(loan.Path)
+	if err != nil {
+		return projectItem{}, err
+	}
+	for _, name := range delta.Delete {
+		if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			root.Close()
+			return projectItem{}, fmt.Errorf("checkout file became a symlink or changed type: %s", name)
+		}
+	}
+	root.Close()
+
+	raw, err := json.Marshal(delta)
+	if err != nil || len(raw) > projectFrameLimit {
+		return projectItem{}, errors.New("project changes exceed the metadata limit")
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	go func() {
+		prefix := binary.BigEndian.AppendUint32(nil, uint32(len(raw)))
+		prefix = append(prefix, raw...)
+		_, err := writer.Write(prefix)
+		if err == nil {
+			err = writeProjectTar(ctx, loan.Path, include, writer)
+		}
+		_ = writer.CloseWithError(err)
+	}()
+	res, err := m.projectCall(ctx, loan.Peer, http.MethodPost, "/loan/"+id+"/return", reader)
+	if err != nil {
+		return projectItem{}, err
+	}
+	res.Body.Close()
+	if loan.Secrets != "" {
+		if err := os.RemoveAll(loan.Secrets); err != nil {
+			return projectItem{}, err
+		}
+	}
+	loan.Status, loan.Secrets = "returned", ""
+	return loan.projectItem, storeBorrowRecord(file, loan)
+}
+
+func parseProjectChanges(input io.Reader) (projectChanges, error) {
+	var n uint32
+	if binary.Read(input, binary.BigEndian, &n) != nil || n == 0 || n > projectFrameLimit {
+		return projectChanges{}, ErrBadRequest
+	}
+	raw := make([]byte, n)
+	var changes projectChanges
+	if _, err := io.ReadFull(input, raw); err != nil || json.Unmarshal(raw, &changes) != nil ||
+		!validProjectSnapshot(changes.projectSnapshot) || len(changes.Delete) > maxProjectEntries {
+		return projectChanges{}, fmt.Errorf("%w: invalid project changes", ErrBadRequest)
+	}
+	return changes, nil
+}
+
+func (m *Manager) acceptProject(ctx context.Context, loan projectLoan, input io.Reader) error {
+	changes, err := parseProjectChanges(input)
+	if err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(changes)
+	sum := xxhash.Sum64(raw)
+	if loan.Status == "returned" {
+		if loan.ReturnedXXH64 == sum {
+			return nil
+		}
+		return fmt.Errorf("%w: a prior set of changes was already returned. New edits are still on this device", ErrConflict)
+	}
+	base := projectEntries(loan.Base.Manifest)
+	for _, deleted := range changes.Delete {
+		if _, found := base[deleted]; !found {
+			return fmt.Errorf("%w: return contains an unknown deletion", ErrBadRequest)
+		}
+	}
+	owner, err := m.openLoanProject(loan)
+	if err != nil {
+		return err
+	}
+	defer owner.Close()
+	stage, err := os.MkdirTemp(filepath.Dir(m.projectOwnerFile(loan.ID)), ".return-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	dest := filepath.Join(stage, "verified")
+	if _, err := transfer.PullTar(ctx, io.NopCloser(input), "gzip", loan.Peer, changes.Manifest, dest, nil); err != nil {
+		return err
+	}
+	folder := projectFD(owner)
+	if err := projectsync.CheckWorkingDeletes(ctx, folder, changes.Delete, base); err != nil {
+		return err
+	}
+	if err := projectsync.ApplyWorking(ctx, folder, dest, changes.Manifest, base); err != nil {
+		return err
+	}
+	if err := setProjectModes(folder, changes.projectSnapshot); err != nil {
+		return err
+	}
+	if err := projectsync.ApplyWorkingDeletes(ctx, folder, changes.Delete, base); err != nil {
+		return err
+	}
+	loan.Status, loan.ReturnedXXH64 = "returned", sum
+	return storeBorrowRecord(m.projectOwnerFile(loan.ID), loan)
+}
+
+func (m *Manager) projectSecretsEnv(cwd string) string {
+	for _, loan := range m.localProjectLoans() {
+		if loan.Status == "borrowed" && loan.Secrets != "" &&
+			(cwd == loan.Path || strings.HasPrefix(cwd, loan.Path+string(os.PathSeparator))) {
+			return loan.Secrets
+		}
+	}
+	return ""
+}
+
+func (m *Manager) projectRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+projectAPI, func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"projects": m.projectList(r.Header.Get(PeerHeader) == "")})
+	})
+	mux.HandleFunc("POST "+projectAPI+"/checkout", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		var req projectCheckout
+		if decode(w, r, &req) {
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+			defer cancel()
+			item, err := m.checkoutProject(ctx, req)
+			reply(w, item, err)
+		}
+	})
+	mux.HandleFunc("POST "+projectAPI+"/return/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+		defer cancel()
+		item, err := m.returnProject(ctx, r.PathValue("id"))
+		reply(w, item, err)
+	})
+	mux.HandleFunc("POST "+projectAPI+"/loan", func(w http.ResponseWriter, r *http.Request) {
+		peer := r.Header.Get(PeerHeader)
+		if peer == "" {
+			fail(w, ErrBadRequest)
+			return
+		}
+		var req projectCheckout
+		if decode(w, r, &req) {
+			base, err := m.ownerProject(r.Context(), peer, req)
+			reply(w, base, err)
+		}
+	})
+	mux.HandleFunc(projectAPI+"/loan/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		peer, id := r.Header.Get(PeerHeader), r.PathValue("id")
+		if peer == "" || !loanID(id) {
+			fail(w, ErrBadRequest)
+			return
+		}
+		m.projectLendMu.Lock()
+		defer m.projectLendMu.Unlock()
+		var loan projectLoan
+		readJSON(m.projectOwnerFile(id), &loan)
+		if loan.ID != id || loan.Peer != peer {
+			fail(w, ErrConflict)
+			return
+		}
+		action := r.PathValue("action")
+		switch {
+		case r.Method == http.MethodPost && action == "return":
+			reply(w, map[string]string{"status": "returned"}, m.acceptProject(r.Context(), loan, r.Body))
+		case loan.Status != "lent":
+			fail(w, ErrConflict)
+		case r.Method == http.MethodGet && action == "secrets":
+			values, err := m.projectSecrets(loan.SecretFiles)
+			reply(w, values, err)
+		case r.Method == http.MethodGet && action == "archive":
+			folder, err := m.openLoanProject(loan)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			defer folder.Close()
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set("Cache-Control", "no-store")
+			if err := writeProjectTar(r.Context(), projectFD(folder), nil, w); err != nil {
+				// The receiver verifies the whole manifest before publishing.
+				return
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}

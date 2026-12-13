@@ -26,6 +26,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -106,6 +107,7 @@ func runAgent() error {
 	disableAgentSSH := flag.Bool("no-agent-ssh", false, "disable mTLS agent SSH stream endpoint")
 	disablePublicShares := flag.Bool("no-public-shares", false, "do not serve owner-selected HTTP/FTP public shares")
 	deferMigrations := flag.Bool("defer-migrations", false, "leave update migrations to the app, which runs them in the foreground (Android)")
+	followAndroid := flag.Bool("follow-android-network", false, "rebind the primary listener without stopping local chats")
 	flag.Parse()
 	if *showVersion {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -123,6 +125,7 @@ func runAgent() error {
 	if *state == "" {
 		return fmt.Errorf("--state required")
 	}
+	watchAndroid := runtime.GOOS == "android" && *followAndroid
 	watchLAN := runtime.GOOS != "android" && strings.EqualFold(strings.TrimSpace(*cidr), "auto")
 	activeIface := *iface
 	activeCIDR := *cidr
@@ -135,6 +138,18 @@ func runAgent() error {
 			}
 			time.Sleep(time.Second)
 		}
+	}
+	var androidRoute androidAgentRoute
+	if watchAndroid {
+		next, err := readAndroidAgentRoute(*state)
+		if err != nil {
+			return err
+		}
+		if err := next.useNetwork(); err != nil {
+			return err
+		}
+		androidRoute = next
+		activeIface, activeCIDR = next.Interface, next.CIDR
 	}
 	p, err := direct.NewCIDR(activeIface, activeCIDR)
 	if err != nil {
@@ -212,6 +227,7 @@ func runAgent() error {
 	var primaryMu sync.Mutex
 	var currentPrimaryP = p
 	var primaryCancel context.CancelFunc
+	var primaryCtx context.Context
 	var primaryLn net.Listener
 	var stopPrimaryDisc func()
 
@@ -256,7 +272,7 @@ func runAgent() error {
 	}
 
 	startPrimaryDiscoveryFor := func(pctx context.Context, dp *direct.Provider, portNum int) (bool, string) {
-		if *noDiscovery {
+		if *noDiscovery || dp.Address.IsLoopback() {
 			return false, ""
 		}
 		primaryMu.Lock()
@@ -311,6 +327,7 @@ func runAgent() error {
 		}
 		currentPrimaryP = dp
 		primaryCancel = pcancel
+		primaryCtx = pctx
 		primaryLn = newLn
 		activeIface = newIface
 		activeCIDR = newCIDR
@@ -338,10 +355,25 @@ func runAgent() error {
 		}
 		primaryMu.Unlock()
 	}()
-	if !*noDiscovery && !discoveryOK {
+	var appLoopback net.Listener
+	if watchAndroid {
+		appLoopback, err = net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*loopbackPort)))
+		if err != nil {
+			return err
+		}
+		defer appLoopback.Close()
+	}
+	if !*noDiscovery && !discoveryOK && !curP.Address.IsLoopback() {
 		fmt.Fprintln(os.Stderr, "mDNS unavailable:", discoveryError)
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"id": id.ID, "name": id.Name, "endpoint": ln.Addr().String(), "interface": curP.Interface, "transport": curP.ID(), "approved_lan": curP.Prefix.String(), "discovery": discoveryOK, "discovery_error": discoveryError})
+	publishListener := func(ln net.Listener, dp *direct.Provider, discoveryOK bool, discoveryError string) {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"id": id.ID, "name": id.Name, "endpoint": ln.Addr().String(), "interface": dp.Interface,
+			"transport": dp.ID(), "approved_lan": dp.Prefix.String(), "discovery": discoveryOK,
+			"discovery_error": discoveryError, "selection": androidRoute.Selection,
+		})
+	}
+	publishListener(ln, curP, discoveryOK, discoveryError)
 
 	startDynamic := func(dynIface, dynCidr string) {
 		key := dynIface + ":" + dynCidr
@@ -564,6 +596,10 @@ func runAgent() error {
 		chatMgr.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
 			return peerJSON(ctx, chatDial, peer, method, path, in, out)
 		}
+		projectDial := newPeerDialer(s, id, *state, agentRoute, "lan", "")
+		chatMgr.ProjectRequest = func(ctx context.Context, peer, method, path string, body io.Reader) (*http.Response, error) {
+			return peerProjectRequest(ctx, projectDial, peer, method, path, body)
+		}
 		chatMgr.PeerName = func(peer string) string {
 			if p, err := s.Peer(peer); err == nil {
 				return p.Name
@@ -612,10 +648,47 @@ func runAgent() error {
 	if lbPort == 0 && !p.Address.IsLoopback() && *port > 0 {
 		lbPort = *port
 	}
-	if lbPort > 0 && !p.Address.IsLoopback() {
+	if appLoopback != nil {
+		go func() { _ = newSrv().Serve(ctx, appLoopback) }()
+	} else if lbPort > 0 && !p.Address.IsLoopback() {
 		if lb, le := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(lbPort))); le == nil {
 			defer lb.Close()
 			go func() { _ = newSrv().Serve(ctx, lb) }()
+		}
+	}
+	if watchAndroid {
+		servePrimary := func(ln net.Listener) {
+			serveCtx := primaryCtx
+			go func() { _ = newSrv().Serve(serveCtx, netstats.Listen(agentActivity.track(ln), netstats.TransportLAN)) }()
+		}
+		servePrimary(ln)
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+				next, err := readAndroidAgentRoute(*state)
+				if err != nil || next == androidRoute {
+					continue
+				}
+				if err := next.useNetwork(); err != nil {
+					continue
+				}
+				newLn, nextP, ok, detail, err := bindPrimary(next.Interface, next.CIDR)
+				if err != nil {
+					_ = androidRoute.useNetwork()
+					continue
+				}
+				// The Android Network can change while the interface and IP stay the same.
+				if next.Interface == androidRoute.Interface && next.CIDR == androidRoute.CIDR {
+					lanChanged(liveLAN{Interface: next.Interface, CIDR: next.CIDR})
+				}
+				androidRoute = next
+				publishListener(newLn, nextP, ok, detail)
+				servePrimary(newLn)
+			}
 		}
 	}
 	if watchLAN {

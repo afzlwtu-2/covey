@@ -37,12 +37,9 @@ func writeLiveLAN(state, iface, cidr string) {
 	lanHooksMu.Lock()
 	now, prev := liveLAN{Interface: iface, CIDR: cidr}, lanLast
 	lanLast = now
-	hooks := append([]func(liveLAN){}, lanHooks...)
 	lanHooksMu.Unlock()
 	if prev != (liveLAN{}) && prev != now {
-		for _, fn := range hooks {
-			go fn(now)
-		}
+		lanChanged(now)
 	}
 	path := filepath.Join(state, liveLANName)
 	p, err := netip.ParsePrefix(cidr)
@@ -54,6 +51,15 @@ func writeLiveLAN(state, iface, cidr string) {
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, data, 0o600) == nil {
 		_ = os.Rename(tmp, path)
+	}
+}
+
+func lanChanged(now liveLAN) {
+	lanHooksMu.Lock()
+	hooks := append([]func(liveLAN){}, lanHooks...)
+	lanHooksMu.Unlock()
+	for _, fn := range hooks {
+		go fn(now)
 	}
 }
 

@@ -327,7 +327,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   Widget? _modeChip(AgentsPalette p) {
     final modes = _modes(provider);
-    if (planOn || modes.isEmpty) return null;
+    if (modes.isEmpty) return null;
     final current = _mode;
     final m = modes.firstWhere(
       (m) => m['id'] == current,
@@ -406,7 +406,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
         if (text.isNotEmpty) 'prompt': text,
         'hub_ticket': ?hubTicket,
         if (account.isNotEmpty && !planOn) 'account': account,
-        if (!planOn && _mode.isNotEmpty) 'mode': _mode,
+        if (_mode.isNotEmpty) 'mode': _mode,
         if (!planOn) ...{
           for (final e in _target(
             plan.isNotEmpty ? plan.first : fallback!,

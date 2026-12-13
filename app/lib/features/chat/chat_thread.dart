@@ -563,6 +563,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       return id;
     }
 
+    final configuredMode = '${info['mode'] ?? ''}';
+    final activeMode = '${info['active_mode'] ?? ''}';
+    final effectiveMode = activeMode.isEmpty ? configuredMode : activeMode;
     final account = '${info['account_label'] ?? info['account'] ?? ''}';
     final rows = <(String, String)>[
       ('Agent', '${info['provider_name'] ?? info['provider'] ?? ''}'),
@@ -574,8 +577,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       if ('${info['model'] ?? ''}'.isNotEmpty)
         ('Model', named('models', '${info['model']}')),
       if ('${info['effort'] ?? ''}'.isNotEmpty) ('Effort', '${info['effort']}'),
-      if ('${info['mode'] ?? ''}'.isNotEmpty)
-        ('Permissions', named('modes', '${info['mode']}')),
+      if (effectiveMode.isNotEmpty)
+        ('Permissions', named('modes', effectiveMode)),
+      if (configuredMode.isNotEmpty && effectiveMode != configuredMode)
+        ('Next turn', named('modes', configuredMode)),
       ('Device', widget.hostName(t.host)),
       ('Folder', _shortPath('${info['cwd'] ?? ''}')),
     ].where((r) => r.$2.isNotEmpty).toList();
@@ -2111,6 +2116,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         context,
         client: client,
         host: t.host,
+        hostName: widget.hostName(t.host),
         chat: t.id,
         device: device,
         deviceName: deviceName,
@@ -2160,7 +2166,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _toggleReadAloud();
       case 'hub':
         if (t.info['hub_unlocked'] == true) {
-          await _run(() => client.hubLock(t.host, chat: t.id));
+          await _run(() => client.lockChatCredentials(t.host, t.id));
         } else {
           await _unlockChat();
         }
@@ -3483,6 +3489,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       orElse: () => {'name': mode},
     )['name'];
     final yolo = _isYolo(mode, '$modeName');
+    final activeMode = '${info['active_mode'] ?? ''}';
+    final changesNextTurn = activeMode.isNotEmpty && activeMode != mode;
     final working = t.working;
     final focused = _focus.hasFocus;
     final loopOn = info['loop'] == true;
@@ -3515,8 +3523,10 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               p,
               key: const ValueKey('pill-yolo'),
               icon: Icons.bolt,
-              label: 'YOLO',
-              tooltip: 'Full access. Type /permissions to change it.',
+              label: changesNextTurn ? 'YOLO next turn' : 'YOLO',
+              tooltip: changesNextTurn
+                  ? 'The running turn keeps its current permissions.'
+                  : 'Full access. Type /permissions to change it.',
               color: p.danger,
               onTap: null,
             ),

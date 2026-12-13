@@ -67,8 +67,13 @@ func (m *Manager) isCoveySignin(provider, name string) bool {
 	if !slices.Contains(signinAgents, loginFamily(provider)) || !loginNameRE.MatchString(name) {
 		return false
 	}
-	st, err := os.Stat(filepath.Join(m.signinDir(provider, name), signinCredential(provider)))
-	return err == nil && st.Mode().IsRegular() && st.Size() > 0
+	dir := m.signinDir(provider, name)
+	for _, file := range []string{signinCredential(provider), parkedSignin} {
+		if st, err := os.Stat(filepath.Join(dir, file)); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // sharedCodexHome is the device's own Codex folder, which every Codex sign-in shares.
@@ -203,11 +208,16 @@ func (m *Manager) RemoveSignin(provider, name string) error {
 		}
 	}
 	m.mu.Unlock()
-	if lb := m.lentTo(provider, name); lb != "" {
-		return fmt.Errorf("%w: %q is lent to %s; take it back first", ErrBadRequest, name, lb)
-	}
 	dir := m.signinDir(provider, name)
-	if err := os.RemoveAll(dir); err != nil {
+	m.lendMu.Lock()
+	lease := m.leases()[leaseKey(provider, name)]
+	if lease.active() || m.signinRuns[dir] > 0 {
+		m.lendMu.Unlock()
+		return fmt.Errorf("%w: %q is lent or in use", ErrBusy, name)
+	}
+	err := os.RemoveAll(dir)
+	m.lendMu.Unlock()
+	if err != nil {
 		return err
 	}
 	if t := m.terminalChoice(); t[loginFamily(provider)] == name {
@@ -232,8 +242,17 @@ func (m *Manager) terminalChoice() map[string]string {
 // into the desktop keyring, which needs no Antigravity process running.
 func (m *Manager) UseInTerminal(provider, name string) error {
 	fam := loginFamily(provider)
-	if name != "" && !m.isCoveySignin(fam, name) {
+	m.borrowActionMu.Lock()
+	defer m.borrowActionMu.Unlock()
+	if b := m.heldBorrow(fam, name); b != nil {
+		if _, err := m.heldBorrowEnv(*b); err != nil {
+			return err
+		}
+	} else if name != "" && !m.isCoveySignin(fam, name) {
 		return fmt.Errorf("%w: %s has no Covey sign-in %q", ErrBadRequest, fam, name)
+	}
+	if err := m.checkNotLent(fam, name); err != nil {
+		return err
 	}
 	if fam == "agy" {
 		if name == "" {
@@ -258,10 +277,16 @@ func (m *Manager) terminalEnv(t map[string]string) []string {
 	var env []string
 	for _, fam := range signinAgents {
 		name := t[fam]
-		if name == "" || !m.isCoveySignin(fam, name) {
+		if name == "" || m.lentTo(fam, name) != "" {
 			continue
 		}
-		e, err := m.signinEnv(fam, name)
+		var e map[string]string
+		var err error
+		if b := m.heldBorrow(fam, name); b != nil {
+			e, err = m.heldBorrowEnv(*b)
+		} else {
+			e, err = m.signinEnv(fam, name)
+		}
 		if err != nil {
 			continue
 		}

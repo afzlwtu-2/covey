@@ -151,9 +151,13 @@ func (m *Manager) setChatUnlocked(id string, on bool) {
 	}
 }
 
-func (m *Manager) claimTicket(s *Session, ticket string) {
+func ticketKey(peer, ticket string) string {
+	return "ticket:" + peer + ":" + ticket
+}
+
+func (m *Manager) claimTicket(s *Session, ticket, peer string) {
 	st := m.Secrets()
-	if st.Rebind("ticket:"+ticket, "chat:"+s.info.ID) {
+	if st.Rebind(ticketKey(peer, ticket), "chat:"+s.info.ID) {
 		s.mu.Lock()
 		s.info.HubUnlocked = true
 		s.mu.Unlock()
@@ -226,7 +230,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 		m.hubNotify()
 		return out, nil
 	}
-	if peer != "" && (req.Chat == "" || req.Ticket || req.Terminal || req.Recovery != "") {
+	if peer != "" && (req.Chat == "" && !req.Ticket || req.Terminal || req.Recovery != "") {
 		return UnlockReply{}, errLocalOnly
 	}
 	key, until := "", time.Time{}
@@ -234,7 +238,7 @@ func (m *Manager) HubUnlock(ctx context.Context, req UnlockRequest, peer string)
 	switch {
 	case req.Ticket:
 		ticket = randHex(12)
-		key, until = "ticket:"+ticket, time.Now().Add(15*time.Minute)
+		key, until = ticketKey(peer, ticket), time.Now().Add(15*time.Minute)
 	case req.Terminal:
 		ticket = hubstore.TerminalPrefix + randHex(16)
 		mins := req.Minutes
@@ -601,6 +605,35 @@ func (m *Manager) hubDevices() []HubDevice {
 }
 
 // secretRoutes serves the store's API.
+// Chat credential controls are for a session hosted here. The Agent Hub's
+// separate peer/chat grants are for an agent running on another device.
+func (m *Manager) chatCredentialRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(Prefix+"/sessions/{id}/credentials", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if _, err := m.Get(id); err != nil {
+			fail(w, err)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			send(w, map[string]any{"status": m.Secrets().Status(), "chat_unlocked": m.Secrets().Granted(grantKey("", id))})
+		case http.MethodPost:
+			var req UnlockRequest
+			if !decode(w, r, &req) {
+				return
+			}
+			out, err := m.HubUnlock(r.Context(), UnlockRequest{
+				Chat: id, PIN: req.PIN, Device: req.Device, Recovery: req.Recovery, NewPIN: req.NewPIN,
+			}, "")
+			reply(w, out, err)
+		case http.MethodDelete:
+			send(w, map[string]any{"status": m.HubLock(id, "")})
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+}
+
 func (m *Manager) secretRoutes(mux *http.ServeMux) {
 	peerOf := func(r *http.Request) string { return r.Header.Get(PeerHeader) }
 	mux.HandleFunc("GET "+Prefix+"/hub/store", func(w http.ResponseWriter, r *http.Request) {

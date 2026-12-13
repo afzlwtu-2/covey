@@ -545,6 +545,7 @@ void main() {
                   ctx,
                   client: client,
                   host: 'lap',
+                  hostName: 'ProBook',
                   chat: 'c1',
                   device: 'vivo-id',
                   deviceName: 'Vivo',
@@ -560,17 +561,16 @@ void main() {
     expect(find.text('cf/token on Vivo'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('chat-secret-pin')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Enter the PIN of Vivo'), findsOneWidget);
+    expect(
+      find.textContaining('Enter the Agent Hub PIN for Vivo'),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('hub-for-60')), findsNothing);
     await tester.enterText(find.byKey(const ValueKey('hub-pin')), '246810');
     await tester.tap(find.byKey(const ValueKey('hub-pin-go')));
     await tester.pumpAndSettle();
-    expect(client.unlocks.last, {
-      'pin': '246810',
-      'chat': 'c1',
-      'device': 'vivo-id',
-    });
-    expect(client.calls, contains('POST lap/hub/store/unlock'));
+    expect(client.unlocks.last, {'pin': '246810', 'device': 'vivo-id'});
+    expect(client.calls, contains('POST lap/sessions/c1/credentials'));
   });
 
   test('ssh passwords and binary values', () {
@@ -630,6 +630,7 @@ class _StoreClient extends _HubClient {
           'entry': {'name': query?['name'], 'kind': 'token'},
           'value': 'QVBQV1JJVEUtS0VZ', // APPWRITE-KEY
         };
+      case '/sessions/c1/credentials':
       case '/hub/store/unlock':
         calls.add('$method ${host ?? ''}$path');
         final b = Map<String, dynamic>.from(body as Map);

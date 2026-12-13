@@ -89,21 +89,22 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
   }
 
   Future<void> _load() async {
+    final host = _host;
     setState(() => _loading = true);
     try {
-      final hub = await widget.client.hub(_host);
+      final hub = await widget.client.hub(host);
       final st = hub['store'] is Map ? hub['store'] as Map : const {};
       Map<String, dynamic>? secrets;
       if (st['exists'] == true && st['needs_recovery'] != true) {
-        secrets = await widget.client.hubSecrets(_host);
+        secrets = await widget.client.hubSecrets(host);
       }
       Map<String, dynamic>? mcp;
       try {
-        mcp = await widget.client.hubMcp(_host);
+        mcp = await widget.client.hubMcp(host);
       } catch (_) {
         mcp = null; // an older device, or no grant: the plain list stays
       }
-      if (!mounted) return;
+      if (!mounted || host != _host) return;
       setState(() {
         _hub = hub;
         _secrets = secrets;
@@ -114,7 +115,7 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       });
       _rev.value++;
     } catch (e) {
-      if (mounted) {
+      if (mounted && host == _host) {
         setState(() {
           _error = e;
           _loading = false;
@@ -435,6 +436,11 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                 Text(
                   agentsErrorText(_error!).contains('404')
                       ? '$_hostName runs an older Covey without the Agent Hub. Update it first.'
+                      : _error is ChatError &&
+                            (_error as ChatError).code == 'hub_access_required'
+                      ? 'On $_hostName, open Devices, select this device, '
+                            'then set Access → Agent Hub to Read. '
+                            'Names only lets you see what’s available.'
                       : agentsErrorText(_error!),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: p.muted),

@@ -1,4 +1,4 @@
-/// Read aloud: Covey speaks agent chats (progress notes, questions and the summary when a turn ends) and agents' `speak` requests, in English or Roman Urdu (Android text-to-speech; spd-say or espeak-ng on Linux). Code, commands, tables, links, paths and tool output are never read.
+/// Read aloud: Covey speaks agent chats (progress notes, questions and complete replies) and agents' `speak` requests, in English or Roman Urdu (Android text-to-speech; spd-say or espeak-ng on Linux). Code, commands, tables, links, paths and tool output are never read.
 library;
 
 import 'dart:async';
@@ -19,7 +19,7 @@ class ReadAloudConfig {
     this.rate = 1.0,
   });
 
-  /// Agent chats: progress, questions and the summary when a turn ends (and agents' `speak`).
+  /// Agent chats: progress, questions and full replies (and agents' `speak`).
   final bool chats;
 
   /// auto, en (English voice) or roman (Roman Urdu, read with the Indian English voice).
@@ -121,7 +121,7 @@ class ReadAloud {
       if (Platform.isAndroid) {
         return await LocalCore.channel.invokeMethod<bool>('speakBusy') ?? false;
       }
-      return _linux != null || _linuxQueue.isNotEmpty;
+      return _linuxDraining || _linuxQueue.isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -129,13 +129,13 @@ class ReadAloud {
 
   Future<void> stop() async {
     _linuxQueue.clear();
+    _linuxGeneration++;
     if (debugSpeak != null) return;
     try {
       if (Platform.isAndroid) {
         await LocalCore.channel.invokeMethod('speakStop');
       } else {
         _linux?.kill();
-        _linux = null;
       }
     } catch (_) {}
   }
@@ -157,6 +157,8 @@ class ReadAloud {
   }
 
   Process? _linux;
+  bool _linuxDraining = false;
+  int _linuxGeneration = 0;
   final _linuxQueue = <String>[];
   String? _tool;
 
@@ -175,29 +177,57 @@ class ReadAloud {
     if (tool == null) return;
     if (flush) {
       _linuxQueue.clear();
+      _linuxGeneration++;
       _linux?.kill();
-      _linux = null;
     }
-    _linuxQueue.add(text);
-    if (_linux != null) return;
-    while (_linuxQueue.isNotEmpty) {
-      final next = _linuxQueue.removeAt(0);
-      final args = tool == 'spd-say'
-          ? [
-              '--wait',
-              '-r',
-              '${((c.rate - 1) * 100).round().clamp(-100, 100)}',
-              '--',
-              next,
-            ]
-          : ['-s', '${(175 * c.rate).round()}', '--', next];
-      try {
+    _linuxQueue.addAll(_speechChunks(text));
+    if (_linuxDraining) return;
+    _linuxDraining = true;
+    try {
+      while (_linuxQueue.isNotEmpty) {
+        final next = _linuxQueue.removeAt(0);
+        final generation = _linuxGeneration;
+        final args = tool == 'spd-say'
+            ? [
+                '--wait',
+                '-r',
+                '${((c.rate - 1) * 100).round().clamp(-100, 100)}',
+                '--',
+                next,
+              ]
+            : ['-s', '${(175 * c.rate).round()}', '--', next];
         final p = _linux = await Process.start(tool, args);
+        if (generation != _linuxGeneration) p.kill();
         await p.exitCode;
-      } catch (_) {
-        break;
-      } finally {
         _linux = null;
+      }
+    } catch (_) {
+      _linuxQueue.clear();
+    } finally {
+      _linux = null;
+      _linuxDraining = false;
+    }
+  }
+
+  /// Keep subprocess arguments bounded, including for a single run of Unicode text.
+  Iterable<String> _speechChunks(String text) sync* {
+    const limit = 3500;
+    var start = 0;
+    while (start < text.length) {
+      var end = start + limit;
+      if (end >= text.length) {
+        yield text.substring(start);
+        break;
+      }
+      final space = text.lastIndexOf(' ', end);
+      if (space > start) {
+        yield text.substring(start, space);
+        start = space + 1;
+      } else {
+        final unit = text.codeUnitAt(end);
+        if (unit >= 0xdc00 && unit <= 0xdfff) end--;
+        yield text.substring(start, end);
+        start = end;
       }
     }
   }
@@ -215,10 +245,8 @@ final _em = RegExp(r'(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\w)');
 final _space = RegExp(r'\s+');
 final _sentenceEnd = RegExp(r'(?<=[.!?…])\s+');
 
-/// [markdown] as plain sentences worth hearing, at most about [max] characters: code blocks,
-/// tables, links' addresses, long inline code and directory parts of paths are left out, and
-/// whole sentences are kept (the first ones: agents lead with the outcome).
-String spokenText(String markdown, {int max = 600}) {
+/// Converts Markdown to spoken prose. Only a caller that supplies [max] gets an excerpt.
+String spokenText(String markdown, {int? max}) {
   var s = markdown.replaceAll(_codeBlock, '\n');
   s = s
       .split('\n')
@@ -247,7 +275,7 @@ String spokenText(String markdown, {int max = 600}) {
         RegExp(r'[.!?:;…]$').hasMatch(l.trim()) ? l.trim() : '${l.trim()}.',
   ];
   final text = lines.join(' ').replaceAll(_space, ' ').trim();
-  if (text.length <= max) return text;
+  if (max == null || text.length <= max) return text;
   final out = StringBuffer();
   for (final sentence in text.split(_sentenceEnd)) {
     if (out.length + sentence.length + 1 > max) break;
@@ -260,9 +288,8 @@ String spokenText(String markdown, {int max = 600}) {
   return '${space > max ~/ 2 ? cut.substring(0, space) : cut}…';
 }
 
-/// Reads a chat aloud while it is shown and Read aloud is on for chats: the agent's short
-/// messages during a turn, its questions, and the summary of its last reply when the turn
-/// ends. Tool calls and command output are never read; nothing from before it started is.
+/// Reads the chat's replies and requests while it is shown. Tool output and history before
+/// this reader started stay out of the speech queue.
 class ChatReader {
   ChatReader(this.thread);
 
@@ -285,12 +312,18 @@ class ChatReader {
 
   /// Reads the last reply now (the owner turned Read aloud on, or asked).
   void readLast() {
-    final last = _lastReply();
-    if (last != null) {
-      _done.add('${last['id']}');
+    final replies = <String>[];
+    for (final it in thread.items.reversed) {
+      if (it['kind'] == 'user' && it['queued'] != true) break;
+      if (it['kind'] == 'text' && it['streaming'] != true) {
+        _done.add('${it['id']}');
+        replies.add('${it['text'] ?? ''}');
+      }
+    }
+    if (replies.isNotEmpty) {
       unawaited(
         ReadAloud.instance.speak(
-          spokenText('${last['text'] ?? ''}'),
+          spokenText(replies.reversed.join('\n')),
           flush: true,
         ),
       );
@@ -299,24 +332,17 @@ class ChatReader {
 
   void _markAll() {
     for (final it in thread.items) {
-      _done.add('${it['id']}');
+      if (it['streaming'] != true) _done.add('${it['id']}');
     }
-  }
-
-  Map<String, dynamic>? _lastReply() {
-    for (final it in thread.items.reversed) {
-      if (it['kind'] == 'user') return null;
-      if (it['kind'] == 'text' && '${it['text'] ?? ''}'.trim().isNotEmpty) {
-        return it;
-      }
-    }
-    return null;
   }
 
   void _changed() {
     if (!thread.loaded) return;
     final items = thread.items;
     final working = thread.working;
+    final lastUser = items.lastIndexWhere(
+      (it) => it['kind'] == 'user' && it['queued'] != true,
+    );
     for (var i = 0; i < items.length; i++) {
       final it = items[i];
       final id = '${it['id']}';
@@ -328,27 +354,9 @@ class ChatReader {
         continue;
       }
       if (it['kind'] != 'text' || it['streaming'] == true) continue;
-      final last = i == items.length - 1;
-      if (!last) {
-        // The agent moved on (to a tool, or more text): a progress note. Keep it short.
-        _done.add(id);
-        if (working) {
-          unawaited(
-            ReadAloud.instance.speak(
-              spokenText('${it['text'] ?? ''}', max: 220),
-            ),
-          );
-        }
-      } else if (!working) {
-        // The turn's last reply: its summary, replacing any progress still queued.
-        _done.add(id);
-        unawaited(
-          ReadAloud.instance.speak(
-            spokenText('${it['text'] ?? ''}'),
-            flush: true,
-          ),
-        );
-      }
+      if (i <= lastUser || (working && i == items.length - 1)) continue;
+      _done.add(id);
+      unawaited(ReadAloud.instance.speak(spokenText('${it['text'] ?? ''}')));
     }
     // Anything else that arrived (user messages, tools) is not for reading.
     for (final it in items) {
@@ -385,7 +393,7 @@ class ChatReader {
     final kind = req['kind'] == 'permission'
         ? 'The agent asks permission'
         : 'The agent asks';
-    return spokenText('$kind: $body', max: 360);
+    return spokenText('$kind: $body');
   }
 }
 
@@ -443,7 +451,7 @@ class _ReadAloudSettingsState extends State<ReadAloudSettings> {
           secondary: const Icon(Icons.record_voice_over_outlined),
           title: const Text('Read agent chats aloud'),
           subtitle: const Text(
-            'Short progress notes, questions and the summary when the agent finishes. '
+            'Progress notes, questions and complete replies. '
             'Code, commands, tables and long output are never read.',
           ),
           value: c.chats,

@@ -118,11 +118,28 @@ object CoveySpeaker {
         if (flush) active.clear()
         holdFocus()
         val max = TextToSpeech.getMaxSpeechInputLength()
-        val parts = if (text.length <= max) listOf(text) else text.chunked(max)
+        val parts = speechChunks(text, max)
         parts.forEachIndexed { i, part ->
             val id = "covey-${++seq}"
             active.add(id)
-            e.speak(part, if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+            val result = e.speak(part, if (flush && i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+            if (result == TextToSpeech.ERROR) active.remove(id)
+        }
+        if (active.isEmpty()) releaseFocus()
+    }
+
+    private fun speechChunks(text: String, limit: Int) = sequence {
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + limit, text.length)
+            if (end < text.length) {
+                val space = text.lastIndexOf(' ', end)
+                if (space > start) end = space
+                else if (text[end].isLowSurrogate()) end--
+            }
+            yield(text.substring(start, end))
+            start = end
+            while (start < text.length && text[start].isWhitespace()) start++
         }
     }
 

@@ -439,24 +439,58 @@ Future<bool> unlockHubChat(
   BuildContext context, {
   required ChatClient client,
   required String? host,
+  required String hostName,
   required String chat,
   String? device,
   String? deviceName,
   String? need,
-}) => showHubPinSheet(
-  context,
-  title: need == null
-      ? 'Unlock credentials for this chat'
-      : 'Let the agent read $need',
-  subtitle: [
-    if (deviceName != null) 'Enter the PIN of $deviceName.',
-    'This chat reads credentials without asking until it stops or you lock it. '
-        'The PIN goes to Covey only, never into the conversation.',
-  ].join(' '),
-  submit: (pin, _) =>
-      client.hubUnlock(host, pin: pin, chat: chat, device: device),
-  fingerprint: host == null && device == null,
-);
+}) async {
+  final owner = deviceName ?? (host == null ? 'this device' : hostName);
+  if (device == null) {
+    final result = await client.chatCredentialStatus(host, chat);
+    if (!context.mounted) return false;
+    final status = result['status'];
+    if (status is Map && status['exists'] != true) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Credentials haven’t been set up'),
+          content: Text(
+            'On $owner, open Agents → Agent Hub → Credentials to set a PIN and import credentials.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      return false;
+    }
+  }
+  if (!context.mounted) return false;
+  return showHubPinSheet(
+    context,
+    title: need == null
+        ? 'Unlock credentials for this chat'
+        : 'Let the agent read $need',
+    subtitle:
+        'Enter the Agent Hub PIN for $owner. The chat can read '
+        'credentials until it stops or you lock them.',
+    submit: (pin, _) =>
+        client.unlockChatCredentials(host, chat, pin: pin, device: device),
+    recover: device == null
+        ? (recovery, newPin, _) => client.unlockChatCredentials(
+            host,
+            chat,
+            recovery: recovery,
+            newPin: newPin,
+          )
+        : null,
+    fingerprint: host == null && device == null,
+  );
+}
 
 /// The set-up wizard: PIN twice, the recovery key (typed back), then the import offer.
 Future<bool> openHubSetup(

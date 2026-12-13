@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -51,6 +53,17 @@ type Attention struct {
 	Here bool
 }
 
+// OperatorTarget is the device that most recently operated a chat waiting on the owner.
+func (a Attention) OperatorTarget() string {
+	if !a.Waiting {
+		return ""
+	}
+	if a.Info.OperatorAt != 0 {
+		return a.Info.Operator
+	}
+	return a.Info.Origin
+}
+
 // Manager runs chats on this device.
 type Manager struct {
 	State    string
@@ -71,6 +84,8 @@ type Manager struct {
 	DeviceKey *hubstore.HeldKey
 	// PeerJSON makes a request to a paired device's chat API (borrowing sign-ins).
 	PeerJSON func(ctx context.Context, peer, method, path string, in, out any) error
+	// ProjectRequest opens a project transfer using the paired LAN transport.
+	ProjectRequest func(context.Context, string, string, string, io.Reader) (*http.Response, error)
 	// PeerName names a paired device.
 	PeerName func(peer string) string
 	// DeviceName names this device.
@@ -104,27 +119,31 @@ type Manager struct {
 	histMu sync.Mutex
 	hist   map[string]histCache
 
-	setMu        sync.Mutex // settings.json
-	lendMu       sync.Mutex // leases.json and borrows
-	borrows      map[string]*borrowRun
-	limitHits    map[string]int64 // provider/account → when it last stopped at a usage limit (quotaMu)
-	unknownMu    sync.Mutex
-	unknown      map[string]map[string]int // provider → unhandled message type → count
-	smokeMu      sync.Mutex
-	smokeRunning map[string]bool
-	keyringMu    sync.Mutex
-	keyrings     map[string]*agyKeyring // Antigravity account → its private keyring
-	agyLoginMu   sync.Mutex
-	agyLogins    map[string]*agyLoginRun // Antigravity sign-ins waiting for their code
-	keepMu       sync.Mutex
-	keep         map[string]*keepState
-	keepWake     chan struct{}
-	modeMu       sync.Mutex
-	modeAt       time.Time
-	modeVal      string
-	modeSrc      string
-	hereMu       sync.Mutex
-	hereAt       time.Time // the last request from a Covey window in front on this device
+	setMu           sync.Mutex // settings.json
+	lendMu          sync.Mutex // leases.json, legacy borrows and sign-in processes
+	borrowActionMu  sync.Mutex // local durable take and return
+	signinRuns      map[string]int
+	borrows         map[string]*borrowRun
+	projectBorrowMu sync.Mutex
+	projectLendMu   sync.Mutex
+	limitHits       map[string]int64 // provider/account → when it last stopped at a usage limit (quotaMu)
+	unknownMu       sync.Mutex
+	unknown         map[string]map[string]int // provider → unhandled message type → count
+	smokeMu         sync.Mutex
+	smokeRunning    map[string]bool
+	keyringMu       sync.Mutex
+	keyrings        map[string]*agyKeyring // Antigravity account → its private keyring
+	agyLoginMu      sync.Mutex
+	agyLogins       map[string]*agyLoginRun // Antigravity sign-ins waiting for their code
+	keepMu          sync.Mutex
+	keep            map[string]*keepState
+	keepWake        chan struct{}
+	modeMu          sync.Mutex
+	modeAt          time.Time
+	modeVal         string
+	modeSrc         string
+	hereMu          sync.Mutex
+	hereAt          time.Time // the last request from a Covey window in front on this device
 
 	hub hubState // the encrypted credential store (secrets.go)
 }
@@ -380,7 +399,7 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 	m.sessions[info.ID] = s
 	m.mu.Unlock()
 	if req.HubTicket != "" {
-		m.claimTicket(s, req.HubTicket)
+		m.claimTicket(s, req.HubTicket, req.origin)
 	}
 	if req.Resume != "" && p.Protocol == ProtoClaude {
 		importClaudeHistory(s, envValue(m.Launcher.environ(), "HOME"))
@@ -441,6 +460,9 @@ func (m *Manager) ensureLive(s *Session) error {
 	}
 	// The agent can reach its own chat: `covey chat loop-done` reads this.
 	ap.Env = withEnv(ap.Env, map[string]string{"COVEY_CHAT_ID": info.ID})
+	if secrets := m.projectSecretsEnv(info.Cwd); secrets != "" {
+		ap.Env["COVEY_PROJECT_SECRETS"] = secrets
+	}
 	var d driver
 	switch p.Protocol {
 	case ProtoClaude:
@@ -498,7 +520,7 @@ func (m *Manager) ensureLive(s *Session) error {
 			upd = s.update
 		}
 		upd(func(i *Info) {
-			i.Live = false
+			i.Live, i.ActiveMode = false, ""
 			if i.Status == StatusWorking || i.Status == StatusWaiting || i.Status == StatusStarting {
 				i.Status, i.Error = StatusError, "The agent stopped unexpectedly."
 			} else if i.Status != StatusError {
@@ -628,9 +650,9 @@ func (m *Manager) noteCodexNextTurn(s *Session, before Info) {
 	if err != nil || p.Protocol != ProtoCodex || !after.busy() || s.driver() == nil {
 		return
 	}
-	_, oldBox, _ := codexPolicy(firstNonEmpty(before.Mode, "auto"))
-	_, newBox, _ := codexPolicy(firstNonEmpty(after.Mode, "auto"))
-	if oldBox == newBox {
+	oldApproval, oldBox, _ := codexPolicy(firstNonEmpty(before.ActiveMode, before.Mode, "auto"))
+	newApproval, newBox, _ := codexPolicy(firstNonEmpty(after.Mode, "auto"))
+	if oldBox == newBox && oldApproval == newApproval {
 		return
 	}
 	name := after.Mode
@@ -732,9 +754,10 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	mode := m.interaction(info)
 	// Covey's YOLO always approves; the agent's own YOLO (bypassPermissions, …) still lets some
 	// safety checks ask, and those are approved at once when the owner is unattended.
-	yolo := it.Request.Kind == RequestPermission &&
-		(info.Mode == CoveyYOLO || info.Mode != "" && info.Mode == providerYOLO(info.Provider, m))
-	if yolo && (info.Mode == CoveyYOLO || mode == ModeUnattended) {
+	permissions := firstNonEmpty(info.ActiveMode, info.Mode)
+	yolo := !it.Request.requireOwner && it.Request.Kind == RequestPermission &&
+		(permissions == CoveyYOLO || permissions != "" && permissions == providerYOLO(info.Provider, m))
+	if yolo && (permissions == CoveyYOLO || mode == ModeUnattended) {
 		if m.permitNow(s, it, "YOLO mode") {
 			return
 		}
@@ -742,8 +765,12 @@ func (m *Manager) openRequest(s *Session, it Item) {
 	s.setStatus(StatusWaiting, "Waiting for you")
 	unattended := (it.Request.Kind == RequestQuestion || yolo) && mode == ModeUnattended
 	if m.OnAttention != nil && !unattended && !s.quiet {
-		m.attention(s, Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
-			RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions})
+		a := Attention{Info: s.Info(), Title: it.Request.Title, Body: it.Request.Detail, Waiting: true, Request: it.Request.Kind,
+			RequestID: it.ID, Choices: it.Request.Choices, Questions: it.Request.Questions}
+		if it.Request.requireOwner {
+			a.Body, a.RequestID = "Open the chat to review the tool request.", ""
+		}
+		m.attention(s, a)
 	}
 	m.autoAnswer(s, it)
 }
@@ -769,13 +796,15 @@ func (m *Manager) here() bool {
 func (m *Manager) attention(s *Session, a Attention) {
 	a.Watched = s.watched()
 	a.Here = m.here()
-	away := !a.Watched && !a.Here
+	operator := a.OperatorTarget()
+	away := operator != "" || !a.Watched && !a.Here
 	if !away {
 		// An older alert on the other devices no longer says what the chat is doing.
 		m.resolved(s)
 	}
 	s.mu.Lock()
 	s.alertedAway = away
+	s.alertedOperator = operator
 	s.mu.Unlock()
 	m.OnAttention(a)
 }
@@ -784,11 +813,15 @@ func (m *Manager) attention(s *Session, a Attention) {
 // moved on (from any device, or by Covey).
 func (m *Manager) resolved(s *Session) {
 	s.mu.Lock()
-	was := s.alertedAway
-	s.alertedAway = false
+	was, operator := s.alertedAway, s.alertedOperator
+	s.alertedAway, s.alertedOperator = false, ""
 	s.mu.Unlock()
 	if was && m.OnResolved != nil && !s.quiet {
-		m.OnResolved(s.Info())
+		info := s.Info()
+		if operator != "" {
+			info.Origin = operator
+		}
+		m.OnResolved(info)
 	}
 }
 
@@ -985,7 +1018,7 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 		s.mu.Lock()
 		var open []Item
 		for _, it := range s.items {
-			if it.Request != nil && it.Request.State == "open" && it.Request.Kind == "permission" {
+			if it.Request != nil && !it.Request.requireOwner && it.Request.State == "open" && it.Request.Kind == "permission" {
 				open = append(open, *it)
 			}
 		}

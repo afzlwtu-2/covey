@@ -1064,11 +1064,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     setState(() => _composing = (host: pickHost ? _filter : host, cwd: cwd));
   }
 
-  Future<void> _newChat({required bool wide}) async {
+  Future<void> _newChat({required bool wide, String? localProject}) async {
     final client = _client;
     if (client == null) return;
     if (wide) {
-      _compose();
+      _compose(cwd: localProject, pickHost: localProject == null);
       return;
     }
     final open = await showModalBottomSheet<OpenChat>(
@@ -1078,7 +1078,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (_) => NewChatSheet(
         client: client,
         hosts: _hosts,
-        host: _host(_filter),
+        host: _host(localProject == null ? _filter : null),
+        cwd: localProject,
         quotas: _quotaHost == _quotaTarget ? _quotas : const [],
       ),
     );
@@ -1143,6 +1144,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 client: _client!,
                 host: host,
                 hostName: _hostName(host),
+                openProject: (directory) => unawaited(
+                  _newChat(wide: _lastWide, localProject: directory),
+                ),
                 peers: [
                   for (final h in _hosts)
                     if (h.id != null) h,

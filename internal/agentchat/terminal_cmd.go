@@ -51,6 +51,7 @@ func (m *Manager) TerminalCommandFor(ctx context.Context, req TerminalRequest) (
 		return TerminalCommand{}, err
 	}
 	release()
+	defer p.finish()
 	argv := terminalCommand(p, req.NativeID)
 	if req.NativeID == "" {
 		argv = newTerminalCommand(p.Terminal)

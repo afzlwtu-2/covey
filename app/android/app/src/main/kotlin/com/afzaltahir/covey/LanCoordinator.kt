@@ -627,58 +627,11 @@ class LanCoordinator(
             it["interface"] == selected?.get("interface") && it["cidr"] == selected?.get("cidr")
         }
         serveSecondHostedLink(hosted.firstOrNull())
-        if (selected == null) {
-            CoreRuntime.networkChanged()
-            emitState("offline", mapOf("state" to "offline", "network" to null))
-            // Without a local link the agent still serves the app's own screens,
-            // ADB, Tailscale, WireGuard and the owner's Covey relay. On mobile data
-            // the relay is the only way paired devices reach this phone, so the
-            // agent keeps running while the app or the background service needs it.
-            val next = "app-loopback"
-            if (next == signature) return
-            stopReceiver(); signature = next; val owner = ++generation
-            currentState = "loopback"
-            currentEndpoint = "127.0.0.1:8731"
-            worker.execute {
-                try {
-                    if (owner != generation) return@execute
-                    val binary = GoBinaryManager.resolve(context, "core")
-                    if (!binary.canExecute()) return@execute
-                    val args = listOf(binary.path, "agent", "--defer-migrations", "--termux-home-files", "--state", File(context.filesDir, "covey").path,
-                        "--interface", "lo", "--lan-cidr", "127.0.0.1/8", "--port", "8731", "--no-discovery")
-                    val builder = ProcessBuilder(args).redirectErrorStream(false)
-                    builder.environment().putAll(documentsEnvironment())
-                    builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
-                    stopOrphanedMainAgent()
-                    val process = builder.start(); child = process
-                    val startedAt = android.os.SystemClock.elapsedRealtime()
-                    Thread {
-                        try { process.inputStream.bufferedReader().use { r -> while (r.readLine() != null) {} } } catch (_: Exception) {}
-                    }.start()
-                    Thread {
-                        val error = StringBuilder()
-                        try { process.errorStream.bufferedReader().use { r -> r.forEachLine { agentLine(it, process); if (error.length < 4096) error.append(it.take(512)).append('\n') } } } catch (_: Exception) {}
-                        try { process.waitFor() } catch (_: Exception) {}
-                        dozingChanged?.invoke(false)
-                        KeepAwake.relayAwake(false)
-                        val stale = StaleAgents.portInUse(error.toString())
-                        val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
-                        main.post {
-                            if (owner != generation) return@post
-                            signature = ""
-                            if (stopped > 0) refresh()
-                            else if (stale) emitState("stale_agent", mapOf("state" to "stale_agent",
-                                "error" to "An agent from an uninstalled Covey or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
-                            else restartAfterExit(startedAt)
-                        }
-                    }.start()
-                } catch (_: Exception) { main.post { if (owner == generation) signature = "" } }
-            }
-            return
-        }
-        val handle = selected["network_handle"] as? String ?: ""
-        val selectedKind = selected["kind"] as? String ?: ""
-        val next = "$handle:${selected["interface"]}:${selected["cidr"]}:$selectedKind"
+        val handle = selected?.get("network_handle") as? String ?: ""
+        val selectedKind = selected?.get("kind") as? String ?: ""
+        val iface = selected?.get("interface") as? String ?: "lo"
+        val cidr = selected?.get("cidr") as? String ?: "127.0.0.1/8"
+        val next = "$handle:$iface:$cidr:$selectedKind"
         if (next == signature) {
             if (tetheringChanged) {
                 currentSelected = selected
@@ -686,75 +639,107 @@ class LanCoordinator(
             }
             return
         }
+        val route = android.util.AtomicFile(File(context.filesDir, "covey/android-agent-route.json"))
+        val selection = JSONObject().put("selection", next).put("interface", iface)
+            .put("cidr", cidr).put("kind", selectedKind)
+            .put("handle", processNetworkHandle(cm, handle).orEmpty())
+        try {
+            val output = route.startWrite()
+            try {
+                output.write(selection.toString().toByteArray(Charsets.UTF_8))
+                route.finishWrite(output)
+            } catch (e: Exception) {
+                route.failWrite(output)
+                throw e
+            }
+        } catch (e: Exception) {
+            emitState("receiver_error", mapOf("state" to "receiver_error", "error" to e.message, "network" to selected))
+            return
+        }
+        val alreadyStarted = signature.isNotEmpty()
+        signature = next
         CoreRuntime.networkChanged()
-        stopReceiver(); signature = next; val owner = ++generation
         updateDiscoveryLock()
-        emitState("recovering", mapOf("state" to "recovering", "network" to selected))
+        val state = if (selected == null) "loopback" else "recovering"
+        emitState(state, mapOf("state" to state, "network" to selected))
+        // One core owns the chat socket and running agents. Only its LAN listener
+        // and outgoing network selection change when Android changes networks.
+        if (alreadyStarted) return
+        val owner = ++generation
         worker.execute {
             try {
                 if (owner != generation) return@execute
                 val binary = GoBinaryManager.resolve(context, "core")
                 check(binary.canExecute()) { "Bundled LAN agent unavailable" }
-                if (GoBinaryManager.verboseEnabled(context)) {
-                    android.util.Log.d("Covey.Lan", "start listener ${binary.path} iface=${selected["interface"]} cidr=${selected["cidr"]}")
-                }
-                val args = listOf(binary.path, "agent", "--defer-migrations", "--termux-home-files", "--state", File(context.filesDir, "covey").path,
-                    "--interface", selected["interface"] as String, "--lan-cidr", selected["cidr"] as String, "--port", "0", "--loopback-port", "8731")
+                val args = listOf(binary.path, "agent", "--defer-migrations", "--termux-home-files",
+                    "--state", File(context.filesDir, "covey").path, "--follow-android-network",
+                    "--port", "0", "--loopback-port", "8731")
                 val builder = ProcessBuilder(args).redirectErrorStream(false)
                 builder.environment().putAll(documentsEnvironment())
                 builder.environment()["COVEY_NATIVE_LIB_DIR"] = context.applicationInfo.nativeLibraryDir
-                builder.environment()["COVEY_SYNC_INTERFACE"] = selected["interface"] as String
-                builder.environment()["COVEY_SYNC_CIDR"] = selected["cidr"] as String
-                if (selectedKind.isNotEmpty()) {
-                    builder.environment()["COVEY_SYNC_KIND"] = selectedKind
-                }
-                processNetworkHandle(cm, handle)?.let {
-                    builder.environment()["COVEY_NETWORK_HANDLE"] = it
-                }
                 stopOrphanedMainAgent()
-                val process = builder.start(); child = process
+                val process = builder.start()
+                child = process
                 val startedAt = android.os.SystemClock.elapsedRealtime()
                 Thread {
                     try {
-                        process.inputStream.bufferedReader().use { reader ->
-                            val line = reader.readLine()
-                            if (line != null) {
-                                val ready = JSONObject(line)
-                                main.post {
-                                    if (owner == generation) {
-                                        val st = if (ready.optBoolean("discovery")) "active" else "receiver_error"
-                                        emitState(st, mapOf("state" to st, "error" to ready.optString("discovery_error"), "network" to selected, "endpoint" to ready.optString("endpoint"), "device_id" to ready.optString("id")))
+                        process.inputStream.bufferedReader().forEachLine { line ->
+                            val ready = runCatching { JSONObject(line) }.getOrNull() ?: return@forEachLine
+                            main.post {
+                                if (owner == generation && ready.optString("selection") == signature) {
+                                    val network = currentSelected
+                                    val st = when {
+                                        network == null -> "loopback"
+                                        ready.optBoolean("discovery") -> "active"
+                                        else -> "receiver_error"
                                     }
+                                    val endpoint = if (network == null) "127.0.0.1:8731" else ready.optString("endpoint")
+                                    emitState(st, mapOf("state" to st, "error" to ready.optString("discovery_error"),
+                                        "network" to network, "endpoint" to endpoint, "device_id" to ready.optString("id")))
                                 }
                             }
-                            while (reader.readLine() != null) { /* drain, never log keys */ }
                         }
-                    } catch (_: Exception) { /* stream closed during stopReceiver() */ }
+                    } catch (_: Exception) { /* Stream closed during stopReceiver(). */ }
                 }.start()
                 Thread {
                     val error = try {
                         process.errorStream.bufferedReader().use { reader ->
-                            val tail = StringBuilder(); reader.forEachLine { agentLine(it, process); tail.append(it.take(1024)); if (tail.length > 4096) tail.delete(0, tail.length - 4096) }; tail.toString()
+                            val tail = StringBuilder()
+                            reader.forEachLine {
+                                agentLine(it, process)
+                                tail.append(it.take(1024))
+                                if (tail.length > 4096) tail.delete(0, tail.length - 4096)
+                            }
+                            tail.toString()
                         }
                     } catch (_: Exception) { "" }
                     val code = try { process.waitFor() } catch (_: Exception) { -1 }
                     dozingChanged?.invoke(false)
                     KeepAwake.relayAwake(false)
-                    if (StaleAgents.portInUse(error)) {
-                        // An agent left behind by an uninstalled install holds the port.
-                        val stopped = if (staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
-                        main.post {
-                            if (owner != generation) return@post
-                            signature = ""; updateDiscoveryLock()
-                            if (stopped > 0) refresh()
-                            else emitState("stale_agent", mapOf("state" to "stale_agent", "network" to selected,
-                                "error" to "An agent from an uninstalled Covey or Covey still uses port 8731. Restart the phone to stop it, or enable Root to stop it automatically."))
+                    val stale = StaleAgents.portInUse(error)
+                    val stopped = if (stale && staleRetries++ < 1) StaleAgents.stopWithRoot(context) else 0
+                    main.post {
+                        if (owner != generation) return@post
+                        signature = ""
+                        updateDiscoveryLock()
+                        if (stopped > 0) refresh()
+                        else if (stale) emitState("stale_agent", mapOf("state" to "stale_agent", "network" to currentSelected,
+                            "error" to "An earlier Covey agent still uses port 8731. Restart the phone to stop it."))
+                        else {
+                            emitState("receiver_error", mapOf("state" to "receiver_error", "network" to currentSelected,
+                                "error" to "Listener stopped ($code). ${error.takeLast(1024)}"))
+                            restartAfterExit(startedAt)
                         }
-                        return@Thread
                     }
-                    main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to "Listener stopped ($code). ${error.takeLast(1024)}")); restartAfterExit(startedAt) } }
                 }.start()
-            } catch (e: Exception) { main.post { if (owner == generation) { signature = ""; updateDiscoveryLock(); emitState("receiver_error", mapOf("state" to "receiver_error", "network" to selected, "error" to e.message)) } } }
+            } catch (e: Exception) {
+                main.post {
+                    if (owner == generation) {
+                        signature = ""
+                        emitState("receiver_error", mapOf("state" to "receiver_error", "network" to currentSelected, "error" to e.message))
+                    }
+                }
+            }
         }
     }
 

@@ -27,6 +27,12 @@ func BindNetwork() error {
 // RebindNetwork updates future sockets after the Android app selects
 // a replacement through its LAN approval policy.
 func RebindNetwork(handle string) error {
+	if handle == "" {
+		if C.android_setprocnetwork(0) != 0 {
+			return errors.New("cannot restore the default Android network")
+		}
+		return os.Unsetenv("COVEY_NETWORK_HANDLE")
+	}
 	if err := bindNetwork(handle); err != nil {
 		return err
 	}

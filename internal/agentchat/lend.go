@@ -40,30 +40,46 @@ type Lease struct {
 	HolderName string `json:"holder_name,omitempty"`
 	Since      int64  `json:"since"`
 	Expires    int64  `json:"expires"`
+	Persistent bool   `json:"persistent,omitempty"`
+	Returning  bool   `json:"returning,omitempty"`
+	Key        string `json:"key,omitempty"`
+}
+
+func (l Lease) active() bool {
+	return l.ID != "" && (l.Persistent || time.Now().Unix() <= l.Expires)
 }
 
 // LendRequest is what a borrower sends to the lender.
 type LendRequest struct {
-	Action      string `json:"action"` // take, renew, return
-	Lease       string `json:"lease,omitempty"`
-	Credentials []byte `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
+	Action      string           `json:"action"` // take, renew, return, hold, release-hold
+	Lease       string           `json:"lease,omitempty"`
+	Credentials []byte           `json:"credentials,omitempty"` // the borrower's current copy (renew, return)
+	Warmup      map[string]int64 `json:"warmup,omitempty"`
 }
 
 // LendReply is the lender's answer.
 type LendReply struct {
-	Lease       string `json:"lease,omitempty"`
-	Expires     int64  `json:"expires,omitempty"`
-	Credentials []byte `json:"credentials,omitempty"` // take only
+	Lease       string           `json:"lease,omitempty"`
+	Expires     int64            `json:"expires,omitempty"`
+	Credentials []byte           `json:"credentials,omitempty"` // take only
+	Warmup      map[string]int64 `json:"warmup,omitempty"`
 }
 
 // Lendable is one sign-in a device offers to lend.
 type Lendable struct {
 	Provider string `json:"provider"`
 	Name     string `json:"name"`
+	Label    string `json:"label,omitempty"`
 	LentTo   string `json:"lent_to,omitempty"`
+	CanHold  bool   `json:"can_hold,omitempty"`
 }
 
-func leaseKey(provider, name string) string { return loginFamily(provider) + "/" + name }
+func leaseKey(provider, name string) string {
+	if name == "" && slices.Contains(signinAgents, loginFamily(provider)) {
+		name = defaultLoanProfile
+	}
+	return loginFamily(provider) + "/" + name
+}
 
 func (m *Manager) leasesFile() string {
 	return filepath.Join(m.State, "agentchat", "signins", "leases.json")
@@ -80,7 +96,7 @@ func (m *Manager) lentTo(provider, name string) string {
 	m.lendMu.Lock()
 	defer m.lendMu.Unlock()
 	l, ok := m.leases()[leaseKey(provider, name)]
-	if !ok || time.Now().Unix() > l.Expires {
+	if !ok || !l.active() {
 		return ""
 	}
 	return firstNonEmpty(l.HolderName, l.Holder)
@@ -92,8 +108,8 @@ func (m *Manager) Lendables() []Lendable {
 	out := []Lendable{}
 	for _, k := range set.Lend {
 		provider, name, _ := strings.Cut(k, "/")
-		if m.isCoveySignin(provider, name) {
-			out = append(out, Lendable{Provider: provider, Name: name, LentTo: m.lentTo(provider, name)})
+		if m.isCoveySignin(provider, name) || name == defaultLoanProfile && m.canLendDefault(provider) {
+			out = append(out, Lendable{Provider: provider, Name: name, Label: borrowLabel(name), LentTo: m.lentTo(provider, name), CanHold: true})
 		}
 	}
 	return out
@@ -105,6 +121,9 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	if peer == "" {
 		return LendReply{}, fmt.Errorf("%w: only a paired device borrows a sign-in", ErrBadRequest)
 	}
+	if req.Action == "hold" || req.Action == "release-hold" {
+		return m.holdLend(provider, name, peer, peerName, req)
+	}
 	if !slices.Contains(m.Settings().Lend, key) || !m.isCoveySignin(provider, name) {
 		return LendReply{}, fmt.Errorf("%w: this device does not lend %s", ErrBadRequest, key)
 	}
@@ -112,11 +131,12 @@ func (m *Manager) Lend(provider, name, peer, peerName string, req LendRequest) (
 	m.lendMu.Lock()
 	defer m.lendMu.Unlock()
 	leases := m.leases()
-	cur, held := leases[key]
-	now := time.Now()
-	if held && now.Unix() > cur.Expires {
-		held = false
+	cur := leases[key]
+	if cur.Persistent {
+		return LendReply{}, fmt.Errorf("%w: %s is held until the borrower returns it", ErrBusy, key)
 	}
+	held := cur.active()
+	now := time.Now()
 	switch req.Action {
 	case "take":
 		if held && cur.Holder != peer {
@@ -167,7 +187,11 @@ func (m *Manager) TakeBack(provider, name string) error {
 	m.lendMu.Lock()
 	defer m.lendMu.Unlock()
 	leases := m.leases()
-	delete(leases, leaseKey(provider, name))
+	key := leaseKey(provider, name)
+	if leases[key].Persistent {
+		return fmt.Errorf("%w: return this sign-in from the borrowing device", ErrBusy)
+	}
+	delete(leases, key)
 	writeJSON(m.leasesFile(), leases)
 	return nil
 }
@@ -189,7 +213,7 @@ func (m *Manager) localUse(provider, name string) string {
 func (m *Manager) checkNotLent(provider, name string) error {
 	if to := m.lentTo(provider, name); to != "" {
 		return fmt.Errorf("%w: %s · %s is lent to %s; it comes back when that device is done, or take it back in Accounts",
-			ErrBadRequest, loginFamily(provider), name, to)
+			ErrBadRequest, loginFamily(provider), firstNonEmpty(name, "Default"), to)
 	}
 	return nil
 }
@@ -204,6 +228,9 @@ type borrowRun struct {
 }
 
 func (m *Manager) borrowed(provider, local string) *Borrow {
+	if b := m.heldBorrow(provider, local); b != nil {
+		return &b.Borrow
+	}
 	for _, b := range m.Settings().Borrow {
 		if loginFamily(b.Provider) == loginFamily(provider) && b.Local == local {
 			return &b

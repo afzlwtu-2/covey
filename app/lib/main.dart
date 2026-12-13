@@ -547,6 +547,10 @@ class _BridgeHomeState extends State<BridgeHome> {
       if (!mounted) {
         return;
       }
+      if (const ['active', 'recovering', 'loopback'].contains(event['state']) ||
+          event['tailnet_network_changed'] == true) {
+        ChatClient.networkChanged();
+      }
       if (event['tailnet_network_changed'] == true ||
           event['usb_state_changed'] == true) {
         return;

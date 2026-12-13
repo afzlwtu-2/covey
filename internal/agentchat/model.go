@@ -102,8 +102,9 @@ type Request struct {
 	Answer    string     `json:"answer,omitempty"`
 	Diffs     []Diff     `json:"diffs,omitempty"`
 
-	tool  string          // the tool a permission is for (Bash, exec, …), for automatic answers
-	input json.RawMessage // its input
+	tool         string          // the tool a permission is for (Bash, exec, …), for automatic answers
+	input        json.RawMessage // its input
+	requireOwner bool            // an MCP server requested a user confirmation
 }
 
 // Choice is one permission button.
@@ -179,6 +180,7 @@ type Info struct {
 	Cwd          string   `json:"cwd"`
 	Model        string   `json:"model,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
+	ActiveMode   string   `json:"active_mode,omitempty"` // Codex permission mode captured at turn start
 	Effort       string   `json:"effort,omitempty"`
 	Models       []Option `json:"models,omitempty"`
 	Modes        []Option `json:"modes,omitempty"`
