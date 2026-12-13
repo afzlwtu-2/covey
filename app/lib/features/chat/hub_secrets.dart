@@ -228,12 +228,12 @@ class _PinSheetState extends State<_PinSheet> {
   Future<void> _go() async {
     if (_busy) return;
     final pin = _pin.text.trim();
-    if (!_useRecovery && pin.length < 6) {
-      setState(() => _error = 'The PIN has at least 6 digits');
+    if (!_useRecovery && pin.length < 4) {
+      setState(() => _error = 'The PIN has at least 4 digits');
       return;
     }
-    if (_useRecovery && _newPin.text.trim().length < 6) {
-      setState(() => _error = 'Choose a new PIN of at least 6 digits');
+    if (_useRecovery && _newPin.text.trim().length < 4) {
+      setState(() => _error = 'Choose a new PIN of at least 4 digits');
       return;
     }
     setState(() {
@@ -555,8 +555,8 @@ class _HubSetupScreenState extends State<HubSetupScreen> {
 
   Future<void> _setPin() async {
     final pin = _pin.text.trim();
-    if (pin.length < 6) {
-      setState(() => _error = 'Use at least 6 digits');
+    if (pin.length < 4) {
+      setState(() => _error = 'Use at least 4 digits');
       return;
     }
     if (pin != _again.text.trim()) {
@@ -631,7 +631,7 @@ class _HubSetupScreenState extends State<HubSetupScreen> {
         Text('Choose a PIN', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         Text(
-          'At least 6 digits. The PIN works only together with a key that stays on '
+          'At least 4 digits. The PIN works only together with a key that stays on '
           '${widget.hostName == 'This device' ? 'this device' : widget.hostName}, so a copy of the store elsewhere is useless without the '
           'recovery key. Wrong PINs make you wait longer each time.',
           style: TextStyle(color: p.muted),

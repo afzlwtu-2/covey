@@ -34,7 +34,7 @@ var (
 	ErrRecovery = errors.New("this device cannot open the store: unlock with the recovery key")
 	ErrNotFound = errors.New("no such credential")
 	ErrBadName  = errors.New("a credential name uses letters, digits and . _ - @ / : + only")
-	ErrWeakPIN  = errors.New("the PIN needs at least 6 digits")
+	ErrWeakPIN  = errors.New("the PIN needs at least 4 digits")
 	ErrTooBig   = errors.New("a credential value is limited to 4 MiB")
 	ErrBadKind  = errors.New("unknown credential kind")
 	errCorrupt  = errors.New("the credential store is damaged")
@@ -367,9 +367,9 @@ func parseRecovery(key string) ([]byte, error) {
 	return raw, nil
 }
 
-// CheckPIN reports whether a PIN is acceptable (at least six digits).
+// CheckPIN reports whether a PIN is acceptable (at least four digits, like an Android PIN: it opens the store only with the device key, and wrong PINs back off).
 func CheckPIN(pin string) error {
-	if len(pin) < 6 || len(pin) > 32 {
+	if len(pin) < 4 || len(pin) > 32 {
 		return ErrWeakPIN
 	}
 	for _, r := range pin {

@@ -835,7 +835,7 @@ extension on _AgentHubScreenState {
         final changed = await showHubPinSheet(
           context,
           title: 'New PIN',
-          subtitle: 'At least 6 digits.',
+          subtitle: 'At least 4 digits.',
           action: 'Change PIN',
           submit: (pin, _) async {
             await widget.client.hubChangePin(_host, old!, pin);
@@ -871,10 +871,11 @@ extension on _AgentHubScreenState {
           final r = await widget.client.hubImport(_host, remove: true);
           final removed = (r['removed'] as List?)?.length ?? 0;
           final kept = (r['kept'] as List?)?.length ?? 0;
+          final files = removed == 1 ? 'file' : 'files';
           _snack(
             kept == 0
-                ? '$removed plain files deleted; the store holds them'
-                : '$removed plain files deleted; $kept kept (other tools read them or they differ)',
+                ? '$removed plain $files deleted; the store holds them'
+                : '$removed plain $files deleted; $kept kept (other tools read them or they differ)',
           );
         } catch (e) {
           _snack(hubErrorText(e));
@@ -1025,7 +1026,7 @@ extension on _AgentHubScreenState {
           '$terms ${terms == 1 ? 'terminal' : 'terminals'} unlocked',
         if (!open && chats == 0) 'Agents ask for your PIN',
         if (plainLeft && local)
-          '$_plainCount plain files still in ${markdownFolderLabel('${_hub?['secrets_dir'] ?? ''}')}',
+          '$_plainCount plain ${_plainCount == 1 ? 'file' : 'files'} still in ${markdownFolderLabel('${_hub?['secrets_dir'] ?? ''}')}',
       ].join(' · '),
       actions: [
         if (local)
@@ -1070,10 +1071,13 @@ extension on _AgentHubScreenState {
           tooltip: 'More',
           onSelected: (v) => unawaited(_storeMenu(v)),
           itemBuilder: (_) => [
-            if (local && plainLeft)
+            // Delete plain copies imports first, so Import is offered only while locked.
+            if (local && plainLeft && !open)
               PopupMenuItem(
                 value: 'import',
-                child: Text('Import $_plainCount plain files'),
+                child: Text(
+                  'Import $_plainCount plain ${_plainCount == 1 ? 'file' : 'files'}',
+                ),
               ),
             if (local && plainLeft && open)
               const PopupMenuItem(

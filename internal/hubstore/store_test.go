@@ -23,7 +23,7 @@ func TestSetupUnlockAndValues(t *testing.T) {
 	if st := s.Status(); st.Exists {
 		t.Fatal("store exists before setup")
 	}
-	if _, err := s.Setup("12345"); !errors.Is(err, ErrWeakPIN) {
+	if _, err := s.Setup("123"); !errors.Is(err, ErrWeakPIN) {
 		t.Fatalf("short PIN: %v", err)
 	}
 	rec, err := s.Setup("246810")

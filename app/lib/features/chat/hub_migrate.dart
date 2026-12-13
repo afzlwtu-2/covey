@@ -270,7 +270,7 @@ class _HubMigrateSheetState extends State<HubMigrateSheet> {
                     const SizedBox(height: 10),
                     Text(
                       'Paths inside AGENTS.md, memories and guides change to the new folder. '
-                      '~/AGENTS.md, ~/AGENTSMD and ~/@TempAgentSessions are deleted once every copy '
+                      '~/\u2060AGENTS.md, ~/\u2060AGENTSMD and ~/\u2060@TempAgentSessions are deleted once every copy '
                       'is verified; nothing is kept on disk for an undo.',
                       style: TextStyle(fontSize: 12, color: p.muted),
                     ),
