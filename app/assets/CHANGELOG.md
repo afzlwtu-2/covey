@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.13
+
+- Agent Hub → MCP servers: an agent Covey finds after its server list was made (a new install, or agy at its real config path) keeps its own servers and gets the ones every other agent has. Before, the first apply could remove all of that agent's servers (they are restored from the backup under `.rollback/mcp-*`).
+
 ## 0.2.12
 
 - The Agent Hub's MCP server list now reaches Antigravity (agy) through its own config, `~/.gemini/config/mcp_config.json`. It used to look in the IDE's folder, so agy kept servers removed from the hub and missed new ones such as Covey's.

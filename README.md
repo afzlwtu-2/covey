@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.13
+
+- A newly found agent keeps its own MCP servers when the Agent Hub applies its list.
+
 ## What's new in 0.2.12
 
 - Antigravity (agy) gets the Agent Hub's MCP servers, including Covey's own.
