@@ -10,7 +10,6 @@ import '../core/bridge.dart';
 import 'appearance.dart';
 import 'keyboard_decoration.dart';
 import 'local_terminal.dart';
-import 'system_stats.dart';
 import 'terminal_voice.dart';
 
 /// Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard).
@@ -809,14 +808,6 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
           fn: _fn,
           onKey: _handleKey,
           core: widget.core,
-          bandButtons: [
-            NavBandButton(
-              key: const ValueKey('band-keyboard-switch'),
-              icon: Icons.keyboard_alt_outlined,
-              tooltip: 'Switch to the system keyboard',
-              onTap: () => unawaited(service.switchKeyboard()),
-            ),
-          ],
           onFeedback: (token, {isSwipeSlot = false, isRepeat = false}) =>
               triggerCoveyKeyFeedback(
                 widget.core,

@@ -12,7 +12,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart' show TerminalKeyboardConfig;
-import '../system_stats.dart' show BandPlace, bandPlace;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
 import '../peer_link_badge.dart';
@@ -3872,34 +3871,27 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                             ValueListenableBuilder<TerminalKeyboardConfig>(
                               valueListenable:
                                   CoveyKeyboardService.instance.keyConfig,
-                              // With the Covey keyboard the band below its keys has the
-                              // switch; one control in one place.
-                              builder: (context, cfg, _) =>
-                                  !cfg.useSystemKeyboard &&
-                                      bandPlace(context, cfg) ==
-                                          BandPlace.bottom
-                                  ? const SizedBox.shrink()
-                                  : _chip(
-                                      p,
-                                      key: const ValueKey(
-                                        'chat-keyboard-switch',
-                                      ),
-                                      icon: cfg.useSystemKeyboard
-                                          ? Icons.keyboard_alt_outlined
-                                          : Icons.keyboard_outlined,
-                                      tooltip: cfg.useSystemKeyboard
-                                          ? 'Switch to the Covey keyboard'
-                                          : 'Switch to the system keyboard',
-                                      onTap: () {
-                                        if (!_focus.hasFocus) {
-                                          _focus.requestFocus();
-                                        }
-                                        unawaited(
-                                          CoveyKeyboardService.instance
-                                              .switchKeyboard(),
-                                        );
-                                      },
-                                    ),
+                              // The only keyboard switch on this screen: the band below
+                              // Covey's text keyboard has none (one control, one place).
+                              builder: (context, cfg, _) => _chip(
+                                p,
+                                key: const ValueKey('chat-keyboard-switch'),
+                                icon: cfg.useSystemKeyboard
+                                    ? Icons.keyboard_alt_outlined
+                                    : Icons.keyboard_outlined,
+                                tooltip: cfg.useSystemKeyboard
+                                    ? 'Switch to the Covey keyboard'
+                                    : 'Switch to the system keyboard',
+                                onTap: () {
+                                  if (!_focus.hasFocus) {
+                                    _focus.requestFocus();
+                                  }
+                                  unawaited(
+                                    CoveyKeyboardService.instance
+                                        .switchKeyboard(),
+                                  );
+                                },
+                              ),
                             ),
                           Expanded(
                             child: SingleChildScrollView(
