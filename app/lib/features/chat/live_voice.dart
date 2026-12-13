@@ -38,18 +38,60 @@ bool get liveVoiceSupported =>
 LiveEars Function()? debugLiveEars;
 
 /// The recognizer Live mode uses here.
-LiveEars liveEarsFor(CoreBridge? core) =>
-    debugLiveEars?.call() ?? AndroidEars(core);
+LiveEars liveEarsFor(CoreBridge? core, {Transcriber? transcribe}) =>
+    debugLiveEars?.call() ?? AndroidEars(core, transcribe: transcribe);
 
+/// Turns a recorded message into text: (audio, MIME type, language) → text.
+typedef Transcriber = Future<String> Function(
+  Uint8List audio,
+  String mime,
+  String language,
+);
+
+/// Android's recognizer for English. Roman Urdu is recorded (CloudDictation.kt) and turned
+/// into text by [transcribe] (Gemini on the device with the owner's key): most phones'
+/// recognizers have no Urdu, and write Urdu script when they do.
 class AndroidEars implements LiveEars {
-  AndroidEars(this.core);
+  AndroidEars(this.core, {this.transcribe});
 
   /// Asks for the microphone (null: through the channel directly).
   final CoreBridge? core;
+  final Transcriber? transcribe;
 
   @override
-  Stream<dynamic> get events =>
-      VoiceTypingSheet.events.receiveBroadcastStream();
+  Stream<dynamic> get events {
+    final raw = VoiceTypingSheet.events.receiveBroadcastStream();
+    final t = transcribe;
+    if (t == null) return raw;
+    return raw.asyncExpand(
+      (e) => e is Map && e['type'] == 'recorded'
+          ? Stream.fromFuture(transcribed(e, t))
+          : Stream.value(e),
+    );
+  }
+
+  /// The recorded message as a final result, or an error event.
+  static Future<Map<String, dynamic>> transcribed(Map e, Transcriber t) async {
+    final file = File('${e['path']}');
+    try {
+      final text = await t(
+        await file.readAsBytes(),
+        '${e['mime'] ?? 'audio/aac'}',
+        'roman',
+      );
+      return {'type': 'final', 'text': text.trim()};
+    } catch (err) {
+      return {
+        'type': 'error',
+        'code': -2,
+        'message': err is ChatError
+            ? err.message
+            : 'Transcription failed: $err',
+      };
+    } finally {
+      unawaited(file.delete().then((_) {}, onError: (Object _) {}));
+    }
+  }
 
   @override
   Future<Map<String, dynamic>> start(
@@ -73,10 +115,21 @@ class AndroidEars implements LiveEars {
           await LocalCore.channel.invokeMethod('speechCapabilities') as Map,
         );
       }
-      if (caps['microphone'] != true)
+      if (caps['microphone'] != true) {
         return {'ok': false, 'error': 'microphone'};
-      if (caps['available'] != true)
+      }
+      if (romanUrdu && transcribe != null) {
+        return Map<String, dynamic>.from(
+          await LocalCore.channel.invokeMethod('speechStart', {
+            'language': 'ur-PK',
+            'engine': 'cloud',
+            'roman_urdu': true,
+          }) as Map,
+        );
+      }
+      if (caps['available'] != true) {
         return {'ok': false, 'error': 'unavailable'};
+      }
       final keys = CoveyKeyboardService.instance.keyConfig.value;
       final urdu = romanUrdu || language.startsWith('ur');
       return Map<String, dynamic>.from(
@@ -144,6 +197,9 @@ class LiveVoice extends ChangeNotifier {
   /// What was heard so far (shown big while listening) and the last message sent.
   String heard = '', sent = '';
   double level = 0;
+
+  /// A Roman Urdu message is being turned into text.
+  bool transcribing = false;
   String? message;
 
   late final reader = ChatReader(thread);
@@ -185,21 +241,32 @@ class LiveVoice extends ChangeNotifier {
 
   Future<void> end() async {
     if (!active) return;
-    active = false;
-    _timer?.cancel();
-    await _events?.cancel();
-    _events = null;
-    reader.stop();
-    if (phase == LivePhase.listening) await ears.stop();
-    await ReadAloud.instance.stop();
-    unawaited(_screenOn(false));
+    final listening = phase == LivePhase.listening;
+    _stopAll();
     phase = LivePhase.paused;
     notifyListeners();
+    if (listening) await ears.stop();
+    await ReadAloud.instance.stop();
+  }
+
+  /// Ends at once without telling listeners (they are going away).
+  void _stopAll() {
+    active = false;
+    _timer?.cancel();
+    unawaited(_events?.cancel());
+    _events = null;
+    reader.stop();
+    unawaited(_screenOn(false));
   }
 
   @override
   void dispose() {
-    unawaited(end());
+    if (active) {
+      final listening = phase == LivePhase.listening;
+      _stopAll();
+      if (listening) unawaited(ears.stop());
+      unawaited(ReadAloud.instance.stop());
+    }
     super.dispose();
   }
 
@@ -250,8 +317,9 @@ class LiveVoice extends ChangeNotifier {
       if (thread.working) _sawWorking = true;
       if (await ReadAloud.instance.busy()) {
         _idle = 0;
-        if (!thread.working || phase == LivePhase.speaking)
+        if (!thread.working || phase == LivePhase.speaking) {
           _set(LivePhase.speaking);
+        }
         return;
       }
       final req = thread.openRequest;
@@ -310,7 +378,12 @@ class LiveVoice extends ChangeNotifier {
 
   void _onEvent(dynamic raw) {
     if (!active || raw is! Map || phase != LivePhase.listening) return;
+    if (raw['type'] == 'final' || raw['type'] == 'error') transcribing = false;
     switch (raw['type']) {
+      case 'processing':
+        transcribing = true;
+        level = 0;
+        notifyListeners();
       case 'level':
         final db = (raw['level'] as num?)?.toDouble() ?? 0;
         level = ((db + 2) / 12).clamp(0.0, 1.0);
@@ -492,6 +565,7 @@ class LivePanel extends StatelessWidget {
         final phase = live.phase;
         final listening = phase == LivePhase.listening;
         final status = switch (phase) {
+          LivePhase.listening when live.transcribing => 'Writing it down…',
           LivePhase.listening => 'Listening…',
           LivePhase.sending => 'Sending…',
           LivePhase.working => 'The agent is working',
@@ -507,7 +581,9 @@ class LivePanel extends StatelessWidget {
           _ => p.muted,
         };
         final shown = listening
-            ? (live.heard.isEmpty ? 'Say something…' : live.heard)
+            ? (live.heard.isEmpty
+                  ? (live.transcribing ? '' : 'Say something…')
+                  : live.heard)
             : (live.message ?? (live.sent.isEmpty ? '' : '“${live.sent}”'));
         final roman = live.language == TerminalKeyboardConfig.romanUrdu;
         final english = roman ? _englishFallback : live.language;

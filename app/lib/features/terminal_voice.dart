@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'chat/chat_client.dart';
+import 'chat/live_voice.dart' show AndroidEars;
 import 'local_terminal.dart' show TerminalKeyboardConfig;
 import 'terminal_font.dart';
 
@@ -185,6 +187,10 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
 
   bool get _roman => lang == TerminalKeyboardConfig.romanUrdu;
 
+  /// Roman Urdu is recorded and written down by Gemini on a device with the owner's key
+  /// (Android's recognizers have no Urdu on most phones).
+  bool get _cloud => _roman && widget.core is LocalCore;
+
   /// Urdu always uses the Android speech service (Parakeet has no Urdu).
   String get _engine => _isUrdu(lang) ? 'system' : widget.engine;
 
@@ -286,7 +292,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
       if (caps['microphone'] != true) {
         return _fail('Allow microphone access to use voice typing.');
       }
-      if (caps['available'] != true) {
+      if (caps['available'] != true && !_cloud) {
         return _fail(
           'No speech service is installed. Install or enable a speech recognition app '
           '(for example Google Speech Services) in Android settings.',
@@ -296,7 +302,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         await LocalCore.channel.invokeMethod('speechStart', {
           'language': _roman ? 'ur-PK' : lang,
           'prefer_offline': widget.preferOffline,
-          'engine': _engine,
+          'engine': _cloud ? 'cloud' : _engine,
           // Converted to Roman Urdu on the Android side (RomanUrdu.kt).
           'roman_urdu': _roman,
         }) as Map,
@@ -341,7 +347,8 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
   void _done() {
     setState(() => phase = _Phase.processing);
     unawaited(LocalCore.channel.invokeMethod('speechStop', {'cancel': false}));
-    _arm(const Duration(seconds: 6), () {
+    // Writing down a recorded message goes over the network: give it longer.
+    _arm(Duration(seconds: _cloud ? 60 : 6), () {
       if (phase != _Phase.processing) return;
       unawaited(LocalCore.channel.invokeMethod('speechStop', {'cancel': true}));
       if (text.text.trim().length > base.trim().length) {
@@ -387,6 +394,8 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         if (!edited) _setText('$base${raw['text'] ?? ''}');
       case 'processing':
         setState(() => phase = _Phase.processing);
+      case 'recorded':
+        unawaited(_transcribeRecorded(raw));
       case 'final':
         watchdog?.cancel();
         final heard = '${raw['text'] ?? ''}';
@@ -407,6 +416,25 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
         } else {
           _fail('${raw['message'] ?? 'Voice typing stopped.'}');
         }
+    }
+  }
+
+  /// Sends a recorded Roman Urdu message to be written down, then shows the text.
+  Future<void> _transcribeRecorded(Map raw) async {
+    watchdog?.cancel();
+    setState(() => phase = _Phase.processing);
+    final core = widget.core;
+    if (core is! LocalCore) return _fail('Roman Urdu needs Covey on Android.');
+    final client = ChatClient('${core.stateDir}/chat.sock');
+    try {
+      final event = await AndroidEars.transcribed(
+        raw,
+        (audio, mime, language) =>
+            client.transcribe(null, audio, mime: mime, language: language),
+      );
+      if (mounted) _onEvent(event);
+    } finally {
+      client.close();
     }
   }
 

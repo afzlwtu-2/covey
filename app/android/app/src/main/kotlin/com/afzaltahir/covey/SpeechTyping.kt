@@ -27,6 +27,8 @@ internal class SpeechTyping(private val activity: Activity) {
     private var generation = 0
     private val parakeet by lazy { ParakeetDictation(activity.applicationContext) { event -> emit(*event.map { it.key to it.value }.toTypedArray()) } }
     private var parakeetActive = false
+    private val cloud by lazy { CloudDictation(activity.applicationContext) { event -> emit(*event.map { it.key to it.value }.toTypedArray()) } }
+    private var cloudActive = false
 
     fun observe(events: EventChannel.EventSink?) {
         sink = events
@@ -50,6 +52,15 @@ internal class SpeechTyping(private val activity: Activity) {
 
     fun start(language: String?, preferOffline: Boolean, engine: String = "system", roman: Boolean = false): Map<String, Any?> {
         romanUrdu = roman
+        if (engine == "cloud") {
+            // Recorded here, transcribed by the chat's device (Gemini): Roman Urdu without an Urdu recognizer.
+            stop(cancel = true)
+            if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                return mapOf("ok" to false, "error" to "microphone")
+            }
+            cloudActive = true
+            return cloud.start()
+        }
         if (engine == "parakeet") {
             stop(cancel = true)
             if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -154,6 +165,10 @@ internal class SpeechTyping(private val activity: Activity) {
 
     /** Stop finishes with the text heard so far; cancel discards it. */
     fun stop(cancel: Boolean) {
+        if (cloudActive) {
+            cloud.stop(cancel)
+            if (cancel) cloudActive = false
+        }
         if (parakeetActive) {
             parakeet.stop(cancel)
             if (cancel) parakeetActive = false

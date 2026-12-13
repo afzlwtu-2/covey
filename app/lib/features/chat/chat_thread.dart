@@ -149,7 +149,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final core = widget.core;
     final live = LiveVoice(
       thread: t,
-      ears: liveEarsFor(core),
+      ears: liveEarsFor(
+        core,
+        transcribe: (audio, mime, language) =>
+            client.transcribe(t.host, audio, mime: mime, language: language),
+      ),
       language: CoveyKeyboardService.instance.keyConfig.value.voiceLanguage,
       onLanguage: core == null
           ? null

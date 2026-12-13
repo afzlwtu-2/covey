@@ -2340,7 +2340,9 @@ class _WikiScreenState extends State<WikiScreen> {
                     summary:
                         'In Termux, swipe up on Enter (as in termux-launcher) to open the voice box. Speak, check '
                         'the text, then Insert or Insert & Run. For Urdu, choose Voice typing language → Urdu → '
-                        'Roman Urdu to get text like "aap kaise hain?". Covey installs no system keyboard: voice '
+                        'Roman Urdu (or tap Roman Urdu in the voice box) to get text like "aap kaise hain?": the '
+                        'recording is written down by Gemini on a paired device with your key (see Live mode). '
+                        'Covey installs no system keyboard: voice '
                         'stays inside the app.',
                     rows: const [
                       (
@@ -2409,6 +2411,16 @@ class _WikiScreenState extends State<WikiScreen> {
                             '(or covey operator say) for an end-of-task summary; it is spoken when Read aloud is on '
                             'and otherwise arrives as a quiet notification. Terminal agent apps are not read: their '
                             'screens redraw, so only the Agents tab is reliable.',
+                      ),
+                      (
+                        'Roman Urdu',
+                        'Android\'s recognizers have no Urdu on most phones (Google\'s on-device one has no Urdu '
+                            'pack at all), so Roman Urdu is recorded on the phone (AAC, about 4 KB a second), sent '
+                            'to the chat\'s device and written down by Gemini with the owner\'s own key '
+                            '(~/.config/agent-secrets/gemini/api-key or GEMINI_API_KEY), in Roman Urdu as it is typed '
+                            'in chat, with English words kept. If that device has no key, this one and then the '
+                            'other paired devices are tried. The voice box in Termux uses the same path. English '
+                            'keeps Android\'s live recognizer.',
                       ),
                       (
                         'Listening',

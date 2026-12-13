@@ -306,8 +306,9 @@ class ChatReader {
   Map<String, dynamic>? _lastReply() {
     for (final it in thread.items.reversed) {
       if (it['kind'] == 'user') return null;
-      if (it['kind'] == 'text' && '${it['text'] ?? ''}'.trim().isNotEmpty)
+      if (it['kind'] == 'text' && '${it['text'] ?? ''}'.trim().isNotEmpty) {
         return it;
+      }
     }
     return null;
   }

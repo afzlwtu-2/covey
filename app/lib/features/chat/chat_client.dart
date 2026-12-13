@@ -434,6 +434,58 @@ class ChatClient {
     ];
   }
 
+  /// Turns a recorded voice message into text (Roman Urdu, or English with [language] en)
+  /// with Gemini, on the device that has the owner's key: [host] (the chat's device) first,
+  /// then this one, then the other devices whose chats are shown.
+  Future<String> transcribe(
+    String? host,
+    Uint8List audio, {
+    String mime = 'audio/aac',
+    String language = 'roman',
+  }) async {
+    final body = {
+      'audio': base64Encode(audio),
+      'mime': mime,
+      'language': language,
+    };
+    final tried = <String?>{};
+    Object? failure;
+    Future<String?> on(String? h) async {
+      if (!tried.add(h)) return null;
+      try {
+        final r = await request(
+          'POST',
+          h,
+          '/transcribe',
+          body: body,
+          timeout: const Duration(seconds: 90),
+        );
+        return '${(r is Map ? r['text'] : null) ?? ''}';
+      } on ChatError catch (e) {
+        // No key there (or an older Covey without transcription): try the next device.
+        if (e.code != 'no_transcribe_key') failure ??= e;
+        return null;
+      } catch (e) {
+        failure ??= e;
+        return null;
+      }
+    }
+
+    for (final h in [host, null]) {
+      if (await on(h) case final text?) return text;
+    }
+    final snap = await snapshot();
+    for (final h in snap?.overviews.keys ?? const <String?>[]) {
+      if (await on(h) case final text?) return text;
+    }
+    if (failure != null) throw failure!;
+    throw ChatError(
+      'no_transcribe_key',
+      'Roman Urdu needs a Gemini API key on one of your devices: put it in '
+          '~/.config/agent-secrets/gemini/api-key on the laptop.',
+    );
+  }
+
   Future<void> answer(String? host, String id, Map<String, dynamic> answer) =>
       request('POST', host, '/sessions/$id/answer', body: answer);
 

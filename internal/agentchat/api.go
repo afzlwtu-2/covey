@@ -4,6 +4,8 @@ package agentchat
 import (
 	"context"
 	"covey/internal/opgrant"
+	"covey/internal/transcribe"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -228,6 +230,34 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		reply(w, m.Settings(), m.SaveSettings(req))
+	})
+	// Voice messages (Live mode's Roman Urdu): Gemini with this device's own key.
+	mux.HandleFunc("GET "+Prefix+"/transcribe", func(w http.ResponseWriter, r *http.Request) {
+		send(w, map[string]any{"available": transcribe.Available()})
+	})
+	mux.HandleFunc("POST "+Prefix+"/transcribe", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Audio    string `json:"audio"` // base64
+			MIME     string `json:"mime"`
+			Language string `json:"language"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, transcribe.MaxAudio*4/3+4096)).Decode(&req); err != nil {
+			fail(w, errors.Join(ErrBadRequest, err))
+			return
+		}
+		audio, err := base64.StdEncoding.DecodeString(req.Audio)
+		if err != nil {
+			fail(w, errors.Join(ErrBadRequest, err))
+			return
+		}
+		text, err := transcribe.Transcribe(r.Context(), transcribe.Request{Audio: audio, MIME: req.MIME, Language: req.Language})
+		if errors.Is(err, transcribe.ErrNoKey) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": "no_transcribe_key", "message": err.Error()})
+			return
+		}
+		reply(w, map[string]string{"text": text}, err)
 	})
 	mux.HandleFunc("GET "+Prefix+"/mode", func(w http.ResponseWriter, r *http.Request) {
 		mode, source := m.DeviceMode()

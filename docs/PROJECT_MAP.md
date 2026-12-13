@@ -123,6 +123,7 @@ first comment does not describe it yet; adding one improves this map.
 - `AppUpdates.kt` — (no header) · AppUpdates
 - `BackgroundService.kt` — Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online while the app is in the background or removed from Recents. · BackgroundService
 - `BatterySnapshot.kt` — Observes Android's existing battery broadcast and exposes it to the native Covey agent. · BatterySnapshot
+- `CloudDictation.kt` — Records one spoken message for AI transcription (Live mode's Roman Urdu, which Android's own recognizers do not offer): it stops by itself once the speaker pauses, encod… · CloudDictation
 - `CoreRuntime.kt` — Only a fixed, packaged executable; no shell and no privileged process. · CoreRuntime
 - `CoveySpeaker.kt` — Reads text aloud for Covey with Android's text-to-speech: agent chat progress, questions and summaries (Agents tab, Live mode) and agents' `speak` requests. · CoveySpeaker
 - `CoveyStatus.kt` — One ongoing notification for every long-running Covey service: staying online for paired devices, SSH and Tailscale, background Termux tabs, the SOCKS5 proxy and file tr… · CoveyStatus
@@ -304,7 +305,7 @@ first comment does not describe it yet; adding one improves this map.
 - `hub_mcp.dart` — The Agent Hub's MCP registry on the Hub screen: the strip with pending changes, a server's detail with one switch per agent config, the add/edit form and the apply sheet. · McpState, HubMcpStrip, HubMcpDetail, HubMcpEditSheet, HubMcpApplySheet
 - `hub_migrate.dart` — The Agent Hub's move into one folder (~/.afzl-covey): the status card on the Hub screen and the review sheet that scans, moves, repairs links and undoes. · HubMigrationCard, HubMigrateSheet
 - `hub_secrets.dart` — The Agent Hub's encrypted credential store in the app: the PIN sheet (device, one chat or New chat), the set-up wizard with its recovery key, a stored credential's page… · HubSetupScreen, StoreCredentialDetail, HubActivityPage, SecretWaitCard
-- `live_voice.dart` — Live mode for agent chats: hands-free talk like a voice assistant. · LiveEars, AndroidEars, LivePhase, LiveVoice, LivePanel
+- `live_voice.dart` — Live mode for agent chats: hands-free talk like a voice assistant. · LiveEars, Transcriber, AndroidEars, LivePhase, LiveVoice, LivePanel
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
 - `port_forward.dart` — Opens a paired device's loopback web address (http://localhost:8080 that an agent started there) on this device through `covey-core port-forward PEER PORT`, one forward… · PortForwards
 - `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
@@ -314,7 +315,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `app/tool/`
 
@@ -902,6 +903,13 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 - `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
 - tests: `signin_env_test.go`, `toolupdate_test.go`
 
+### `internal/transcribe/`
+
+Package transcribe turns a recorded voice message into text with Gemini (the owner's own API key on this device), writing Urdu and Urdu–English speech as Roman Urdu the…
+
+- `transcribe.go` — Request is one recording: its bytes, MIME type (audio/aac, audio/wav…) and the language the speaker chose: "roman" (Roman Urdu, the default) or "en". · Request, Key, Available, Transcribe
+- tests: `transcribe_test.go`
+
 ### `internal/transfer/`
 
 Package transfer stages resumable, checksum-verified one-off downloads.
@@ -1039,4 +1047,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_813 files indexed, 98 without a descriptive header._
+_817 files indexed, 98 without a descriptive header._
