@@ -88,21 +88,91 @@ func ReadAll(home string) (map[string]map[string]Def, map[string]string) {
 
 // Ensure loads the registry, seeding it from the agents' configs the first time.
 func Ensure(o Options) (Registry, error) {
+	r, _, err := ensure(o)
+	return r, err
+}
+
+// ensure is Ensure, also saying whether it took in agents the registry did not know (adopt),
+// which Apply saves.
+func ensure(o Options) (Registry, bool, error) {
 	r, exists, err := Load(o.Hub)
-	if err != nil || exists {
-		return r, err
+	if err != nil {
+		return r, false, err
+	}
+	if exists {
+		r, adopted := adopt(r, o.Home)
+		return r, adopted, nil
 	}
 	found, _ := ReadAll(o.Home)
 	r, _ = Import(r, found)
-	return r, Save(o.Hub, r)
+	return r, false, Save(o.Hub, r)
 }
 
-// want is what the target should hold for each registry server: nil to remove it.
+// adopt takes in agents the registry has never seen (one installed, or found at a new path,
+// after the registry was made): the servers they already have stay theirs, and they get the
+// servers every other agent has. Without it a new agent would lose all of its servers.
+func adopt(r Registry, home string) (Registry, bool) {
+	if len(r.Servers) == 0 {
+		return r, false
+	}
+	targets := Targets(home)
+	// The agents "every agent" means: known to the registry, with a config that exists.
+	known := map[string]bool{}
+	for _, t := range targets {
+		if _, err := os.Stat(t.Path); err != nil {
+			continue
+		}
+		for _, s := range r.Servers {
+			if _, ok := s.Agents[t.ID]; ok {
+				known[t.ID] = true
+				break
+			}
+		}
+	}
+	changed := false
+	for _, t := range targets {
+		if known[t.ID] {
+			continue
+		}
+		b, err := os.ReadFile(t.Path)
+		if err != nil {
+			continue
+		}
+		have, err := readTarget(t, b)
+		if err != nil {
+			continue
+		}
+		r, _ = Import(r, map[string]map[string]Def{t.ID: have})
+		for name, s := range r.Servers {
+			if _, ok := s.Agents[t.ID]; ok {
+				continue
+			}
+			everyone := len(known) > 0
+			for id := range known {
+				if !s.Agents[id] {
+					everyone = false
+					break
+				}
+			}
+			s.Agents[t.ID] = everyone && !s.Removed
+			r.Servers[name] = s
+		}
+		changed = true
+	}
+	return r, changed
+}
+
+// want is what the target should hold for each registry server: nil to remove it. A server
+// with no decision for this agent is left as the agent has it.
 func want(r Registry, t Target) (map[string]*Def, []Change) {
 	out := map[string]*Def{}
 	var skipped []Change
 	for name, s := range r.Servers {
-		if s.Removed || !s.Agents[t.ID] {
+		on, decided := s.Agents[t.ID]
+		if !s.Removed && !decided {
+			continue
+		}
+		if s.Removed || !on {
 			out[name] = nil
 			continue
 		}
@@ -220,9 +290,14 @@ var ErrChanged = errors.New("the agent's config kept changing; try again")
 
 // Apply writes the registry into every agent config that differs, backing each one up first.
 func Apply(o Options) (Result, error) {
-	r, err := Ensure(o)
+	r, adopted, err := ensure(o)
 	if err != nil {
 		return Result{}, err
+	}
+	if adopted {
+		if err := Save(o.Hub, r); err != nil {
+			return Result{}, err
+		}
 	}
 	now := o.now().UTC()
 	res := Result{Written: []string{}}

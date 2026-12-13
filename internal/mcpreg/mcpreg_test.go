@@ -400,3 +400,67 @@ func TestAgyTargetIsTheCLIConfig(t *testing.T) {
 		t.Fatalf("with the CLI config: %q", got)
 	}
 }
+
+// An agent found after the registry was made (agy here) keeps its own servers, gets those every
+// agent has, and loses only what the owner removed. Before adopt, the first apply emptied it.
+func TestAgentFoundLaterKeepsItsServers(t *testing.T) {
+	o := setup(t)
+	r, err := Ensure(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Servers["old"] = Server{Def: Def{Command: "old-mcp"}, Agents: map[string]bool{"claude": true}, Removed: true}
+	r.Servers["covey"] = Server{Def: Def{Command: "covey", Args: []string{"mcp"}}, Agents: map[string]bool{"claude": true, "qwen": true, "codex": true}}
+	r.Servers["claude-only"] = Server{Def: Def{Command: "c"}, Agents: map[string]bool{"claude": true, "qwen": false, "codex": false}}
+	if err := Save(o.Hub, r); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(o.Home, ".gemini", "config", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agyJSON := `{"mcpServers":{"own":{"command":"own-mcp"},"old":{"command":"old-mcp"},"docs":{"serverUrl":"https://docs.example/mcp"}}}`
+	if err := os.WriteFile(cfg, []byte(agyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := MakePlan(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range p.Changes {
+		if c.Target == "agy" && c.Op == "remove" && c.Server != "old" {
+			t.Fatalf("plan removes %s from agy", c.Server)
+		}
+	}
+	res, err := Apply(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Errors["agy"] != "" {
+		t.Fatal(res.Errors["agy"])
+	}
+	var got struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(read(t, o, ".gemini/config/mcp_config.json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"own", "docs", "covey", "flutter"} {
+		if _, ok := got.MCPServers[name]; !ok {
+			t.Errorf("agy lacks %s: %v", name, got.MCPServers)
+		}
+	}
+	for _, name := range []string{"old", "claude-only"} {
+		if _, ok := got.MCPServers[name]; ok {
+			t.Errorf("agy still has %s", name)
+		}
+	}
+	r, _ = Ensure(o)
+	if !r.Servers["own"].Agents["agy"] || r.Servers["claude-only"].Agents["agy"] {
+		t.Fatalf("registry after adoption: own %+v, claude-only %+v", r.Servers["own"].Agents, r.Servers["claude-only"].Agents)
+	}
+	// Applying again changes nothing.
+	if res, err := Apply(o); err != nil || len(res.Written) != 0 {
+		t.Fatalf("second apply: %v %+v", err, res)
+	}
+}
