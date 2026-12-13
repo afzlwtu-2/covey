@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.27
+
+- The Linux agent applies updated SSH names on start, without waiting for the window.
+
 ## What's new in 0.2.26
 
 - One SSH host key per device on every route, so signing in to Tailscale no longer warns that a host key changed.

@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.27
+
+- After an update the Linux agent refreshes Covey's SSH names at start, so `ssh <device>` over Tailscale checks the device's own key even before the window opens.
+
 ## 0.2.26
 
 - Each device keeps one SSH host key on every route (Covey, Tailscale SSH, OpenSSH), and paired devices learn it automatically, so signing in to Tailscale no longer triggers a "host key changed" warning.
