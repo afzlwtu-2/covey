@@ -271,13 +271,29 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
 
   void _review(String invitation) {
     final decoded = decodePairInvitation(invitation);
-    if (via == 'relay' && decoded != null && !decoded.hasRelay) {
+    // Said here, beside the code, rather than in a notice after the dialog closes.
+    if (decoded == null) {
+      setState(
+        () => error = invitation.trim().isEmpty
+            ? 'Paste the invitation code or scan its QR.'
+            : 'This is not a Covey invitation code. Copy it again from the other device.',
+      );
+      return;
+    }
+    if (!DateTime.now().isBefore(decoded.expires)) {
+      setState(
+        () => error =
+            'This invitation expired. Create a fresh one on the other device.',
+      );
+      return;
+    }
+    if (via == 'relay' && !decoded.hasRelay) {
       setState(
         () => error = 'This invitation has no relay pass. On the inviting device turn on Allow pairing over a relay, or pick Direct or Tailscale.',
       );
       return;
     }
-    final hint = decoded?.tailnetEndpoint;
+    final hint = decoded.tailnetEndpoint;
     final advertised = hint != null && hint.endsWith(':8731')
         ? hint.substring(0, hint.length - ':8731'.length)
         : '';

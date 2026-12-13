@@ -369,6 +369,20 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool busy = false;
   bool _openingThemeEditor = false;
   String? error;
+  String? _errorTimed;
+  Timer? _errorTimer;
+
+  /// An error stays long enough to read (8 s), then clears itself.
+  void _clearErrorLater() {
+    if (error == null || error == _errorTimed) return;
+    final shown = _errorTimed = error;
+    _errorTimer?.cancel();
+    _errorTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && error == shown) setState(() => error = null);
+      _errorTimed = null;
+    });
+  }
+
   List<dynamic> peers = [], candidates = [];
   Map<String, dynamic>? identity, capabilities;
   StreamSubscription<Map<String, dynamic>>? networkEvents;
@@ -611,6 +625,7 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   @override
   void dispose() {
+    _errorTimer?.cancel();
     networkEvents?.cancel();
     unawaited(_sharedDraftEvents?.cancel());
     unawaited(_openedAlertEvents?.cancel());
@@ -1637,19 +1652,26 @@ class _BridgeHomeState extends State<BridgeHome> {
                   child: Column(
                     children: [
                       if (busy) const LinearProgressIndicator(),
-                      if (error != null)
+                      if (error != null) ...[
+                        Builder(
+                          builder: (_) {
+                            _clearErrorLater();
+                            return const SizedBox.shrink();
+                          },
+                        ),
                         Padding(
                           padding: const EdgeInsets.all(16),
-                          child: MaterialBanner(
-                            content: SelectableText(error!),
-                            actions: [
-                              TextButton(
-                                onPressed: () => setState(() => error = null),
-                                child: const Text('Dismiss'),
-                              ),
-                            ],
+                          // Clears itself (see _clearErrorLater) or on a tap; no
+                          // Dismiss button that keeps it on screen.
+                          child: GestureDetector(
+                            onTap: () => setState(() => error = null),
+                            child: MaterialBanner(
+                              content: Text(error!),
+                              actions: const [SizedBox.shrink()],
+                            ),
                           ),
                         ),
+                      ],
                       Expanded(
                         child: Stack(
                           fit: StackFit.expand,
