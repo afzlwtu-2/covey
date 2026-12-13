@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.20
+
+- When a file or APK is opened from the terminal while Covey is in the background (for example over SSH), Android does not show it; Covey now posts a "Tap to install" or "Tap to open" notification instead.
+- Settings → Local ADB → Start after reboot shows whether adb can come back by itself after a reboot, and copies the one-time adb grant command when it cannot.
+
 ## 0.2.19
 
 - Phones that hide the gesture bar (such as the Vivo V50) show the CPU/GPU/RAM meters and the tmux and keyboard buttons in a slim strip above the terminal. Terminal settings → Meters and tmux buttons chooses Auto, Below keyboard, Above terminal or Off.

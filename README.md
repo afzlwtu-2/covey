@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.20
+
+- An APK opened from the terminal in the background shows a Tap to install notification; Local ADB shows and fixes Start after reboot.
+
 ## What's new in 0.2.19
 
 - Meters and tmux buttons go above the terminal on phones without a gesture strip, or wherever you choose in Terminal settings.
