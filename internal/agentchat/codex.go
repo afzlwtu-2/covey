@@ -693,7 +693,7 @@ func (d *codexDriver) onNotify(method string, params json.RawMessage) {
 	case "account/rateLimits/updated":
 		if limits := codexLimits(p.RateLimits); len(limits) > 0 {
 			d.s.update(func(i *Info) { i.Limits = limits })
-			d.m.noteLimits(d.p, limits)
+			d.m.noteLimits(d.p, d.s.Info().Account, limits)
 		}
 	case "warning", "guardianWarning":
 		if p.Message != "" {

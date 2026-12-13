@@ -614,7 +614,7 @@ func (d *claudeDriver) handle(l claudeLine) {
 	case "rate_limit_event":
 		if limits := parseEventLimits(l.RateLimit); len(limits) > 0 {
 			d.s.update(func(i *Info) { i.Limits = mergeLimits(i.Limits, limits) })
-			d.m.noteLimits(d.p, limits)
+			d.m.noteLimits(d.p, d.s.Info().Account, limits)
 		}
 	case "result":
 		d.mu.Lock()

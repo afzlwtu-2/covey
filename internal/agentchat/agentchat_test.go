@@ -990,3 +990,15 @@ func TestWorkedTimeAddsEndedTurns(t *testing.T) {
 		t.Fatalf("worked %d ms", w)
 	}
 }
+
+func TestNotedLimitsBelongToTheChatsSignIn(t *testing.T) {
+	m, _ := newTestManager(t)
+	p := Provider{ID: "claude", Name: "Claude Code"}
+	m.noteLimits(p, "work", []Limit{{Window: "5h", UsedPercent: 38}})
+	if got := m.cachedLimits("claude", "work"); len(got) != 1 || got[0].UsedPercent != 38 {
+		t.Fatalf("work: %+v", got)
+	}
+	if got := m.cachedLimits("claude", ""); len(got) != 0 {
+		t.Fatalf("the default sign-in got another sign-in's limits: %+v", got)
+	}
+}

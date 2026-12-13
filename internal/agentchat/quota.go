@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -244,17 +245,30 @@ func (m *Manager) AccountQuotas(refresh bool) []Quota {
 	return out
 }
 
-// noteLimits stores limits an agent reported during a chat.
-func (m *Manager) noteLimits(p Provider, limits []Limit) {
+// noteLimits stores limits an agent reported during a chat under the sign-in the chat runs
+// on (not the agent's default one), and gives them to every chat on that sign-in, so the
+// chat screens and the Limits list show the same figures.
+func (m *Manager) noteLimits(p Provider, account string, limits []Limit) {
+	key := accountKey(p.ID, account)
 	m.quotaMu.Lock()
-	defer m.quotaMu.Unlock()
-	q := m.quotas[p.ID]
-	q.Provider, q.Name, q.Error = p.ID, p.Name, ""
+	q := m.quotas[key]
+	q.Provider, q.Account, q.Name, q.Error = p.ID, account, p.Name, ""
 	q.Limits = mergeLimits(q.Limits, limits)
 	q.Updated = time.Now().Unix()
-	m.quotas[p.ID] = q
+	m.quotas[key] = q
+	if account == "" {
+		// The per-agent readout of the default sign-in (GET /quota without accounts).
+		d := m.quotas[p.ID]
+		d.Provider, d.Name, d.Error = p.ID, p.Name, ""
+		d.Limits = mergeLimits(d.Limits, limits)
+		d.Updated = q.Updated
+		m.quotas[p.ID] = d
+	}
+	merged := slices.Clone(q.Limits)
 	// Shown at once, but not a full readout (no plan): the next ask still reads.
 	m.quotaNewsLocked()
+	m.quotaMu.Unlock()
+	m.shareLimits(key, merged)
 }
 
 func (m *Manager) readQuota(ctx context.Context, p Provider) Quota {

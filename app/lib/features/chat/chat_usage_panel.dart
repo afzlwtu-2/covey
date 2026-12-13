@@ -82,8 +82,10 @@ String chatDuration(Duration d) {
   return '${d.inSeconds}s';
 }
 
-/// A chat's limit windows: its sign-in's last readout ([fallback], then the one the agent
-/// sends with the chat) with what the chat itself reported on top, one per window.
+/// A chat's limit windows, the same figures as the Usage screen and the Limits list: its
+/// sign-in's readout ([fallback], the device's `/quota`), and the readout the agent keeps
+/// sending with the chat (`account_limits`, newer), with what the chat itself reported only
+/// for windows the readout lacks.
 List<Map> chatLimitsOf(Map info, [List<Map> fallback = const []]) {
   final byWindow = <String, Map>{};
   void add(Object? list) {
@@ -92,9 +94,9 @@ List<Map> chatLimitsOf(Map info, [List<Map> fallback = const []]) {
     }
   }
 
+  add(info['limits']);
   add(fallback);
   add(info['account_limits']);
-  add(info['limits']);
   return byWindow.values.toList();
 }
 

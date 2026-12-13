@@ -126,7 +126,7 @@ void main() {
     );
   });
 
-  test('a chat\'s limits: its own over its sign-in\'s readout', () {
+  test('a chat\'s limits: its sign-in\'s readout over its own report', () {
     final merged = chatLimitsOf(
       {
         'limits': [
@@ -143,7 +143,7 @@ void main() {
     );
     expect(
       {for (final l in merged) l['window']: l['used_percent']},
-      {'month': 3, '5h': 50, 'week': 26},
+      {'month': 3, '5h': 10, 'week': 26},
     );
     expect(chatLimitsOf({}), isEmpty);
   });
