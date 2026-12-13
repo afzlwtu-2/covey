@@ -644,6 +644,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ]),
                 section('Voice', Icons.record_voice_over_outlined, [
                   ReadAloudSettings(core: widget.core),
+                  if (android) ...[
+                    const Divider(height: 1),
+                    RomanVoiceSettings(core: widget.core),
+                  ],
                 ]),
                 if (!android && Platform.isLinux)
                   section('Desktop', Icons.desktop_windows_outlined, [

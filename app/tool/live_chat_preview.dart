@@ -7,6 +7,7 @@ import 'package:covey/features/chat/chat_thread.dart';
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/live_voice.dart';
 import 'package:covey/features/read_aloud.dart';
+import 'package:covey/features/terminal_voice.dart';
 import 'package:flutter_driver/driver_extension.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -171,7 +172,11 @@ void main() {
                 builder: (_) => Scaffold(
                   appBar: AppBar(title: const Text('Voice')),
                   body: ListView(
-                    children: [ReadAloudSettings(core: LocalCore())],
+                    children: [
+                      ReadAloudSettings(core: LocalCore()),
+                      const Divider(height: 1),
+                      RomanVoiceSettings(core: LocalCore()),
+                    ],
                   ),
                 ),
               ),

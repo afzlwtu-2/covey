@@ -124,6 +124,9 @@ class AndroidEars implements LiveEars {
             'language': 'ur-PK',
             'engine': 'cloud',
             'roman_urdu': true,
+            // Android's offline Hindi pack when installed, else recorded (CloudDictation.kt).
+            'roman_mode':
+                CoveyKeyboardService.instance.keyConfig.value.voiceRomanEngine,
           }) as Map,
         );
       }
@@ -370,6 +373,7 @@ class LiveVoice extends ChangeNotifier {
               '(for example Google Speech Services).',
         'model' => 'Download the voice typing model in the Terminal keyboard settings first.',
         'audio' => 'The microphone could not be opened.',
+        'pack' => romanPackMessage('${r['pack']}'),
         final e => 'Listening could not start ($e).',
       };
       _set(LivePhase.failed);

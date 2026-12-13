@@ -415,6 +415,7 @@ class TerminalKeyboardConfig {
     this.voicePreferOffline = true,
     this.voiceAutoRun = false,
     this.voiceEngine = 'system',
+    this.voiceRomanEngine = 'auto',
     this.useSystemKeyboard = false,
   });
 
@@ -435,6 +436,12 @@ class TerminalKeyboardConfig {
 
   /// 'system' (Android speech service) or 'parakeet' (on-device Parakeet TDT).
   final String voiceEngine;
+
+  /// How Roman Urdu is heard: 'auto' (Android's offline Hindi pack when installed, otherwise
+  /// written down online by Gemini or agy), 'offline' (only the pack) or 'online'.
+  final String voiceRomanEngine;
+
+  static const romanEngines = {'auto', 'offline', 'online'};
 
   /// Use the phone's keyboard (IME) instead of the built-in Termux keyboard.
   final bool useSystemKeyboard;
@@ -465,6 +472,7 @@ class TerminalKeyboardConfig {
     bool? voicePreferOffline,
     bool? voiceAutoRun,
     String? voiceEngine,
+    String? voiceRomanEngine,
     bool? useSystemKeyboard,
     double? rowHeight,
     bool? showNumberRow,
@@ -511,6 +519,7 @@ class TerminalKeyboardConfig {
     voicePreferOffline: voicePreferOffline ?? this.voicePreferOffline,
     voiceAutoRun: voiceAutoRun ?? this.voiceAutoRun,
     voiceEngine: voiceEngine ?? this.voiceEngine,
+    voiceRomanEngine: voiceRomanEngine ?? this.voiceRomanEngine,
     useSystemKeyboard: useSystemKeyboard ?? this.useSystemKeyboard,
   );
 
@@ -540,6 +549,7 @@ class TerminalKeyboardConfig {
     'voice_prefer_offline': voicePreferOffline,
     'voice_auto_run': voiceAutoRun,
     'voice_engine': voiceEngine,
+    'voice_roman_engine': voiceRomanEngine,
     'use_system_keyboard': useSystemKeyboard,
     'config_version': 2,
   };
@@ -598,6 +608,9 @@ class TerminalKeyboardConfig {
       voicePreferOffline: map['voice_prefer_offline'] != false,
       voiceAutoRun: map['voice_auto_run'] == true,
       voiceEngine: map['voice_engine'] == 'parakeet' ? 'parakeet' : 'system',
+      voiceRomanEngine: romanEngines.contains(map['voice_roman_engine'])
+          ? map['voice_roman_engine'] as String
+          : 'auto',
       useSystemKeyboard: map['use_system_keyboard'] == true,
     );
   }
@@ -3217,6 +3230,21 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
                       }
                       await updateCfg(
                         _config.copyWith(voiceLanguage: language),
+                      );
+                    },
+                  ),
+                  RomanVoiceSettings(
+                    core: widget.core,
+                    dense: true,
+                    value: _config.voiceRomanEngine,
+                    onChanged: (v) {
+                      CoveyKeyboardService.instance.configure(
+                        CoveyKeyboardService.instance.keyConfig.value.copyWith(
+                          voiceRomanEngine: v,
+                        ),
+                      );
+                      unawaited(
+                        updateCfg(_config.copyWith(voiceRomanEngine: v)),
                       );
                     },
                   ),

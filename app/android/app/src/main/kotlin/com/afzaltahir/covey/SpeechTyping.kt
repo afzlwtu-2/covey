@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import io.flutter.plugin.common.EventChannel
@@ -70,6 +72,86 @@ internal class SpeechTyping(private val activity: Activity) {
             return parakeet.start()
         }
         return start(language, preferOffline, allowOnDevice = true)
+    }
+
+    /**
+     * Roman Urdu: Android's offline Hindi recognizer when its language pack is installed
+     * (spoken Hindi and Urdu are the same everyday language; RomanHindi.kt converts the
+     * Devanagari), otherwise a recording for the chat's device to write down (Gemini or agy).
+     * [mode] is "auto", "offline" (never record for the network) or "online" (always record).
+     */
+    fun startRoman(mode: String, done: (Map<String, Any?>) -> Unit) {
+        if (mode == "online") {
+            done(start(ROMAN_SPOKEN, true, engine = "cloud", roman = true)); return
+        }
+        packStatus(ROMAN_SPOKEN) { status ->
+            when {
+                status == "installed" -> {
+                    romanUrdu = true
+                    done(start(ROMAN_SPOKEN, true, allowOnDevice = true) + ("roman_engine" to "offline"))
+                }
+                mode == "offline" -> done(mapOf("ok" to false, "error" to "pack", "pack" to status))
+                else -> done(start(ROMAN_SPOKEN, true, engine = "cloud", roman = true) + ("roman_engine" to "online"))
+            }
+        }
+    }
+
+    /**
+     * Android's on-device pack for [language]: installed, pending (downloading), supported
+     * (downloadable), unsupported, or unknown when the speech service does not say (Android 13+).
+     */
+    fun packStatus(language: String, done: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+        ) {
+            done("unsupported"); return
+        }
+        val probe = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(activity) }
+            .getOrElse { done("unknown"); return }
+        var answered = false
+        fun answer(status: String) = main.post {
+            if (answered) return@post
+            answered = true
+            runCatching { probe.destroy() }
+            done(status)
+        }
+        main.postDelayed({ answer("unknown") }, PACK_CHECK_MS)
+        runCatching {
+            probe.checkRecognitionSupport(
+                intent(language, true),
+                activity.mainExecutor,
+                object : RecognitionSupportCallback {
+                    override fun onSupportResult(support: RecognitionSupport) {
+                        fun has(list: List<String>) = list.any { sameLanguage(it, language) }
+                        answer(
+                            when {
+                                has(support.installedOnDeviceLanguages) -> "installed"
+                                has(support.pendingOnDeviceLanguages) -> "pending"
+                                has(support.supportedOnDeviceLanguages) -> "supported"
+                                else -> "unsupported"
+                            },
+                        )
+                    }
+                    override fun onError(error: Int) {
+                        answer("unknown")
+                    }
+                },
+            )
+        }.onFailure { answer("unknown") }
+    }
+
+    /** Asks the speech service to download the offline pack (it shows its own progress and may wait for Wi-Fi). */
+    fun packDownload(language: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+        ) {
+            return false
+        }
+        val r = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(activity) }.getOrNull() ?: return false
+        val ok = runCatching { r.triggerModelDownload(intent(language, true)) }.isSuccess
+        // The request is delivered over the service binding: keep it open for a moment.
+        main.postDelayed({ runCatching { r.destroy() } }, 10_000)
+        return ok
     }
 
     fun transcribeWavForDebug(path: String): Map<String, Any?> = parakeet.transcribeWav(path)
@@ -190,6 +272,15 @@ internal class SpeechTyping(private val activity: Activity) {
 
     companion object {
         private const val ON_DEVICE_READY_MS = 3_500L
+        private const val PACK_CHECK_MS = 3_000L
+        /** Roman Urdu is heard with the Hindi recognizer: the spoken language is shared. */
+        const val ROMAN_SPOKEN = "hi-IN"
+
+        fun sameLanguage(a: String, b: String): Boolean {
+            val x = a.lowercase().replace('_', '-')
+            val y = b.lowercase().replace('_', '-')
+            return x == y || x == y.substringBefore('-') || y == x.substringBefore('-')
+        }
         /** The on-device recognizer has no model for the language asked for. */
         private val LANGUAGE_ERRORS = setOf(
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
@@ -197,7 +288,8 @@ internal class SpeechTyping(private val activity: Activity) {
         )
     }
 
-    private fun shown(text: String) = if (romanUrdu) RomanUrdu.convert(text) else text
+    /** Urdu script (ur-PK) and Devanagari (hi-IN) both become Roman Urdu. */
+    private fun shown(text: String) = if (romanUrdu) RomanHindi.convert(RomanUrdu.convert(text)) else text
 
     private fun best(bundle: Bundle?): String =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()

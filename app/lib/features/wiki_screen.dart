@@ -2424,6 +2424,17 @@ class _WikiScreenState extends State<WikiScreen> {
                             'keeps Android\'s live recognizer.',
                       ),
                       (
+                        'Offline Roman Urdu',
+                        'Spoken Hindi and Urdu are the same everyday language, so Settings → Voice → Roman Urdu '
+                            'speech can use Android\'s offline Hindi pack (Android 13+, when Google offers it; '
+                            'Download asks Android to fetch it). Covey converts the Hindi script to Roman letters '
+                            'on the phone (RomanHindi.kt), so only Roman text is ever shown, live while you '
+                            'speak, with no network. Automatic uses the pack when it is installed and the '
+                            'online path otherwise; Offline only never records for the network; Online only '
+                            'always uses Gemini or agy, which knows Urdu words best. All three privilege tiers '
+                            'behave the same: no root or Shizuku is involved.',
+                      ),
+                      (
                         'Listening',
                         'The microphone is off while Covey talks (no echo) and while the agent works. Questions '
                             'with one answer are answered by voice: say a choice\'s name, or first / doosra / third. '

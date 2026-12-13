@@ -38,6 +38,22 @@ Future<VoiceTypingResult?> showCoveyVoiceTyping(
 Future<void> saveVoiceLanguage(CoreBridge core, String code) async {
   final service = CoveyKeyboardService.instance;
   service.configure(service.keyConfig.value.copyWith(voiceLanguage: code));
+  await _saveVoiceSetting(core, 'voice_language', code);
+}
+
+/// Saves how Roman Urdu is heard ([TerminalKeyboardConfig.voiceRomanEngine]) everywhere.
+Future<void> saveVoiceRomanEngine(CoreBridge core, String mode) async {
+  final service = CoveyKeyboardService.instance;
+  service.configure(service.keyConfig.value.copyWith(voiceRomanEngine: mode));
+  await _saveVoiceSetting(core, 'voice_roman_engine', mode);
+}
+
+Future<void> _saveVoiceSetting(
+  CoreBridge core,
+  String key,
+  String value,
+) async {
+  final service = CoveyKeyboardService.instance;
   try {
     final settings = await core.appSettings();
     final raw =
@@ -47,7 +63,7 @@ Future<void> saveVoiceLanguage(CoreBridge core, String code) async {
     final map = raw == null || raw.isEmpty
         ? service.keyConfig.value.toJson()
         : Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    map['voice_language'] = code;
+    map[key] = value;
     await core.appSettings(
       update: {'terminal_keyboard_config': jsonEncode(map)},
     );
@@ -303,8 +319,10 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
           'language': _roman ? 'ur-PK' : lang,
           'prefer_offline': widget.preferOffline,
           'engine': _cloud ? 'cloud' : _engine,
-          // Converted to Roman Urdu on the Android side (RomanUrdu.kt).
+          // Converted to Roman Urdu on the Android side (RomanUrdu.kt, RomanHindi.kt).
           'roman_urdu': _roman,
+          'roman_mode':
+              CoveyKeyboardService.instance.keyConfig.value.voiceRomanEngine,
         }) as Map,
       );
       if (started['error'] == 'model') {
@@ -313,7 +331,9 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
       }
       if (started['ok'] != true) {
         return _fail(
-          started['error'] == 'audio'
+          started['error'] == 'pack'
+              ? romanPackMessage('${started['pack']}')
+              : started['error'] == 'audio'
               ? 'The microphone could not be opened.'
               : 'Voice typing could not start (${started['error']}).',
         );
@@ -882,6 +902,168 @@ class _KeyboardVoiceSettingsState extends State<KeyboardVoiceSettings> {
       ),
       value: terminal['use_system_keyboard'] == true,
       onChanged: setSystemKeyboard,
+    );
+  }
+}
+
+/// Why offline-only Roman Urdu cannot listen, from Android's Hindi pack [status].
+String romanPackMessage(String status) => switch (status) {
+  'pending' =>
+    'Android is still downloading its offline Hindi speech pack. Try again when it finishes, '
+        'or set Roman Urdu speech to Automatic.',
+  'supported' =>
+    'Download Android\'s offline Hindi speech pack in Settings → Voice (Roman Urdu speech), '
+        'or set it to Automatic.',
+  _ =>
+    'This phone\'s speech service has no offline Hindi pack. Set Roman Urdu speech to Automatic '
+        'or Online in Settings → Voice.',
+};
+
+/// Roman Urdu speech: Android's offline Hindi pack (spoken Hindi and Urdu are the same
+/// everyday language; the Devanagari is converted to Roman letters on the phone, so no
+/// Hindi script is ever shown) or a recording written down by Gemini or agy. Shows the
+/// pack's status and asks Android to download it. With [value]/[onChanged] the caller
+/// owns the setting; otherwise it is saved for every place that dictates.
+class RomanVoiceSettings extends StatefulWidget {
+  const RomanVoiceSettings({
+    super.key,
+    required this.core,
+    this.value,
+    this.onChanged,
+    this.dense = false,
+  });
+  final CoreBridge core;
+  final String? value;
+  final ValueChanged<String>? onChanged;
+  final bool dense;
+
+  static const modes = {
+    'auto': (
+      'Automatic',
+      'The offline Hindi pack when it is installed: Roman text appears as you speak, no '
+          'internet. Otherwise your message is recorded and written down by Gemini or agy '
+          'on a paired device.',
+    ),
+    'offline': (
+      'Offline only',
+      'Android\'s Hindi speech pack. Your voice never leaves the phone.',
+    ),
+    'online': (
+      'Online only',
+      'Recorded and written down by Gemini or agy. Best for Urdu words such as '
+          'zaroorat or mushkil.',
+    ),
+  };
+
+  @override
+  State<RomanVoiceSettings> createState() => _RomanVoiceSettingsState();
+}
+
+class _RomanVoiceSettingsState extends State<RomanVoiceSettings> {
+  String? pack;
+  bool asked = false;
+
+  String get mode =>
+      widget.value ??
+      CoveyKeyboardService.instance.keyConfig.value.voiceRomanEngine;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(check());
+  }
+
+  Future<void> check() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final r = Map<String, dynamic>.from(
+        await LocalCore.channel.invokeMethod('speechPack', {'action': 'status'})
+            as Map,
+      );
+      if (mounted) setState(() => pack = '${r['status']}');
+    } catch (_) {
+      if (mounted) setState(() => pack = 'unknown');
+    }
+  }
+
+  Future<void> download() async {
+    setState(() => asked = true);
+    try {
+      await LocalCore.channel.invokeMethod('speechPack', {
+        'action': 'download',
+      });
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 4));
+    await check();
+  }
+
+  String get packNote => switch (pack) {
+    null => 'Checking Android\'s offline Hindi pack…',
+    'installed' => 'Offline Hindi pack installed.',
+    'pending' => 'Android is downloading the offline Hindi pack.',
+    'supported' =>
+      asked
+          ? 'Download requested. Android may wait for Wi-Fi; check its notification.'
+          : 'Offline Hindi pack not downloaded.',
+    'unsupported' =>
+      'No offline Hindi pack on this phone: Roman Urdu is written down online.',
+    _ => 'Android did not say whether its offline Hindi pack is installed.',
+  };
+
+  Future<void> choose() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Roman Urdu speech'),
+        children: [
+          for (final e in RomanVoiceSettings.modes.entries)
+            SimpleDialogOption(
+              key: ValueKey('roman-voice-${e.key}'),
+              onPressed: () => Navigator.pop(d, e.key),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  e.key == mode
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text(e.value.$1),
+                subtitle: Text(e.value.$2),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || chosen == mode) return;
+    final onChanged = widget.onChanged;
+    if (onChanged != null) {
+      onChanged(chosen);
+    } else {
+      await saveVoiceRomanEngine(widget.core, chosen);
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isAndroid) return const SizedBox.shrink();
+    final label = RomanVoiceSettings.modes[mode]?.$1 ?? 'Automatic';
+    return ListTile(
+      key: const ValueKey('roman-voice-settings'),
+      dense: widget.dense,
+      contentPadding: widget.dense ? EdgeInsets.zero : null,
+      leading: widget.dense ? null : const Icon(Icons.translate),
+      title: const Text('Roman Urdu speech'),
+      subtitle: Text('$label · always written in Roman letters\n$packNote'),
+      isThreeLine: true,
+      onTap: choose,
+      trailing: pack == 'supported' && !asked
+          ? TextButton(
+              key: const ValueKey('roman-voice-download'),
+              onPressed: download,
+              child: const Text('Download'),
+            )
+          : const Icon(Icons.chevron_right, size: 18),
     );
   }
 }

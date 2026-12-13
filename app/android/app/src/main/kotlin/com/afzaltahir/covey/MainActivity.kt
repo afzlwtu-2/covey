@@ -1003,6 +1003,14 @@ class MainActivity : FlutterActivity() {
                 "installPeerApk" -> appUpdates.installFile(call.argument<String>("path"), result)
                 "requestBatteryExemption" -> result.success(BackgroundService.requestBatteryExemption(this))
                 "speechCapabilities" -> result.success(speechTyping.capabilities())
+                "speechPack" -> {
+                    val language = call.argument<String>("language") ?: SpeechTyping.ROMAN_SPOKEN
+                    if (call.argument<String>("action") == "download") {
+                        result.success(mapOf("requested" to speechTyping.packDownload(language)))
+                    } else {
+                        speechTyping.packStatus(language) { result.success(mapOf("status" to it)) }
+                    }
+                }
                 "speakText" -> {
                     CoveySpeaker.speak(
                         applicationContext,
@@ -1024,7 +1032,9 @@ class MainActivity : FlutterActivity() {
                     else applyAwakeSetting()
                     result.success(null)
                 }
-                "speechStart" -> result.success(speechTyping.start(
+                "speechStart" -> if (call.argument<String>("engine") == "cloud" && call.argument<Boolean>("roman_urdu") == true) {
+                    speechTyping.startRoman(call.argument<String>("roman_mode") ?: "auto") { result.success(it) }
+                } else result.success(speechTyping.start(
                     call.argument<String>("language"), call.argument<Boolean>("prefer_offline") != false,
                     call.argument<String>("engine") ?: "system", call.argument<Boolean>("roman_urdu") == true))
                 "desktopStart" -> {
