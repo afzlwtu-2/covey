@@ -5,7 +5,7 @@ these notes after an update and when a newer release is offered.
 
 ## 0.2.15
 
-- Roman Urdu speech now works on phones whose recognizers have no Urdu (the POCO's Google recognizer has no Urdu pack at all). Covey records what you say and Gemini, with your own key on the laptop, writes it down in Roman Urdu the way it is typed in chat, keeping English words and commands. This works in Live mode and in the voice box. Each message uses about 4 KB of data per second of speech.
+- Roman Urdu speech now works on phones whose recognizers have no Urdu (the POCO's Google recognizer has no Urdu pack at all). Covey records what you say and Gemini writes it down in Roman Urdu the way it is typed in chat, keeping English words and commands: with your Gemini key on the laptop (about 2 seconds), or through the signed-in agy CLI when a device has no key (about 20–30 seconds). This works in Live mode and in the voice box. Each message uses about 4 KB of data per second of speech.
 
 ## 0.2.14
 

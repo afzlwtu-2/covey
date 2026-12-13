@@ -905,7 +905,7 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 
 ### `internal/transcribe/`
 
-Package transcribe turns a recorded voice message into text with Gemini (the owner's own API key on this device), writing Urdu and Urdu–English speech as Roman Urdu the…
+Package transcribe turns a recorded voice message into text with Gemini (the owner's API key on this device, about 2 s) or, without a key, the signed-in Antigravity CLI…
 
 - `transcribe.go` — Request is one recording: its bytes, MIME type (audio/aac, audio/wav…) and the language the speaker chose: "roman" (Roman Urdu, the default) or "en". · Request, Key, Available, Transcribe
 - tests: `transcribe_test.go`

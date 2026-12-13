@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,6 +49,9 @@ func TestTranscribeErrors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("COVEY_GEMINI_API_KEY", "")
 	t.Setenv("GEMINI_API_KEY", "")
+	oldAgy := agyPath
+	agyPath = func() string { return "" }
+	defer func() { agyPath = oldAgy }()
 	if _, err := Transcribe(context.Background(), Request{Audio: []byte("x")}); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("want ErrNoKey, got %v", err)
 	}
@@ -64,5 +69,29 @@ func TestTranscribeErrors(t *testing.T) {
 	}
 	if _, err := Transcribe(context.Background(), Request{}); err == nil {
 		t.Fatal("empty audio accepted")
+	}
+}
+
+// Without a key, a signed-in agy writes the message down from a scratch folder with the file.
+func TestTranscribeFallsBackToAgy(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("COVEY_GEMINI_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	fake := filepath.Join(t.TempDir(), "agy")
+	// Fails unless the recording is in its working folder, then prints a quoted transcript.
+	script := "#!/bin/sh\n[ -f voice-message.aac ] || { echo missing >&2; exit 3; }\n" +
+		"echo '\"theek hai, commit kar do\"'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := agyPath
+	agyPath = func() string { return fake }
+	defer func() { agyPath = old }()
+	if !Available() {
+		t.Fatal("agy should make transcription available")
+	}
+	text, err := Transcribe(context.Background(), Request{Audio: []byte("aac"), MIME: "audio/aac", Language: "roman"})
+	if err != nil || text != "theek hai, commit kar do" {
+		t.Fatalf("text %q err %v", text, err)
 	}
 }

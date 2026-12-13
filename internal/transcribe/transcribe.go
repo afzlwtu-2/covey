@@ -1,4 +1,4 @@
-// Package transcribe turns a recorded voice message into text with Gemini (the owner's own API key on this device), writing Urdu and Urdu–English speech as Roman Urdu the way Pakistanis type it.
+// Package transcribe turns a recorded voice message into text with Gemini (the owner's API key on this device, about 2 s) or, without a key, the signed-in Antigravity CLI (agy, about 20–30 s), writing Urdu and Urdu–English speech as Roman Urdu the way Pakistanis type it.
 package transcribe
 
 import (
@@ -11,13 +11,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-// ErrNoKey means this device has no Gemini API key for transcription.
-var ErrNoKey = errors.New("no Gemini API key on this device: put it in ~/.config/agent-secrets/gemini/api-key or GEMINI_API_KEY")
+// ErrNoKey means this device can transcribe neither with a Gemini API key nor with agy.
+var ErrNoKey = errors.New("no Gemini API key or signed-in agy on this device: put a key in ~/.config/agent-secrets/gemini/api-key (or GEMINI_API_KEY), or sign in to agy")
 
 // MaxAudio is the largest recording accepted (about four minutes of Covey's 32 kb/s AAC).
 const MaxAudio = 1 << 20
@@ -60,7 +61,57 @@ func Key() string {
 }
 
 // Available reports whether this device can transcribe.
-func Available() bool { return Key() != "" }
+func Available() bool { return Key() != "" || agyPath() != "" }
+
+// agyPath finds the Antigravity CLI; tests replace it.
+var agyPath = func() string {
+	if p, err := exec.LookPath("agy"); err == nil {
+		return p
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, p := range []string{".local/bin/agy", ".antigravity/bin/agy"} {
+			if st, err := os.Stat(filepath.Join(home, p)); err == nil && !st.IsDir() {
+				return filepath.Join(home, p)
+			}
+		}
+	}
+	return ""
+}
+
+// viaAgy asks the signed-in Antigravity CLI to transcribe: a whole agent turn, so slower, on
+// the owner's agy plan. It runs in an empty scratch folder holding only the recording.
+func viaAgy(ctx context.Context, agy string, r Request) (string, error) {
+	dir, err := os.MkdirTemp("", "covey-voice-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	ext := map[string]string{"audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/flac": ".flac"}[r.MIME]
+	if ext == "" {
+		ext = ".aac"
+	}
+	name := "voice-message" + ext
+	if err := os.WriteFile(filepath.Join(dir, name), r.Audio, 0o600); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, agy, "-p",
+		"The audio file "+name+" in this folder is a voice message. "+prompt(r.Language)+
+			" Do not run commands or change files.",
+		"--print-timeout", "140s")
+	cmd.Dir = dir
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errOut.String())
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return "", fmt.Errorf("agy could not transcribe: %v %s", err, msg)
+	}
+	return strings.Trim(strings.TrimSpace(out.String()), "\"“”"), nil
+}
 
 func prompt(language string) string {
 	if language == "en" {
@@ -78,15 +129,18 @@ func prompt(language string) string {
 
 // Transcribe sends the recording to Gemini and returns the text.
 func Transcribe(ctx context.Context, r Request) (string, error) {
-	key := Key()
-	if key == "" {
-		return "", ErrNoKey
-	}
 	if len(r.Audio) == 0 {
 		return "", errors.New("empty recording")
 	}
 	if len(r.Audio) > MaxAudio {
 		return "", fmt.Errorf("recording too long (%d bytes)", len(r.Audio))
+	}
+	key := Key()
+	if key == "" {
+		if agy := agyPath(); agy != "" {
+			return viaAgy(ctx, agy, r)
+		}
+		return "", ErrNoKey
 	}
 	mime := r.MIME
 	if mime == "" {

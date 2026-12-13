@@ -481,8 +481,8 @@ class ChatClient {
     if (failure != null) throw failure!;
     throw ChatError(
       'no_transcribe_key',
-      'Roman Urdu needs a Gemini API key on one of your devices: put it in '
-          '~/.config/agent-secrets/gemini/api-key on the laptop.',
+      'Roman Urdu needs a Gemini API key or a signed-in agy on one of your devices: put '
+          'a key in ~/.config/agent-secrets/gemini/api-key on the laptop, or sign in to agy there.',
     );
   }
 
