@@ -1,4 +1,4 @@
-// A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy and reload.
+// A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy and reload, and an editor where the caller can save (the Agent Hub's rules, memories and guides).
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -17,6 +17,7 @@ Future<void> openMarkdownViewer(
   String subtitle = '',
   required Future<MarkdownText> Function() load,
   ValueChanged<String>? onOpenPath,
+  Future<void> Function(String text)? onSave,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     builder: (_) => MarkdownViewerScreen(
@@ -24,6 +25,7 @@ Future<void> openMarkdownViewer(
       subtitle: subtitle,
       load: load,
       onOpenPath: onOpenPath,
+      onSave: onSave,
     ),
   ),
 );
@@ -46,6 +48,7 @@ class MarkdownViewerScreen extends StatefulWidget {
     this.subtitle = '',
     required this.load,
     this.onOpenPath,
+    this.onSave,
     this.embedded = false,
   });
 
@@ -62,6 +65,9 @@ class MarkdownViewerScreen extends StatefulWidget {
   /// Opens another Markdown file named in this one (inline code such as `guides/x.md`).
   final ValueChanged<String>? onOpenPath;
 
+  /// Saves edited text; when set (and the whole file loaded) the viewer offers Edit.
+  final Future<void> Function(String text)? onSave;
+
   @override
   State<MarkdownViewerScreen> createState() => _MarkdownViewerScreenState();
 }
@@ -71,6 +77,76 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
   Object? _error;
   bool _source = false;
   final _keys = <int, GlobalKey>{};
+
+  /// The editor's text while editing; null when viewing.
+  TextEditingController? _edit;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _edit?.dispose();
+    super.dispose();
+  }
+
+  bool get _dirty => _edit != null && _edit!.text != (_doc?.text ?? '');
+
+  void _startEdit() {
+    final doc = _doc;
+    if (doc == null) return;
+    setState(() => _edit = TextEditingController(text: doc.text));
+  }
+
+  Future<void> _stopEdit({bool ask = true}) async {
+    if (ask && _dirty) {
+      final drop = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Discard your changes?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              key: const ValueKey('md-discard'),
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (drop != true || !mounted) return;
+    }
+    final c = _edit;
+    setState(() => _edit = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => c?.dispose());
+  }
+
+  Future<void> _save() async {
+    final c = _edit;
+    final save = widget.onSave;
+    if (c == null || save == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await save(c.text);
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await _stopEdit(ask: false);
+      await _reload();
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Saved; the old text is kept in .rollback'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+    }
+  }
 
   @override
   void initState() {
@@ -198,6 +274,30 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
       );
     } else if (doc == null) {
       body = const Center(child: CircularProgressIndicator());
+    } else if (_edit != null) {
+      body = Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: TextField(
+          key: const ValueKey('md-editor'),
+          controller: _edit,
+          expands: true,
+          maxLines: null,
+          minLines: null,
+          autofocus: true,
+          textAlignVertical: TextAlignVertical.top,
+          keyboardType: TextInputType.multiline,
+          style: TextStyle(
+            fontFamily: kAgentsMono,
+            fontSize: 13,
+            height: 1.45,
+            color: p.foreground,
+          ),
+          decoration: const InputDecoration(
+            border: InputBorder.none,
+            isCollapsed: true,
+          ),
+        ),
+      );
     } else {
       final content = _source
           ? SelectableText(
@@ -243,7 +343,7 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
         ),
       );
     }
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? 16 : 0,
@@ -265,42 +365,74 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
               ),
           ],
         ),
-        actions: [
-          IconButton(
-            key: const ValueKey('md-outline-button'),
-            tooltip: 'Outline',
-            icon: const Icon(Icons.toc),
-            onPressed: doc == null ? null : () => unawaited(_outline()),
-          ),
-          IconButton(
-            key: const ValueKey('md-source-toggle'),
-            tooltip: _source ? 'Rendered' : 'Source',
-            icon: Icon(_source ? Icons.article_outlined : Icons.code),
-            onPressed: doc == null
-                ? null
-                : () => setState(() => _source = !_source),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'More',
-            onSelected: (v) async {
-              if (v == 'copy' && doc != null) {
-                await Clipboard.setData(ClipboardData(text: doc.text));
-                if (context.mounted) {
-                  ScaffoldMessenger.maybeOf(context)
-                      ?.showSnackBar(const SnackBar(content: Text('Copied')));
-                }
-              } else if (v == 'reload') {
-                await _reload();
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'copy', child: Text('Copy all')),
-              PopupMenuItem(value: 'reload', child: Text('Reload')),
-            ],
-          ),
-        ],
+        actions: _edit != null
+            ? [
+                TextButton(
+                  key: const ValueKey('md-cancel'),
+                  onPressed: _saving ? null : () => unawaited(_stopEdit()),
+                  child: const Text('Cancel'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilledButton(
+                    key: const ValueKey('md-save'),
+                    onPressed: _saving ? null : () => unawaited(_save()),
+                    child: Text(_saving ? 'Saving…' : 'Save'),
+                  ),
+                ),
+              ]
+            : [
+                if (widget.onSave != null && doc != null && !doc.truncated)
+                  IconButton(
+                    key: const ValueKey('md-edit'),
+                    tooltip: 'Edit',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: _startEdit,
+                  ),
+                IconButton(
+                  key: const ValueKey('md-outline-button'),
+                  tooltip: 'Outline',
+                  icon: const Icon(Icons.toc),
+                  onPressed: doc == null ? null : () => unawaited(_outline()),
+                ),
+                IconButton(
+                  key: const ValueKey('md-source-toggle'),
+                  tooltip: _source ? 'Rendered' : 'Source',
+                  icon: Icon(_source ? Icons.article_outlined : Icons.code),
+                  onPressed: doc == null
+                      ? null
+                      : () => setState(() => _source = !_source),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  onSelected: (v) async {
+                    if (v == 'copy' && doc != null) {
+                      await Clipboard.setData(ClipboardData(text: doc.text));
+                      if (context.mounted) {
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                          const SnackBar(content: Text('Copied')),
+                        );
+                      }
+                    } else if (v == 'reload') {
+                      await _reload();
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'copy', child: Text('Copy all')),
+                    PopupMenuItem(value: 'reload', child: Text('Reload')),
+                  ],
+                ),
+              ],
       ),
       body: body,
+    );
+    if (_edit == null) return scaffold;
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_stopEdit());
+      },
+      child: scaffold,
     );
   }
 }

@@ -1,0 +1,153 @@
+// Questions an agent asks the owner through Covey (the Covey MCP's ask_user): a question item in the chat that the owner answers there or from the notification's buttons on any device, answered by Covey itself in unattended mode or after the attended wait.
+package agentchat
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// askPrefix marks request items Covey raised for an agent's question (no driver answers them).
+const askPrefix = "ask-"
+
+// AskRequest is one question for the owner.
+type AskRequest struct {
+	Question string    `json:"question"`
+	Header   string    `json:"header,omitempty"`
+	Options  []QOption `json:"options,omitempty"`
+	Multi    bool      `json:"multi,omitempty"`
+	// Wait is how long the call waits for the answer (seconds, 0 to 55; default 45). A
+	// question still open after that is "pending" and AskResult keeps waiting.
+	Wait int `json:"wait,omitempty"`
+}
+
+// AskResult is where a question stands.
+type AskResult struct {
+	Request string `json:"request"`
+	State   string `json:"state"` // pending, answered, cancelled
+	Answer  string `json:"answer,omitempty"`
+	// By is who answered: the owner, or Covey for an unattended or timed-out owner.
+	By   string `json:"by,omitempty"`
+	Mode string `json:"mode"` // the chat's interaction mode when asked
+	Hint string `json:"hint,omitempty"`
+}
+
+const askMaxWait = 55 * time.Second
+
+func askWait(sec int) time.Duration {
+	if sec <= 0 {
+		return 45 * time.Second
+	}
+	return min(time.Duration(sec)*time.Second, askMaxWait)
+}
+
+// AskOwner puts the agent's question in chat id and waits up to req.Wait for the answer.
+func (m *Manager) AskOwner(ctx context.Context, id string, req AskRequest) (AskResult, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return AskResult{}, err
+	}
+	req.Question = strings.TrimSpace(req.Question)
+	if req.Question == "" || len(req.Question) > 4000 || len(req.Options) > 12 {
+		return AskResult{}, fmt.Errorf("%w: a question (up to 4000 characters) and at most 12 options", ErrBadRequest)
+	}
+	opts := make([]QOption, 0, len(req.Options))
+	for _, o := range req.Options {
+		if l := strings.TrimSpace(o.Label); l != "" {
+			opts = append(opts, QOption{Label: clipN(l, 200), Description: clipN(strings.TrimSpace(o.Description), 400)})
+		}
+	}
+	title := firstNonEmpty(strings.TrimSpace(req.Header), "The agent asks")
+	it := Item{ID: askPrefix + newID(), Time: nowMS(), Request: &Request{Kind: RequestQuestion, Title: clipN(title, 120),
+		Questions: []Question{{ID: "q1", Header: clipN(strings.TrimSpace(req.Header), 60), Question: req.Question, Options: opts, Multi: req.Multi, Other: true}}}}
+	m.openRequest(s, it)
+	return m.AskResult(ctx, id, it.ID, req.Wait)
+}
+
+// AskResult waits up to wait seconds for the answer to question req in chat id.
+func (m *Manager) AskResult(ctx context.Context, id, req string, wait int) (AskResult, error) {
+	s, err := m.Get(id)
+	if err != nil {
+		return AskResult{}, err
+	}
+	if !strings.HasPrefix(req, askPrefix) {
+		return AskResult{}, fmt.Errorf("%w: not a question asked through Covey", ErrBadRequest)
+	}
+	deadline := time.Now().Add(askWait(wait))
+	for {
+		it, ok := s.item(req)
+		if !ok || it.Request == nil {
+			return AskResult{}, fmt.Errorf("%w: no such question", ErrBadRequest)
+		}
+		res := AskResult{Request: req, State: it.Request.State, Mode: m.interaction(s.Info())}
+		switch it.Request.State {
+		case "answered":
+			res.Answer, res.By = it.Request.Answer, "owner"
+			if strings.Contains(res.Answer, "(chosen by Covey") {
+				res.By = "covey"
+				res.Hint = "Covey chose for the owner; record this decision (DECISSIONS.md in a project)."
+			}
+			return res, nil
+		case "open":
+			if !time.Now().Before(deadline) || ctx.Err() != nil {
+				res.State = "pending"
+				res.Hint = "Still waiting for the owner. Call ask_result with this request to keep waiting, and go on with work that does not need the answer."
+				return res, nil
+			}
+		default:
+			res.Hint = "The question was closed without an answer (the turn stopped)."
+			return res, nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// answerAsk records the owner's (or Covey's) answer to a question Covey raised.
+func (m *Manager) answerAsk(s *Session, a Answer) error {
+	s.modify(a.Request, func(it *Item) {
+		it.Request.State = "answered"
+		it.Request.Answer = answerSummary(*it.Request, a)
+	})
+	m.resolved(s)
+	if s.openRequests() == 0 {
+		s.mu.Lock()
+		waiting := s.info.Status == StatusWaiting
+		s.mu.Unlock()
+		if waiting {
+			s.setStatus(StatusWorking, "Working")
+		}
+	}
+	return nil
+}
+
+func (m *Manager) askRoutes(mux interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}) {
+	mux.HandleFunc("POST "+Prefix+"/sessions/{id}/ask", func(w http.ResponseWriter, r *http.Request) {
+		var req AskRequest
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		res, err := m.AskOwner(r.Context(), r.PathValue("id"), req)
+		reply(w, res, err)
+	})
+	mux.HandleFunc("GET "+Prefix+"/sessions/{id}/ask/{req}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(PeerHeader) != "" {
+			fail(w, errLocalOnly)
+			return
+		}
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+		res, err := m.AskResult(r.Context(), r.PathValue("id"), r.PathValue("req"), wait)
+		reply(w, res, err)
+	})
+}

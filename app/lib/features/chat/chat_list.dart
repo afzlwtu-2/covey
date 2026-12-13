@@ -1104,7 +1104,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     _open(open.host, open.info, wide: wide);
   }
 
-  /// The device's answer mode (~/.agent-mode) for the device the list shows.
+  /// The device's answer mode (Covey's settings; agents read it via `covey mcp`) for the device the list shows.
   Widget _modeChip(AgentsPalette p) {
     final o = _overviews[_quotaTarget];
     final mode = '${o?['mode'] ?? ''}';

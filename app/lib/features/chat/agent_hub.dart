@@ -242,6 +242,10 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       subtitle: '${markdownFolderLabel(_folder('${f['path']}'))} · $_hostName',
       load: () => _readFile('${f['path']}'),
       onOpenPath: (path) => _openPath(path, _folder('${f['path']}')),
+      onSave: (text) async {
+        await widget.client.hubWrite(_host, '${f['path']}', text);
+        unawaited(_load());
+      },
     ),
   );
 

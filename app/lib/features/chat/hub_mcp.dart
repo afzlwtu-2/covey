@@ -121,7 +121,7 @@ class HubMcpStrip extends StatelessWidget {
         : fresh > 0
         ? '$fresh ${fresh == 1 ? 'server' : 'servers'} in agent configs not in the hub yet'
         : 'Every agent config matches the hub';
-    return Container(
+    final strip = Container(
       key: const ValueKey('hub-mcp-strip'),
       padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
       decoration: BoxDecoration(
@@ -180,6 +180,59 @@ class HubMcpStrip extends StatelessWidget {
           ],
         ],
       ),
+    );
+    final c = state.servers['covey'];
+    if (!state.editable || (c != null && c['removed'] != true)) return strip;
+    // Covey's own MCP server is not registered yet: offer it once, above the list.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        strip,
+        Container(
+          key: const ValueKey('hub-mcp-covey'),
+          padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: p.border)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.extension_outlined,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Covey\'s own tools for every agent: devices, browser, '
+                  'questions to you and these hub files',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: p.foreground),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('hub-mcp-covey-add'),
+                onPressed: () async {
+                  try {
+                    onState(await client.hubMcpAddCovey(host));
+                    if (context.mounted) {
+                      _snack(
+                        context,
+                        'Added covey: Review writes it into each agent',
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) _snack(context, _err(e));
+                  }
+                },
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

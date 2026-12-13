@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"covey/internal/devmode"
+	"covey/internal/opgrant"
 	"covey/internal/storage"
 	"covey/protocol"
 )
@@ -220,6 +221,12 @@ func devCommand(s *storage.Store, state string, a []string, stdin io.Reader, dia
 // peerDeveloper sends one request to a paired device's agent. It reads larger replies
 // than peerJSON, for screenshots.
 func peerDeveloper(ctx context.Context, dial alertPeerDialer, peerID string, req devmode.Request) (json.RawMessage, error) {
+	return peerDeveloperWith(ctx, dial, peerID, req, os.Getenv("COVEY_OPERATOR_GRANT"))
+}
+
+// peerDeveloperWith also presents an operator grant (opgrant.ScopeDev), which reaches the
+// operating device's Developer Mode without its "Terminal and commands" permission.
+func peerDeveloperWith(ctx context.Context, dial alertPeerDialer, peerID string, req devmode.Request, grant string) (json.RawMessage, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -234,6 +241,9 @@ func peerDeveloper(ctx context.Context, dial alertPeerDialer, peerID string, req
 	}
 	hreq.Header.Set("X-Covey-Version", "1")
 	hreq.Header.Set("Content-Type", "application/json")
+	if grant != "" {
+		hreq.Header.Set(opgrant.Header, grant)
+	}
 	res, err := hc.Do(hreq)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach the device: %w", err)

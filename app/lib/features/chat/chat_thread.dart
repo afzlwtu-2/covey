@@ -3834,7 +3834,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               (
                 '',
                 'Follow the device',
-                'Use the device\'s mode (~/.agent-mode), like terminal agents.',
+                'Use the device\'s mode, like terminal agents (Agents → settings).',
               ),
               (
                 'attended',

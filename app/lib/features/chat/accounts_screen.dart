@@ -112,12 +112,86 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Future<void> _setMode(String mode) async {
     try {
+      // The mode lives in the settings now (no ~/.agent-mode): just reload them.
       await widget.client.setMode(widget.host, mode);
-      final s = _settings..remove('interaction');
-      await _save(s);
+      await _load();
     } catch (e) {
       if (mounted) setState(() => error = agentsErrorText(e));
     }
+  }
+
+  static const _grantScopes = [
+    (
+      'browser',
+      'Browser',
+      'Open pages in this device\'s browser and click through them (Covey\'s built-in browser on a phone, a headless one on a laptop)',
+    ),
+    (
+      'ports',
+      'Ports',
+      'Reach this device\'s localhost ports, and serve the chat device\'s dev servers here for apps and Chrome',
+    ),
+    (
+      'dev',
+      'Developer Mode',
+      'Inspect and tap through Covey on this device (when Developer Mode is on)',
+    ),
+  ];
+
+  /// What agents in chats this device operates on other devices may use here, through the
+  /// short-lived token Covey sends with each message (operator grant).
+  List<Widget> _operatorGrants(AgentsPalette p) {
+    final set = _settings;
+    final scopes = set.containsKey('operator_scopes')
+        ? [for (final x in (set['operator_scopes'] as List?) ?? const []) '$x']
+        : const ['browser', 'ports'];
+    final hours = (set['operator_hours'] as num?)?.toInt() ?? 0;
+    return [
+      const AgentsSectionHeader(label: 'Chats I operate on other devices'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Text(
+          'When this device sends a message to a chat on another device, its agent may use '
+          'these here until the grant ends. Nothing else on this device opens to it.',
+          style: TextStyle(fontSize: 12, color: p.muted),
+        ),
+      ),
+      for (final (id, title, about) in _grantScopes)
+        SwitchListTile(
+          key: ValueKey('operator-scope-$id'),
+          value: scopes.contains(id),
+          title: Text(title),
+          subtitle: Text(about),
+          onChanged: (on) {
+            final next = [
+              for (final (x, _, _) in _grantScopes)
+                if (x == id ? on : scopes.contains(x)) x,
+            ];
+            unawaited(_save(_settings..['operator_scopes'] = next));
+          },
+        ),
+      ListTile(
+        key: const ValueKey('operator-hours'),
+        title: const Text('Grant lasts'),
+        subtitle: const Text(
+          'From the last message the chat got from this device',
+        ),
+        trailing: DropdownButton<int>(
+          value: const [1, 4, 12, 24, 72].contains(hours) ? hours : 12,
+          underline: const SizedBox.shrink(),
+          items: [
+            for (final h in const [1, 4, 12, 24, 72])
+              DropdownMenuItem(
+                value: h,
+                child: Text(h == 1 ? '1 hour' : '$h hours'),
+              ),
+          ],
+          onChanged: (h) {
+            if (h != null) unawaited(_save(_settings..['operator_hours'] = h));
+          },
+        ),
+      ),
+    ];
   }
 
   @override
@@ -175,7 +249,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                   child: Text(
-                    'Written to ~/.agent-mode, which terminal agents read too. Attended: a question waits '
+                    'Agents read it through Covey (the covey MCP\'s session_status, or `covey mode`). Attended: a question waits '
                     '${(_settings['answer_after'] as num?)?.toInt() ?? 120} s for you, then gets the recommended '
                     'answer. Unattended: answered at once. Permissions wait for you unless YOLO is on; in YOLO, '
                     'the safety prompts an agent still raises are approved for you when unattended (after the same wait '
@@ -183,6 +257,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     style: TextStyle(fontSize: 12, color: p.muted),
                   ),
                 ),
+                ..._operatorGrants(p),
                 const AgentsSectionHeader(label: 'Accounts'),
                 SwitchListTile(
                   key: const ValueKey('warmups-all'),

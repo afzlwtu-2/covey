@@ -56,6 +56,13 @@ func DialAgentSSH(ctx context.Context, id *auth.Identity, s *storage.Store, p tr
 	return dialUpgrade(ctx, id, s, p, c, "/v1/ssh", "covey-ssh", nil)
 }
 
+// DialOperateTunnel opens a raw stream to a paired device's browser (target "browser") or a
+// localhost port ("port:N") under the operator grant token.
+func DialOperateTunnel(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, token, target string) (net.Conn, error) {
+	return dialUpgrade(ctx, id, s, p, c, "/v1/operate/tunnel", "covey-tunnel",
+		map[string]string{"X-Covey-Operator-Grant": token, "X-Covey-Tunnel": target})
+}
+
 // DialDesktop opens a remote desktop stream (covey-rd/1) to a paired peer.
 // backend optionally names a capture backend, such as test-pattern-v1.
 func DialDesktop(ctx context.Context, id *auth.Identity, s *storage.Store, p transport.Provider, c transport.Candidate, backend string) (net.Conn, error) {

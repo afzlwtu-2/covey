@@ -62,8 +62,14 @@ type Settings struct {
 	// Failover is the order work moves through when a chat's account hits a usage limit.
 	// Empty means: the same agent's other accounts, then the other agents.
 	Failover []Target `json:"failover,omitempty"`
-	// Interaction overrides ~/.agent-mode for chats: attended, unattended or empty.
+	// Interaction is the device's mode for chats and agents: attended, unattended or empty
+	// (a legacy ~/.agent-mode not imported yet, else unattended).
 	Interaction string `json:"interaction,omitempty"`
+	// OperatorScopes is what agents in chats this device operates on other devices may use
+	// here (internal/opgrant: browser, ports, dev); nil means the defaults, empty means none.
+	// OperatorHours is how long a grant lasts after the last message (0: 12 hours).
+	OperatorScopes *[]string `json:"operator_scopes,omitempty"`
+	OperatorHours  int       `json:"operator_hours,omitempty"`
 	// AnswerAfter is how long an attended chat's question waits before the default answer (seconds).
 	AnswerAfter int `json:"answer_after,omitempty"`
 	// WarmupModels names the cheapest model per agent (and per Antigravity group: agy/gemini, agy/3p).
@@ -119,6 +125,9 @@ func (m *Manager) SaveSettings(s Settings) error {
 	case "", ModeAttended, ModeUnattended:
 	default:
 		return fmt.Errorf("%w: interaction is attended, unattended or empty", ErrBadRequest)
+	}
+	if err := checkOperatorScopes(s.OperatorScopes, s.OperatorHours); err != nil {
+		return err
 	}
 	if s.AnswerAfter < 0 || s.AnswerAfter > 3600 {
 		return fmt.Errorf("%w: answer_after is 0 to 3600 seconds", ErrBadRequest)

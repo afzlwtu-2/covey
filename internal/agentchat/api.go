@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"covey/internal/opgrant"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,6 +88,9 @@ func (m *Manager) Handler() http.Handler {
 	m.migrateRoutes(mux)
 	m.hubMCPRoutes(mux)
 	m.operatorRoutes(mux)
+	m.askRoutes(mux)
+	m.operatorGrantRoutes(mux)
+	m.hubEditRoutes(mux)
 	m.terminalRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
@@ -262,6 +266,9 @@ func (m *Manager) Handler() http.Handler {
 		}
 		req.origin = r.Header.Get(PeerHeader)
 		info, err := m.Create(req)
+		if err == nil {
+			m.keepOperatorGrant(info.ID, req.origin, r.Header.Get(opgrant.Header))
+		}
 		info.Mine = info.Origin != ""
 		reply(w, info, err)
 	})
@@ -301,6 +308,7 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		m.NoteOperator(r.PathValue("id"), r.Header.Get(PeerHeader))
+		m.keepOperatorGrant(r.PathValue("id"), r.Header.Get(PeerHeader), r.Header.Get(opgrant.Header))
 		reply(w, map[string]string{"status": "sent"}, m.PromptFiles(r.PathValue("id"), req.Text, req.Files, req.Now))
 	})
 	// A queued message the agent has not read: edit its text, withdraw it or send it now.

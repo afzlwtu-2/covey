@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -189,6 +190,23 @@ func (m *Manager) hubMCPRoutes(mux *http.ServeMux) {
 			return nil
 		}))
 	})
+	// Covey's own MCP server (`covey mcp`) for every agent config on this device; the owner
+	// reviews and applies it like any other change.
+	mux.HandleFunc("POST "+Prefix+"/hub/mcp/covey", func(w http.ResponseWriter, r *http.Request) {
+		cmd := lookPathIn(envValue(m.Launcher.environ(), "PATH"), "covey")
+		if cmd == "" {
+			fail(w, fmt.Errorf("%w: no `covey` command on this device's PATH yet (open a Covey terminal once)", ErrBadRequest))
+			return
+		}
+		m.replyMCP(w, m.editMCP(func(reg *mcpreg.Registry) error {
+			agents := map[string]bool{}
+			for _, t := range mcpreg.Targets(m.mcpOptions().Home) {
+				agents[t.ID] = true
+			}
+			reg.Servers["covey"] = mcpreg.Server{Def: mcpreg.Def{Command: cmd, Args: []string{"mcp"}}, Agents: agents}
+			return nil
+		}))
+	})
 	// Take in the servers agents have that the registry does not.
 	mux.HandleFunc("POST "+Prefix+"/hub/mcp/import", func(w http.ResponseWriter, r *http.Request) {
 		var added []string
@@ -227,4 +245,18 @@ func (m *Manager) replyMCP(w http.ResponseWriter, err error) {
 	}
 	st, err := m.hubMCPState("manage")
 	reply(w, st, err)
+}
+
+// lookPathIn finds an executable named name in a PATH value.
+func lookPathIn(path, name string) string {
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
 }

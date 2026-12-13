@@ -650,6 +650,10 @@ class ChatClient {
     body: {'name': name, 'target': target, 'on': on},
   );
 
+  /// Registers Covey's own MCP server (`covey mcp`) for every agent config; apply writes it.
+  Future<Map<String, dynamic>> hubMcpAddCovey(String? host) =>
+      _mcpCall('POST', host, '/hub/mcp/covey');
+
   /// Takes in servers agents have that the registry lacks: `{state, added}`.
   Future<Map<String, dynamic>> hubMcpImport(String? host) =>
       _mcpCall('POST', host, '/hub/mcp/import');
@@ -669,6 +673,19 @@ class ChatClient {
       Map<String, dynamic>.from(
         await request('GET', host, '/hub/file', query: {'path': path}) as Map,
       );
+
+  /// Replaces (or appends to) a hub Markdown file; Covey keeps the old text in `.rollback`.
+  Future<void> hubWrite(
+    String? host,
+    String path,
+    String text, {
+    bool append = false,
+  }) => request(
+    'POST',
+    host,
+    '/hub/file',
+    body: {'path': path, 'content': text, 'append': append},
+  );
 
   /// [host]'s encrypted credential store: `{status, inbox, files, import_from, chat_unlocked}`.
   Future<Map<String, dynamic>> hubStore(String? host, {String? chat}) async =>
@@ -871,7 +888,7 @@ class ChatClient {
   Future<void> saveSettings(String? host, Map<String, dynamic> settings) =>
       request('POST', host, '/settings', body: settings);
 
-  /// Sets ~/.agent-mode on that device (terminal agents read it too).
+  /// Sets the device's interaction mode (agents read it through `covey mcp` or `covey mode`).
   Future<void> setMode(String? host, String mode) =>
       request('POST', host, '/mode', body: {'mode': mode});
 

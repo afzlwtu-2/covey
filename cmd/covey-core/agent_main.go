@@ -4,11 +4,13 @@ import (
 	"context"
 	"covey/internal/agentchat"
 	"covey/internal/auth"
+	"covey/internal/client"
 	"covey/internal/discovery"
 	"covey/internal/filesproviders"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
 	"covey/internal/netstats"
+	"covey/internal/opgrant"
 	"covey/internal/platform"
 	"covey/internal/publicshare"
 	"covey/internal/ring"
@@ -475,8 +477,11 @@ func runAgent() error {
 		chatHandler = tools.Mount(chatMgr.Handler())
 		go chatMgr.Run(ctx)
 	}
+	grants := opgrant.Open(*state)
+	exposed := newExposer()
 	newSrv = func() *server.Server {
 		srv := server.New(s, id, providers)
+		srv.Operate = operateHooks(*state, grants, exposed)
 		srv.Chat = chatHandler
 		srv.Stats = sharedStats
 		srv.Sync = syncManager
@@ -549,6 +554,11 @@ func runAgent() error {
 		return currentPrimaryP.Interface, netip.PrefixFrom(currentPrimaryP.Address, currentPrimaryP.Prefix.Bits()).String()
 	}
 	go runAlertOutbox(ctx, *state, s, id, agentRoute)
+	exposed.dial = func(ctx context.Context, peer string) (net.Conn, error) {
+		iface, cidr := agentRoute()
+		conn, _, err := dialAgentStream(ctx, client.DialAgentSSH, s, id, peer, *state, iface, cidr, "", "auto", "auto", false, "", "")
+		return conn, err
+	}
 	if chatMgr != nil {
 		chatDial := newAlertDialer(s, id, *state, agentRoute)
 		chatMgr.PeerJSON = func(ctx context.Context, peer, method, path string, in, out any) error {
@@ -582,7 +592,8 @@ func runAgent() error {
 		chatUpgrade := func(ctx context.Context, peer string, keep func() bool) bool {
 			return waitForDirect(ctx, s, id, peer, *state, agentRoute, keep)
 		}
-		go runChatSocket(ctx, *state, chatHandler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade)
+		go runChatSocket(ctx, *state, chatHandler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade,
+			operatorGrantFor(grants, chatMgr))
 		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", ""), learn: func(peerID string) {
 			rp, ok := relayProvider(s, id)
 			if !ok {

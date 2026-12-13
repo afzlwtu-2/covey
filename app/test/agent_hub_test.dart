@@ -225,6 +225,59 @@ void main() {
   });
 
   testWidgets(
+    'the viewer edits and saves a hub file, and asks before discarding',
+    (tester) async {
+      var text = '# Memories\n- old\n';
+      final saved = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MarkdownViewerScreen(
+            title: 'MEMORIES.md',
+            load: () async => (text: text, truncated: false),
+            onSave: (t) async {
+              saved.add(t);
+              text = t;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('md-edit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('md-outline-button')), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('md-editor')),
+        '# Memories\n- old\n- new\n',
+      );
+      // Cancel with changes asks first; Keep editing stays.
+      await tester.tap(find.byKey(const ValueKey('md-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard your changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('md-save')));
+      await tester.pumpAndSettle();
+      expect(saved, ['# Memories\n- old\n- new\n']);
+      expect(find.byKey(const ValueKey('md-editor')), findsNothing);
+      expect(find.text('new'), findsOneWidget);
+    },
+  );
+
+  testWidgets('no Edit for a cut-short or read-only file', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MarkdownViewerScreen(
+          title: 'big.md',
+          load: () async => (text: 'x', truncated: true),
+          onSave: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('md-edit')), findsNothing);
+  });
+
+  testWidgets(
     'phone: sections with counts, warnings, credentials and a guide',
     (tester) async {
       tester.view.physicalSize = const Size(393, 800);

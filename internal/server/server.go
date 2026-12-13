@@ -129,8 +129,10 @@ type Server struct {
 	// Chat serves agent chats (internal/agentchat) to paired devices with terminal access.
 	Chat http.Handler
 	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
-	Ring  func(context.Context, ring.Event) error
-	slots chan struct{}
+	Ring func(context.Context, ring.Event) error
+	// Operate serves agents of chats this device operates on other devices (operate.go).
+	Operate *OperateHooks
+	slots   chan struct{}
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -172,6 +174,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+agentwatch.SubscriptionPath, s.setAgentSubscription)
 	mux.HandleFunc("POST "+agentwatch.AnswerPath, s.answerAgent)
 	mux.HandleFunc("POST "+devmode.Path, s.developer)
+	mux.HandleFunc("GET /v1/operate", s.operateInfo)
+	mux.HandleFunc("POST /v1/operate/tunnel", s.operateTunnel)
+	mux.HandleFunc("POST /v1/operate/expose", s.operateExpose)
 	mux.HandleFunc(chatPrefix, s.chat)
 	mux.HandleFunc(chatPrefix+"/", s.chat)
 	registry := &features.Registry{}

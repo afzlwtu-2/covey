@@ -1588,8 +1588,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       ),
                       (
                         'Attended and unattended',
-                        'Questions follow ~/.agent-mode, like terminal agents (missing means unattended), or the '
-                            'chat\'s own choice. Unattended answers a question at once with the recommended option and '
+                        'Questions follow the device\'s mode (Agents → settings; unattended until you choose), '
+                            'which terminal agents read through the Covey MCP\'s session_status or `covey mode`, or the '
+                            'chat\'s own choice. An old ~/.agent-mode is moved into the settings once (kept under '
+                            '~/.afzl-covey/.rollback). Unattended answers a question at once with the recommended option and '
                             'tells the agent to record the decision; attended waits two minutes for you first. '
                             'Permissions wait for you unless YOLO is on. YOLO still lets some safety checks ask (Claude '
                             'Code: removals of top-level paths and similar); Covey approves those at once when '
@@ -1814,12 +1816,68 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Agent control',
                         'With Agent control (CDP) on in the browser menu, agents in this phone\'s Termux can '
-                            'drive the same page through 127.0.0.1:9222 while you watch it in the chat.',
+                            'drive the same page through 127.0.0.1:9222 while you watch it in the chat. Through the '
+                            'Covey MCP they also open more tabs, switch and close them, show two side by side or '
+                            'stacked, make the pane fill the terminal, and set a tab\'s viewport (browser_tabs, '
+                            'browser_layout, browser_resize). An agent in a chat on your laptop that this phone '
+                            'operates reaches it the same way through the operator grant.',
                       ),
                       (
                         'Keyboard',
                         'Covey keys type into the page\'s fields; the device keyboard does when you chose it. '
                             'Root and Shizuku add nothing: the page is an ordinary WebView in Covey.',
+                      ),
+                    ],
+                  ),
+                  _infoCard(
+                    context,
+                    title: 'Covey MCP for agents',
+                    badges: const [
+                      ('Android & Linux', false),
+                      ('Standard · Shizuku · Root', false),
+                    ],
+                    summary:
+                        '`covey mcp` is an MCP server that gives any coding agent Covey\'s tools: its chat and '
+                        'interaction mode, questions and alerts to you, your paired devices, the browser, ports, '
+                        'files, commands, Developer Mode and the Agent Hub. `covey hub mcp add-covey` adds it to every '
+                        'agent Covey manages; `covey mcp config` prints the lines for any other agent.',
+                    rows: const [
+                      (
+                        'Same knowledge everywhere',
+                        'An agent whose own rules file does not link ~/.afzl-covey/AGENTS.md (one you just installed '
+                            'in a terminal) gets those shared rules in the server\'s instructions when it starts, the '
+                            'hub\'s rules, memories, guides and session notes as MCP resources, and agent_rules for a '
+                            'project\'s AGENTS.md and CLAUDE.md files, so it works like an agent Covey runs.',
+                      ),
+                      (
+                        'Who runs it, who drives it',
+                        'session_status names the device the chat runs on, the device you operate it from (your '
+                            'phone driving a laptop chat) and the mode. ask_user puts a question with buttons on the '
+                            'operating device and in the chat; unattended, Covey answers it at once with the '
+                            'recommended option. notify_user alerts, rings or vibrates any paired device that allows '
+                            'it.',
+                      ),
+                      (
+                        'Operator grant',
+                        'Each message this device sends to a chat on another device carries a short-lived token '
+                            '(12 hours by default; Agents → settings → Chats I operate on other devices). With it the '
+                            'chat\'s agent may use this device\'s browser and ports (Developer Mode only when you '
+                            'allow it), without the Terminal and commands permission. Only the token\'s hash is '
+                            'stored here; it ends with the time, when you turn a scope off, or when the device is '
+                            'revoked, and open tunnels close within a second.',
+                      ),
+                      (
+                        'Dev servers on the phone',
+                        'browser_open with a localhost address of the laptop serves that port on the phone\'s '
+                            'localhost first (port_expose), so the built-in browser, Chrome or an installed APK '
+                            'reaches http://127.0.0.1:PORT. port_forward does the reverse. Both run over Covey\'s '
+                            'current link (LAN, Tailscale, WireGuard or your relay).',
+                      ),
+                      (
+                        'Privilege tiers',
+                        'Standard, Shizuku and Root work the same: the server uses Covey\'s own links, the '
+                            'built-in browser and app-private files. Root and Shizuku add no speed or battery '
+                            'savings here.',
                       ),
                     ],
                   ),

@@ -62,8 +62,9 @@ var (
 	loopBurstSpan = 10 * time.Minute
 )
 
-// DeviceMode is the interaction mode chats follow by default: the settings' override, else
-// ~/.agent-mode (missing or invalid means unattended, like the terminal workflow).
+// DeviceMode is the interaction mode chats and agents follow by default: the device mode in
+// Covey's chat settings (Agents → settings), else a legacy ~/.agent-mode not imported yet,
+// else unattended. Agents read it with `covey mode` or the Covey MCP's session_status.
 func (m *Manager) DeviceMode() (mode, source string) {
 	if s := m.Settings().Interaction; s != "" {
 		return s, "settings"
@@ -71,34 +72,71 @@ func (m *Manager) DeviceMode() (mode, source string) {
 	m.modeMu.Lock()
 	defer m.modeMu.Unlock()
 	if time.Since(m.modeAt) < 10*time.Second && m.modeVal != "" {
-		return m.modeVal, "file"
+		return m.modeVal, m.modeSrc
 	}
-	mode = ModeUnattended
-	if b, err := os.ReadFile(m.modeFile()); err == nil {
-		if v := strings.TrimSpace(string(b)); v == ModeAttended || v == ModeUnattended {
-			mode = v
-		}
+	mode, source = ModeUnattended, "default"
+	if v, ok := readModeFile(m.modeFile()); ok {
+		mode, source = v, "file"
 	}
-	m.modeVal, m.modeAt = mode, time.Now()
-	return mode, "file"
+	m.modeVal, m.modeSrc, m.modeAt = mode, source, time.Now()
+	return mode, source
+}
+
+func readModeFile(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	if v := strings.TrimSpace(string(b)); v == ModeAttended || v == ModeUnattended {
+		return v, true
+	}
+	return "", false
 }
 
 func (m *Manager) modeFile() string {
 	return filepath.Join(envValue(m.Launcher.environ(), "HOME"), ".agent-mode")
 }
 
-// SetDeviceMode writes ~/.agent-mode, which terminal agents read too.
+// SetDeviceMode stores the device's interaction mode in Covey's settings.
 func (m *Manager) SetDeviceMode(mode string) error {
 	if mode != ModeAttended && mode != ModeUnattended {
 		return fmt.Errorf("%w: mode is attended or unattended", ErrBadRequest)
 	}
-	if err := writeAtomic(m.modeFile(), []byte(mode+"\n")); err != nil {
+	set := m.Settings()
+	set.Interaction = mode
+	if err := m.SaveSettings(set); err != nil {
 		return err
 	}
 	m.modeMu.Lock()
-	m.modeVal, m.modeAt = mode, time.Now()
+	m.modeVal, m.modeSrc, m.modeAt = mode, "settings", time.Now()
 	m.modeMu.Unlock()
 	return nil
+}
+
+// importModeFile moves a legacy ~/.agent-mode into Covey's settings once: its value becomes
+// the device mode (unless the settings already name one) and the file moves to the Agent Hub's
+// .rollback folder, so nothing reads two places any more.
+func (m *Manager) importModeFile() {
+	path := m.modeFile()
+	v, ok := readModeFile(path)
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	set := m.Settings()
+	if set.Interaction == "" && ok {
+		set.Interaction = v
+		if m.SaveSettings(set) != nil {
+			return
+		}
+	}
+	dir := filepath.Join(m.hubPlaces().home, ".afzl-covey", ".rollback", "agent-mode-"+time.Now().UTC().Format("20060102T150405Z"))
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	_ = os.Rename(path, filepath.Join(dir, ".agent-mode"))
+	m.modeMu.Lock()
+	m.modeAt = time.Time{}
+	m.modeMu.Unlock()
 }
 
 func (m *Manager) interaction(info Info) string {

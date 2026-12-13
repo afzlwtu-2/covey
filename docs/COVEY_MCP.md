@@ -1,0 +1,118 @@
+# Covey MCP: tools for coding agents
+
+Covey runs coding agents (Claude Code, Codex, Antigravity, Qwen…) in chats on one device while
+the owner may operate the chat from another (POCO operating a chat that runs on the ProBook).
+`covey mcp` is an MCP server (stdio, JSON-RPC 2.0) that gives those agents typed tools for what
+Covey knows and can do: who operates the chat and from where, the interaction mode, the paired
+devices and their links, the operator's built-in browser, ports, files, commands, Developer
+Mode, sync and vaults, notifications and questions to the owner, and the Agent Hub (shared
+rules, memories, installed tools, MCP servers). The `covey` CLI keeps working; the MCP server
+reuses the same code paths and the same permissions.
+
+## Where it runs and how agents get it
+
+- `covey mcp` runs on the device where the agent runs, started by the agent like any stdio MCP
+  server. It reads `COVEY_CHAT_ID` (set by Covey for chat agents; when an agent such as Codex
+  trims its MCP servers' environment, from the nearest ancestor process's environment) to know
+  its chat; without it (an agent in a plain terminal) the chat tools say so and the device tools
+  still work.
+- `covey hub mcp add-covey` registers it in the Agent Hub's MCP registry
+  (`~/.afzl-covey/mcp/servers.json`, server name `covey`, command: the `covey` CLI wrapper with
+  `mcp`) for every agent config present and applies it; Agents → Agent Hub → MCP shows it and can
+  switch it per agent. `covey mcp config` prints the JSON, TOML and `claude mcp add` lines for an
+  agent Covey does not manage.
+- It talks to the running Covey agent over `STATE/chat.sock` (chat API, local-only routes) and
+  to paired devices with this device's identity over mTLS, exactly like the CLI.
+
+## Same knowledge for an agent that knows nothing about Covey
+
+A newly installed terminal agent has none of the owner's shared rules unless its own rules file
+links `~/.afzl-covey/AGENTS.md` (the hub's migration links Claude, Codex, Qwen, Gemini and
+Antigravity). `covey mcp` closes that gap:
+
+- **Instructions.** On `initialize` it reads the client's name; unless the hub reports that
+  agent's rules link as working, the server instructions carry the whole shared AGENTS.md (up to
+  48 KiB) inside `<shared-rules>`, with how to read the rest.
+- **Resources.** `resources/list` and `resources/read` expose the hub's Markdown (rules, memories,
+  guides, session notes) as `file://` resources, read through the agent's hub API (which keeps
+  reads inside the hub) or, with no agent running, the same files under `~/.afzl-covey`.
+- **`agent_rules`.** The shared rules, the guide list, optionally the memories, and the
+  project's own rules files (AGENTS.md, AGENTS.override.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md,
+  QWEN.md, .github/copilot-instructions.md) from a folder up to home, outermost first.
+## Tools
+
+| Group | Tools | Notes |
+| --- | --- | --- |
+| Session | `session_status` | Chat ID, title, agent and sign-in, folder, loop/plan state, **interaction mode** (attended/unattended and where it comes from), **this device** (name, ID, OS) and **the operating device** (name, ID, OS, here or remote, route, what the operator lets this agent use). Replaces reading `~/.agent-mode`. |
+| Owner | `notify_user`, `ask_user` | Notify (or ring) the owner on the operating device, this device or a named one. `ask_user` puts a question with options in the chat (the owner answers from the chat or the notification's buttons on any device); unattended answers at once with the recommended option, attended waits the device's answer time, then the default, as Claude's own questions do. |
+| Devices | `devices_list`, `device_info` | Paired devices: name, ID, OS, status, link in use (LAN, Tailscale, relay…), addresses, SSH name, tags, and what each allows this device. |
+| Browser | `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_key`, `browser_eval`, `browser_screenshot`, `browser_console`, `browser_back`, `browser_wait`, `browser_close` | Default target: the operating device. Android: Covey's built-in browser over its CDP bridge (Browser → Agent control). Linux: a headless (or visible) Chromium/Chrome/Edge/Brave started by Covey with its own profile (`STATE/browser`). Remote devices are reached through the operator grant (below) or agent SSH (Terminal and commands; `covey browser-endpoint` there). A localhost URL of this device opened on another device is exposed there first. Every page tool takes `tab`. |
+| Tabs & layout | `browser_tabs`, `browser_tab_new`, `browser_tab_select`, `browser_tab_close`, `browser_layout`, `browser_resize` | Chromium: `/json/new|activate|close`. Covey's Android browser: its `/covey/` API on the bridge (`GET/POST /covey/tabs`, `POST /covey/tabs/{id}/activate|close`, `POST /covey/layout` with `single|columns|rows`, ratio 0.2–0.8, pane `normal|maximized`); each WebView answers `window.__coveyTab.id()` so its CDP target maps to its tab. `browser_resize` sets a tab's viewport (Emulation.setDeviceMetricsOverride) on both. |
+| Ports | `port_forward`, `port_expose`, `ports_list`, `port_close` | `port_forward`: a device's localhost port here. `port_expose`: this device's localhost port on another device's localhost (so an APK or Chrome on the POCO reaches the ProBook's dev server), kept while the grant lasts. |
+| Files | `files_roots`, `files_list`, `files_send`, `files_pull` | Same rules as the file manager and Quick Share; XXH64 verified. |
+| Commands | `run_command`, `dev` | `run_command` over agent SSH (Terminal and commands grant). `dev` is Developer Mode (local, or a paired device with Terminal and commands or the `dev` grant scope): logs, errors, tree, tap, text, screenshot (returned as an image). |
+| Covey | `covey_cli` | Other `covey-core` subcommands (vault, syncthing, sync-pairs, tailnet, ssh-hosts, link, access, relay…), JSON output. Pairing, identity, removal, backup, firewall, hotspot and secret commands are refused. |
+| Agent Hub | `agent_rules`, `hub_overview`, `hub_read`, `hub_write`, `memory_add`, `tool_installed_add`, `mcp_servers`, `cli_tools` | Shared rules, memories, guides, sessions, installed-tools log, MCP registry, agent CLI versions, credential names only. Writes stay inside the hub folder, Markdown only, with a backup under `.rollback/hub-edit-<UTC ms>/`. |
+
+`ask_user` returns `pending` after at most 55 s (Codex stops MCP calls after about a minute);
+`ask_result` keeps waiting. Files over the CLI (`files_send`, `files_pull`) still need a shared
+LAN; listing goes over any route.
+
+## Operator grant (a temporary operating token)
+
+A chat on the ProBook operated from the POCO can already be steered by the POCO (the ProBook
+gave the POCO Terminal and commands). The other direction is not implied: the ProBook's agent
+may not use the POCO. The operator grant closes that gap for the chat's lifetime:
+
+1. When the POCO sends a chat on the ProBook a message (or starts it), the POCO's chat proxy
+   creates a grant: a random 256-bit token bound to (ProBook's device ID, chat ID), the scopes
+   the owner allows in Agents → settings → **Chats I operate on other devices**, and an expiry
+   (12 hours by default, 1–72; each message brings a fresh token). It keeps only the token's
+   SHA-256 (`STATE/operator-grants.json`, 0600; the latest two per chat, eight for chats being
+   started, 32 per device) and adds the token to the proxied request as `X-Covey-Operator-Grant`.
+2. The ProBook stores the token with that chat (never in its Info JSON or the journal shown to
+   devices; a 0600 file in the chat folder) and gives it only to local callers
+   (`GET /v1/chat/sessions/{id}/operator/grant` over the 0600 socket).
+3. `covey mcp` on the ProBook presents the token to the POCO's agent on `/v1/operate/*`. The
+   POCO checks: mTLS device ID equals the grant's device, the token hash matches (constant
+   time), not expired, and the scope. Revoking the device, turning a scope off or the expiry
+   ends it; open tunnels are rechecked every second.
+
+Scopes: `browser` (the POCO's built-in browser over CDP), `ports` (POCO localhost services and
+exposing ProBook ports on the POCO), `dev` (Developer Mode on the POCO). Default: browser and
+ports; `dev` is opt-in. Notifications and questions need no scope: they go through the chat's
+own operator route (`POST /v1/chat/sessions/{id}/operator/ring`) and request items. Commands and
+files on the POCO always need its own Terminal and commands grant or file access.
+
+Routes on the operating device (`internal/server/operate.go`):
+
+- `GET /v1/operate` — the grant's scopes and expiry.
+- `POST /v1/operate/tunnel` (`Upgrade: covey-tunnel`, `X-Covey-Tunnel: browser|port:N`) — a raw
+  stream to the browser's CDP endpoint or to `127.0.0.1:N`.
+- `POST /v1/operate/expose` — `{port}`: the operating device listens on its `127.0.0.1:port`
+  (or a free port, reported back) and forwards each connection to the ProBook's
+  `127.0.0.1:port` over agent SSH (the POCO holds the ProBook's Terminal grant).
+- The Developer Mode route (`devmode.Path`) also accepts a grant with the `dev` scope instead of
+  Terminal and commands.
+
+## Interaction mode without `~/.agent-mode`
+
+The device's mode lives in Covey's chat settings (Agents → settings → device mode). On start the
+agent imports an existing `~/.agent-mode` once and removes it (a copy goes to the hub's
+`.rollback/`). Agents read it with `session_status` (chat: the chat's own mode, else the
+device's) or `covey mode` in a terminal; `covey mode attended|unattended` sets it.
+
+## Agent Hub in the app
+
+Agents → Agent Hub shows rules, memories, guides (including `guides/tools-installed.md`),
+sessions, MCP servers and credential names; Markdown files there can now be edited in the app
+(Edit → Save in the Markdown viewer, with the same backup). After `covey hub mcp add-covey` the
+`covey` server appears in Hub → MCP servers like any other.
+
+## Phases
+
+1. Plan (this file), mode in settings, `ask_user` requests, hub writes, operator grant storage.
+2. Operate routes and tunnels on the operating device; proxy creates grants.
+3. `covey mcp` server and tools; CDP client (`internal/cdp`); headless browser launcher.
+4. App: hub editor, grant settings, wiki; registration for all agents; shared rules updated.
+5. Tests (protocol, grants, tunnels, CDP against Chromium and Waydroid's WebView), release.

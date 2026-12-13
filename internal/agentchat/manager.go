@@ -122,6 +122,7 @@ type Manager struct {
 	modeMu       sync.Mutex
 	modeAt       time.Time
 	modeVal      string
+	modeSrc      string
 	hereMu       sync.Mutex
 	hereAt       time.Time // the last request from a Covey window in front on this device
 
@@ -157,6 +158,7 @@ func (m *Manager) Run(ctx context.Context) {
 	if !m.NoKeeper {
 		go m.importAiswOnce()
 	}
+	m.importModeFile()
 	go m.runBorrows(ctx)
 	go m.runKeeper(ctx)
 	go m.runQuotas(ctx)
@@ -671,6 +673,9 @@ func (m *Manager) Answer(id string, a Answer) error {
 	}
 	if it.Request.State != "open" {
 		return fmt.Errorf("%w: already answered", ErrBadRequest)
+	}
+	if strings.HasPrefix(a.Request, askPrefix) {
+		return m.answerAsk(s, a) // Covey's own question: no agent waits on the driver
 	}
 	d := s.driver()
 	if d == nil {

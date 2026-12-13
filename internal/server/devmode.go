@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"covey/internal/opgrant"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +25,9 @@ func (s *Server) developer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer := peerID(r)
-	// Driving the app is terminal-level access: the same grant as Agent SSH.
-	if access, err := s.Store.AgentSSHAccess(r.Context(), peer, ""); err != nil || !access.Allowed {
+	// Driving the app is terminal-level access: the same grant as Agent SSH, or an operator
+	// grant with the dev scope (an agent in a chat this device operates).
+	if access, err := s.Store.AgentSSHAccess(r.Context(), peer, ""); (err != nil || !access.Allowed) && !s.operatorAllows(r, opgrant.ScopeDev) {
 		failMessage(w, http.StatusForbidden, "ssh_approval_required",
 			"Turn on Terminal and commands for this device on the other one first.")
 		return

@@ -570,6 +570,17 @@ func run() error {
 		// The Agent Hub migration (~/.afzl-covey) and the agents' rules links on this device.
 		return hubCommand(a[1:])
 	}
+	if a[0] == "browser-endpoint" || a[0] == "browser-stop" {
+		// The browser an agent drives on this device (`covey mcp` reaches it over agent SSH).
+		return browserCommand(*state, a)
+	}
+	if a[0] == "mcp" && len(a) > 1 && a[1] == "config" {
+		return mcpConfigCommand()
+	}
+	if a[0] == "mode" {
+		// The agents' interaction mode on this device (replaces ~/.agent-mode).
+		return modeCommand(*state, a[1:])
+	}
 	if a[0] == "secret" {
 		// The Agent Hub's credentials, through the running agent; no store access.
 		return secretCommand(*state, a[1:], os.Stdin)
@@ -627,6 +638,14 @@ func run() error {
 		return err
 	}
 	switch a[0] {
+	case "mcp":
+		// An MCP server on stdio for the coding agent that started it.
+		return mcpMain(s, *state, id, func() (string, string) {
+			if savedIface, savedCIDR := savedLANContext(*state); savedIface != "" {
+				return savedIface, savedCIDR
+			}
+			return agentLANContext(*state)
+		})
 	case "ssh-names", "ssh-name":
 		return sshNameCommand(s, *state, id, a)
 	case "ssh-config":

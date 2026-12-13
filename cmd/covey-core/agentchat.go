@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"covey/internal/opgrant"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -287,7 +288,7 @@ func passwdShell() string {
 
 // runChatSocket serves the chat API to the app on STATE/chat.sock until ctx ends. Paths under
 // /peer/<device>/ go to that paired device over mTLS (direct routes first, then the relay).
-func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial routedPeerDialer, upgrade directWatcher) {
+func runChatSocket(ctx context.Context, state string, local http.Handler, s *storage.Store, dial routedPeerDialer, upgrade directWatcher, grant func(peer, path string) string) {
 	path := chatSocket(state)
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		// Another agent with this state serves chats; never take its socket.
@@ -308,7 +309,7 @@ func runChatSocket(ctx context.Context, state string, local http.Handler, s *sto
 	chatDial := func(ctx context.Context, id string) (net.Conn, string, error) {
 		return dial(withLinkRecorder(ctx, chatLinks), id)
 	}
-	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}, ctx: ctx, upgrade: upgrade}
+	proxies := &peerProxies{state: state, dial: chatDial, store: s, m: map[string]*httputil.ReverseProxy{}, ctx: ctx, upgrade: upgrade, grant: grant}
 	proxies.followNetwork()
 	snap := newChatSnapshot(state)
 	paired := func(id string) bool {
@@ -359,6 +360,8 @@ type peerProxies struct {
 	ctx      context.Context
 	upgrade  directWatcher
 	watching map[string]bool
+	// grant issues the operator grant sent with this device's messages to a peer's chat.
+	grant func(peer, path string) string
 }
 
 // directWatcher waits until a direct route to peer answers (true), or ctx ends or keep
@@ -514,6 +517,13 @@ func (p *peerProxies) serve(w http.ResponseWriter, r *http.Request, peerID, path
 	}
 	r2 := r.Clone(r.Context())
 	r2.URL.Path, r2.URL.RawPath = path, ""
+	r2.Header.Del(opgrant.Header)
+	if p.grant != nil && grantedPath(r.Method, path) {
+		// The chat's agent may use this device within the owner's operator scopes.
+		if token := p.grant(peer.ID, path); token != "" {
+			r2.Header.Set(opgrant.Header, token)
+		}
+	}
 	rp.ServeHTTP(w, r2)
 }
 

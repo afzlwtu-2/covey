@@ -213,19 +213,44 @@ func TestUnattendedQuestion(t *testing.T) {
 	_ = time.Second
 }
 
-func TestDeviceModeFile(t *testing.T) {
+func TestDeviceModeLivesInSettings(t *testing.T) {
 	m, _ := newTestManager(t)
-	if mode, _ := m.DeviceMode(); mode != ModeUnattended {
-		t.Fatalf("missing file: %s", mode)
+	if mode, src := m.DeviceMode(); mode != ModeUnattended || src != "default" {
+		t.Fatalf("nothing set: %s %s", mode, src)
 	}
 	if err := m.SetDeviceMode(ModeAttended); err != nil {
 		t.Fatal(err)
 	}
-	if mode, src := m.DeviceMode(); mode != ModeAttended || src != "file" {
+	if mode, src := m.DeviceMode(); mode != ModeAttended || src != "settings" {
 		t.Fatalf("mode %s %s", mode, src)
+	}
+	if _, err := os.Stat(m.modeFile()); !os.IsNotExist(err) {
+		t.Fatal("~/.agent-mode must not be written any more")
 	}
 	if err := m.SetDeviceMode("sometimes"); err == nil {
 		t.Fatal("bad mode accepted")
+	}
+}
+
+func TestLegacyModeFileIsImportedOnce(t *testing.T) {
+	m, _ := newTestManager(t)
+	if err := os.WriteFile(m.modeFile(), []byte("attended\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.modeAt = time.Time{}
+	if mode, src := m.DeviceMode(); mode != ModeAttended || src != "file" {
+		t.Fatalf("legacy file not read: %s %s", mode, src)
+	}
+	m.importModeFile()
+	if _, err := os.Stat(m.modeFile()); !os.IsNotExist(err) {
+		t.Fatal("the legacy file stays")
+	}
+	if mode, src := m.DeviceMode(); mode != ModeAttended || src != "settings" {
+		t.Fatalf("not imported: %s %s", mode, src)
+	}
+	backups, _ := filepath.Glob(filepath.Join(m.hubPlaces().home, ".afzl-covey", ".rollback", "agent-mode-*", ".agent-mode"))
+	if len(backups) != 1 {
+		t.Fatalf("backup: %v", backups)
 	}
 }
 
