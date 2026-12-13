@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,8 +15,9 @@ import 'terminal_font.dart';
 Future<VoiceTypingResult?> showCoveyVoiceTyping(
   BuildContext context,
   CoreBridge core,
-  TerminalKeyboardConfig config,
-) {
+  TerminalKeyboardConfig config, {
+  ValueChanged<String>? onLanguage,
+}) {
   final roman = config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
   return VoiceTypingSheet.show(
     context,
@@ -23,9 +25,31 @@ Future<VoiceTypingResult?> showCoveyVoiceTyping(
     language: roman ? 'ur-PK' : config.voiceLanguage,
     preferOffline: config.voicePreferOffline,
     autoRun: config.voiceAutoRun,
-    engine: roman ? 'system' : config.voiceEngine,
+    engine: config.voiceEngine,
     romanUrdu: roman,
+    onLanguage: onLanguage ?? (code) => saveVoiceLanguage(core, code),
   );
+}
+
+/// Saves the voice typing language picked in the voice box, for every place that
+/// dictates (the Covey keyboard's config and the saved terminal keyboard settings).
+Future<void> saveVoiceLanguage(CoreBridge core, String code) async {
+  final service = CoveyKeyboardService.instance;
+  service.configure(service.keyConfig.value.copyWith(voiceLanguage: code));
+  try {
+    final settings = await core.appSettings();
+    final raw =
+        (settings['terminal_keyboard_config'] ??
+                settings['termux_keyboard_config'])
+            as String?;
+    final map = raw == null || raw.isEmpty
+        ? service.keyConfig.value.toJson()
+        : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    map['voice_language'] = code;
+    await core.appSettings(
+      update: {'terminal_keyboard_config': jsonEncode(map)},
+    );
+  } catch (_) {}
 }
 
 /// Prompt box for the agent running in the current pane: typed with the Covey keyboard,
@@ -37,6 +61,7 @@ Future<VoiceTypingResult?> showCoveyPromptBox(
   TerminalKeyboardConfig config, {
   String draft = '',
   ValueChanged<String>? onDraft,
+  ValueChanged<String>? onLanguage,
 }) {
   final roman = config.voiceLanguage == TerminalKeyboardConfig.romanUrdu;
   return VoiceTypingSheet.show(
@@ -44,8 +69,9 @@ Future<VoiceTypingResult?> showCoveyPromptBox(
     core,
     language: roman ? 'ur-PK' : config.voiceLanguage,
     preferOffline: config.voicePreferOffline,
-    engine: roman ? 'system' : config.voiceEngine,
+    engine: config.voiceEngine,
     romanUrdu: roman,
+    onLanguage: onLanguage ?? (code) => saveVoiceLanguage(core, code),
     prompt: true,
     draft: draft,
     onDraft: onDraft,
@@ -71,11 +97,16 @@ class VoiceTypingSheet extends StatefulWidget {
     this.autoRun = false,
     this.engine = 'system',
     this.romanUrdu = false,
+    this.onLanguage,
     this.prompt = false,
     this.draft = '',
     this.onDraft,
   });
   final CoreBridge core;
+
+  /// Called with the voice language code (as in TerminalKeyboardConfig) when the
+  /// English / Roman Urdu switch changes it.
+  final ValueChanged<String>? onLanguage;
 
   /// Prompt box mode: starts with the text box focused instead of listening, and
   /// Dictate adds speech to what is already typed.
@@ -98,6 +129,7 @@ class VoiceTypingSheet extends StatefulWidget {
     bool autoRun = false,
     String engine = 'system',
     bool romanUrdu = false,
+    ValueChanged<String>? onLanguage,
     bool prompt = false,
     String draft = '',
     ValueChanged<String>? onDraft,
@@ -113,6 +145,7 @@ class VoiceTypingSheet extends StatefulWidget {
         autoRun: autoRun,
         engine: engine,
         romanUrdu: romanUrdu,
+        onLanguage: onLanguage,
         prompt: prompt,
         draft: draft,
         onDraft: onDraft,
@@ -137,6 +170,63 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
 
   /// Text typed before dictation started; speech is added after it.
   String base = '';
+
+  /// The voice language as TerminalKeyboardConfig stores it ('' = device language).
+  late String lang = widget.romanUrdu
+      ? TerminalKeyboardConfig.romanUrdu
+      : widget.language;
+
+  /// What the English side of the switch means: the configured non-Urdu language.
+  String get english =>
+      widget.romanUrdu || _isUrdu(widget.language) ? '' : widget.language;
+
+  static bool _isUrdu(String code) =>
+      code == TerminalKeyboardConfig.romanUrdu || code.startsWith('ur');
+
+  bool get _roman => lang == TerminalKeyboardConfig.romanUrdu;
+
+  /// Urdu always uses the Android speech service (Parakeet has no Urdu).
+  String get _engine => _isUrdu(lang) ? 'system' : widget.engine;
+
+  /// Switches English ⇄ Roman Urdu, saves it, and listens again in the new language.
+  void _setLanguage(String code) {
+    if (code == lang) return;
+    final wasListening = phase == _Phase.listening || phase == _Phase.starting;
+    setState(() => lang = code);
+    widget.onLanguage?.call(code);
+    if (!Platform.isAndroid) return;
+    if (wasListening) {
+      unawaited(LocalCore.channel.invokeMethod('speechStop', {'cancel': true}));
+    }
+    if (wasListening || (!widget.prompt && text.text.trim().isEmpty)) {
+      edited = false;
+      unawaited(_listen());
+    }
+  }
+
+  /// The switch is for Android, where voice typing runs.
+  bool get _showSwitch => defaultTargetPlatform == TargetPlatform.android;
+
+  Widget _languageSwitch() => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Wrap(
+      spacing: 8,
+      children: [
+        ChoiceChip(
+          key: const ValueKey('voice-lang-english'),
+          label: const Text('English'),
+          selected: !_isUrdu(lang),
+          onSelected: (_) => _setLanguage(english),
+        ),
+        ChoiceChip(
+          key: const ValueKey('voice-lang-roman-urdu'),
+          label: const Text('Roman Urdu'),
+          selected: _roman,
+          onSelected: (_) => _setLanguage(TerminalKeyboardConfig.romanUrdu),
+        ),
+      ],
+    ),
+  );
 
   @override
   void initState() {
@@ -204,11 +294,11 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
       }
       final started = Map<String, dynamic>.from(
         await LocalCore.channel.invokeMethod('speechStart', {
-          'language': widget.language,
+          'language': _roman ? 'ur-PK' : lang,
           'prefer_offline': widget.preferOffline,
-          'engine': widget.engine,
+          'engine': _engine,
           // Converted to Roman Urdu on the Android side (RomanUrdu.kt).
-          'roman_urdu': widget.romanUrdu,
+          'roman_urdu': _roman,
         }) as Map,
       );
       if (started['error'] == 'model') {
@@ -400,6 +490,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
                   ),
               ],
             ),
+            if (_showSwitch) _languageSwitch(),
             if (phase == _Phase.needsModel) ...[
               const SizedBox(height: 8),
               const ParakeetModelTile(),
@@ -519,6 +610,7 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
                   ),
               ],
             ),
+            if (_showSwitch) _languageSwitch(),
             if (phase == _Phase.needsModel) ...[
               const SizedBox(height: 8),
               const ParakeetModelTile(),

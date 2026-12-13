@@ -97,6 +97,20 @@ internal class SpeechTyping(private val activity: Activity) {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() = emit("type" to "processing")
             override fun onError(error: Int) {
+                if (onDevice && owner == generation && error in LANGUAGE_ERRORS &&
+                    SpeechRecognizer.isRecognitionAvailable(activity)) {
+                    // No offline pack for this language (Urdu on many phones): ask Android to
+                    // fetch one for next time and listen with the regular speech service now.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        runCatching { engine.triggerModelDownload(intent(language, preferOffline)) }
+                    }
+                    main.post {
+                        if (owner != generation) return@post
+                        val retry = start(language, preferOffline, allowOnDevice = false)
+                        emit("type" to "fallback", "ok" to (retry["ok"] == true), "reason" to "language")
+                    }
+                    return
+                }
                 emit("type" to "error", "code" to error, "message" to describe(error))
                 release()
             }
@@ -108,18 +122,7 @@ internal class SpeechTyping(private val activity: Activity) {
                 emit("type" to "partial", "text" to shown(best(partialResults)))
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
-        if (!language.isNullOrBlank()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Keep listening through short pauses while dictating a command.
-            intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, false)
-        }
-        engine.startListening(intent)
+        engine.startListening(intent(language, preferOffline))
         if (onDevice) {
             // An advertised on-device service can fail to bind without reporting
             // an error; fall back to the regular speech service instead of waiting.
@@ -132,6 +135,21 @@ internal class SpeechTyping(private val activity: Activity) {
             }, ON_DEVICE_READY_MS)
         }
         return mapOf("ok" to true, "on_device" to onDevice)
+    }
+
+    private fun intent(language: String?, preferOffline: Boolean): Intent {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+        if (!language.isNullOrBlank()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Keep listening through short pauses while dictating a command.
+            intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, false)
+        }
+        return intent
     }
 
     /** Stop finishes with the text heard so far; cancel discards it. */
@@ -157,6 +175,11 @@ internal class SpeechTyping(private val activity: Activity) {
 
     companion object {
         private const val ON_DEVICE_READY_MS = 3_500L
+        /** The on-device recognizer has no model for the language asked for. */
+        private val LANGUAGE_ERRORS = setOf(
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+        )
     }
 
     private fun shown(text: String) = if (romanUrdu) RomanUrdu.convert(text) else text

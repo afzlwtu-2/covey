@@ -860,6 +860,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
         _workspaces[widget.core] ??
         (_workspaces[widget.core] = _TerminalWorkspaceCache());
     _workspace.browser.addListener(_browserChanged);
+    CoveyKeyboardService.instance.keyConfig.addListener(_keyboardConfigChanged);
     if (!_workspace.configLoaded) {
       unawaited(_loadSavedConfig());
     }
@@ -933,6 +934,9 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
   @override
   void dispose() {
     _workspace.browser.removeListener(_browserChanged);
+    CoveyKeyboardService.instance.keyConfig.removeListener(
+      _keyboardConfigChanged,
+    );
     _workspace.browser.leaveFullscreen();
     WidgetsBinding.instance.removeObserver(this);
     _removeBackCloser?.call();
@@ -1124,6 +1128,20 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       }
     } catch (_) {}
   }
+
+  /// The voice language picked in a voice box opened from the Covey keyboard
+  /// elsewhere (saved there); keep it so a later save here does not undo it.
+  void _keyboardConfigChanged() {
+    final code = CoveyKeyboardService.instance.keyConfig.value.voiceLanguage;
+    if (!_workspace.configLoaded || code == _workspace.config.voiceLanguage) {
+      return;
+    }
+    _workspace.config = _workspace.config.copyWith(voiceLanguage: code);
+  }
+
+  /// Saves the language picked in the voice box opened from this terminal.
+  void _voiceLanguageChanged(String code) =>
+      unawaited(_saveConfig(_config.copyWith(voiceLanguage: code)));
 
   Future<void> _saveConfig(TerminalKeyboardConfig updated) async {
     final prev = _workspace.config;
@@ -1991,6 +2009,7 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
       _config,
       draft: session.promptDraft,
       onDraft: (value) => session.promptDraft = value,
+      onLanguage: _voiceLanguageChanged,
     );
     if (result == null || !mounted) return;
     session.promptDraft = '';
@@ -2001,7 +2020,12 @@ class LocalTerminalScreenState extends State<LocalTerminalScreen>
 
   /// Opens the dictation panel and types its text into the current session.
   Future<void> openVoiceTyping() async {
-    final result = await showCoveyVoiceTyping(context, widget.core, _config);
+    final result = await showCoveyVoiceTyping(
+      context,
+      widget.core,
+      _config,
+      onLanguage: _voiceLanguageChanged,
+    );
     if (result == null || !mounted) return;
     _sendRawText(result.run ? '${result.text}\r' : result.text);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureTerminalFocus());
