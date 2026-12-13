@@ -1,5 +1,12 @@
 # Implementation status
 
+**2026-12-13T13:56:16Z · 0.2.22 · Keep the shell-user listener alive.**
+
+- On the POCO's installed 0.2.21 release, `adb shell id -u` worked through Local ADB and `shudo id -u` failed with connection refused. The private socket file still existed. The old release dropped the write-only reference to the Android socket that owned the listening descriptor.
+- The listener thread now retains and closes the owning socket. If the listener stops, it clears the socket path and can start again when Covey returns to the foreground or its background service starts. The 0.2.22 release optimizer retained the owning socket in the listener thread.
+- Kotlin `ShellUserServerTest`, the Go `ShellUser` tests and `scripts/check.sh` passed. On disposable Waydroid, the same app UID reached the shell-user handler both before and after forced Android garbage collection. The clean profile returned its expected setup message for the unavailable shell backends.
+- The signed `com.termux` arm64 APK passed package, version code 2002022, signer and notices checks. APK XXH64 `2db923216411492d`. The Linux bundle is installed and its agent restart waits for chats to be idle. Both phones verified the staged APK over LAN. The POCO install and `shudo id -u` check wait for chats to be idle. The Vivo installer waits for Covey to open.
+
 **2026-12-13T13:12:32Z · 0.2.21 · Chat alert subscriptions, warm-ups and borrowing tools.**
 
 - The creating device initially subscribes to a chat's alerts. The chat menu can add this device or remove an existing subscriber. A device operating the chat can still receive a question it needs to answer. Go tests cover the subscription defaults, changes and delivery routing.
