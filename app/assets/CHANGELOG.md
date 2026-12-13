@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.22
+
+- Fixed `shudo` losing its connection while Covey was running. The shell-user socket stays open while Covey handles commands.
+
 ## 0.2.21
 
 - Each agent chat has its own alert subscribers. The device that starts it is subscribed by default, and you can add or remove subscriptions from the chat menu.

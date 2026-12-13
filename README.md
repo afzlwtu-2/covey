@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.22
+
+- Fixed `shudo` losing its connection while Covey was running.
+
 ## What's new in 0.2.21
 
 - Manage who receives alerts for each chat from its menu. The device that starts the chat is subscribed by default.
