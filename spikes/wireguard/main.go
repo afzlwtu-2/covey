@@ -46,8 +46,7 @@ func resolveEndpoint(p wireguard.PeerConfig) (string, string) {
 		host, _, err := net.SplitHostPort(p.DirectLANEndpoint)
 		if err == nil {
 			// Check UDP/TCP local reachability on same LAN
-			d := gwsocket.Dialer{Timeout: 300 * time.Millisecond}
-			if c, e := d.Dial("tcp", p.DirectLANEndpoint); e == nil {
+			if c, e := gwsocket.DialTimeout("tcp", p.DirectLANEndpoint, 300*time.Millisecond); e == nil {
 				_ = c.Close()
 				return net.JoinHostPort(host, "51820"), "direct-lan"
 			}

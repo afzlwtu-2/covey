@@ -30,6 +30,7 @@ build() {
   go build -trimpath -ldflags="-X covey/protocol.AppVersion=$version" -o artifacts/linux/covey-core ./cmd/covey-core
   bash scripts/build_android_core.sh
   bash scripts/build_tsnet.sh
+  bash scripts/build_wg.sh
   bash scripts/prepare_bundled_bins.sh
   # License notices the verifier requires (as .github/workflows/release.yml writes them).
   local notices=app/android/app/src/main/assets/covey-notices
@@ -46,7 +47,7 @@ PY
   cp docs/licenses/{syncthing-v2.1.7,shizuku-api-v13.1.5,litert-1.4.2,parakeet-tdt-0.6b-v3}.txt "$notices/"
   # Release APKs bundle fresh jniLibs; the android-*.gzbin duplicates must not ship.
   rm -f app/assets/bin/android-*.gzbin
-  (cd app && flutter build apk --release --target-platform android-arm64 && flutter build linux --release)
+  (cd app && flutter pub get --offline && flutter build apk --no-pub --release --target-platform android-arm64 && flutter build linux --no-pub --release)
   rm -rf app/android/app/src/main/assets/covey-notices
   rmdir app/android/app/src/main/assets 2>/dev/null || true
   cp app/build/app/outputs/flutter-apk/app-release.apk "$apk"
