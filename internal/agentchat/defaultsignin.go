@@ -127,11 +127,47 @@ func (m *Manager) codexDefault() defaultSignin {
 		return defaultSignin{} // an API key sign-in: its own account
 	}
 	for _, n := range m.coveySignins("codex") {
-		if codexIdentity(filepath.Join(m.signinDir("codex", n), "auth.json")) == id {
+		held := filepath.Join(m.signinDir("codex", n), "auth.json")
+		if codexIdentity(held) == id {
+			syncCodexCopies(path, held)
 			return defaultSignin{same: n}
 		}
 	}
 	return defaultSignin{}
+}
+
+// codexRefreshed is when Codex last refreshed the tokens in an auth.json.
+func codexRefreshed(path string) time.Time {
+	var f struct {
+		LastRefresh string `json:"last_refresh"`
+	}
+	readJSON(path, &f)
+	t, _ := time.Parse(time.RFC3339Nano, f.LastRefresh)
+	return t
+}
+
+// syncCodexCopies keeps two auth.json files of one ChatGPT account (the terminal's default
+// sign-in and the Covey sign-in) on the newest tokens. Codex rotates its refresh token, so
+// whichever copy refreshed first leaves the other one signed out: a Covey copy made from an
+// aisw profile stopped reading limits once the terminal refreshed (2026-12-13, codex/gem).
+func syncCodexCopies(a, b string) {
+	ta, tb := codexRefreshed(a), codexRefreshed(b)
+	from, to := a, b
+	switch {
+	case ta.After(tb):
+	case tb.After(ta):
+		from, to = b, a
+	default:
+		return
+	}
+	raw, err := os.ReadFile(from)
+	if err != nil || codexIdentity(from) == "" {
+		return
+	}
+	if real, err := filepath.EvalSymlinks(to); err == nil {
+		to = real
+	}
+	_ = writeAtomic(to, raw)
 }
 
 // claudeRefresh is the OAuth refresh token of a Claude Code credentials file.

@@ -1036,11 +1036,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     [
                       'One tiny prompt with the cheapest model, sent by one '
                           'of your devices',
+                      if (lastWarm > 0) 'last ping ${_hm(lastWarm)}',
                       if (warmUntil > 0 &&
                           warmUntil * 1000 > now.millisecondsSinceEpoch)
-                        'running until ${_hm(warmUntil)}'
-                      else if (lastWarm > 0)
-                        'last ${_hm(lastWarm)}',
+                        'window until ${_hm(warmUntil)}',
                       if ('${a['warmup_error'] ?? ''}'.isNotEmpty)
                         'failed: ${a['warmup_error']}',
                     ].join(' · '),

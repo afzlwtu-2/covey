@@ -310,7 +310,8 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			}
 			pref := set.Accounts[accountKey(p.ID, n)]
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, runtime.GOOS != "android")
-			a.Alerts = boolOr(pref.Alerts, runtime.GOOS != "android")
+			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
+			a.Alerts = boolOr(pref.Alerts, false)
 			if ks := st[accountKey(p.ID, n)]; ks != nil {
 				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, ks.WarmupError, ks.NextCheck
 				for _, until := range ks.Receipts {

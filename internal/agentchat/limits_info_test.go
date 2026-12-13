@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -169,5 +171,34 @@ func TestQuietChangesKeepTheChatTime(t *testing.T) {
 	s.update(func(i *Info) { i.Status = StatusWorking })
 	if s.Info().Updated == at {
 		t.Fatal("activity did not move the time")
+	}
+}
+
+// The terminal's Codex sign-in and a Covey sign-in of the same account stay on the newest
+// tokens: Codex rotates its refresh token, so the older copy would stay signed out.
+func TestSameCodexAccountKeepsNewestTokens(t *testing.T) {
+	m, _ := newTestManager(t)
+	home := m.home()
+	auth := func(refreshed, token string) string {
+		return `{"last_refresh":"` + refreshed + `","tokens":{"account_id":"a1","id_token":"` + fakeIDToken("gem@example.com") + `","refresh_token":"` + token + `"}}`
+	}
+	def := filepath.Join(home, ".codex", "auth.json")
+	held := filepath.Join(m.signinDir("codex", "gem"), "auth.json")
+	writeFile(t, def, auth("2026-12-06T07:53:06.1Z", "new"))
+	writeFile(t, held, auth("2026-11-11T07:14:22.0Z", "old"))
+	defaultSigninMu.Lock()
+	clear(defaultSigninCache)
+	defaultSigninMu.Unlock()
+	if same := m.defaultSignin("codex").same; same != "gem" {
+		t.Fatalf("same account: %q", same)
+	}
+	if b, _ := os.ReadFile(held); !strings.Contains(string(b), `"new"`) {
+		t.Fatalf("Covey copy kept the rotated token: %s", b)
+	}
+	// The Covey copy refreshed later: the terminal gets it.
+	writeFile(t, held, auth("2026-12-13T12:00:00Z", "newer"))
+	syncCodexCopies(def, held)
+	if b, _ := os.ReadFile(def); !strings.Contains(string(b), `"newer"`) {
+		t.Fatalf("terminal copy not updated: %s", b)
 	}
 }

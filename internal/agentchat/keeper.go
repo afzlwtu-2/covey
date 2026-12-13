@@ -358,10 +358,7 @@ func (m *Manager) warmup(ctx context.Context, a Account, window string) {
 		m.quotas[key] = q2
 	}
 	m.quotaMu.Unlock()
-	if err == nil {
-		m.notify(Notice{Kind: NoticeWarmup, Title: a.Name + ": " + window + " window started",
-			Body: "It resets at " + time.Unix(until, 0).UTC().Format("15:04Z") + "."})
-	}
+	// Silent by design (owner, 2026-12-13): Accounts shows the last ping and the window's end.
 }
 
 // ping sends the warm-up prompt in a throwaway folder, read-only, with the cheapest model.
