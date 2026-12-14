@@ -1,5 +1,14 @@
 # Implementation status
 
+**2026-12-14T14:50Z · 0.2.38 · Fix New chat profiles showing "No usage limits reported" across devices and during loading.**
+
+- Fix commit `f894ffa`, release commit `774a9dd`. Not pushed or tagged.
+- Root causes fixed:
+  - Cross-host quota leak in `app/lib/features/chat/chat_list.dart`: all three `NewChatSheet` call sites checked `_quotaHost == _quotaTarget` instead of matching the sheet's actual target host, passing another device's non-empty `_quotas` so `NewChatSheet._load` skipped `quotaRead(host.id)` and every target missed `findProfileQuota`. Added `_quotasForHost(hostId)` so each sheet only receives quotas belonging to its host.
+  - Serial slow loading & empty state in `app/lib/features/chat/{chat_new,agent_tiles,chat_thread}.dart` and `internal/agentchat/{quota,api}.go`: added non-blocking `Manager.CachedAccountQuotas` exposed on `GET /v1/chat` (`overview["quotas"]`) so `NewChatSheet` and `SigninsSheet` render cached per-profile limits immediately; `NewChatSheet._load` now launches host-guarded `quotaRead` in parallel whenever quotas are empty or any installed target lacks a readout, and `AgentTiles` shows `"Loading limits…"` while fetching instead of `"No usage limits reported"`.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `CachedAccountQuotas` test in `profile_groups_test.go`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; 46/46 tests in `chat_limits_panel_test.dart` and `agent_chats_test.dart` passed (including `NewChatSheet` regression test for mismatched initial quotas and loading state).
+- Local release `0.2.38+2002038`: signed arm64 APK `artifacts/android-arm64/covey-0.2.38-arm64-v8a.apk` (XXH64 `e2e7a931ee9b054e`, 99.44 MiB). Laptop bundle installed (rollback `.release-0.2.38.rollback.uc972J`, `covey-restart-0238` queued). POCO X6 Pro 5G (`10.97.233.172:5555`) queued via `covey-phones-0238` (`phones-idle`). Vivo V50 (`10.97.233.64`, currently on `0.2.37`) was unreachable (`No route to host`) on the hotspot LAN at install time.
+
 **2026-12-14T13:43Z · 0.2.37 · Whole-app unification of shared Flutter UI primitives, formatters & dialogs, Go atomic-write/HTTP/quota helpers, Android Kotlin settings & live root/Shizuku verification, and file browser widgets.**
 
 - Feature commit `4070820`, release commit `689b1d3`. Not pushed or tagged.
