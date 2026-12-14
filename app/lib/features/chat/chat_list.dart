@@ -2659,7 +2659,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 children: [
                   Text(
                     '${info['title'] ?? ''}'.isEmpty
-                        ? 'Terminal session'
+                        ? 'New chat'
                         : '${info['title']}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -2706,7 +2706,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${info['title'] ?? 'Terminal session'}',
+                '${info['title'] ?? ''}'.isEmpty
+                    ? 'New chat'
+                    : '${info['title']}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

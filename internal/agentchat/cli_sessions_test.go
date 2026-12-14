@@ -28,7 +28,7 @@ func TestRegisterCLISession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.ID != CLIID(pid) || s.Account != "work" || s.AccountLabel != "work" || s.Title != "proj" || s.Permissions != CLIYOLO {
+	if s.ID != CLIID(pid) || s.Account != "work" || s.AccountLabel != "work" || s.Title != "" || s.Permissions != CLIYOLO {
 		t.Fatalf("registered %+v", s)
 	}
 	// A later registration adds the native session without losing the rest.

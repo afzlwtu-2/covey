@@ -42,7 +42,7 @@ func (ui *aiUI) accountLimits() map[string]string {
 		return out
 	}
 	for _, x := range q.Quotas {
-		t := limitsText(x.Limits, time.Now())
+		t := limitsText(x.Limits, "", time.Now())
 		if !ui.color {
 			t = ansiRE.ReplaceAllString(t, "")
 		}
@@ -158,7 +158,7 @@ func (ui *aiUI) homeLoop(agents []agentchat.ProviderStatus) error {
 				}
 				right = "◆ " + right
 			}
-			ui.row(strconv.Itoa(from+i+1), agentShort(r.agent)+" · "+firstNonEmptyString(oneLine(r.title), "(untitled)"), right)
+			ui.row(strconv.Itoa(from+i+1), agentShort(r.agent)+" · "+firstNonEmptyString(oneLine(r.title), "new chat"), right)
 			if everywhere {
 				ui.dim("    " + ui.shortPath(r.cwd, ui.width-5))
 			}
@@ -171,6 +171,17 @@ func (ui *aiUI) homeLoop(agents []agentchat.ProviderStatus) error {
 		}
 		if everywhere {
 			ui.row("h", "This folder", "")
+		}
+		// The device's interaction mode (also `covey mode attended|unattended`): agents ask the
+		// owner when attended and decide themselves when unattended.
+		var dm struct{ Mode string }
+		_ = ui.c.call("", http.MethodGet, agentchat.Prefix+"/mode", nil, &dm)
+		other := agentchat.ModeUnattended
+		if dm.Mode == agentchat.ModeUnattended {
+			other = agentchat.ModeAttended
+		}
+		if dm.Mode != "" {
+			ui.row("u", "Switch agents to "+other, "now "+dm.Mode)
 		}
 		ui.row("q", "Quit", "")
 		for _, r := range list[from:to] {
@@ -205,10 +216,17 @@ func (ui *aiUI) homeLoop(agents []agentchat.ProviderStatus) error {
 		case "h":
 			everywhere, page = false, 0
 			continue
+		case "u":
+			if dm.Mode != "" {
+				if err := ui.c.call("", http.MethodPost, agentchat.Prefix+"/mode", map[string]string{"mode": other}, nil); err != nil {
+					ui.say(err.Error())
+				}
+			}
+			continue
 		}
 		n, err := strconv.Atoi(ans)
 		if err != nil || n < 1 || n > len(list) {
-			ui.dim("Type n, a number, m, a or q.")
+			ui.dim("Type n, a number, m, a, u or q.")
 			continue
 		}
 		if err := ui.open(ov, agents, list[n-1]); err != nil && !errors.Is(err, errQuit) {

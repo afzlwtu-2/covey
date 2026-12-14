@@ -1050,6 +1050,12 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if req.Switch != nil {
 		return m.switchTarget(s, *req.Switch)
 	}
+	// A plan that no longer includes the sign-in the chat runs on moves the chat off it now.
+	if req.Plan != nil {
+		if t, ok := m.planMoveTarget(s); ok {
+			return m.switchTarget(s, t)
+		}
+	}
 	// Turning YOLO on approves what is already waiting.
 	if req.Mode != nil && *req.Mode == CoveyYOLO {
 		s.mu.Lock()

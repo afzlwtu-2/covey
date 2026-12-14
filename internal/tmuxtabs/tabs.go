@@ -6,14 +6,20 @@
 // pane it finds a coding agent (claude, codex, qwen, ...) in the process tree, reads the bottom of
 // its screen and writes window options that ~/.tmux.conf shows on the tab:
 //
-//	@agent_state       wait | err | done | run | erred | fin | idle  (agent)
+//	@agent_state       wait | err | done | run | bg | erred | fin | idle  (agent)
+//	                   bg: idle screen while the agent waits on a background command
 //	                   cmd (program running) | cmddone (finished, not yet seen) | shell
 //	@agent_icon        a Nerd Font glyph in a filled circle; @agent_icon_style its colour
 //	@agent_style       the label colour
 //	@agent_label       the topic, a program and directory, or the directory (compact)
 //	@agent_label_cur   a longer label for the selected tab
 //
-// Colours are ANSI names, so the bar follows Covey's terminal theme. It prints one icon and
+// An agent's topic is its terminal title, its last prompt (hooks), then the title Covey knows
+// for its session (Sessions); a session with nothing typed yet is "<agent>·new chat".
+//
+// Colours are ANSI names, so the bar follows Covey's terminal theme; the global option
+// @covey_tabs_palette mocha uses the laptop's Catppuccin Mocha text colours instead.
+// @covey_tabs_width and @covey_tabs_width_cur override the label widths. It prints one icon and
 // count per agent state for status-right.
 package tmuxtabs
 
@@ -55,7 +61,8 @@ const sep = "\x1f"
 var fields = []string{"session_name", "session_attached", "window_id", "window_index", "window_active",
 	"pane_id", "pane_pid", "pane_active", "pane_title", "pane_current_path", "pane_current_command",
 	"automatic-rename", "window_name", "host_short", "@agent_hook", "@agent_prompt", "@agent_pane_state",
-	"@agent_state", "@agent_icon", "@agent_icon_style", "@agent_style", "@agent_label", "@agent_label_cur"}
+	"@agent_state", "@agent_icon", "@agent_icon_style", "@agent_style", "@agent_label", "@agent_label_cur",
+	"@covey_tabs_width", "@covey_tabs_width_cur", "@covey_tabs_palette"}
 
 var (
 	// Dialog hints. Only trusted when no input line is visible (dialogs replace it).
@@ -82,21 +89,39 @@ var (
 var genericTitles = map[string]bool{"claude": true, "claude code": true, "codex": true, "qwen": true,
 	"gemini": true, "qwen code": true, "gemini cli": true}
 
-var priority = map[string]int{"wait": 0, "err": 1, "done": 2, "run": 3, "erred": 4, "fin": 5, "idle": 6,
-	"cmddone": 7, "cmd": 8, "shell": 9}
+var priority = map[string]int{"wait": 0, "err": 1, "done": 2, "run": 3, "bg": 4, "erred": 5, "fin": 6,
+	"idle": 7, "cmddone": 8, "cmd": 9, "shell": 10}
 
 // Colours per state: icon, label. "fin" and "erred" are done and err after you looked.
 var colours = map[string][2]string{
 	"wait": {"yellow", "yellow"}, "err": {"red", "red"}, "done": {"green", "green"},
-	"run": {"blue", "white"}, "erred": {"red", "white"}, "fin": {"green", "white"},
+	"run": {"blue", "white"}, "bg": {"cyan", "white"}, "erred": {"red", "white"}, "fin": {"green", "white"},
 	"idle": {"brightblack", "brightblack"}, "cmd": {"cyan", "white"}, "cmddone": {"green", "green"},
 	"shell": {"brightblack", "brightblack"}, "": {"brightblack", "brightblack"},
 }
 
+// mocha is the laptop's palette (Catppuccin Mocha text colours, as in alacritty.toml).
+var mocha = map[string][2]string{
+	"wait": {"#f9e2af", "#f9e2af"}, "err": {"#f38ba8", "#f38ba8"}, "done": {"#a6e3a1", "#a6e3a1"},
+	"run": {"#89b4fa", "#a6adc8"}, "bg": {"#74c7ec", "#a6adc8"}, "erred": {"#f38ba8", "#a6adc8"},
+	"fin": {"#a6e3a1", "#a6adc8"}, "idle": {"#7f849c", "#7f849c"}, "cmd": {"#94e2d5", "#a6adc8"},
+	"cmddone": {"#a6e3a1", "#a6e3a1"}, "shell": {"#7f849c", "#7f849c"}, "": {"#7f849c", "#7f849c"},
+}
+
+// Session is what Covey knows about an agent CLI running in a pane.
+type Session struct {
+	PID   int    `json:"pid"`
+	Title string `json:"title"` // the chat's topic; "" while nothing has been typed
+}
+
+// Sessions lists Covey's terminal sessions; covey-core sets it. Nil or an error: Covey is not
+// running, and labels fall back to the folder.
+var Sessions func() ([]Session, error)
+
 // Icons, all filled circles so every tab looks alike: agents use question, times, check, play and
 // a dot (not worked yet); a shell shows a prompt chevron; a finished program the agents' check.
 var icons = map[string]string{
-	"wait": "", "err": "", "done": "", "run": "", "erred": "",
+	"wait": "", "err": "", "done": "", "run": "", "bg": "\U000f0954", "erred": "",
 	"fin": "", "idle": "", "cmddone": "", "shell": "",
 }
 
@@ -185,8 +210,8 @@ func processWords(pid int) []string {
 	return words
 }
 
-// agentUnder returns the first agent name in the process tree below pid.
-func agentUnder(pid int, children map[int][]int) string {
+// agentUnder returns the first agent in the process tree below pid: its name and process.
+func agentUnder(pid int, children map[int][]int) (string, int) {
 	stack := append([]int(nil), children[pid]...)
 	for visited := 0; len(stack) > 0 && visited < 400; visited++ {
 		current := stack[len(stack)-1]
@@ -195,13 +220,53 @@ func agentUnder(pid int, children map[int][]int) string {
 			w = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(w), ".js"), ".mjs")
 			for _, a := range agentNames {
 				if w == a || strings.HasPrefix(w, a+"-") && a != "amp" {
-					return a
+					return a, current
 				}
 			}
 		}
 		stack = append(stack, children[current]...)
 	}
-	return ""
+	return "", 0
+}
+
+// sessionUnder finds Covey's session for the agent process or one of its descendants (an agent
+// started through a wrapper registers the process that runs it).
+func sessionUnder(pid int, children map[int][]int, sessions map[int]Session) (Session, bool) {
+	stack := []int{pid}
+	for visited := 0; len(stack) > 0 && visited < 200; visited++ {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if s, ok := sessions[current]; ok {
+			return s, true
+		}
+		stack = append(stack, children[current]...)
+	}
+	return Session{}, false
+}
+
+// waitingOnBackground reports whether the agent has a shell child running a command (`zsh -c …`):
+// with its screen idle, that is a background command it waits on. MCP and language servers are
+// other programs.
+func waitingOnBackground(pid int, children map[int][]int) bool {
+	for _, c := range children[pid] {
+		stat, err := os.ReadFile("/proc/" + strconv.Itoa(c) + "/stat")
+		if err != nil {
+			continue
+		}
+		st := string(stat)
+		i, j := strings.IndexByte(st, '('), strings.LastIndexByte(st, ')')
+		if i < 0 || j <= i || !shells[strings.TrimPrefix(st[i+1:j], "-")] {
+			continue
+		}
+		cmdline, _ := os.ReadFile("/proc/" + strconv.Itoa(c) + "/cmdline")
+		argv := strings.Split(string(cmdline), "\x00")
+		for k := 1; k < len(argv) && k <= 2; k++ {
+			if argv[k] == "-c" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func screenTail(pane string) []string {
@@ -386,7 +451,7 @@ func SetPanePrompt(pane, prompt string) {
 	tmux(args...)
 }
 
-func agentLabel(p map[string]string, agent string) string {
+func agentLabel(p map[string]string, agent string, s *Session) string {
 	title := strings.TrimSpace(titleGlyph.ReplaceAllString(p["pane_title"], ""))
 	lower := strings.ToLower(title)
 	generic := genericTitles[lower] || strings.HasPrefix(lower, agent+" - ")
@@ -395,6 +460,12 @@ func agentLabel(p map[string]string, agent string) string {
 	}
 	if prompt := PromptLabel(p["@agent_prompt"]); prompt != "" {
 		return prompt
+	}
+	if s != nil {
+		if t := strings.Join(strings.Fields(s.Title), " "); t != "" {
+			return t
+		}
+		return agent + "·new chat"
 	}
 	return agent + "·" + compactDir(p["pane_current_path"])
 }
@@ -429,6 +500,20 @@ func Refresh(currentSession string) string {
 		return ""
 	}
 	procs := processTable()
+	var sessions map[int]Session
+	loadSessions := func() map[int]Session {
+		if sessions == nil {
+			sessions = map[int]Session{}
+			if Sessions != nil {
+				if list, err := Sessions(); err == nil {
+					for _, s := range list {
+						sessions[s.PID] = s
+					}
+				}
+			}
+		}
+		return sessions
+	}
 	var commands []string
 	set := func(scope, target, name, value, current string) {
 		if value == current {
@@ -451,13 +536,16 @@ func Refresh(currentSession string) string {
 	var order []string
 	for _, p := range panes {
 		pid, _ := strconv.Atoi(p["pane_pid"])
-		agent := agentUnder(pid, procs)
+		agent, agentPID := agentUnder(pid, procs)
 		hook := p["@agent_hook"]
 		seen := p["session_attached"] != "0" && p["window_active"] == "1" && p["pane_active"] == "1"
 		var state, label string
 		if agent != "" {
 			classified, dialogUp := Classify(screenTail(p["pane_id"]), hook)
 			state = AgentState(classified, dialogUp, p["@agent_pane_state"], seen)
+			if (state == "done" || state == "fin" || state == "idle") && waitingOnBackground(agentPID, procs) {
+				state = "bg" // the turn ended, but a background command it started still runs
+			}
 			// Hook signals are one-shot hints; the screen and pane state carry them on.
 			newHook := hook
 			if state == "run" && hook != "run" {
@@ -470,7 +558,11 @@ func Refresh(currentSession string) string {
 			if p["@agent_prompt"] != "" && PromptLabel(p["@agent_prompt"]) == "" {
 				set("-p", p["pane_id"], "@agent_prompt", "", p["@agent_prompt"])
 			}
-			label = agentLabel(p, agent)
+			var sp *Session
+			if s, ok := sessionUnder(agentPID, procs, loadSessions()); ok {
+				sp = &s
+			}
+			label = agentLabel(p, agent, sp)
 		} else {
 			state = PlainState(p["pane_current_command"], p["@agent_pane_state"], seen)
 			set("-p", p["pane_id"], "@agent_hook", "", hook)
@@ -489,6 +581,7 @@ func Refresh(currentSession string) string {
 	}
 
 	summary := map[string]int{}
+	summaryColour := map[string]string{}
 	for _, id := range order {
 		w := windows[id]
 		p := w.pane
@@ -496,15 +589,27 @@ func Refresh(currentSession string) string {
 		if w.state == "cmd" {
 			icon = CommandIcon(p["pane_current_command"])
 		}
-		col := colours[w.state]
+		palette := colours
+		if p["@covey_tabs_palette"] == "mocha" {
+			palette = mocha
+		}
+		col := palette[w.state]
+		width, widthCur := LabelWidth, CurrentWidth
+		if n, err := strconv.Atoi(p["@covey_tabs_width"]); err == nil && n > 3 {
+			width = n
+		}
+		if n, err := strconv.Atoi(p["@covey_tabs_width_cur"]); err == nil && n > 3 {
+			widthCur = n
+		}
 		set("-w", id, "@agent_state", w.state, p["@agent_state"])
 		set("-w", id, "@agent_icon", icon, p["@agent_icon"])
 		set("-w", id, "@agent_icon_style", "fg="+col[0]+",bold", p["@agent_icon_style"])
 		set("-w", id, "@agent_style", "fg="+col[1], p["@agent_style"])
-		set("-w", id, "@agent_label", Compact(w.label, LabelWidth), p["@agent_label"])
-		set("-w", id, "@agent_label_cur", Compact(w.label, CurrentWidth), p["@agent_label_cur"])
+		set("-w", id, "@agent_label", Compact(w.label, width), p["@agent_label"])
+		set("-w", id, "@agent_label_cur", Compact(w.label, widthCur), p["@agent_label_cur"])
+		summaryColour[w.state] = col[0]
 		switch w.state {
-		case "wait", "err", "done", "run": // agents only
+		case "wait", "err", "done", "run", "bg": // agents only
 			other := currentSession != "" && p["session_name"] != currentSession
 			if !other || w.state == "wait" || w.state == "err" { // other sessions: only what needs you
 				summary[w.state]++
@@ -515,9 +620,9 @@ func Refresh(currentSession string) string {
 		tmux(commands[:len(commands)-1]...)
 	}
 	var out strings.Builder
-	for _, s := range []string{"wait", "err", "done", "run"} {
+	for _, s := range []string{"wait", "err", "done", "run", "bg"} {
 		if n := summary[s]; n > 0 {
-			out.WriteString("#[fg=" + colours[s][0] + ",bold]" + icons[s] + "  " + strconv.Itoa(n) + "#[default] ")
+			out.WriteString("#[fg=" + summaryColour[s] + ",bold]" + icons[s] + "  " + strconv.Itoa(n) + "#[default] ")
 		}
 	}
 	return strings.TrimRight(out.String(), " ")

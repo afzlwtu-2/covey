@@ -1,4 +1,4 @@
-// `covey statusline`: the status line Claude Code, Qwen Code and Antigravity show under their prompt when they run in a terminal, from Covey (sign-in, its limits, interaction mode, YOLO, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it and keeps their previous status line running beside it.
+// `covey statusline`: the status line Claude Code, Qwen Code and Antigravity show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what is left of the limits that apply to the model, interaction mode, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it and still runs their previous status line command.
 package main
 
 import (
@@ -21,7 +21,7 @@ import (
 )
 
 const statuslineUsage = `statusline [--agent AGENT]       print the line (the agent runs it with its session JSON on stdin)
-statusline install [AGENT|all]   point claude, qwen and agy at Covey's status line (keeps theirs beside it)
+statusline install [AGENT|all]   point claude, qwen and agy at Covey's status line (theirs still runs)
 statusline uninstall [AGENT|all] restore the agents' previous status lines
 statusline off | on              stop or resume installing it when Covey starts
 statusline status                where it is installed
@@ -43,7 +43,7 @@ func statuslineAgents(home string) []statuslineAgent {
 }
 
 // statuslineState remembers each agent's previous status line command, which Covey's line
-// runs and shows beside its own, and whether the owner turned installing off.
+// still runs (shown only when the agent is offline), and whether the owner turned installing off.
 type statuslineState struct {
 	Off      bool                       `json:"off,omitempty"`
 	Previous map[string]json.RawMessage `json:"previous,omitempty"` // the whole previous statusLine value
@@ -177,7 +177,7 @@ func isCoveyStatusline(raw json.RawMessage) bool {
 }
 
 // installStatusline sets the agent's status line to Covey's, keeping the previous one to run
-// beside it. Agents that are not installed (no settings folder) are left alone.
+// as well (its output shows only when the Covey agent is offline). Agents that are not installed (no settings folder) are left alone.
 func installStatusline(state string, x statuslineAgent, force bool) (string, error) {
 	if _, err := os.Stat(filepath.Dir(x.File)); err != nil {
 		return "skipped (not installed)", nil
@@ -232,7 +232,7 @@ func installStatusline(state string, x statuslineAgent, force bool) (string, err
 		return "", err
 	}
 	if st.Previous[x.ID] != nil {
-		return "installed (keeps the previous one beside it)", nil
+		return "installed (the previous one still runs)", nil
 	}
 	return "installed", nil
 }
@@ -318,7 +318,11 @@ type statuslineInput struct {
 	Workspace      struct {
 		Current string `json:"current_dir"`
 	} `json:"workspace"`
-	Model json.RawMessage `json:"model"`
+	Model  json.RawMessage `json:"model"`
+	Effort json.RawMessage `json:"effort"` // Claude: {"level": "high"}
+	Ctx    struct {
+		Used *float64 `json:"used_percentage"`
+	} `json:"context_window"`
 }
 
 func (in statuslineInput) model() string {
@@ -334,7 +338,28 @@ func (in statuslineInput) model() string {
 	return firstNonEmptyString(m.Display, m.ID)
 }
 
-// renderStatusline builds the line: Covey's part, then the agent's previous status line.
+// effort is the reasoning effort the agent reports: Claude's effort.level, Antigravity's
+// model.effort.
+func (in statuslineInput) effort() string {
+	var e struct {
+		Level string `json:"level"`
+	}
+	if json.Unmarshal(in.Effort, &e) == nil && e.Level != "" {
+		return e.Level
+	}
+	var s string
+	if json.Unmarshal(in.Effort, &s) == nil && s != "" {
+		return s
+	}
+	var m struct {
+		Effort string `json:"effort"`
+	}
+	_ = json.Unmarshal(in.Model, &m)
+	return m.Effort
+}
+
+// renderStatusline builds the line. Covey's part is the whole line; the agent's previous status
+// line command still runs (it may record telemetry) and is shown only when Covey has nothing.
 func renderStatusline(state, agent string, stdin io.Reader) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
@@ -347,13 +372,10 @@ func renderStatusline(state, agent string, stdin io.Reader) string {
 
 	covey := coveyStatusline(ctx, state, agent, in)
 	prev := <-prevc
-	switch {
-	case covey == "":
+	if covey == "" {
 		return prev
-	case prev == "":
-		return covey
 	}
-	return covey + " │ " + prev
+	return covey
 }
 
 func runPreviousStatusline(ctx context.Context, state, agent string, stdin []byte) string {
@@ -402,29 +424,63 @@ func coveyStatusline(ctx context.Context, state, agent string, in statuslineInpu
 	}
 	var st agentchat.CLIStatus
 	_ = e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/cli/"+s.ID+"/status", nil, &st)
+	return statuslineText(s, st, in, lockText(state, s), time.Now())
+}
 
-	parts := []string{"covey"}
+// statuslineText is the line: sign-in · model · effort · what is left of each limit that applies
+// to this model, with its reset · context when it fills up · mode · project lock. The agent shows
+// its own approval mode (Claude's "bypass permissions", Qwen's "YOLO mode"), so Covey does not.
+func statuslineText(s agentchat.CLISession, st agentchat.CLIStatus, in statuslineInput, lock string, now time.Time) string {
+	var parts []string
 	if s.AccountLabel != "" {
 		parts = append(parts, s.AccountLabel)
 	}
-	if l := limitsText(st.Limits, time.Now()); l != "" {
+	model := firstNonEmptyString(in.model(), s.Model)
+	if model != "" {
+		parts = append(parts, model)
+	}
+	// Antigravity names the effort in the model ("Gemini 3.8 Flash (High)").
+	if eff := in.effort(); eff != "" && !strings.Contains(strings.ToLower(model), strings.ToLower(eff)) {
+		parts = append(parts, eff)
+	}
+	if l := limitsText(st.Limits, model, now); l != "" {
 		parts = append(parts, l)
+	}
+	if u := in.Ctx.Used; u != nil && *u >= 50 {
+		color := slAmber
+		if *u >= 80 {
+			color = slRed
+		}
+		parts = append(parts, fmt.Sprintf("ctx %s%d%%%s", color, int(math.Round(*u)), slReset))
 	}
 	if st.Mode != "" {
 		parts = append(parts, st.Mode)
 	}
-	if s.Permissions == agentchat.CLIYOLO {
-		parts = append(parts, slAmber+"YOLO"+slReset)
-	}
-	if l := lockText(state, s); l != "" {
-		parts = append(parts, l)
+	if lock != "" {
+		parts = append(parts, lock)
 	}
 	return strings.Join(parts, " · ")
 }
 
-// limitsText shows the most-used window of each length ("5h 51% · wk 98% ↻3h"), with the
-// reset time when a window is nearly used up.
-func limitsText(limits []agentchat.Limit, now time.Time) string {
+// limitAppliesTo reports whether a limit window counts for the model. Windows named for a model
+// group ("week · Opus", "5h · Gemini", "week · other models") count only for that group; plain
+// windows ("5h", "week", "month") count for every model. An unknown model keeps them all.
+func limitAppliesTo(window, model string) bool {
+	_, group, ok := strings.Cut(window, "·")
+	if !ok || model == "" {
+		return true
+	}
+	group = strings.ToLower(strings.TrimSpace(group))
+	model = strings.ToLower(model)
+	if group == "other models" {
+		return !strings.Contains(model, "gemini") && !strings.Contains(model, "argon")
+	}
+	return strings.Contains(model, group)
+}
+
+// limitsText shows what is left of each window length that applies to the model, the tightest
+// one when several do ("5h 22% left ↻2h · wk 93% left ↻4d 6h"), each with its reset.
+func limitsText(limits []agentchat.Limit, model string, now time.Time) string {
 	type w struct {
 		label string
 		used  float64
@@ -433,6 +489,9 @@ func limitsText(limits []agentchat.Limit, now time.Time) string {
 	}
 	best := map[string]w{}
 	for _, l := range limits {
+		if !limitAppliesTo(l.Window, model) {
+			continue
+		}
 		head := strings.TrimSpace(strings.SplitN(l.Window, "·", 2)[0])
 		label, order := head, 9
 		switch {
@@ -459,26 +518,29 @@ func limitsText(limits []agentchat.Limit, now time.Time) string {
 	})
 	var out []string
 	for _, b := range list {
-		pct := int(math.Round(b.used))
+		left := max(0, 100-int(math.Round(b.used)))
 		color := slGreen
 		switch {
-		case pct >= 90:
+		case left <= 10:
 			color = slRed
-		case pct >= 70:
+		case left <= 30:
 			color = slAmber
 		}
-		s := fmt.Sprintf("%s %s%d%%%s", b.label, color, pct, slReset)
-		if pct >= 70 && b.reset > now.Unix() {
+		s := fmt.Sprintf("%s %s%d%% left%s", b.label, color, left, slReset)
+		if b.reset > now.Unix() {
 			s += " ↻" + shortDuration(time.Unix(b.reset, 0).Sub(now))
 		}
 		out = append(out, s)
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " · ")
 }
 
 func shortDuration(d time.Duration) string {
 	switch {
-	case d >= 48*time.Hour:
+	case d >= 24*time.Hour:
+		if h := int(d.Hours()) % 24; h > 0 {
+			return fmt.Sprintf("%dd %dh", int(d.Hours()/24), h)
+		}
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	case d >= time.Hour:
 		return fmt.Sprintf("%dh", int(d.Hours()))

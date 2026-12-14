@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Saving a chat's sign-ins without the one it runs on now moves the chat to the first ticked sign-in that has quota (another agent continues in a new chat of the group). Before, the chat kept running on the unticked sign-in.
+- The terminal status line shows what is left of each limit (with its reset), only the limits that apply to the model in use, and the model and effort. It no longer repeats YOLO, which the agent already shows. A terminal chat with nothing typed yet is called New chat instead of its folder name.
+- `covey tmux-tabs` reads Covey terminal session titles (showing `<agent>·new chat` before the first message), detects background commands (`bg`), and supports configurable tab widths and the Catppuccin Mocha palette for laptop tmux alongside Termux.
+- `covey agents` switches agents between attended and unattended with `u` (also `covey mode attended|unattended`).
+
 ## 0.2.32
 
 - Agent CLIs in a terminal now get the same Covey integration as a chat, whether you start them from `covey agents` or by hand. They report their session, mode, sign-in and YOLO, hold project locks while they run, use credentials you unlocked for the terminal, and appear under **In terminals** in the Agents tab.

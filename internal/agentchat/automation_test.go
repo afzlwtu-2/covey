@@ -534,3 +534,36 @@ func TestSwitchSignInInPlaceAndAgentInGroup(t *testing.T) {
 	})
 	_ = m.Stop(next.ID)
 }
+
+// Saving a plan without the sign-in the chat runs on moves the chat off it at once.
+func TestPlanWithoutTheRunningSigninMovesTheChat(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ = waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusWaiting && i.NativeID != "" })
+	// A plan that keeps the running sign-in only reorders: the chat stays.
+	kept, err := m.Configure(info.ID, ConfigRequest{Plan: &Plan{Targets: []Target{{Provider: "claude"}, {Provider: "codex"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.ID != info.ID || kept.Next != "" {
+		t.Fatalf("plan with the running sign-in moved the chat: %#v", kept)
+	}
+	next, err := m.Configure(info.ID, ConfigRequest{Plan: &Plan{Targets: []Target{{Provider: "codex"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID == info.ID || next.Provider != "codex" || next.From != info.ID {
+		t.Fatalf("unticked running sign-in: chat not moved: %#v", next)
+	}
+	old, _ := m.Get(info.ID)
+	if old.Info().Next != next.ID {
+		t.Fatalf("old chat not linked: %#v", old.Info())
+	}
+	waitFor(t, m, next.ID, "next chat", func(i Info, items []Item) bool {
+		return findText(items, KindUser, "Covey handoff") && i.Status != StatusStarting
+	})
+	_ = m.Stop(next.ID)
+}

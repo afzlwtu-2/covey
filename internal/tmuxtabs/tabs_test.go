@@ -127,11 +127,18 @@ func TestPromptLabelSkipsInjectedMessages(t *testing.T) {
 	}
 	pane := map[string]string{"pane_title": "✳ Claude Code", "host_short": "h", "pane_current_path": "/x/proj",
 		"@agent_prompt": "<task-notification> <task-id>b1</task-id>"}
-	if got := agentLabel(pane, "claude"); got != "claude·proj" {
+	if got := agentLabel(pane, "claude", nil); got != "claude·proj" {
 		t.Errorf("label with an injected prompt = %q", got)
 	}
+	// Covey knows the session: a chat with nothing typed is a new chat, not its folder.
+	if got := agentLabel(pane, "claude", &Session{PID: 1}); got != "claude·new chat" {
+		t.Errorf("label of a new Covey session = %q", got)
+	}
+	if got := agentLabel(pane, "codex", &Session{PID: 1, Title: " Fix the\nlimits "}); got != "Fix the limits" {
+		t.Errorf("label from Covey's title = %q", got)
+	}
 	pane["@agent_prompt"] = "fix the bar"
-	if got := agentLabel(pane, "claude"); got != "fix the bar" {
+	if got := agentLabel(pane, "claude", &Session{PID: 1, Title: "older title"}); got != "fix the bar" {
 		t.Errorf("label with a real prompt = %q", got)
 	}
 }

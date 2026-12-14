@@ -898,7 +898,8 @@ class _SigninsSheetState extends State<SigninsSheet> {
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
         child: Text(
-          'Tick the sign-ins that take turns when one reaches its usage limit. '
+          'Tick the sign-ins that take turns when one reaches its usage limit; '
+          'unticking the one running now moves the chat on Save. '
           '${_needsContinue ? 'Continue resumes the work on another sign-in now.' : 'Switch moves the chat now.'}',
           style: TextStyle(fontSize: 13, color: p.muted),
         ),

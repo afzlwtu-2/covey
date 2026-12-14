@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
-import 'package:covey/features/chat/chat_controls.dart' show UsageSheet;
+import 'package:covey/features/chat/chat_controls.dart'
+    show SigninsSheet, UsageSheet;
 import 'package:covey/features/chat/chat_files.dart';
 import 'package:covey/features/chat/agents_style.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
@@ -543,6 +544,7 @@ Widget _app(_FakeClient client, {LocalCore? core}) => MaterialApp(
 );
 
 void main() {
+  _signinsSheetMain();
   testWidgets(
     'composer shows the runtime model while the picker keeps aliases',
     (tester) async {
@@ -2672,6 +2674,79 @@ void main() {
       expect(usageBox.left, greaterThanOrEqualTo(modelRight));
       expect((boxRight - usageBox.right).abs(), lessThan(20));
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+void _signinsSheetMain() {
+  testWidgets(
+    'sign-ins sheet fits at 360 dp and says unticking moves the chat',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Map<String, dynamic>? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showModalBottomSheet<Map<String, dynamic>>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => SigninsSheet(
+                      info: const {
+                        'provider': 'claude',
+                        'account': 'hsaan',
+                        'status': 'working',
+                      },
+                      targets: const [
+                        {
+                          'provider': 'claude',
+                          'account': 'hsaan',
+                          'name': 'Claude Code · hsaan',
+                        },
+                        {
+                          'provider': 'agy',
+                          'account': 'gymfi',
+                          'name': 'Antigravity · gymfi',
+                        },
+                        {
+                          'provider': 'agy',
+                          'account': 'gemsharing',
+                          'name': 'Antigravity · gemsharing',
+                        },
+                      ],
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'unticking the one running now moves the chat on Save',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('signin-claude/hsaan')));
+      await tester.tap(find.byKey(const ValueKey('signin-agy/gymfi')));
+      await tester.tap(find.byKey(const ValueKey('signin-agy/gemsharing')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('signins-save')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final targets = (result!['plan'] as Map)['targets'] as List;
+      expect(targets.map((t) => '${t['provider']}/${t['account']}'), [
+        'agy/gymfi',
+        'agy/gemsharing',
+      ]);
     },
   );
 }

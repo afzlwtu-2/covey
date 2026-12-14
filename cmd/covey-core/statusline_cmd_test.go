@@ -95,17 +95,60 @@ func TestStatuslineInstallKeepsPrevious(t *testing.T) {
 	}
 }
 
-func TestLimitsTextPicksMostUsedPerWindow(t *testing.T) {
+func plainSL(s string) string {
+	return strings.NewReplacer(slRed, "", slAmber, "", slGreen, "", slReset, "", slDim, "").Replace(s)
+}
+
+func TestLimitsTextShowsWhatIsLeftForTheModel(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
-	got := limitsText([]agentchat.Limit{
+	agy := []agentchat.Limit{
 		{Window: "week · Gemini", UsedPercent: 98, ResetsAt: now.Add(3 * time.Hour).Unix()},
-		{Window: "5h · Gemini", UsedPercent: 51},
-		{Window: "week · other models", UsedPercent: 10},
+		{Window: "5h · Gemini", UsedPercent: 51, ResetsAt: now.Add(90 * time.Minute).Unix()},
+		{Window: "week · other models", UsedPercent: 10, ResetsAt: now.Add(4*24*time.Hour + 6*time.Hour).Unix()},
 		{Window: "5h · other models", UsedPercent: 1},
-	}, now)
-	plain := strings.NewReplacer(slRed, "", slAmber, "", slGreen, "", slReset, "").Replace(got)
-	if plain != "5h 51% wk 98% ↻3h" {
-		t.Fatalf("got %q", plain)
+	}
+	for model, want := range map[string]string{
+		"Gemini 3.8 Flash (High)": "5h 49% left ↻1h · wk 2% left ↻3h",
+		"Claude Sonnet 5.5":       "5h 99% left · wk 90% left ↻4d 6h",
+		"":                        "5h 49% left ↻1h · wk 2% left ↻3h", // unknown model: the tightest
+	} {
+		if got := plainSL(limitsText(agy, model, now)); got != want {
+			t.Errorf("%q: got %q, want %q", model, got, want)
+		}
+	}
+	claude := []agentchat.Limit{
+		{Window: "5h", UsedPercent: 78, ResetsAt: now.Add(2 * time.Hour).Unix()},
+		{Window: "week", UsedPercent: 7},
+		{Window: "week · Opus", UsedPercent: 40},
+		{Window: "month", UsedPercent: 9, ResetsAt: now.Add(10 * 24 * time.Hour).Unix()},
+	}
+	if got := plainSL(limitsText(claude, "Sonnet 5.5", now)); got != "5h 22% left ↻2h · wk 93% left · mo 91% left ↻10d" {
+		t.Errorf("sonnet: %q", got)
+	}
+	if got := plainSL(limitsText(claude, "Opus 5.5", now)); !strings.Contains(got, "wk 60% left") {
+		t.Errorf("opus uses its own weekly window: %q", got)
+	}
+}
+
+func TestStatuslineText(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	var in statuslineInput
+	_ = json.Unmarshal([]byte(`{"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"effort":{"level":"high"},
+		"context_window":{"used_percentage":63}}`), &in)
+	s := agentchat.CLISession{AccountLabel: "hsaan", Permissions: agentchat.CLIYOLO}
+	st := agentchat.CLIStatus{Mode: "attended", Limits: []agentchat.Limit{{Window: "5h", UsedPercent: 78, ResetsAt: now.Add(2 * time.Hour).Unix()}}}
+	got := plainSL(statuslineText(s, st, in, "lock ✓", now))
+	if want := "hsaan · Opus 5.5 · high · 5h 22% left ↻2h · ctx 63% · attended · lock ✓"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	if strings.Contains(got, "YOLO") {
+		t.Fatal("the agent shows its own approval mode")
+	}
+	// Antigravity puts the effort in the model name and in model.effort: shown once.
+	_ = json.Unmarshal([]byte(`{"model":{"display_name":"Gemini 3.8 Flash (High)","effort":"high"},"effort":null}`), &in)
+	in.Ctx.Used = nil
+	if got := plainSL(statuslineText(agentchat.CLISession{}, agentchat.CLIStatus{}, in, "", now)); got != "Gemini 3.8 Flash (High)" {
+		t.Fatalf("agy: %q", got)
 	}
 }
 

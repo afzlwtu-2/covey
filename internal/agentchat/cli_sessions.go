@@ -255,9 +255,8 @@ func (m *Manager) cliLabelled(s CLISession) CLISession {
 		}
 		m.histMu.Unlock()
 	}
-	if s.Title == "" && s.Cwd != "" {
-		s.Title = filepath.Base(s.Cwd)
-	}
+	// No title yet: a new chat (nothing typed). Screens show "New chat"; the folder is
+	// shown beside it, never as the topic.
 	return s
 }
 

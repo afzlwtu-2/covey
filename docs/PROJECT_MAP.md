@@ -427,7 +427,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ssh_hosts.go` — (no header) · sshHostLinkInfo, parseSSHLinkInterfaces, classifySSHInterfaceKind, networkAllowsTransport, sshOptions, recordBootstrapSSHAccount, sshHostsCommand
 - `ssh_names.go` — buildSSHNamesReport lists every name and the names more than one device claims. · sshNameOwner, sshNameConflict, sshNamesPeer, sshNamesReport, buildSSHNamesReport, sshNameCommand, sshNameUnresolved, coveyCLIForSSH, coveyKnownHosts, sshConfigQuote +13
 - `status.go` — (no header) · agentStatus, agentStatusPublisher
-- `statusline_cmd.go` — `covey statusline`: the status line Claude Code, Qwen Code and Antigravity show under their prompt when they run in a terminal, from Covey (sign-in, its limits, interact… · statuslineAgent, statuslineAgents, statuslineState, statuslineStatePath, loadStatuslineState, saveStatuslineState, statuslineCommand, statuslineCmd, isCoveyStatusline, installStatusline +17
+- `statusline_cmd.go` — `covey statusline`: the status line Claude Code, Qwen Code and Antigravity show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what… · statuslineAgent, statuslineAgents, statuslineState, statuslineStatePath, loadStatuslineState, saveStatuslineState, statuslineCommand, statuslineCmd, isCoveyStatusline, installStatusline +19
 - `stream_serve.go` — stream-serve: a loopback HTTP server that streams one paired device's files to this device's players with Range requests and a bounded read-ahead cache. · streamServeCommand, smallSendBuffer
 - `sync_control.go` — (no header) · readSyncControl, localSyncControl, delegatedSyncControl, stopOwnedSync, localSyncPairs
 - `syncthing.go` — (no header) · syncOptions, parseSyncOptions, terminalSyncApproval, runSyncthing, makeSyncPlan, runApprovedSync
@@ -436,7 +436,7 @@ first comment does not describe it yet; adding one improves this map.
 - `terminal_busy.go` — Tells whether a program in Covey's Android terminal may be using the network, so Home does not count protocol overhead as Terminal traffic. · markTerminalBusy, termuxProgram, terminalNetworkBusy, terminalNetworkBusyIn
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
-- `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
+- `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta… · tmuxSessions
 - `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, applyLANCoveyArtifact, copyFileAtomic, lanPeers
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +12
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
@@ -984,7 +984,7 @@ Package tailnetipc defines the private, versioned app-local tsnet sidecar API.
 
 Package tmuxtabs gives every tmux window tab a filled-circle state icon, for the Termux tmux bar.
 
-- `tabs.go` — processTable maps each visible process to its children, read once per refresh from /proc/*/stat (works where /proc/<pid>/task/*/children is missing, as on some Android k… · Classify, AgentState, PlainState, CommandIcon, Compact, PromptLabel, SetPanePrompt, Refresh, Main
+- `tabs.go` — Session is what Covey knows about an agent CLI running in a pane. · Session, Classify, AgentState, PlainState, CommandIcon, Compact, PromptLabel, SetPanePrompt, Refresh, Main
 - tests: `tabs_test.go`
 
 ### `internal/toolupdate/`

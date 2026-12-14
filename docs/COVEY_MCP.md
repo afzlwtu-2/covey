@@ -67,8 +67,11 @@ An agent CLI started in a terminal, whether from `covey agents` or by hand (`cla
 - **Status line.** `covey statusline` is the status line of Claude Code (`statusLine`), Qwen Code
   (`ui.statusLine`) and Antigravity (`statusLine`). The agent installs it at start into every
   installed agent's settings, changing only that value. It keeps the previous command in
-  `STATE/statusline.json` and runs it beside Covey's part, which shows the sign-in, the most-used
-  5 h and weekly windows, the mode, YOLO and the folder's project lock. The status line also
+  `STATE/statusline.json` and still runs it (Antigravity's records telemetry), but shows its output
+  only when the Covey agent is offline. Covey's line shows the sign-in, model, effort, what is left
+  of each limit window that applies to the model (per-model windows such as `week · Opus` or
+  `5h · Gemini` only for that model) with its reset, the context when it passes 50%, the mode and
+  the folder's project lock. The agents show their own approval mode, so the line does not. The status line also
   registers the session's native ID, transcript and model. Turn it off with `covey statusline
   off`, which restores each agent's previous status line. Codex only shows built-in status line
   items, so it has no Covey line.

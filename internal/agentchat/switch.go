@@ -150,6 +150,37 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 	return next, nil
 }
 
+// planMoveTarget is where a chat goes when its plan was saved without the sign-in it runs on
+// (the owner unticked it): the plan's first sign-in that can take work now, else its fallback.
+// The work continues there at once when the chat was working, waiting for quota or stopped on
+// an error; an idle chat moves and waits for the next message (or loop mode).
+func (m *Manager) planMoveTarget(s *Session) (Target, bool) {
+	cur := s.Info()
+	if cur.Plan == nil || cur.Next != "" {
+		return Target{}, false
+	}
+	here := Target{Provider: cur.Provider, Account: cur.Account}
+	if isFallback(cur.Plan, here) || slices.ContainsFunc(cur.Plan.Targets, func(t Target) bool { return sameTarget(t, here) }) {
+		return Target{}, false
+	}
+	m.refreshQuotas(cur.Plan.Targets)
+	cont := cur.busy() || cur.Status == StatusStarting || cur.QuotaWait > 0 || cur.Status == StatusError
+	for _, t := range cur.Plan.Targets {
+		if _, busy := m.targetFree(cur.Plan, t); busy == "" {
+			t.Continue = cont
+			return t, true
+		}
+	}
+	if f := cur.Plan.Fallback; f != nil {
+		t := *f
+		t.Continue = cont
+		return t, true
+	}
+	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "None of the ticked sign-ins can take work now, so this chat stays on " +
+		cur.ProviderName + accountSuffix(cur.Account) + ". Switch it by hand, or wait until one has quota again."})
+	return Target{}, false
+}
+
 // planSummary names a plan's sign-ins in order, for notices.
 func planSummary(pl *Plan) string {
 	if pl == nil {

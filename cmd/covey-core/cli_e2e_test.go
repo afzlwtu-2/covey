@@ -107,7 +107,7 @@ func TestCLISessionEndToEnd(t *testing.T) {
 
 	line := run("statusline", `{"session_id":"native-1","model":{"display_name":"Opus"},"workspace":{"current_dir":"`+project+`"}}`)
 	plain := ansiRE.ReplaceAllString(line, "")
-	if !strings.HasPrefix(plain, "covey · work") || !strings.Contains(plain, "YOLO") || !strings.Contains(plain, "unattended") {
+	if plain != "work · Opus · unattended\n" {
 		t.Fatalf("status line %q", plain)
 	}
 	// The fake agent has exited: its session is gone.
