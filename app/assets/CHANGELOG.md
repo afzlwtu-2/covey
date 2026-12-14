@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.36
+
+- Every sign-in profile's limit windows (5-hour, weekly, monthly, per model, remaining percentage and reset countdown) now always show using the same reusable widget across the laptop sidebar, phone Agents tab, New chat, and the chat screen's "Switch or manage sign-ins" sheet (the open chat's profile is no longer hidden in the sidebar).
+- Profiles now group into profile workspaces (`Paid Profiles`, `Free Profiles`, `Borrowed Profiles`, plus custom groups you can add and assign profiles to) across the sidebar, phone Agents tab, New chat, Switch or manage sign-ins, and Accounts & limits, matching how chat workspaces work.
+
 ## 0.2.35
 
 - Codex's Covey status line names the sign-in Codex runs with (it said "default", because Codex starts its status line provider without the sign-in's environment).

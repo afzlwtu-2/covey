@@ -84,6 +84,11 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.36
+
+- Sign-in profiles always show all of their limit windows (remaining % and reset times) using the same reusable widget across the laptop sidebar, phone Agents tab, New chat, and "Switch or manage sign-ins".
+- Profiles are grouped into workspaces (`Paid Profiles`, `Free Profiles`, `Borrowed Profiles`, plus custom groups) everywhere you pick or manage sign-ins.
+
 ## What's new in 0.2.35
 
 - Codex's Covey status line shows the right sign-in.
