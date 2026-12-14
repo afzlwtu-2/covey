@@ -86,24 +86,32 @@ func needsOwner(kind string) bool {
 	return kind == alerts.KindApproval || kind == alerts.KindQuestion || kind == alerts.KindAttention
 }
 
-func desktopAlert(state string, a alerts.Alert) {
-	conn, err := desktopConn()
-	if err != nil {
-		return
+func refreshTray(conn *dbus.Conn) {
+	if conn != nil && nameOwned(conn, trayBusName) {
+		_ = conn.Object(trayBusName, trayBusPath).Call(trayBusName+".Refresh", 0).Err
 	}
-	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+}
+
+func desktopAlert(state string, a alerts.Alert) {
 	key := ""
 	if a.Chat != "" {
 		key = a.FromID + "|" + a.Chat
 	}
-	desktopMu.Lock()
-	prev := desktopIDs[key]
-	desktopMu.Unlock()
 	if a.Kind == alerts.KindClear {
+		// Always clear the tray's attention list even if D-Bus notifications are unavailable.
 		if key != "" {
 			_ = attentionRemove(state, key)
 		}
+		conn, err := desktopConn()
+		if err != nil {
+			return
+		}
+		refreshTray(conn)
+		desktopMu.Lock()
+		prev := desktopIDs[key]
+		desktopMu.Unlock()
 		if prev != 0 {
+			obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
 			_ = obj.Call("org.freedesktop.Notifications.CloseNotification", 0, prev).Err
 			desktopMu.Lock()
 			delete(desktopIDs, key)
@@ -113,12 +121,31 @@ func desktopAlert(state string, a alerts.Alert) {
 		return
 	}
 	title, body := alertText(a)
+	page := chatPage(a)
+	if key != "" {
+		if needsOwner(a.Kind) {
+			_ = attentionAdd(state, key, attentionEntry{Title: title, Page: page, At: time.Now().UnixMilli()})
+		} else {
+			// A non-waiting alert (finished/failed/info) supersedes any earlier waiting alert for this chat.
+			_ = attentionRemove(state, key)
+		}
+	}
+	conn, err := desktopConn()
+	if err != nil {
+		return
+	}
+	if key != "" {
+		refreshTray(conn)
+	}
+	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+	desktopMu.Lock()
+	prev := desktopIDs[key]
+	desktopMu.Unlock()
 	urgency := byte(1)
 	timeout := int32(15000)
 	if a.Kind == alerts.KindApproval || a.Kind == alerts.KindQuestion {
 		urgency = 2
 	}
-	page := chatPage(a)
 	var actions []string
 	if page != "" {
 		actions = []string{"default", "Open"}
@@ -130,9 +157,6 @@ func desktopAlert(state string, a alerts.Alert) {
 		go desktopChime(state, 5)
 	case a.Kind != alerts.KindInfo:
 		go desktopChime(state, 1)
-	}
-	if key != "" && needsOwner(a.Kind) {
-		_ = attentionAdd(state, key, attentionEntry{Title: title, Page: page, At: time.Now().UnixMilli()})
 	}
 	hints := map[string]dbus.Variant{
 		"urgency":        dbus.MakeVariant(urgency),

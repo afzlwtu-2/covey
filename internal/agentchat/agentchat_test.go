@@ -644,24 +644,30 @@ func TestAttentionFollowsTheOwner(t *testing.T) {
 	}
 
 	// The owner is using Covey here: this device alone, and the earlier alert elsewhere clears.
+	var localCleared []string
+	m.OnLocalResolved = func(i Info) { localCleared = append(localCleared, i.ID) }
 	m.NoteHere()
 	m.turnDone(s, "boom")
 	if !got[2].Here || got[2].Watched || len(cleared) != 2 {
 		t.Fatalf("here: %+v cleared %v", got[2], cleared)
 	}
-	m.resolved(s) // nothing went out to the other devices
+	m.resolved(s) // nothing went out to the other devices, but local tray/notification clears
 	if len(cleared) != 2 {
 		t.Fatalf("cleared again: %v", cleared)
 	}
+	if len(localCleared) == 0 || localCleared[len(localCleared)-1] != "x" {
+		t.Fatalf("localCleared: %v", localCleared)
+	}
 
-	// A quiet chat (warm-up, smoke check) never sends a clear.
+	// A quiet chat (warm-up, smoke check) never sends a clear (remote or local).
+	prevLocal := len(localCleared)
 	m.hereAt = time.Time{}
 	q := newSession(m, Info{ID: "q"})
 	q.quiet = true
 	q.alertedAway = true
 	m.resolved(q)
-	if len(cleared) != 2 {
-		t.Fatalf("quiet: %v", cleared)
+	if len(cleared) != 2 || len(localCleared) != prevLocal {
+		t.Fatalf("quiet: cleared=%v localCleared=%v", cleared, localCleared)
 	}
 }
 

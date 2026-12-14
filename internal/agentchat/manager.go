@@ -80,6 +80,10 @@ type Manager struct {
 	// OnResolved is called when a chat whose alert went to the owner's other devices is
 	// answered or moves on, so those devices can take the alert down.
 	OnResolved func(Info)
+	// OnLocalResolved is called when a chat is answered, continued, cancelled or deleted
+	// so this device clears any local notification or Linux tray "needs you" badge even
+	// when no alert went to other devices (and across agent restarts).
+	OnLocalResolved func(Info)
 	// NoKeeper turns the limit keeper off (tests).
 	NoKeeper bool
 	// loopQuietDelay overrides the idle handoff delay for this manager in tests.
@@ -695,6 +699,7 @@ func (m *Manager) Cancel(id string) error {
 	s.mu.Lock()
 	s.cancelled = true
 	s.mu.Unlock()
+	m.resolved(s)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return d.interrupt(ctx)
@@ -826,19 +831,32 @@ func (m *Manager) attention(s *Session, a Attention) {
 	m.OnAttention(a)
 }
 
-// resolved takes an alert down on the owner's other devices once the chat was answered or
-// moved on (from any device, or by Covey).
+// resolved takes an alert down on the owner's other devices (when alerted away) and
+// always clears any local notification or tray attention entry for this chat.
 func (m *Manager) resolved(s *Session) {
 	s.mu.Lock()
 	was, operator := s.alertedAway, s.alertedOperator
 	s.alertedAway, s.alertedOperator = false, ""
 	s.mu.Unlock()
-	if was && m.OnResolved != nil && !s.quiet {
+	if s.quiet {
+		return
+	}
+	if was && m.OnResolved != nil {
 		info := s.Info()
 		if operator != "" {
 			info.Origin = operator
 		}
 		m.OnResolved(info)
+		return
+	}
+	if m.OnLocalResolved != nil {
+		m.OnLocalResolved(s.Info())
+	}
+}
+
+func (m *Manager) resolvedLocal(s *Session) {
+	if m.OnLocalResolved != nil && !s.quiet {
+		m.OnLocalResolved(s.Info())
 	}
 }
 
@@ -854,6 +872,7 @@ var gatherWait = 20 * time.Second
 func (m *Manager) turnEnded(s *Session, errText string, follow bool) {
 	s.finishStreaming()
 	s.closeOpenRequests("cancelled")
+	m.resolvedLocal(s)
 	if errText != "" && !s.lastErrorIs(errText) {
 		s.upsert(Item{ID: "err-" + newID(), Kind: KindError, Text: errText})
 	}
@@ -1087,6 +1106,7 @@ func (m *Manager) Stop(id string) error {
 		return err
 	}
 	s.stopDriver()
+	m.resolved(s)
 	m.endChatUnlock(s)
 	return nil
 }
@@ -1120,6 +1140,7 @@ func (m *Manager) Delete(id string) error {
 		return err
 	}
 	s.stopDriver()
+	m.resolved(s)
 	m.endChatUnlock(s)
 	m.mu.Lock()
 	delete(m.sessions, id)

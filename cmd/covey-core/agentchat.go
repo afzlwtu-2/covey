@@ -52,6 +52,7 @@ func newChatManager(state string) *agentchat.Manager {
 	m.OnAttention = func(a agentchat.Attention) { chatAlert(state, a) }
 	m.OnNotice = func(n agentchat.Notice) { chatNotice(state, n) }
 	m.OnResolved = func(info agentchat.Info) { chatResolved(state, info) }
+	m.OnLocalResolved = func(info agentchat.Info) { chatResolvedLocal(state, info) }
 	return m
 }
 
@@ -164,14 +165,29 @@ func chatResolved(state string, info agentchat.Info) {
 	if t := strings.TrimSpace(info.Title); t != "" {
 		title += ": " + t
 	}
-	here, away := chatTargets(info)
+	_, away := chatTargets(info)
 	if info.Origin != "" && !slices.Contains(away, info.Origin) {
 		away = append(away, info.Origin) // the operator that was told (resolved() sets it)
+	}
+	// Always clear locally (here=true) in case this desktop alerted even when not subscribed.
+	sendChatAlert(state, alerts.Alert{
+		ID: alerts.NewID(), Title: title, Body: "Answered", Kind: alerts.KindClear,
+		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(),
+	}, true, away)
+}
+
+// chatResolvedLocal clears this device's notification and Linux tray attention badge
+// without sending a network alert when no other device was notified.
+func chatResolvedLocal(state string, info agentchat.Info) {
+	host, _ := os.Hostname()
+	title := info.ProviderName
+	if t := strings.TrimSpace(info.Title); t != "" {
+		title += ": " + t
 	}
 	sendChatAlert(state, alerts.Alert{
 		ID: alerts.NewID(), Title: title, Body: "Answered", Kind: alerts.KindClear,
 		Source: chatAlertSource, Host: host, Chat: info.ID, At: time.Now().UnixMilli(),
-	}, here, away)
+	}, true, nil)
 }
 
 // showChatAlert notifies this device and, when share is set, the devices subscribed to it.

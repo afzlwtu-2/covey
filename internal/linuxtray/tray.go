@@ -250,14 +250,15 @@ func (t *Tray) SetAttention(on bool, blink time.Duration) {
 		stop = make(chan struct{})
 		t.blinkStop = stop
 	}
-	t.mu.Unlock()
 	if !on {
 		t.SetStatus(StatusActive)
 		t.showIcon(false)
+		t.mu.Unlock()
 		return
 	}
 	t.SetStatus(StatusAttend)
 	t.showIcon(true)
+	t.mu.Unlock()
 	if stop == nil {
 		return
 	}
@@ -271,11 +272,19 @@ func (t *Tray) SetAttention(on bool, blink time.Duration) {
 			case <-stop:
 				return
 			case <-end:
-				t.showIcon(true)
+				t.mu.Lock()
+				if t.blinkStop == stop {
+					t.showIcon(true)
+				}
+				t.mu.Unlock()
 				return
 			case <-tick.C:
 				badge = !badge
-				t.showIcon(badge)
+				t.mu.Lock()
+				if t.blinkStop == stop {
+					t.showIcon(badge)
+				}
+				t.mu.Unlock()
 			}
 		}
 	}()

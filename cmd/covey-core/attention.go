@@ -2,6 +2,7 @@
 package main
 
 import (
+	"covey/internal/fileutil"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -51,19 +52,24 @@ func attentionChange(state string, fn func([]attentionEntry) []attentionEntry) e
 	defer attentionMu.Unlock()
 	before := attentionList(state)
 	after := fn(append([]attentionEntry(nil), before...))
-	if len(after) == 0 && len(before) == 0 {
-		return nil
+	if len(after) == len(before) {
+		same := true
+		for i := range before {
+			if before[i] != after[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return nil
+		}
 	}
 	path := attentionPath(state)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	raw, _ := json.Marshal(after)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fileutil.WriteAtomic(path, raw, 0o600)
 }
 
 func attentionAdd(state, key string, e attentionEntry) error {
