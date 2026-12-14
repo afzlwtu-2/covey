@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-14T22:11Z · 0.2.41 · Unify model & effort picker (`TargetModelChips`) across New chat and "Switch or manage sign-ins".**
+
+- Feature commit `25fdb89`, release commit `ffaf8de`. Not pushed or tagged.
+- Extracted shared model & effort logic and `TargetModelChips` widget into `app/lib/features/chat/agent_tiles.dart` (`targetChoiceKey`, `knownModelsForTarget`, `effectiveEffortForTarget`, `targetModelChoiceLabel`, `targetWithModelPayload`, `showTargetModelPicker`, `TargetModelChips`).
+- Wired `NewChatSheet` (`chat_new.dart`) and `SigninsSheet` (`chat_controls.dart`, receiving `knownModels` from `chat_thread.dart` `_pickSignins`) to share the same widget: `SigninsSheet` now seeds model/effort from the chat's existing plan and live model/effort, renders `TargetModelChips` under `MODEL & EFFORT` for ticked sign-ins (and fallback), adds `Model & effort…` to each profile's `⋮` menu for unticked profiles, and sends chosen `model` and `effort` on `Save` (plan targets, fallback, and live chat update) and immediate `Switch` / `Continue`.
+- Checks: `flutter analyze` clean; all 48 tests in `agent_chats_test.dart` and `chat_limits_panel_test.dart` passed (including new 360 dp `SigninsSheet` model & effort test for `Save` and `Switch`); 360 dp portrait Waydroid (`agy-signins`, released & deleted) verified `SigninsSheet` layout with zero overflow and zero runtime errors after removing duplicated model text from ticked profile subtitles. `docs/PROJECT_MAP.md` synced.
+- Local release `0.2.41+2002041`: signed arm64 APK `artifacts/android-arm64/covey-0.2.41-arm64-v8a.apk` (XXH64 `c4ae31b0d060122b`, 99.45 MiB). Laptop bundle installed (rollback `.release-0.2.41.rollback.VoysdH`, `covey-restart-0241` queued). POCO X6 Pro 5G (`10.97.233.172:5555`) upgraded in place to `0.2.41` over local LAN ADB (battery exemption preserved). Vivo V50 offline (still on `0.2.37`).
+
 **2026-12-14T18:31Z · 0.2.40 · Leave New chat agents unselected by default and unify hardware Enter-to-submit / Shift+Enter-newline across Covey's text boxes.**
 
 - Feature commit `b879cf4`, release commit `354e429`. Not pushed or tagged.
