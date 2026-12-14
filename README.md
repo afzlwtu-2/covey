@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.35
+
+- Codex's Covey status line shows the right sign-in.
+
 ## What's new in 0.2.34
 
 - Codex shows Covey's status line, like Claude Code, Qwen Code and Antigravity (through Codex's experimental status line provider, set up by Covey).

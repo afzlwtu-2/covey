@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.35
+
+- Codex's Covey status line names the sign-in Codex runs with (it said "default", because Codex starts its status line provider without the sign-in's environment).
+
 ## 0.2.34
 
 - Codex shows Covey's status line too (sign-in, model, effort, limits left with resets, context, attended or unattended, project lock). Covey registers its status line provider for every Codex config and selects it; it uses Codex's experimental custom status line, and new Codex sessions show it.
