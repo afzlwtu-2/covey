@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.29
 
 - Android chat cards and the composer line up with the Q and P key borders. Keys keep the chosen breathing color with decorations off.
 - A late or unsupported reply from the previous chat device cannot stop GPU updates for the current device.

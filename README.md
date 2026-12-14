@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.29
+
+- Process network adds managed Linux scopes and scoped firewall rules, an optional Android app VPN or Root firewall, and a local proxy fallback.
+- Circuit stays still by default and active chat glyphs repaint less often.
+- Android chat cards and the composer align with the keyboard, which keeps the selected border color with effects off.
+
 ## What's new in 0.2.28
 
 - The composer shows the exact model ID when the agent reports it. New chats default to YOLO and High effort where supported.
