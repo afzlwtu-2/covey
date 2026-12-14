@@ -1,5 +1,20 @@
 # Implementation status
 
+**2026-12-14T11:56Z · 0.2.36 · Always-visible reusable profile limits widgets across sidebar, phone Agents tab, New chat, and Sign-ins sheet, plus profile workspaces (`Paid Profiles`, `Free Profiles`, `Borrowed Profiles`, custom groups).**
+
+- Feature commit `30c49dc`, release commit `5bb9a04`. Not pushed or tagged.
+- Profile workspaces backend (`internal/agentchat/{accounts,api,model,quota,profile_groups_test}.go`): added `DefaultProfileGroups` (`Paid Profiles`, `Free Profiles`, `Borrowed Profiles`), `Settings.ProfileGroups`, `AccountPrefs.Group`, `InferProfileGroup` (borrowed/hold state → `Borrowed Profiles`, `free` plan → `Free Profiles`, paid plans & Claude → `Paid Profiles`, else `Free Profiles`), `PUT /v1/chat/profile-groups`, and `POST /v1/chat/accounts/group`; exposed `profile_groups`, `group`, `borrowed_from`, and `hold_state` across `GET /v1/chat`, `GET /v1/chat/accounts`, and `GET /v1/chat/quota?accounts=1`.
+- Shared reusable UI widgets (`app/lib/features/chat/chat_limits_panel.dart`): built `ProfileLimitTile`, `ProfileLimitsWrap`, `ProfileLimitWindow` (178 px tabular cell showing short window name, colour-coded bar, remaining %, and `↻ reset`), `ProfileGroupStrip`, `ProfileGroupSectionHeader`, `showAddProfileGroupDialog`, and `showMoveProfileGroupSheet`.
+- Unified across every surface:
+  - Laptop sidebar (`chat_list.dart` → `AccountLimitsPanel`): removed `hideHighlightedLimits` so the open chat's profile limits always stay visible alongside all other profiles; added profile workspace filter chips, group headers, and move-to-group on long-press/right-click.
+  - Phone Agents tab (`chat_list.dart`): replaced the duplicated `_quotaStrip`/`_quotaRow`/`_miniLimit` with the shared `AccountLimitsPanel`.
+  - New chat (`agent_tiles.dart`, `chat_new.dart`): replaced custom two-bar tiles with `ProfileLimitTile` + `ProfileGroupStrip` showing every window and reset countdown, plus live `didUpdateWidget` quota syncing and "Move to group…" in the tile menu.
+  - Chat menu's "Switch or manage sign-ins" (`chat_controls.dart` `SigninsSheet`, `chat_thread.dart` `_pickSignins`): loads and displays live quotas using the same `ProfileLimitTile` + `ProfileGroupStrip`, with turn checkboxes, Switch/Continue buttons, re-sign-in buttons, and move-to-group.
+  - Accounts & limits (`accounts_screen.dart`): added wrapped `ProfileGroupStrip`, group section headers, and "Move to group…" in each account's overflow menu.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestInferProfileGroup` and `TestProfileGroupsAndAccountGroupAPI`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; 345 Flutter tests passed.
+- Waydroid evidence: disposable 360 dp portrait Waydroid (`agy-profiles`, `720x1440` @ density 320, released & deleted) verified Agents tab Limits card, New chat, Sign-ins sheet, and Accounts & limits with realistic Paid/Free/Borrowed/Signed-out profiles; tuned `ProfileLimitWindow` width from 150 → 178 after initial screenshot showed `↻ 4h 3...` and `Week Gemi...` truncation, then re-verified clean rendering with zero overflow and zero runtime errors.
+- Local release `0.2.36+2002036`: signed arm64 APK `artifacts/android-arm64/covey-0.2.36-arm64-v8a.apk` (XXH64 `77e9c022e675da31`, 99.41 MiB, package/version/signer/notices verified). Laptop bundle installed (rollback `.release-0.2.36.rollback.mMt65g`, signed APK cached in `~/.local/share/covey/releases/`, agent restart queued as `covey-restart-0236`). No arm64 phones reachable on local ADB at release time.
+
 **2026-12-14T10:57Z · 0.2.34–0.2.35 · Codex Covey status line, sign-in plan move without loop race, Claude warm-ups, quota-aware agent checks, YOLO CLI default, compact Limits panel, shared glyph clock.**
 
 - Feature commit `31808bf`, release commit `96cb75b`. Not pushed or tagged.
