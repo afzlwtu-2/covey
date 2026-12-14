@@ -6,10 +6,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show formatBytesHuman, shortPath;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
     show
+        LimitDetailBar,
         ProfileGroupSectionHeader,
         ProfileGroupStrip,
         ProfileLimitTile,
@@ -481,50 +483,13 @@ class UsageSheet extends StatelessWidget {
       double usedPct,
       String detail, {
       bool showUsed = false,
-    }) {
-      final left = (100 - usedPct).clamp(0, 100);
-      final color = chatLeftColor(p, left);
-      return Padding(
-        key: ValueKey(key),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Text(
-                  showUsed
-                      ? '${(100 - left).round()}% used'
-                      : '${left.round()}% left',
-                  style: TextStyle(color: color, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                // The bar shows what the label counts.
-                value: (showUsed ? 100 - left : left) / 100,
-                minHeight: 6,
-                color: color,
-                backgroundColor: p.subtle,
-              ),
-            ),
-            if (detail.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(detail, style: TextStyle(fontSize: 12, color: p.muted)),
-            ],
-          ],
-        ),
-      );
-    }
+    }) => LimitDetailBar(
+      key: ValueKey(key),
+      title: title,
+      usedPercent: usedPct,
+      detail: detail,
+      showUsed: showUsed,
+    );
 
     return _sheetBody(context, [
       _sheetTitle(context, Icons.speed, 'Usage'),
@@ -832,17 +797,9 @@ class _InstructionsViewState extends State<InstructionsView> {
   }
 }
 
-String _size(int n) => n < 1024
-    ? '$n B'
-    : n < 1 << 20
-    ? '${(n / 1024).toStringAsFixed(1)} KB'
-    : '${(n / (1 << 20)).toStringAsFixed(1)} MB';
+String _size(int n) => formatBytesHuman(n, binary: false);
 
-String _shortPath(String path) {
-  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
-  if (parts.length <= 3) return path;
-  return '…/${parts.sublist(parts.length - 3).join('/')}';
-}
+String _shortPath(String path) => shortPath(path);
 
 /// Which sign-ins a chat runs on: Switch moves it to another one now (another sign-in of the
 /// same agent continues this session; another agent continues in a new chat of the same

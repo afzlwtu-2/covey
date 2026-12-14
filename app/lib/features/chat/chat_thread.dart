@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
+import '../../core/formatters.dart' show shortPath;
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
@@ -268,40 +269,36 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   Future<String?> _addProfileGroup(BuildContext sheetContext) async {
-    final name = await showAddProfileGroupDialog(sheetContext);
-    if (name == null || name.isEmpty) return null;
-    final next = normalizeProfileGroups(_profileGroups, _quotas);
-    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
-      next.add(name);
-      try {
-        final saved = await client.saveProfileGroups(t.host, next);
-        if (mounted) setState(() => _profileGroups = saved);
-      } catch (_) {
-        if (mounted) setState(() => _profileGroups = next);
-      }
-    }
-    return name;
+    final res = await ChatProfileActions.addGroup(
+      sheetContext,
+      client: client,
+      host: t.host,
+      currentGroups: normalizeProfileGroups(_profileGroups, _quotas),
+    );
+    if (res == null) return null;
+    if (mounted) setState(() => _profileGroups = res.groups);
+    return res.name;
   }
 
   Future<List<String>?> _moveProfileGroup(
     Map<String, dynamic> target,
     String group,
   ) async {
-    final providerId = '${target['provider'] ?? ''}';
-    final acct = '${target['account'] ?? ''}';
     try {
-      final res = await client.setAccountGroup(t.host, providerId, acct, group);
+      final res = await ChatProfileActions.moveGroup(
+        client: client,
+        host: t.host,
+        target: target,
+        group: group,
+      );
       if (!mounted) return res.profileGroups;
       setState(() {
         if (res.profileGroups.isNotEmpty) _profileGroups = res.profileGroups;
-        _quotas = [
-          for (final x in _quotas)
-            if ('${x['provider'] ?? ''}' == providerId &&
-                '${x['account'] ?? ''}' == acct)
-              {...x, 'group': res.group}
-            else
-              x,
-        ];
+        _quotas = ChatProfileActions.withUpdatedGroup(
+          _quotas,
+          target,
+          res.group,
+        );
       });
       return res.profileGroups;
     } catch (e) {
@@ -1978,34 +1975,30 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       }
     } catch (_) {}
     if (!mounted) return;
-    final current = '${t.info['workspace'] ?? ''}';
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (s) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
-                'Move to workspace',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final w in workspaces)
-              ListTile(
-                key: ValueKey('chat-move-workspace-$w'),
-                leading: Icon(
-                  w.toLowerCase() == current.toLowerCase()
-                      ? Icons.check
-                      : Icons.workspaces_outlined,
-                ),
-                title: Text(w),
-                onTap: () => Navigator.pop(s, w),
-              ),
-          ],
-        ),
-      ),
+    final chosen = await showMoveToNamedGroupSheet(
+      context,
+      title: 'Move to workspace',
+      current: '${t.info['workspace'] ?? ''}',
+      groups: workspaces,
+      pickKeyPrefix: 'chat-move-workspace-',
+      newKey: const ValueKey('chat-move-workspace-new'),
+      newLabel: 'New workspace…',
+      onAdd: () async {
+        final name = await showAddNamedGroupDialog(
+          context,
+          title: 'New workspace',
+          hintText: 'Workspace name',
+          inputKey: const ValueKey('workspace-new-input'),
+          saveKey: const ValueKey('workspace-new-save'),
+        );
+        if (name == null || name.isEmpty) return null;
+        if (!workspaces.any((w) => w.toLowerCase() == name.toLowerCase())) {
+          try {
+            await client.saveWorkspaces(t.host, [...workspaces, name]);
+          } catch (_) {}
+        }
+        return name;
+      },
     );
     if (chosen == null || !mounted) return;
     await _configure({'workspace': chosen});
@@ -4665,11 +4658,7 @@ String _base(String path) {
   return i >= 0 ? path.substring(i + 1) : path;
 }
 
-String _shortPath(String path) {
-  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
-  if (parts.length <= 2) return path;
-  return '…/${parts.sublist(parts.length - 2).join('/')}';
-}
+String _shortPath(String path) => shortPath(path, segments: 2);
 
 String _shellQuote(String s) => RegExp(r'^[A-Za-z0-9_./=:@%+-]+$').hasMatch(s)
     ? s

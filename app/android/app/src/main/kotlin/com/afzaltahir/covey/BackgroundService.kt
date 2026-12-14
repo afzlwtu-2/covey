@@ -27,7 +27,7 @@ class BackgroundService : Service() {
         private const val HOLDER = "background"
 
         fun enabled(context: Context): Boolean {
-            val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+            val prefs = DeviceSettings.prefs(context)
             return prefs.getBoolean(PREF, true) && prefs.getBoolean("agent_enabled", true)
         }
 
@@ -69,7 +69,7 @@ class BackgroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "offline") {
-            getSharedPreferences("covey-settings", MODE_PRIVATE).edit().putBoolean(PREF, false).apply()
+            DeviceSettings.prefs(this).edit().putBoolean(PREF, false).apply()
             stopSelf()
             return START_NOT_STICKY
         }

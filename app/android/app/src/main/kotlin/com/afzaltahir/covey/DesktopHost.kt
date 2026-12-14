@@ -63,7 +63,7 @@ object DesktopHost {
      *  background service, so a phone shares its screen even when Covey's window has not
      *  been opened since Android restarted the app. */
     fun startIfEnabled(context: Context) {
-        if (context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        if (DeviceSettings.prefs(context)
                 .getBoolean("desktop_host_enabled", false)) start(context)
     }
 

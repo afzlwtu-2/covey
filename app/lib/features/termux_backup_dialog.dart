@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/formatters.dart' show formatBytesHuman;
+
 /// Selection specification returned by [showTermuxBackupDialog].
 class TermuxBackupSelection {
   const TermuxBackupSelection({
@@ -199,15 +201,8 @@ class _TermuxBackupDialogState extends State<_TermuxBackupDialog> {
     });
   }
 
-  String _formatSize(int bytes) {
-    if (bytes <= 0) return '';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB';
-  }
+  String _formatSize(int bytes) =>
+      formatBytesHuman(bytes, binary: true, zeroEmpty: true);
 
   @override
   Widget build(BuildContext context) {

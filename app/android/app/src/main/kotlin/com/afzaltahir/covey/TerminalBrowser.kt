@@ -62,7 +62,7 @@ import java.util.concurrent.TimeUnit
 object TerminalBrowser {
     const val VIEW_TYPE = "dev.covey/terminal_browser"
     private const val TAG = "CoveyBrowser"
-    private const val PREFS = "covey-settings"
+    private const val PREFS = DeviceSettings.PREFS_NAME
 
     private var channel: MethodChannel? = null
     private var appContext: Context? = null

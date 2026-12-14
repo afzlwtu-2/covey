@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/formatters.dart' show formatBytesHuman;
+import '../core/ui_helpers.dart' show showCoveyConfirm;
+import 'file_browser_widgets.dart';
 import 'ssh_key_picker.dart';
 import 'local_terminal.dart';
 
@@ -153,26 +156,14 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
   });
 
   Future<void> _openTerminal(Map<String, dynamic> session) async {
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Open SSH shell'),
-        content: const Text(
+    final approved = await showCoveyConfirm(
+      context,
+      title: 'Open SSH shell',
+      message:
           'The shell uses the SSH account’s permissions. Close the tmux tab to end shell access.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Allow this session'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Allow this session',
     );
-    if (approved == true && mounted) {
+    if (approved && mounted) {
       final workspace = TerminalWorkspaceScope.of(context);
       if (workspace == null) return;
       _session = null; // The terminal owns expiry and cleanup once handed off.
@@ -353,6 +344,8 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
                         );
                       }),
               ),
+            if (_entries.isEmpty && !_busy)
+              const FileEmptyView(message: 'Folder is empty'),
             for (final entry in _entries)
               ListTile(
                 leading: Icon(
@@ -362,7 +355,7 @@ class _GuestFilesScreenState extends State<GuestFilesScreen> {
                 ),
                 title: Text('${entry['name']}'),
                 subtitle: entry['kind'] == 'file'
-                    ? Text('${entry['size']} bytes')
+                    ? Text(formatBytesHuman((entry['size'] as num?) ?? 0))
                     : null,
                 trailing: entry['kind'] == 'file'
                     ? const Icon(Icons.download_outlined)

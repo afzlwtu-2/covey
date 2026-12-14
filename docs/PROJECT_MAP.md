@@ -218,8 +218,10 @@ first comment does not describe it yet; adding one improves this map.
 - `bridge.dart` — (no header) · TerminalDirectories, CoreBridge, LocalTerminalLink, LocalCore
 - `debug_trace.dart` — (no header) · DebugTraceEntry, DebugTrace, DebugNavigatorObserver
 - `dev_server.dart` — Developer Mode's in-app server: on a private Unix socket in Covey's state folder it reports errors and console output and inspects and drives the screens through the sem… · DevServer
+- `formatters.dart` — Shared byte-size, transfer-rate, path-shortening and relative-time formatters used across Covey's Flutter screens.
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
+- `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place. · _CoveyPromptDialog, _CoveyPromptDialogState
 
 ### `app/lib/features/`
 
@@ -245,6 +247,7 @@ first comment does not describe it yet; adding one improves this map.
 - `device_ring.dart` — Ring, notify or vibrate a paired device (to find it or get attention), from its details page or from Home. · RingMode, DeviceRingButton
 - `device_software.dart` — This device's app and Go core, read once per launch. · LocalSoftware, DeviceSoftwareCard
 - `device_status.dart` — (no header) · DeviceBattery, DeviceBatteryLabel, BatteryGlyph
+- `file_browser_widgets.dart` — Shared file browser primitives (view-mode toggle, selection toggle, media grid, path breadcrumbs, empty-folder state, and entry sorting) reused across Files, Vaults, Rem… · FileViewToggleButton, FileSelectionToggleButton, FileMediaGridView, FileBreadcrumbBar, FileEmptyView
 - `folder_exclusions.dart` — Lazy, exact-path exclusions, shared by local copy/move and network pulls. · FolderExclusions
 - `folder_name_dialog.dart` — (no header) · FolderNameDialog, TextPromptDialog
 - `folder_pair_sync.dart` — (no header) · SyncLocation, FolderPairSync
@@ -312,7 +315,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_device_stats.dart` — Shows the CPU, RAM and GPU use of the device an agent chat runs on inside the empty message box, refreshed at the interval chosen in Settings → Agent chats. · ChatDeviceStatsHint, ChatStatsSettings
 - `chat_files.dart` — Files for agent chats: picking one (Android's document picker or the desktop's), reading files and images copied to the clipboard (Android's clipboard, Wayland's wl-past… · LocalFile, ChatFiles
 - `chat_keys.dart` — tmux-style keys for the Agents tab on a hardware keyboard: Ctrl+B prefix commands, Ctrl+D close and the chat picker. · ChatKey, ChatKeyCommand, ChatPrefixKeys, ChatPrefixHint, ChatPickEntry
-- `chat_limits_panel.dart` — Shared profile-limits and profile-workspace widgets used across the laptop sidebar, phone Agents tab, New chat, Switch/manage sign-ins, and Accounts: every profile's lim… · ProfileGroupStrip, ProfileGroupSectionHeader, ProfileLimitWindow, ProfileLimitsWrap, ProfileLimitTile, AccountLimitsPanel
+- `chat_limits_panel.dart` — Shared profile-limits and profile-workspace widgets used across the laptop sidebar, phone Agents tab, New chat, Switch/manage sign-ins, and Accounts: every profile's lim… · WorkspaceChipStrip, ProfileGroupStrip, HostChipStrip, LimitDetailBar, ChatProfileActions, ProfileGroupSectionHeader, ProfileLimitWindow, ProfileLimitsWrap, ProfileLimitTile, AccountLimitsPanel
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
 - `chat_pair_editing.dart` — Adds VS Code-style paired delimiters, selection wrapping, smart backspace, and auto-indentation while typing. · ChatPairEditing
@@ -334,7 +337,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_device_stats_test.dart`, `chat_glyph_clock_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `shared_primitives_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `app/tool/`
 
@@ -509,6 +512,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `keeper.go` — Limit keeper: watches each agent account's 5-hour and weekly windows, starts a free 5-hour window with one tiny low-effort prompt so its reset clock runs, and tells the… · Notice
 - `knownmodels.go` — Remembers each sign-in's models and efforts as its agent last reported them (STATE/agentchat/models.json), so New chat can offer a model and an effort before the agent s… · KnownModels
 - `lend.go` — Lending a sign-in between the owner's devices (opt-in, for a device that cannot sign in itself): the lender hands a Claude Code or Codex sign-in to one paired device at… · Borrow, Lease, LendRequest, LendReply, Lendable
+- `limits_format.go` — Shared agent rate-limit window filtering, reset duration formatting, and terminal summary rendering. · LimitAppliesToModel, CodexWindowName, FormatResetDuration, FormatLimits
 - `logins.go` — Extra agent sign-ins: a wrapper command (Claude through the owner's `ch run --`) or a separate configuration folder per login (CLAUDE_CONFIG_DIR, CODEX_HOME), so several… · Login
 - `manager.go` — Manager owns this device's agent chats: it starts and resumes agent processes, routes prompts, answers and settings to them, stops idle ones and keeps their journals. · Attention, Manager, NewManager
 - `mcp.go` — MCP servers per chat: list an agent's MCP servers with their state and turn them on or off, through Claude's mcp_status/mcp_toggle, Codex's mcpServerStatus/list and conf… · mcpDriver, toolNames, parseMCPText, mcpStatus, sortMCP
@@ -531,7 +535,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_format_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -669,6 +673,13 @@ Package discovery implements the bounded DNS-SD subset Covey needs.
 - `provider.go` — (no header) · Scope, StagedWrite, Provider, Registry
 - tests: `documents_test.go`, `native_test.go`
 
+### `internal/fileutil/`
+
+Package fileutil provides atomic file writes and small string helpers shared across Covey's Go packages.
+
+- `fileutil.go` — WriteAtomic writes data to path via a synced temp file in the same directory and an atomic rename. · WriteAtomic, WriteAtomicSyncDir, FirstNonEmpty
+- tests: `fileutil_test.go`
+
 ### `internal/firewall/`
 
 Package firewall opens (and closes) Covey's agent port in the Linux firewall.
@@ -676,6 +687,13 @@ Package firewall opens (and closes) Covey's agent port in the Linux firewall.
 - `firewall.go` — Script returns the root script. · Script, Active, Result, Run, ManualCommand
 - `firewall_linux.sh` — Covey firewall helper.
 - tests: `firewall_test.go`
+
+### `internal/httputil/`
+
+Package httputil provides shared JSON request decoding and response/error writers for Covey's HTTP handlers.
+
+- `httputil.go` — ErrorBody is the standard JSON error payload returned by Covey's HTTP endpoints. · ErrorBody, WriteJSON, WriteError, DecodeJSON
+- tests: `httputil_test.go`
 
 ### `internal/hubmigrate/`
 
@@ -1154,4 +1172,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_910 files indexed, 100 without a descriptive header._
+_920 files indexed, 100 without a descriptive header._

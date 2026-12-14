@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	"covey/internal/httputil"
 	"covey/internal/opgrant"
 	"covey/internal/sysstats"
 	"covey/internal/transcribe"
@@ -639,7 +640,7 @@ func makeChatDir(parent, name string) (string, error) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
+	if err := httputil.DecodeJSON(r, 1<<20, v); err != nil {
 		fail(w, errors.Join(ErrBadRequest, err))
 		return false
 	}
@@ -653,9 +654,8 @@ func (m *Manager) SystemStats() *sysstats.Sampler {
 }
 
 func send(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, http.StatusOK, v)
 }
 
 func reply(w http.ResponseWriter, v any, err error) {
@@ -668,9 +668,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 
 func fail(w http.ResponseWriter, err error) {
 	if code, status, ok := secretError(err); ok {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": err.Error()})
+		httputil.WriteError(w, status, code, err.Error())
 		return
 	}
 	code, status := "chat_failed", http.StatusBadGateway
@@ -694,9 +692,7 @@ func fail(w http.ResponseWriter, err error) {
 	msg = strings.TrimPrefix(msg, ErrBadRequest.Error()+"\n")
 	msg = strings.TrimPrefix(msg, ErrBusy.Error()+": ")
 	msg = strings.TrimPrefix(msg, ErrConflict.Error()+": ")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+	httputil.WriteError(w, status, code, msg)
 }
 
 // mine marks the chats the asking paired device started.

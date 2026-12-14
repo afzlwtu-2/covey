@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/formatters.dart' show formatBytesHuman;
 import 'remote_stream.dart';
 
 enum MediaKind { image, video, audio, pdf, other }
@@ -35,17 +36,7 @@ IconData mediaIcon(MediaKind kind, {bool directory = false}) {
   };
 }
 
-String humanBytes(int n) {
-  if (n < 1024) return '$n B';
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  var v = n / 1024;
-  var i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return '${v.toStringAsFixed(v >= 100 ? 0 : 1)} ${units[i]}';
-}
+String humanBytes(int n) => formatBytesHuman(n, binary: true);
 
 /// Builds token-protected loopback URLs served by `covey-core media-serve`.
 /// Vault files stream with HTTP ranges and decrypt only the chunks read.

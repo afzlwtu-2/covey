@@ -6,6 +6,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show formatBytesHuman;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -1188,11 +1189,7 @@ class _StoreCredentialDetailState extends State<StoreCredentialDetail> {
   }
 }
 
-String _fmtSize(int n) => n < 1024
-    ? '$n B'
-    : n < 1024 * 1024
-    ? '${(n / 1024).toStringAsFixed(1)} KB'
-    : '${(n / 1024 / 1024).toStringAsFixed(1)} MB';
+String _fmtSize(int n) => formatBytesHuman(n, binary: false);
 
 String _clock(int ms) {
   if (ms <= 0) return '';

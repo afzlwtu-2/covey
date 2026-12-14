@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+export '../core/formatters.dart' show formatBytesCompact, formatRateCompact;
+
 enum TrafficLightLevel { green, amber, red, off }
 
 Color trafficLightColor(BuildContext context, TrafficLightLevel level) {
@@ -98,33 +100,4 @@ class TrafficLightPill extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Bytes in at most three significant digits, so a total keeps one short line: 980 B,
-/// 2.0 KiB, 761 MiB, 0.99 GiB.
-String formatBytesCompact(num bytes) {
-  var b = bytes.toDouble();
-  if (b <= 0) return '0 B';
-  if (b < 1000) return '${b.toInt()} B';
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  var unit = -1;
-  while (b >= 1000 && unit < units.length - 1) {
-    b /= 1024;
-    unit++;
-  }
-  final digits = b < 10
-      ? (unit == 0 ? 1 : 2)
-      : b < 100
-      ? 1
-      : 0;
-  return '${b.toStringAsFixed(digits)} ${units[unit]}';
-}
-
-String formatRateCompact(double bytesPerSec) {
-  if (bytesPerSec <= 1) return '0 B/s';
-  if (bytesPerSec < 1024) return '${bytesPerSec.toStringAsFixed(0)} B/s';
-  if (bytesPerSec < 1024 * 1024) {
-    return '${(bytesPerSec / 1024).toStringAsFixed(1)} KiB/s';
-  }
-  return '${(bytesPerSec / (1024 * 1024)).toStringAsFixed(2)} MiB/s';
 }

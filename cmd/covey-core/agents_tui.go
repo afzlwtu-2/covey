@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,8 +28,6 @@ type aiRow struct {
 	updated int64 // unix ms
 }
 
-var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
-
 // accountLimits is each sign-in's limits text keyed "provider/account", from Covey's last
 // readout.
 func (ui *aiUI) accountLimits() map[string]string {
@@ -42,11 +39,7 @@ func (ui *aiUI) accountLimits() map[string]string {
 		return out
 	}
 	for _, x := range q.Quotas {
-		t := limitsText(x.Limits, "", time.Now())
-		if !ui.color {
-			t = ansiRE.ReplaceAllString(t, "")
-		}
-		out[x.Provider+"/"+x.Account] = t
+		out[x.Provider+"/"+x.Account] = agentchat.FormatLimits(x.Limits, "", time.Now(), ui.color)
 	}
 	return out
 }

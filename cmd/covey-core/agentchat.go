@@ -27,6 +27,7 @@ import (
 	"covey/internal/agentwatch"
 	"covey/internal/alerts"
 	"covey/internal/bootstrap"
+	"covey/internal/fileutil"
 	"covey/internal/netgw"
 	"covey/internal/peerlink"
 	"covey/internal/storage"
@@ -680,11 +681,4 @@ func chatCommand(state string, args []string, stdin io.Reader) error {
 	return err
 }
 
-func firstNonEmptyString(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
-}
+func firstNonEmptyString(v ...string) string { return fileutil.FirstNonEmpty(v...) }

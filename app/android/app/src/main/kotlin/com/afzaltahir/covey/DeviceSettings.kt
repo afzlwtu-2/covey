@@ -1,6 +1,7 @@
 package com.afzaltahir.covey
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import io.flutter.plugin.common.MethodChannel
 import rikka.shizuku.Shizuku
@@ -13,11 +14,9 @@ class DeviceSettings(
     private val onPrivilegedAccess: () -> Unit = {},
     private val deliver: (() -> Unit) -> Unit,
 ) {
-    private val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+    private val prefs = prefs(context)
     private val worker = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
-    @Volatile private var lastRootCheckMs: Long = 0L
-    @Volatile private var lastRootResult: Boolean = false
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, grant ->
         if (code == 713) {
             val granted = grant == PackageManager.PERMISSION_GRANTED
@@ -44,45 +43,8 @@ class DeviceSettings(
         worker.shutdownNow()
     }
 
-    private fun probeRootLive(timeoutSeconds: Long = 3L): Boolean {
-        var child: Process? = null
-        return try {
-            child = ProcessBuilder("su", "-c", "id -u").start()
-            if (!child.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                false
-            } else {
-                val uid = child.inputStream.bufferedReader().use { it.readText().trim() }
-                child.exitValue() == 0 && uid == "0"
-            }
-        } catch (_: Exception) {
-            false
-        } finally {
-            child?.destroyForcibly()
-        }
-    }
-
-    fun verifyRootEnabled(forceRefresh: Boolean = false): Boolean {
-        if (!prefs.getBoolean("root_enabled", false)) {
-            lastRootResult = false
-            return false
-        }
-        val now = System.currentTimeMillis()
-        if (!forceRefresh && lastRootCheckMs > 0 && (now - lastRootCheckMs) < 30_000L) {
-            return lastRootResult
-        }
-        val ok = probeRootLive(3L)
-        lastRootCheckMs = now
-        lastRootResult = ok
-        if (!ok) {
-            prefs.edit()
-                .putBoolean("root_enabled", false)
-                .putString("root_status", "Root removed or denied (auto-disabled)")
-                .apply()
-        } else {
-            prefs.edit().putString("root_status", "Permission verified · UID 0").apply()
-        }
-        return ok
-    }
+    fun verifyRootEnabled(forceRefresh: Boolean = false): Boolean =
+        isRootVerified(context, forceRefresh)
 
     fun startupSettings(): Map<String, Any?> = mapOf(
         "debug_mode" to prefs.getBoolean("debug_mode", true),
@@ -110,16 +72,7 @@ class DeviceSettings(
         return granted
     }
 
-    fun isShizukuEnabledAndGranted(): Boolean {
-        if (!prefs.getBoolean("shizuku_enabled", false)) return false
-        val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
-        if (!running) return false
-        return try {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) {
-            false
-        }
-    }
+    fun isShizukuEnabledAndGranted(): Boolean = isShizukuActive(context)
 
     fun read(): Map<String, Any?> {
         autoEnableShizukuIfAlreadyGranted()
@@ -246,8 +199,7 @@ class DeviceSettings(
             }
         }
         if (values["root_enabled"] == false) {
-            lastRootResult = false
-            lastRootCheckMs = System.currentTimeMillis()
+            invalidateRootCache(false)
         }
         val tryingRootFeature = listOf(
             "root_feature_direct_link",
@@ -273,25 +225,17 @@ class DeviceSettings(
         if (values["root_enabled"] == true) {
             pending = result
             worker.execute {
-                var child: Process? = null
                 try {
-                    child = ProcessBuilder("su", "-c", "id -u").start()
-                    check(child.waitFor(25, TimeUnit.SECONDS)) { "Root request timed out" }
-                    val uid = child.inputStream.bufferedReader().use { it.readText().trim() }
-                    check(child.exitValue() == 0 && uid == "0") { "Root permission was not granted" }
-                    lastRootCheckMs = System.currentTimeMillis()
-                    lastRootResult = true
+                    check(probeRootLive(25L)) { "Root permission was not granted" }
+                    invalidateRootCache(true)
                     prefs.edit().putBoolean("root_enabled", true).putString("root_status", "Permission verified · UID 0").apply()
                     onPrivilegedAccess()
                     val snapshot = read()
                     deliver { pending?.success(snapshot); pending = null }
                 } catch (e: Exception) {
-                    lastRootCheckMs = System.currentTimeMillis()
-                    lastRootResult = false
+                    invalidateRootCache(false)
                     prefs.edit().putBoolean("root_enabled", false).putString("root_status", "Unavailable or denied").apply()
                     deliver { pending?.error("root_denied", e.message, null); pending = null }
-                } finally {
-                    child?.destroy()
                 }
             }
             return
@@ -335,6 +279,82 @@ class DeviceSettings(
             if (values["shizuku_enabled"] == true) onPrivilegedAccess()
             val snapshot = read()
             deliver { result.success(snapshot) }
+        }
+    }
+
+    companion object {
+        const val PREFS_NAME = "covey-settings"
+
+        @Volatile private var lastRootCheckMs: Long = 0L
+        @Volatile private var lastRootResult: Boolean = false
+
+        /** Opens Covey's shared app settings store. */
+        fun prefs(context: Context): SharedPreferences =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        /** Live root check (`su -c id -u` == "0") with bounded wait and cleanup. */
+        fun probeRootLive(timeoutSeconds: Long = 3L): Boolean {
+            var child: Process? = null
+            return try {
+                child = ProcessBuilder("su", "-c", "id -u").start()
+                if (!child.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                    false
+                } else {
+                    val uid = child.inputStream.bufferedReader().use { it.readText().trim() }
+                    child.exitValue() == 0 && uid == "0"
+                }
+            } catch (_: Exception) {
+                false
+            } finally {
+                child?.destroyForcibly()
+            }
+        }
+
+        fun invalidateRootCache(result: Boolean = false) {
+            lastRootResult = result
+            lastRootCheckMs = System.currentTimeMillis()
+        }
+
+        /** Verifies that root is enabled in settings and still live (cached up to 30 s unless forced). */
+        fun isRootVerified(context: Context, forceRefresh: Boolean = false): Boolean {
+            val p = prefs(context)
+            if (!p.getBoolean("root_enabled", false)) {
+                lastRootResult = false
+                return false
+            }
+            val now = System.currentTimeMillis()
+            if (!forceRefresh && lastRootCheckMs > 0 && (now - lastRootCheckMs) < 30_000L) {
+                return lastRootResult
+            }
+            val ok = probeRootLive(3L)
+            lastRootCheckMs = now
+            lastRootResult = ok
+            if (!ok) {
+                p.edit()
+                    .putBoolean("root_enabled", false)
+                    .putString("root_status", "Root removed or denied (auto-disabled)")
+                    .apply()
+            } else {
+                p.edit().putString("root_status", "Permission verified · UID 0").apply()
+            }
+            return ok
+        }
+
+        /** True when Shizuku is running and Covey currently holds its binder permission. */
+        fun isShizukuGranted(): Boolean {
+            val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+            if (!running) return false
+            return try {
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        /** True when Shizuku is enabled in settings and currently granted. */
+        fun isShizukuActive(context: Context, defaultEnabled: Boolean = false): Boolean {
+            if (!prefs(context).getBoolean("shizuku_enabled", defaultEnabled)) return false
+            return isShizukuGranted()
         }
     }
 }

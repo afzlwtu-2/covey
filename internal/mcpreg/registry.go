@@ -2,6 +2,7 @@
 package mcpreg
 
 import (
+	"covey/internal/fileutil"
 	"encoding/json"
 	"errors"
 	"os"
@@ -263,25 +264,7 @@ func Unmask(d, old Def) Def {
 }
 
 func writeAtomic(path string, b []byte, mode os.FileMode) error {
-	tmp := path + ".covey-tmp"
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	return fileutil.WriteAtomic(path, b, mode)
 }
 
 // wrapSecret is the command line an agent runs for a server with SecretEnv.

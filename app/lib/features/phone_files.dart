@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import 'file_browser_widgets.dart';
 import 'path_text.dart';
 import 'peer_link_badge.dart';
 import 'folder_exclusions.dart';
@@ -2202,25 +2203,17 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
                       ),
                     )
                   : entries.isEmpty && !pane.busy && pane.error == null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          inTrash ? 'Recycle Bin is empty' : 'Folder is empty',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
+                  ? FileEmptyView(
+                      message: inTrash
+                          ? 'Recycle Bin is empty'
+                          : 'Folder is empty',
                     )
                   : pane.grid
-                  ? GridView.builder(
+                  ? FileMediaGridView(
                       key: ValueKey('file-pane-$index-grid'),
                       padding: const EdgeInsets.all(4),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 132,
-                            childAspectRatio: 0.8,
-                          ),
+                      maxCrossAxisExtent: 132,
+                      childAspectRatio: 0.8,
                       itemCount: entries.length,
                       itemBuilder: (context, entryIndex) => _entryTile(
                         index,
@@ -2526,32 +2519,24 @@ class _FileManagerState extends State<FileManager> with WidgetsBindingObserver {
               ),
             if (narrow) const Spacer() else Expanded(child: pathText),
             if (!inTrash)
-              IconButton(
+              FileSelectionToggleButton(
                 key: ValueKey('file-pane-$index-select'),
-                tooltip: pane.selecting ? 'Done selecting' : 'Select',
+                selecting: pane.selecting,
+                iconSize: 18,
                 style: buttonStyle,
-                onPressed: transferring
+                onToggle: transferring
                     ? null
                     : () => setState(() {
                         pane.selecting = !pane.selecting;
                         pane.selected.clear();
                       }),
-                icon: Icon(
-                  pane.selecting
-                      ? Icons.check_box
-                      : Icons.check_box_outline_blank,
-                  size: 18,
-                ),
               ),
-            IconButton(
+            FileViewToggleButton(
               key: ValueKey('file-pane-$index-view'),
-              tooltip: pane.grid ? 'List view' : 'Grid view',
+              grid: pane.grid,
+              iconSize: 18,
               style: buttonStyle,
-              onPressed: () => setState(() => pane.grid = !pane.grid),
-              icon: Icon(
-                pane.grid ? Icons.view_list : Icons.grid_view,
-                size: 18,
-              ),
+              onToggle: () => setState(() => pane.grid = !pane.grid),
             ),
             IconButton(
               tooltip: 'Refresh pane',

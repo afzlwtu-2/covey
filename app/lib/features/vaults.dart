@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import 'file_browser_widgets.dart';
 import 'folder_name_dialog.dart';
 import 'media_viewer.dart';
 
@@ -1429,22 +1430,18 @@ class _VaultBrowserState extends State<VaultBrowser> {
         appBar: AppBar(
           title: Text('${widget.vault['name']}'),
           actions: [
-            IconButton(
+            FileSelectionToggleButton(
               key: const ValueKey('vault-select'),
-              tooltip: selecting ? 'Done selecting' : 'Select',
-              icon: Icon(
-                selecting ? Icons.check_box : Icons.check_box_outline_blank,
-              ),
-              onPressed: () => setState(() {
+              selecting: selecting,
+              onToggle: () => setState(() {
                 selecting = !selecting;
                 selected.clear();
               }),
             ),
-            IconButton(
+            FileViewToggleButton(
               key: const ValueKey('vault-view-toggle'),
-              tooltip: grid ? 'List view' : 'Grid view',
-              icon: Icon(grid ? Icons.view_list : Icons.grid_view),
-              onPressed: () => setState(() => grid = !grid),
+              grid: grid,
+              onToggle: () => setState(() => grid = !grid),
             ),
             IconButton(
               tooltip: 'New folder',
@@ -1525,30 +1522,15 @@ class _VaultBrowserState extends State<VaultBrowser> {
                   ],
                 ),
               ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      path = '/';
-                      load();
-                    },
-                    child: const Icon(Icons.lock_open, size: 18),
-                  ),
-                  for (var i = 0; i < parts.length; i++) ...[
-                    const Text('/'),
-                    TextButton(
-                      onPressed: () {
-                        path = '/${parts.sublist(0, i + 1).join('/')}';
-                        load();
-                      },
-                      child: Text(parts[i]),
-                    ),
-                  ],
-                ],
-              ),
+            FileBreadcrumbBar(
+              parts: parts,
+              rootIcon: Icons.lock_open,
+              onSelectDepth: (depth) {
+                path = depth < 0
+                    ? '/'
+                    : '/${parts.sublist(0, depth + 1).join('/')}';
+                load();
+              },
             ),
             if (busy) const LinearProgressIndicator(),
             if (notice != null)
@@ -1571,26 +1553,17 @@ class _VaultBrowserState extends State<VaultBrowser> {
               child: RefreshIndicator(
                 onRefresh: load,
                 child: !busy && entries.isEmpty && error == null
-                    ? ListView(
-                        children: const [
-                          Padding(
-                            padding: EdgeInsets.all(32),
-                            child: Text(
-                              'This folder is empty. Use “Add files” to encrypt files into it.',
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
+                    ? const FileEmptyView(
+                        message:
+                            'This folder is empty. Use “Add files” to encrypt files into it.',
+                        scrollable: true,
                       )
                     : grid
-                    ? GridView.builder(
+                    ? FileMediaGridView(
                         key: const ValueKey('vault-grid'),
                         padding: const EdgeInsets.fromLTRB(8, 4, 8, 96),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 150,
-                              childAspectRatio: 0.82,
-                            ),
+                        maxCrossAxisExtent: 150,
+                        childAspectRatio: 0.82,
                         itemCount: entries.length,
                         itemBuilder: (context, i) {
                           final e = entries[i];

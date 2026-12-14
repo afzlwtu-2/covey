@@ -3,7 +3,7 @@ package toolupdate
 
 import (
 	"context"
-	"encoding/json"
+	"covey/internal/httputil"
 	"errors"
 	"io"
 	"net/http"
@@ -26,7 +26,7 @@ func (m *Manager) Mount(next http.Handler) http.Handler {
 	})
 	mux.HandleFunc("PUT "+Prefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
 		var s Settings
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&s); err != nil {
+		if err := httputil.DecodeJSON(r, 1<<16, &s); err != nil {
 			fail(w, http.StatusBadRequest, "invalid settings")
 			return
 		}
@@ -48,8 +48,7 @@ func (m *Manager) Mount(next http.Handler) http.Handler {
 		}
 		// Updates take minutes: it runs on, and the status shows how it went.
 		go func() { _ = m.Update(context.WithoutCancel(r.Context()), id) }()
-		w.WriteHeader(http.StatusAccepted)
-		send(w, map[string]string{"status": "started"})
+		httputil.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "started"})
 	})
 	mux.HandleFunc("GET "+Prefix+"/offer", func(w http.ResponseWriter, r *http.Request) { send(w, m.Offer()) })
 	mux.HandleFunc("GET "+Prefix+"/bundle/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -114,12 +113,9 @@ func code(err error) int {
 }
 
 func send(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, http.StatusOK, v)
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": http.StatusText(status), "message": msg})
+	httputil.WriteError(w, status, http.StatusText(status), msg)
 }

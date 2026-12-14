@@ -2,6 +2,7 @@
 package hubstore
 
 import (
+	"covey/internal/fileutil"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -203,28 +204,7 @@ func writeAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	return fileutil.WriteAtomic(path, data, 0o600)
 }
 
 // deviceKey reads the device key, making one when create is set.

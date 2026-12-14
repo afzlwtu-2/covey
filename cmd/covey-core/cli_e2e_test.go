@@ -10,12 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"covey/internal/agentchat"
 )
+
+var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // cliTestRole runs one part of the end-to-end test in a child process.
 func cliTestRole(role string) int {

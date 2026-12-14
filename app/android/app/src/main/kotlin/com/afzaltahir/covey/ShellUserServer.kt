@@ -181,7 +181,7 @@ internal object ShellUserServer {
 
     /** Starts [script] through Shizuku, or root as uid 2000, as the user's settings allow. */
     private fun launch(app: Context, script: String): Pair<Process, String> {
-        val prefs = app.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        val prefs = DeviceSettings.prefs(app)
         val running = try { Shizuku.pingBinder() } catch (_: Exception) { false }
         val granted = running && try {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
@@ -205,18 +205,7 @@ internal object ShellUserServer {
         throw IllegalStateException(refusal(running, granted, shizukuOn, prefs.getBoolean("root_enabled", false)))
     }
 
-    private fun rootLive(): Boolean {
-        var child: Process? = null
-        return try {
-            child = ProcessBuilder("su", "-c", "id -u").start()
-            child.waitFor(3, TimeUnit.SECONDS) && child.exitValue() == 0 &&
-                child.inputStream.bufferedReader().use { it.readText().trim() } == "0"
-        } catch (_: Exception) {
-            false
-        } finally {
-            child?.destroyForcibly()
-        }
-    }
+    private fun rootLive(): Boolean = DeviceSettings.probeRootLive()
 
     internal fun refusal(running: Boolean, granted: Boolean, shizukuOn: Boolean, rootOn: Boolean): String = when {
         shizukuOn -> "Shell-user commands are off in Settings > Shizuku features"

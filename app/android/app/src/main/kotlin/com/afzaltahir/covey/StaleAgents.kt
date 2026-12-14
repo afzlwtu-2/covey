@@ -18,7 +18,7 @@ internal object StaleAgents {
 
     /** Stops stale agents with Root. Returns how many were stopped. */
     fun stopWithRoot(context: Context): Int {
-        val prefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        val prefs = DeviceSettings.prefs(context)
         if (!prefs.getBoolean("root_enabled", false)) return 0
         val myUid = android.os.Process.myUid()
         // Only our own bundled binaries (libcovey_*) from a Covey package, running

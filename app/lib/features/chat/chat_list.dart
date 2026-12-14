@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show pathLeaf;
+import '../../core/ui_helpers.dart' show showCoveyNotice;
 import '../../core/bridge.dart';
 import '../device_alerts.dart';
 import 'accounts_screen.dart';
@@ -597,36 +599,33 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<String?> _addProfileGroup() async {
     final client = _client;
     if (client == null) return null;
-    final name = await showAddProfileGroupDialog(context);
-    if (name == null || name.isEmpty || !mounted) return null;
     final host = _quotaTarget;
-    final next = [..._profileGroups];
-    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
-      next.add(name);
-      try {
-        final saved = await client.saveProfileGroups(host, next);
-        if (mounted) {
-          setState(() {
-            _profileGroupsByHost[host] = saved;
-            final ov = _overviews[host];
-            if (ov != null) ov['profile_groups'] = saved;
-          });
-        }
-      } catch (_) {
-        if (mounted) setState(() => _profileGroupsByHost[host] = next);
-      }
-    }
-    return name;
+    final res = await ChatProfileActions.addGroup(
+      context,
+      client: client,
+      host: host,
+      currentGroups: _profileGroups,
+    );
+    if (res == null || !mounted) return null;
+    setState(() {
+      _profileGroupsByHost[host] = res.groups;
+      final ov = _overviews[host];
+      if (ov != null) ov['profile_groups'] = res.groups;
+    });
+    return res.name;
   }
 
   Future<void> _moveProfileGroup(Map<String, dynamic> q, String group) async {
     final client = _client;
     if (client == null) return;
     final host = _quotaHost ?? _quotaTarget;
-    final providerId = '${q['provider'] ?? ''}';
-    final acct = '${q['account'] ?? ''}';
     try {
-      final res = await client.setAccountGroup(host, providerId, acct, group);
+      final res = await ChatProfileActions.moveGroup(
+        client: client,
+        host: host,
+        target: q,
+        group: group,
+      );
       if (!mounted) return;
       setState(() {
         if (res.profileGroups.isNotEmpty) {
@@ -634,20 +633,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           final ov = _overviews[host];
           if (ov != null) ov['profile_groups'] = res.profileGroups;
         }
-        _quotas = [
-          for (final x in _quotas)
-            if ('${x['provider'] ?? ''}' == providerId &&
-                '${x['account'] ?? ''}' == acct)
-              {...x, 'group': res.group}
-            else
-              x,
-        ];
+        _quotas = ChatProfileActions.withUpdatedGroup(_quotas, q, res.group);
         final accts = _overviews[host]?['accounts'];
         if (accts is List) {
           for (final a in accts) {
             if (a is Map &&
-                '${a['provider'] ?? ''}' == providerId &&
-                '${a['account'] ?? ''}' == acct) {
+                '${a['provider'] ?? ''}' == '${q['provider'] ?? ''}' &&
+                '${a['account'] ?? ''}' == '${q['account'] ?? ''}') {
               a['group'] = res.group;
             }
           }
@@ -849,11 +841,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     chatOpenRequests.value = null;
     final host = r.host == null || r.host == widget.selfId ? null : r.host;
     if (host != null && !_hosts.any((h) => h.id == host)) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('That device is no longer paired with this one.'),
-        ),
-      );
+      showCoveyNotice(context, 'That device is no longer paired with this one.');
       return;
     }
     _open(host, {'id': r.id}, wide: _lastWide, onBack: r.onBack);
@@ -1499,80 +1487,29 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _moveChatWorkspace(_Chat c) async {
     final client = _client;
     if (client == null || !mounted) return;
-    final current = _chatWorkspace(c);
-    final ws = _workspaces;
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (s) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
-                'Move chat to workspace',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final w in ws)
-              ListTile(
-                key: ValueKey('workspace-pick-$w'),
-                leading: Icon(
-                  w.toLowerCase() == current.toLowerCase()
-                      ? Icons.check
-                      : Icons.workspaces_outlined,
-                ),
-                title: Text(w),
-                onTap: () => Navigator.pop(s, w),
-              ),
-            ListTile(
-              key: const ValueKey('workspace-pick-new'),
-              leading: const Icon(Icons.add),
-              title: const Text('New workspace…'),
-              onTap: () => Navigator.pop(s, '__new__'),
-            ),
-          ],
-        ),
-      ),
+    final target = await showMoveToNamedGroupSheet(
+      context,
+      title: 'Move chat to workspace',
+      current: _chatWorkspace(c),
+      groups: _workspaces,
+      pickKeyPrefix: 'workspace-pick-',
+      newKey: const ValueKey('workspace-pick-new'),
+      newLabel: 'New workspace…',
+      onAdd: _addWorkspaceDialog,
     );
-    if (chosen == null || !mounted) return;
-    var target = chosen;
-    if (chosen == '__new__') {
-      final created = await _addWorkspaceDialog();
-      if (created == null || created.isEmpty) return;
-      target = created;
-    }
+    if (target == null || !mounted) return;
     await client.configure(c.host.id, c.id, {'workspace': target});
     unawaited(_refresh(force: true));
   }
 
   Future<String?> _addWorkspaceDialog() async {
-    final ctl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('New workspace'),
-        content: TextField(
-          key: const ValueKey('workspace-new-input'),
-          controller: ctl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Workspace name'),
-          onSubmitted: (v) => Navigator.pop(d, v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('workspace-new-save'),
-            onPressed: () => Navigator.pop(d, ctl.text.trim()),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+    final name = await showAddNamedGroupDialog(
+      context,
+      title: 'New workspace',
+      hintText: 'Workspace name',
+      inputKey: const ValueKey('workspace-new-input'),
+      saveKey: const ValueKey('workspace-new-save'),
     );
-    ctl.dispose();
     if (name == null || name.isEmpty || _client == null) return null;
     final next = [..._workspaces];
     if (!next.any((w) => w.toLowerCase() == name.toLowerCase())) {
@@ -1590,65 +1527,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return name;
   }
 
-  Widget _workspaceStrip(AgentsPalette p, {required double horizontal}) {
-    final ws = _workspaces;
-    return SizedBox(
-      height: 40,
-      child: SingleChildScrollView(
-        key: const ValueKey('chat-workspaces'),
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: horizontal, vertical: 3),
-        child: Row(
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                key: const ValueKey('workspace-chip-all'),
-                label: const Text('All'),
-                selected: _workspace == null,
-                visualDensity: const VisualDensity(
-                  horizontal: -3,
-                  vertical: -4,
-                ),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                showCheckmark: false,
-                onSelected: (_) => setState(() => _workspace = null),
-              ),
-            ),
-            for (final w in ws)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  key: ValueKey('workspace-chip-$w'),
-                  label: Text(w),
-                  selected: _workspace?.toLowerCase() == w.toLowerCase(),
-                  visualDensity: const VisualDensity(
-                    horizontal: -3,
-                    vertical: -4,
-                  ),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(
-                    () => _workspace =
-                        _workspace?.toLowerCase() == w.toLowerCase() ? null : w,
-                  ),
-                ),
-              ),
-            ActionChip(
-              key: const ValueKey('workspace-chip-add'),
-              avatar: const Icon(Icons.add, size: 15),
-              label: const Text('Add'),
-              visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onPressed: _client == null
-                  ? null
-                  : () => unawaited(_addWorkspaceDialog()),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _workspaceStrip(AgentsPalette p, {required double horizontal}) =>
+      WorkspaceChipStrip(
+        items: _workspaces,
+        selected: _workspace,
+        onSelect: (w) => setState(() => _workspace = w),
+        onAdd: _client == null ? null : () => unawaited(_addWorkspaceDialog()),
+        horizontalPadding: horizontal,
+        stripKey: const ValueKey('chat-workspaces'),
+        allKey: const ValueKey('workspace-chip-all'),
+        addKey: const ValueKey('workspace-chip-add'),
+        itemKeyPrefix: 'workspace-chip-',
+        height: 40,
+      );
 
   void _openHub() {
     final client = _client;
@@ -1945,18 +1836,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               ],
             ),
           ),
-          if (hosts.length > 1)
-            SizedBox(
-              height: 42,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                children: [for (final h in hosts) _hostChip(p, h.id, h.name)],
-              ),
-            ),
+          HostChipStrip(
+            hosts: hosts,
+            selectedHostId: _filter,
+            errors: _errors,
+            horizontalPadding: 12,
+            height: 42,
+            tooltipFor: (h, err) => err != null
+                ? '${h.name} cannot be reached: $err'
+                : '${h.name}: usage limits, updates and new chats',
+            onSelect: (h) => _selectHost(h.id),
+          ),
           _workspaceStrip(p, horizontal: 12),
           if (error != null)
             Padding(
@@ -2115,13 +2005,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Future<void> _signIn(Map q) async {
     final client = _client;
     if (client == null) return;
-    final host = _quotaHost;
-    final added = await showSigninDialog(
+    final added = await ChatProfileActions.reSignIn(
       context,
       client: client,
-      host: host,
-      provider: '${q['provider']}',
-      again: '${q['account'] ?? ''}',
+      host: _quotaHost,
+      quota: q,
     );
     if (added == null || !mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -2360,20 +2248,17 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
                   ),
                 ),
-                if (hosts.length > 1)
-                  SizedBox(
-                    height: 46,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 6,
-                      ),
-                      children: [
-                        for (final h in hosts) _hostChip(p, h.id, h.name),
-                      ],
-                    ),
-                  ),
+                HostChipStrip(
+                  hosts: hosts,
+                  selectedHostId: _filter,
+                  errors: _errors,
+                  horizontalPadding: 16,
+                  height: 46,
+                  tooltipFor: (h, err) => err != null
+                      ? '${h.name} cannot be reached: $err'
+                      : '${h.name}: usage limits, updates and new chats',
+                  onSelect: (h) => _selectHost(h.id),
+                ),
                 _workspaceStrip(p, horizontal: 16),
                 if (_clientError != null || localError != null)
                   Padding(
@@ -2484,42 +2369,26 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
-  Widget _hostChip(AgentsPalette p, String? id, String label) {
-    final failed = _errors.containsKey(id);
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: ChoiceChip(
-        tooltip: failed
-            ? '$label cannot be reached: ${_errors[id]}'
-            : '$label: usage limits, updates and new chats',
-        label: Text(label),
-        avatar: failed
-            ? Icon(Icons.cloud_off, size: 14, color: p.warning)
-            : null,
-        selected: _filter == id,
-        onSelected: (_) {
-          setState(() {
-            _filter = id;
-            // Never show the last device's limits under this one's name.
-            if (_quotaHost != id) {
-              _quotas = [];
-              _quotaHost = id;
-              _quotaAt = null;
-              _quotaLoading = true;
-            }
-          });
-          unawaited(_refresh(force: true));
-          // That device's last limits show while they are read again.
-          unawaited(() async {
-            final snap = await _client?.snapshot();
-            if (!mounted || _filter != id) return;
-            if (snap != null) _showSnapshot(snap);
-            if (_quotas.isNotEmpty) setState(() => _quotaLoading = false);
-            await _loadQuota();
-          }());
-        },
-      ),
-    );
+  void _selectHost(String? id) {
+    setState(() {
+      _filter = id;
+      // Never show the last device's limits under this one's name.
+      if (_quotaHost != id) {
+        _quotas = [];
+        _quotaHost = id;
+        _quotaAt = null;
+        _quotaLoading = true;
+      }
+    });
+    unawaited(_refresh(force: true));
+    // That device's last limits show while they are read again.
+    unawaited(() async {
+      final snap = await _client?.snapshot();
+      if (!mounted || _filter != id) return;
+      if (snap != null) _showSnapshot(snap);
+      if (_quotas.isNotEmpty) setState(() => _quotaLoading = false);
+      await _loadQuota();
+    }());
   }
 
   Widget _quotaStrip(AgentsPalette p) {
@@ -2850,7 +2719,4 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 }
 
-String _tail(String path) {
-  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
-  return parts.isEmpty ? path : parts.last;
-}
+String _tail(String path) => pathLeaf(path);

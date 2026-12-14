@@ -6,6 +6,7 @@ import (
 	"context"
 	"covey/internal/auth"
 	"covey/internal/client"
+	"covey/internal/fileutil"
 	"covey/internal/firewall"
 	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/storage"
@@ -1542,14 +1543,7 @@ func requestPairWithRetry(ctx context.Context, pc *client.Client, inv protocol.I
 	return err
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
-}
+func firstNonEmpty(values ...string) string { return fileutil.FirstNonEmpty(values...) }
 
 // installApp puts the desktop app (and optionally its panel icon at login) on a Linux x86_64
 // target. A failure is reported in the result; the daemon is already installed and paired.

@@ -2,6 +2,7 @@
 package hubmigrate
 
 import (
+	"covey/internal/fileutil"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -361,24 +362,7 @@ func writeManifest(m manifest) error {
 }
 
 func writeAtomic(path string, b []byte, mode fs.FileMode) error {
-	tmp := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	return fileutil.WriteAtomic(path, b, mode)
 }
 
 // copyVerified copies from to a new file at to (never replacing one) and checks the copy's

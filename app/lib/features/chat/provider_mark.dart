@@ -54,7 +54,7 @@ Color providerColor(String id, {required bool dark}) {
   }
 }
 
-/// Display label for a provider ID when no provider list is at hand.
+/// Display label for a provider ID when no provider list is at hand (short name).
 String providerFallbackLabel(String id) => switch (providerFamily(id)) {
   ProviderFamily.claude => 'Claude',
   ProviderFamily.codex => 'Codex',
@@ -63,6 +63,19 @@ String providerFallbackLabel(String id) => switch (providerFamily(id)) {
   ProviderFamily.other =>
     id.isEmpty ? 'Agent' : '${id[0].toUpperCase()}${id.substring(1)}',
 };
+
+/// Full agent display name (e.g. "Claude Code", "Codex", "Antigravity", "Qwen Code"),
+/// shared across Accounts, sign-in dialogs, and chat pickers.
+String agentDisplayName(String id) => switch (providerFamily(id)) {
+  ProviderFamily.claude => 'Claude Code',
+  ProviderFamily.codex => 'Codex',
+  ProviderFamily.antigravity => 'Antigravity',
+  ProviderFamily.qwen => 'Qwen Code',
+  ProviderFamily.other => providerFallbackLabel(id),
+};
+
+/// Agents that support Covey's guided sign-in dialog.
+const kSigninAgentIds = ['claude', 'codex', 'agy'];
 
 class ProviderMark extends StatelessWidget {
   const ProviderMark({

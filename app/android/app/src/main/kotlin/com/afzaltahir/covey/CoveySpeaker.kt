@@ -26,7 +26,7 @@ object CoveySpeaker {
     data class Config(val chats: Boolean, val language: String, val rate: Float)
 
     fun config(context: Context): Config {
-        val raw = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getString(PREF, "") ?: ""
+        val raw = DeviceSettings.prefs(context).getString(PREF, "") ?: ""
         val j = runCatching { JSONObject(raw) }.getOrNull() ?: JSONObject()
         return Config(
             chats = j.optBoolean("chats", false),

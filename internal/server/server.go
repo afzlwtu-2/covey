@@ -10,6 +10,7 @@ import (
 	"covey/internal/features"
 	"covey/internal/files"
 	"covey/internal/filesproviders"
+	"covey/internal/httputil"
 	"covey/internal/netstats"
 	"covey/internal/remotedesk"
 	"covey/internal/ring"
@@ -142,10 +143,8 @@ func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry
 	return &Server{Store: s, Identity: id, Files: providers, Stats: &AgentStats{}, slots: make(chan struct{}, 8)}
 }
 func send(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Covey-Version", "1")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, status, v)
 }
 func fail(w http.ResponseWriter, status int, code string) {
 	send(w, status, protocol.Error{Code: code, Message: code})

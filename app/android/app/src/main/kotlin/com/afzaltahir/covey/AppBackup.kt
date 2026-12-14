@@ -304,7 +304,7 @@ internal class AppBackup(
         private const val PREFS_FILE = "app-prefs.json"
         private val CODES = setOf("other_device", "wrong_passphrase", "not_backup", "agent_running")
         private val PREFS = listOf(
-            "covey-settings", "covey-tailnet", "covey-wireguard",
+            DeviceSettings.PREFS_NAME, "covey-tailnet", "covey-wireguard",
             "covey-lan", "covey-voice-keyboard", "termux-backup",
         )
     }

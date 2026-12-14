@@ -8,6 +8,7 @@
 package publicshare
 
 import (
+	"covey/internal/fileutil"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -166,27 +167,7 @@ func Save(stateDir string, config *Config) error {
 }
 
 func writeAtomic(path string, raw []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return fileutil.WriteAtomic(path, raw, 0o600)
 }
 
 // NewShare describes an existing regular file or directory. The caller adds it to a Config.

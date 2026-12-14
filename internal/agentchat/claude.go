@@ -4,6 +4,7 @@ package agentchat
 import (
 	"bufio"
 	"context"
+	"covey/internal/fileutil"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1379,14 +1380,7 @@ func filterEnv(env []string, drop ...string) []string {
 	return out
 }
 
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if strings.TrimSpace(s) != "" {
-			return s
-		}
-	}
-	return ""
-}
+func firstNonEmpty(v ...string) string { return fileutil.FirstNonEmpty(v...) }
 
 func baseName(p string) string {
 	if i := strings.LastIndexByte(p, '/'); i >= 0 {

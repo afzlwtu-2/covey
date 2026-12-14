@@ -6,8 +6,11 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show formatBytesHuman, tailPath;
 import 'agents_style.dart';
 import 'chat_files.dart';
+
+export '../../core/formatters.dart' show tailPath;
 
 /// A file in the message box: uploading, sent to the chat's device ([sent]) or failed.
 class PendingFile {
@@ -34,15 +37,8 @@ class PendingFile {
 }
 
 /// "12 KB", "3.4 MB".
-String fileSize(num bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-}
-
-/// The end of a long path, so its last folders stay visible.
-String tailPath(String path, int max) =>
-    path.length <= max ? path : '…${path.substring(path.length - max + 1)}';
+String fileSize(num bytes) =>
+    formatBytesHuman(bytes, binary: false, kbDecimals: 0);
 
 IconData fileIcon(String name, {bool dir = false}) {
   if (dir) return Icons.folder_outlined;

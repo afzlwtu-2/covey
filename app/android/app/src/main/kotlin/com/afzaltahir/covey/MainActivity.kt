@@ -94,7 +94,7 @@ class MainActivity : FlutterActivity() {
      * their data. Returns a function that brings them back if it fails.
      */
     private fun suspendRuntimeForRestore(): () -> Unit {
-        val settings = getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        val settings = DeviceSettings.prefs(this)
         val wgPrefs = getSharedPreferences("covey-wireguard", Context.MODE_PRIVATE)
         val agentWas = settings.getBoolean("agent_enabled", true)
         val tailnetWas = ::tailnet.isInitialized && tailnet.enabled()
@@ -740,7 +740,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun applyAwakeSetting() {
-        val enabled = getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("keep_awake", false)
+        val enabled = DeviceSettings.prefs(this).getBoolean("keep_awake", false)
         if (enabled && hasWindowFocus()) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -1099,7 +1099,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "desktopHost" -> {
-                    val prefs = getSharedPreferences("covey-settings", MODE_PRIVATE)
+                    val prefs = DeviceSettings.prefs(this)
                     call.argument<Boolean>("enable")?.let { on ->
                         prefs.edit().putBoolean("desktop_host_enabled", on).apply()
                         if (on) DesktopHost.start(applicationContext) else DesktopHost.stop()

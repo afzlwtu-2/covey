@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/debug_trace.dart';
+import 'file_browser_widgets.dart';
 import 'path_text.dart';
 import 'registry.dart';
 import 'network_card.dart';
@@ -6239,10 +6240,7 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
             child: ListView(
               children: [
                 if (visibleEntries.isEmpty && !busy)
-                  const ListTile(
-                    dense: true,
-                    title: Text('Folder empty', style: TextStyle(fontSize: 12)),
-                  ),
+                  const FileEmptyView(message: 'Folder empty', compact: true),
                 for (final e in visibleEntries) _sourceRowTile(e as Map),
                 if (next.isNotEmpty)
                   TextButton(
@@ -6603,12 +6601,10 @@ class _FileBrowserState extends State<FileBrowser> with WidgetsBindingObserver {
                   child: ListView(
                     children: [
                       if (visibleTargets.isEmpty && !targetBusy)
-                        const ListTile(
-                          dense: true,
-                          title: Text(
-                            'Target folder empty · drag Source item here',
-                            style: TextStyle(fontSize: 12),
-                          ),
+                        const FileEmptyView(
+                          message:
+                              'Target folder empty · drag Source item here',
+                          compact: true,
                         ),
                       for (final e in visibleTargets) _targetRowTile(e),
                     ],

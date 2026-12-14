@@ -10,6 +10,7 @@ import 'hub_mcp.dart';
 import 'hub_migrate.dart';
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_limits_panel.dart' show HostChipStrip;
 import 'hub_secrets.dart';
 
 enum HubSection { rules, memories, guides, mcp, credentials, sessions }
@@ -388,36 +389,21 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
       ),
       body: Column(
         children: [
-          if (widget.hosts.length > 1)
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                children: [
-                  for (final h in widget.hosts)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        key: ValueKey('hub-host-${h.id ?? 'local'}'),
-                        label: Text(h.name),
-                        selected: h.id == _host,
-                        onSelected: (_) {
-                          setState(() {
-                            _host = h.id;
-                            _hub = null;
-                            _selected = null;
-                          });
-                          unawaited(_load());
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          HostChipStrip(
+            hosts: widget.hosts,
+            selectedHostId: _host,
+            keyPrefix: 'hub-host',
+            horizontalPadding: 12,
+            height: 46,
+            onSelect: (h) {
+              setState(() {
+                _host = h.id;
+                _hub = null;
+                _selected = null;
+              });
+              unawaited(_load());
+            },
+          ),
           Expanded(child: _body(p, wide)),
         ],
       ),

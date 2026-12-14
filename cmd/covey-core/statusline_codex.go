@@ -84,17 +84,7 @@ func (s codexSnapshot) limits() []agentchat.Limit {
 	return out
 }
 
-func codexWindowName(minutes int64) string {
-	switch {
-	case minutes > 0 && minutes <= 300:
-		return "5h"
-	case minutes > 300 && minutes <= 1440:
-		return "day"
-	case minutes > 1440 && minutes <= 7*1440:
-		return "week"
-	}
-	return "month"
-}
+func codexWindowName(minutes int64) string { return agentchat.CodexWindowName(minutes) }
 
 // codexStatusline keeps what the line needs from Covey for a few seconds: Codex reads the line
 // about once a second, and the mode, quota and lock change far less often.

@@ -4,6 +4,7 @@ package syncthing
 
 import (
 	"context"
+	"covey/internal/fileutil"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/xml"
@@ -394,28 +395,5 @@ func (p Profile) withDaemon(ctx context.Context, listen string, action func(cont
 }
 
 func writeAtomic(dir, base string, data []byte) error {
-	file, err := os.CreateTemp(dir, "."+base+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), filepath.Join(dir, base)); err != nil {
-		return err
-	}
-	parent, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	return parent.Sync()
+	return fileutil.WriteAtomicSyncDir(filepath.Join(dir, base), data, 0o600)
 }

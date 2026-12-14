@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/formatters.dart' show formatBytesHuman;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -349,8 +350,5 @@ String _tilde(Object? path) {
   return m == null ? s : '~${s.substring(m.group(1)!.length)}';
 }
 
-String _size(num bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1 << 20) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
-}
+String _size(num bytes) =>
+    formatBytesHuman(bytes, binary: false, kbDecimals: 0);

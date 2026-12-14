@@ -4,6 +4,7 @@ package agentchat
 import (
 	"bufio"
 	"context"
+	"covey/internal/fileutil"
 	"encoding/json"
 	"errors"
 	"os"
@@ -729,11 +730,7 @@ func (s *Session) compact() {
 }
 
 func writeAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fileutil.WriteAtomic(path, b, 0o600)
 }
 
 // loadSession reads a chat from its journal.

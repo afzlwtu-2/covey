@@ -585,7 +585,7 @@ class LanCoordinator(
         return pickLanLink(matchPolicy(policy, options), options, emptySet(), cm.activeNetwork?.networkHandle?.toString())
     }
 
-    private fun agentEnabled(): Boolean = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean("agent_enabled", true)
+    private fun agentEnabled(): Boolean = DeviceSettings.prefs(context).getBoolean("agent_enabled", true)
 
     // A replaced debug APK can leave its native child alive. Recover only the
     // recorded main Agent with this app UID and exact state argument. No root.

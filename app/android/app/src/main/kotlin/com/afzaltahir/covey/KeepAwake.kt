@@ -53,7 +53,7 @@ internal object KeepAwake {
     private var quietSince = 0L
 
     fun enabled(context: Context): Boolean =
-        context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE).getBoolean(PREF, false)
+        DeviceSettings.prefs(context).getBoolean(PREF, false)
 
     /** Starts watching for internet; the background service calls this while it runs. */
     @Synchronized

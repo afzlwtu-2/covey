@@ -5,13 +5,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'accounts_screen.dart' show showSigninDialog;
 import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
-    show normalizeProfileGroups, showAddProfileGroupDialog;
+    show ChatProfileActions, HostChipStrip, normalizeProfileGroups;
 import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
@@ -196,31 +195,25 @@ class _NewChatSheetState extends State<NewChatSheet> {
       normalizeProfileGroups(profileGroups, [..._targets, ...quotas]);
 
   Future<String?> _addProfileGroup() async {
-    final name = await showAddProfileGroupDialog(context);
-    if (name == null || name.isEmpty || !mounted) return null;
-    final next = [..._effectiveProfileGroups];
-    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
-      next.add(name);
-      try {
-        final saved = await widget.client.saveProfileGroups(host.id, next);
-        if (mounted) setState(() => profileGroups = saved);
-      } catch (_) {
-        if (mounted) setState(() => profileGroups = next);
-      }
-      widget.onProfileGroupsChanged?.call();
-    }
-    return name;
+    final res = await ChatProfileActions.addGroup(
+      context,
+      client: widget.client,
+      host: host.id,
+      currentGroups: _effectiveProfileGroups,
+    );
+    if (res == null || !mounted) return null;
+    setState(() => profileGroups = res.groups);
+    widget.onProfileGroupsChanged?.call();
+    return res.name;
   }
 
   Future<void> _moveProfileGroup(AgentTarget target, String group) async {
-    final providerId = '${target['provider'] ?? ''}';
-    final acct = '${target['account'] ?? ''}';
     try {
-      final res = await widget.client.setAccountGroup(
-        host.id,
-        providerId,
-        acct,
-        group,
+      final res = await ChatProfileActions.moveGroup(
+        client: widget.client,
+        host: host.id,
+        target: target,
+        group: group,
       );
       if (!mounted) return;
       setState(() {
@@ -229,20 +222,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
         if (accts is List) {
           for (final a in accts) {
             if (a is Map &&
-                '${a['provider'] ?? ''}' == providerId &&
-                '${a['account'] ?? ''}' == acct) {
+                '${a['provider'] ?? ''}' == '${target['provider'] ?? ''}' &&
+                '${a['account'] ?? ''}' == '${target['account'] ?? ''}') {
               a['group'] = res.group;
             }
           }
         }
-        quotas = [
-          for (final q in quotas)
-            if ('${q['provider'] ?? ''}' == providerId &&
-                '${q['account'] ?? ''}' == acct)
-              {...q, 'group': res.group}
-            else
-              q,
-        ];
+        quotas = ChatProfileActions.withUpdatedGroup(quotas, target, res.group);
       });
       widget.onProfileGroupsChanged?.call();
     } catch (e) {
@@ -252,12 +238,11 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   /// Signs a signed-out sign-in in again, then reads the limits anew.
   Future<void> _signIn(Map q) async {
-    final added = await showSigninDialog(
+    final added = await ChatProfileActions.reSignIn(
       context,
       client: widget.client,
       host: host.id,
-      provider: '${q['provider']}',
-      again: '${q['account'] ?? ''}',
+      quota: q,
     );
     if (added == null || !mounted) return;
     try {
@@ -630,28 +615,22 @@ class _NewChatSheetState extends State<NewChatSheet> {
               if (widget.hosts.length > 1) ...[
                 const SizedBox(height: 14),
                 _label(p, 'Device'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final h in widget.hosts)
-                      ChoiceChip(
-                        label: Text(h.name),
-                        selected: h == host,
-                        onSelected: (_) {
-                          if (h == host) return;
-                          setState(() {
-                            host = h;
-                            cwd = null;
-                            // A plan names that device's sign-ins.
-                            plan.clear();
-                            fallback = null;
-                            quotas = const [];
-                          });
-                          unawaited(_load());
-                        },
-                      ),
-                  ],
+                HostChipStrip(
+                  hosts: widget.hosts,
+                  selectedHostId: host.id,
+                  wrap: true,
+                  onSelect: (h) {
+                    if (h == host) return;
+                    setState(() {
+                      host = h;
+                      cwd = null;
+                      // A plan names that device's sign-ins.
+                      plan.clear();
+                      fallback = null;
+                      quotas = const [];
+                    });
+                    unawaited(_load());
+                  },
                 ),
               ],
               const SizedBox(height: 14),
@@ -1272,29 +1251,17 @@ class _HistorySheetState extends State<HistorySheet> {
                 style: TextStyle(fontSize: 12, color: p.muted),
               ),
             ),
-            if (widget.hosts.length > 1)
-              SizedBox(
-                height: 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final h in widget.hosts)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(h.name),
-                          selected: h == host,
-                          onSelected: (_) {
-                            if (h == host) return;
-                            setState(() => host = h);
-                            unawaited(_load());
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+            HostChipStrip(
+              hosts: widget.hosts,
+              selectedHostId: host.id,
+              horizontalPadding: 16,
+              height: 44,
+              onSelect: (h) {
+                if (h == host) return;
+                setState(() => host = h);
+                unawaited(_load());
+              },
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: TextField(

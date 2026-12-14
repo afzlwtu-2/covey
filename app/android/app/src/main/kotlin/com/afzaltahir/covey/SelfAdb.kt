@@ -73,7 +73,7 @@ internal object SelfAdb {
     @Volatile private var status = "Not connected yet: tap Connect now"
     @Volatile private var wifiWait: ConnectivityManager.NetworkCallback? = null
 
-    private fun prefs(context: Context) = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = DeviceSettings.prefs(context)
 
     fun enabled(context: Context) = prefs(context).getBoolean(PREF, false)
 

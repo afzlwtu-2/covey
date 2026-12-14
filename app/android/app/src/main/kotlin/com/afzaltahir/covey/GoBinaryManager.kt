@@ -41,7 +41,7 @@ object GoBinaryManager {
         specs.firstOrNull { it.role == role } ?: error("Unknown Go binary role: $role")
 
     fun verboseEnabled(context: Context): Boolean =
-        context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+        DeviceSettings.prefs(context)
             .getBoolean("verbose_logging", verboseDefault(context))
 
     fun bundled(context: Context, role: String): File =

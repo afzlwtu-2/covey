@@ -3,6 +3,7 @@ package toolupdate
 
 import (
 	"context"
+	"covey/internal/fileutil"
 	gwsocket "covey/internal/netgw/socket"
 	"encoding/json"
 	"errors"
@@ -399,14 +400,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func firstNonEmpty(a ...string) string {
-	for _, s := range a {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
-}
+func firstNonEmpty(a ...string) string { return fileutil.FirstNonEmpty(a...) }
 
 func (m *Manager) checkTool(ctx context.Context, t Tool, env []string, home, prefix string) ToolStatus {
 	var ts ToolStatus

@@ -51,7 +51,7 @@ class ProxyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action != "stop") showForegroundNotification()
-        val prefs = getSharedPreferences("covey-settings", MODE_PRIVATE)
+        val prefs = DeviceSettings.prefs(this)
         if (intent?.action == "stop") {
             prefs.edit().putBoolean("tsnet_socks5_enabled", false).apply()
             node.disableProxy()

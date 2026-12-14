@@ -10,12 +10,13 @@ import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
     show
+        ChatProfileActions,
+        LimitDetailBar,
         ProfileGroupSectionHeader,
         ProfileGroupStrip,
         groupProfiles,
         normalizeProfileGroups,
         resolveProfileGroup,
-        showAddProfileGroupDialog,
         showMoveProfileGroupSheet;
 import 'provider_mark.dart';
 import 'projects_screen.dart';
@@ -102,23 +103,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
   );
 
   Future<String?> _addProfileGroup() async {
-    final name = await showAddProfileGroupDialog(context);
-    if (name == null || name.isEmpty || !mounted) return null;
-    final next = [..._profileGroups];
-    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
-      next.add(name);
-      try {
-        final saved = await widget.client.saveProfileGroups(widget.host, next);
-        if (mounted) {
-          setState(() {
-            if (data != null) data!['profile_groups'] = saved;
-          });
-        }
-      } catch (e) {
-        if (mounted) setState(() => error = agentsErrorText(e));
-      }
-    }
-    return name;
+    final res = await ChatProfileActions.addGroup(
+      context,
+      client: widget.client,
+      host: widget.host,
+      currentGroups: _profileGroups,
+    );
+    if (res == null || !mounted) return null;
+    setState(() {
+      if (data != null) data!['profile_groups'] = res.groups;
+    });
+    return res.name;
   }
 
   Future<void> _moveAccountGroup(Map a) async {
@@ -134,11 +129,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
     if (chosen == null || !mounted) return;
     try {
-      await widget.client.setAccountGroup(
-        widget.host,
-        '${a['provider']}',
-        '${a['account'] ?? ''}',
-        chosen,
+      await ChatProfileActions.moveGroup(
+        client: widget.client,
+        host: widget.host,
+        target: a,
+        group: chosen,
       );
       await _load();
     } catch (e) {
@@ -551,13 +546,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
       if (l is Map) l,
   ];
 
-  static const _agentNames = {
-    'claude': 'Claude Code',
-    'codex': 'Codex',
-    'qwen': 'Qwen Code',
-    'agy': 'Antigravity',
-  };
-
   List<Widget> _signins(AgentsPalette p) {
     final installed = {for (final a in _accounts) '${a['provider']}'};
     return [
@@ -576,13 +564,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
         child: Wrap(
           spacing: 4,
           children: [
-            for (final id in const ['claude', 'codex', 'agy'])
+            for (final id in kSigninAgentIds)
               if (installed.contains(id))
                 TextButton.icon(
                   key: ValueKey(id == 'agy' ? 'agy-login' : 'signin-$id'),
                   onPressed: () => unawaited(_agyLogin(provider: id)),
                   icon: ProviderMark(providerId: id, size: 16),
-                  label: Text('Sign in to ${_agentNames[id]}'),
+                  label: Text('Sign in to ${agentDisplayName(id)}'),
                 ),
             if (widget.host == null && widget.peers.isNotEmpty)
               TextButton.icon(
@@ -709,7 +697,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       size: 20,
                     ),
                     title: Text(
-                      '${_agentNames[l['provider']] ?? l['provider']} · ${l['label'] ?? l['name']}',
+                      '${agentDisplayName('${l['provider']}')} · ${l['label'] ?? l['name']}',
                     ),
                     subtitle: Text(
                       [
@@ -817,7 +805,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
-          '${_agentNames[provider]}${added.isEmpty ? '' : ' · $added'} signed in',
+          '${agentDisplayName(provider)}${added.isEmpty ? '' : ' · $added'} signed in',
         ),
       ),
     );
@@ -826,7 +814,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Future<void> _removeSignin(Map a) async {
     final name = '${a['account']}';
-    final agent = _agentNames['${a['provider']}'] ?? '${a['provider']}';
+    final agent = agentDisplayName('${a['provider']}');
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1217,51 +1205,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
   Widget _limit(AgentsPalette p, Map l, DateTime now) {
     final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
     final reset = (l['resets_at'] as num?)?.toInt() ?? 0;
-    final color = used >= 90
-        ? p.danger
-        : used >= 70
-        ? p.warning
-        : p.success;
-    return Padding(
+    final trailing = reset > 0
+        ? agentsResetLabel(
+            DateTime.fromMillisecondsSinceEpoch(reset * 1000),
+            now,
+          )
+        : used < 1
+        ? 'not started'
+        : '';
+    return LimitDetailBar(
+      title: '${l['window']}',
+      usedPercent: used.toDouble(),
+      trailingDetail: trailing,
       padding: const EdgeInsets.only(bottom: 8, right: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${l['window']}',
-                  style: TextStyle(fontSize: 12, color: p.foreground),
-                ),
-              ),
-              Text(
-                [
-                  '${(100 - used).round()}% left',
-                  if (reset > 0)
-                    agentsResetLabel(
-                      DateTime.fromMillisecondsSinceEpoch(reset * 1000),
-                      now,
-                    )
-                  else if (used < 1)
-                    'not started',
-                ].join(' · '),
-                style: TextStyle(fontSize: 11, color: p.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ((100 - used) / 100).clamp(0.0, 1.0),
-              minHeight: 6,
-              color: color,
-              backgroundColor: p.subtle,
-            ),
-          ),
-        ],
-      ),
+      titleStyle: TextStyle(fontSize: 12, color: p.foreground),
     );
   }
 }
@@ -1340,13 +1297,6 @@ class SigninNeeded extends StatelessWidget {
   }
 }
 
-/// Agent names for sign-in titles.
-const signinAgentNames = {
-  'claude': 'Claude Code',
-  'codex': 'Codex',
-  'agy': 'Antigravity',
-};
-
 /// Signs an account in (or, with [again], an existing sign-in anew; an empty [again] is the
 /// device's own Claude Code or Codex sign-in). Returns the account's name once it is signed in.
 Future<String?> showSigninDialog(
@@ -1362,7 +1312,7 @@ Future<String?> showSigninDialog(
     client: client,
     host: host,
     provider: provider,
-    agentName: signinAgentNames[provider] ?? provider,
+    agentName: agentDisplayName(provider),
     again: again,
   ),
 );

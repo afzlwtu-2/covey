@@ -3,8 +3,10 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'accounts_screen.dart' show SigninNeeded;
+import '../../core/ui_helpers.dart' show showCoveyPrompt;
+import 'accounts_screen.dart' show SigninNeeded, showSigninDialog;
 import 'agents_style.dart';
+import 'chat_client.dart' show ChatClient, ChatHost;
 import 'chat_controls.dart' show chatLeftColor;
 import 'provider_mark.dart';
 
@@ -224,8 +226,106 @@ String _limitTooltipLine(Map l, DateTime now) {
       '${resets > 0 ? ', ${agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now)}' : ''}';
 }
 
+/// Shared horizontal or wrapped workspace/group filter chip bar used for both chat
+/// workspaces (`Personal`, `Teresol`, …) and profile workspaces (`Paid Profiles`, …).
+class WorkspaceChipStrip extends StatelessWidget {
+  const WorkspaceChipStrip({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelect,
+    this.onAdd,
+    this.horizontalPadding = 12,
+    this.stripKey,
+    this.allKey,
+    this.addKey,
+    this.itemKeyPrefix = 'group-',
+    this.height = 36,
+    this.wrap = false,
+  });
+
+  final List<String> items;
+  final String? selected;
+  final ValueChanged<String?> onSelect;
+  final VoidCallback? onAdd;
+  final double horizontalPadding;
+  final Key? stripKey;
+  final Key? allKey;
+  final Key? addKey;
+  final String itemKeyPrefix;
+  final double height;
+
+  /// Wraps chips onto multiple lines instead of using a horizontal scrollable strip.
+  final bool wrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = <Widget>[
+      ChoiceChip(
+        key: allKey,
+        label: const Text('All'),
+        selected: selected == null,
+        visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        showCheckmark: false,
+        onSelected: (_) => onSelect(null),
+      ),
+      for (final g in items)
+        ChoiceChip(
+          key: ValueKey('$itemKeyPrefix$g'),
+          label: Text(g),
+          selected: selected?.toLowerCase() == g.toLowerCase(),
+          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          showCheckmark: false,
+          onSelected: (_) =>
+              onSelect(selected?.toLowerCase() == g.toLowerCase() ? null : g),
+        ),
+      if (onAdd != null)
+        ActionChip(
+          key: addKey,
+          avatar: const Icon(Icons.add, size: 14),
+          label: const Text('Add'),
+          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onPressed: onAdd,
+        ),
+    ];
+    if (wrap) {
+      return Padding(
+        key: stripKey,
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 4,
+        ),
+        child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+      );
+    }
+    return SizedBox(
+      height: height,
+      child: SingleChildScrollView(
+        key: stripKey,
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 2,
+        ),
+        child: Row(
+          children: [
+            for (final (i, c) in chips.indexed)
+              Padding(
+                padding: EdgeInsets.only(right: i == chips.length - 1 ? 0 : 6),
+                child: c,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Horizontal workspace filter chips for profiles (All, Paid Profiles, Free Profiles,
-/// Borrowed Profiles, custom groups, and optional + Add), matching chat workspaces.
+/// Borrowed Profiles, custom groups, and optional + Add), backed by [WorkspaceChipStrip].
 class ProfileGroupStrip extends StatelessWidget {
   const ProfileGroupStrip({
     super.key,
@@ -249,70 +349,235 @@ class ProfileGroupStrip extends StatelessWidget {
   final bool wrap;
 
   @override
+  Widget build(BuildContext context) => WorkspaceChipStrip(
+    items: normalizeProfileGroups(groups),
+    selected: selected,
+    onSelect: onSelect,
+    onAdd: onAddGroup,
+    horizontalPadding: horizontalPadding,
+    stripKey: ValueKey('$keyPrefix-groups'),
+    allKey: ValueKey('$keyPrefix-group-all'),
+    addKey: ValueKey('$keyPrefix-group-add'),
+    itemKeyPrefix: '$keyPrefix-group-',
+    wrap: wrap,
+  );
+}
+
+/// Shared device/host selector chip bar used across the Agents tab, New chat, History,
+/// and Agent Hub.
+class HostChipStrip extends StatelessWidget {
+  const HostChipStrip({
+    super.key,
+    required this.hosts,
+    required this.selectedHostId,
+    required this.onSelect,
+    this.errors = const {},
+    this.tooltipFor,
+    this.keyPrefix,
+    this.wrap = false,
+    this.horizontalPadding = 12,
+    this.height = 44,
+  });
+
+  final List<ChatHost> hosts;
+  final String? selectedHostId;
+  final ValueChanged<ChatHost> onSelect;
+  final Map<String?, String> errors;
+  final String? Function(ChatHost host, String? error)? tooltipFor;
+  final String? keyPrefix;
+  final bool wrap;
+  final double horizontalPadding;
+  final double height;
+
+  @override
   Widget build(BuildContext context) {
-    final list = normalizeProfileGroups(groups);
-    final chips = <Widget>[
-      ChoiceChip(
-        key: ValueKey('$keyPrefix-group-all'),
-        label: const Text('All'),
-        selected: selected == null,
-        visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        showCheckmark: false,
-        onSelected: (_) => onSelect(null),
-      ),
-      for (final g in list)
+    if (hosts.length <= 1) return const SizedBox.shrink();
+    final p = AgentsPalette.of(context);
+    final chips = [
+      for (final h in hosts)
         ChoiceChip(
-          key: ValueKey('$keyPrefix-group-$g'),
-          label: Text(g),
-          selected: selected?.toLowerCase() == g.toLowerCase(),
-          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          showCheckmark: false,
-          onSelected: (_) =>
-              onSelect(selected?.toLowerCase() == g.toLowerCase() ? null : g),
-        ),
-      if (onAddGroup != null)
-        ActionChip(
-          key: ValueKey('$keyPrefix-group-add'),
-          avatar: const Icon(Icons.add, size: 14),
-          label: const Text('Add'),
-          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          onPressed: onAddGroup,
+          key: keyPrefix == null
+              ? null
+              : ValueKey('$keyPrefix-${h.id ?? 'local'}'),
+          tooltip: tooltipFor?.call(h, errors[h.id]),
+          label: Text(h.name),
+          avatar: errors.containsKey(h.id)
+              ? Icon(Icons.cloud_off, size: 14, color: p.warning)
+              : null,
+          selected: h.id == selectedHostId,
+          onSelected: (_) => onSelect(h),
         ),
     ];
     if (wrap) {
-      return Padding(
-        key: ValueKey('$keyPrefix-groups'),
+      return Wrap(spacing: 6, runSpacing: 6, children: chips);
+    }
+    return SizedBox(
+      height: height,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(
           horizontal: horizontalPadding,
           vertical: 4,
         ),
-        child: Wrap(spacing: 6, runSpacing: 6, children: chips),
-      );
-    }
-    return SizedBox(
-      height: 36,
-      child: SingleChildScrollView(
-        key: ValueKey('$keyPrefix-groups'),
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(
-          horizontal: horizontalPadding,
-          vertical: 2,
-        ),
-        child: Row(
-          children: [
-            for (final (i, c) in chips.indexed)
-              Padding(
-                padding: EdgeInsets.only(right: i == chips.length - 1 ? 0 : 6),
-                child: c,
-              ),
-          ],
-        ),
+        children: [
+          for (final (i, c) in chips.indexed)
+            Padding(
+              padding: EdgeInsets.only(right: i == chips.length - 1 ? 0 : 6),
+              child: c,
+            ),
+        ],
       ),
     );
   }
+}
+
+/// Shared full-width progress bar for limit windows and context usage, used in
+/// `AccountsScreen` and `UsageSheet`.
+class LimitDetailBar extends StatelessWidget {
+  const LimitDetailBar({
+    super.key,
+    required this.title,
+    required this.usedPercent,
+    this.detail = '',
+    this.trailingDetail = '',
+    this.showUsed = false,
+    this.padding = const EdgeInsets.fromLTRB(20, 8, 20, 8),
+    this.titleStyle,
+  });
+
+  final String title;
+  final double usedPercent;
+
+  /// Optional secondary line below the bar (used by UsageSheet).
+  final String detail;
+
+  /// Optional inline detail appended to the right-side percentage (used by AccountsScreen).
+  final String trailingDetail;
+  final bool showUsed;
+  final EdgeInsetsGeometry padding;
+  final TextStyle? titleStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final clamped = usedPercent.clamp(0.0, 100.0).toDouble();
+    final left = (100 - clamped).clamp(0.0, 100.0).toDouble();
+    final color = chatLeftColor(p, left);
+    final pctLabel = showUsed
+        ? '${clamped.round()}% used'
+        : '${left.round()}% left';
+    final rightText = trailingDetail.isEmpty
+        ? pctLabel
+        : '$pctLabel · $trailingDetail';
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: titleStyle ?? const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(
+                rightText,
+                style: trailingDetail.isEmpty
+                    ? TextStyle(color: color, fontWeight: FontWeight.w600)
+                    : TextStyle(fontSize: 11, color: p.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: ((showUsed ? clamped : left) / 100).clamp(0.0, 1.0),
+              minHeight: 6,
+              color: color,
+              backgroundColor: p.subtle,
+            ),
+          ),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(detail, style: TextStyle(fontSize: 12, color: p.muted)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared business-logic helpers for profile group creation, account reassignment, and
+/// expired sign-in re-authentication across Agents tab, New chat, Sign-ins, and Accounts.
+class ChatProfileActions {
+  const ChatProfileActions._();
+
+  static Future<({String name, List<String> groups})?> addGroup(
+    BuildContext context, {
+    required ChatClient client,
+    required String? host,
+    required List<String> currentGroups,
+  }) async {
+    final name = await showAddProfileGroupDialog(context);
+    if (name == null || name.isEmpty) return null;
+    final next = normalizeProfileGroups(currentGroups);
+    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        final saved = await client.saveProfileGroups(host, next);
+        return (name: name, groups: saved);
+      } catch (_) {
+        return (name: name, groups: next);
+      }
+    }
+    return (name: name, groups: next);
+  }
+
+  static Future<({String group, List<String> profileGroups})> moveGroup({
+    required ChatClient client,
+    required String? host,
+    required Map target,
+    required String group,
+  }) => client.setAccountGroup(
+    host,
+    '${target['provider'] ?? ''}',
+    '${target['account'] ?? ''}',
+    group,
+  );
+
+  /// Updates the `group` field on matching entries in a quota or account list copy.
+  static List<Map<String, dynamic>> withUpdatedGroup(
+    List<Map<String, dynamic>> items,
+    Map target,
+    String group,
+  ) {
+    final providerId = '${target['provider'] ?? ''}';
+    final acct = '${target['account'] ?? ''}';
+    return [
+      for (final x in items)
+        if ('${x['provider'] ?? ''}' == providerId &&
+            '${x['account'] ?? ''}' == acct)
+          {...x, 'group': group}
+        else
+          x,
+    ];
+  }
+
+  static Future<String?> reSignIn(
+    BuildContext context, {
+    required ChatClient client,
+    required String? host,
+    required Map quota,
+  }) => showSigninDialog(
+    context,
+    client: client,
+    host: host,
+    provider: '${quota['provider']}',
+    again: '${quota['account'] ?? ''}',
+  );
 }
 
 /// Compact section header for one profile workspace bucket (e.g. "Paid Profiles · 3").
@@ -356,49 +621,33 @@ class ProfileGroupSectionHeader extends StatelessWidget {
   }
 }
 
-/// Asks for a new profile workspace name (e.g. "Work Profiles", "Backup").
-Future<String?> showAddProfileGroupDialog(BuildContext context) async {
-  final ctl = TextEditingController();
-  final name = await showDialog<String>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: const Text('New profile group'),
-      content: TextField(
-        key: const ValueKey('profile-group-new-input'),
-        controller: ctl,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'e.g. Paid Profiles, Backup',
-        ),
-        onSubmitted: (v) => Navigator.pop(d, v.trim()),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(d),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const ValueKey('profile-group-new-save'),
-          onPressed: () => Navigator.pop(d, ctl.text.trim()),
-          child: const Text('Add'),
-        ),
-      ],
-    ),
-  );
-  ctl.dispose();
-  if (name == null || name.isEmpty) return null;
-  return name;
-}
-
-/// Bottom sheet to move a profile into another profile workspace (or create a new one).
-Future<String?> showMoveProfileGroupSheet(
+/// Asks for a new workspace or group name (shared by chat workspaces and profile groups).
+Future<String?> showAddNamedGroupDialog(
   BuildContext context, {
-  required String profileName,
-  required String currentGroup,
+  required String title,
+  required String hintText,
+  required Key inputKey,
+  required Key saveKey,
+}) => showCoveyPrompt(
+  context,
+  title: title,
+  hintText: hintText,
+  inputKey: inputKey,
+  confirmKey: saveKey,
+);
+
+/// Bottom sheet to move an item (chat or profile) into another workspace/group, with optional
+/// creation of a new one.
+Future<String?> showMoveToNamedGroupSheet(
+  BuildContext context, {
+  required String title,
+  required String current,
   required List<String> groups,
-  Future<String?> Function()? onAddGroup,
+  required String pickKeyPrefix,
+  Key? newKey,
+  String? newLabel,
+  Future<String?> Function()? onAdd,
 }) async {
-  final list = normalizeProfileGroups(groups);
   final chosen = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -408,43 +657,70 @@ Future<String?> showMoveProfileGroupSheet(
         children: [
           ListTile(
             title: Text(
-              'Move $profileName to group',
+              title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
-          for (final g in list)
+          for (final g in groups)
             ListTile(
-              key: ValueKey('profile-group-pick-$g'),
+              key: ValueKey('$pickKeyPrefix$g'),
               leading: Icon(
-                g.toLowerCase() == currentGroup.toLowerCase()
+                g.toLowerCase() == current.toLowerCase()
                     ? Icons.check
                     : Icons.workspaces_outlined,
               ),
               title: Text(g),
               onTap: () => Navigator.pop(s, g),
             ),
-          ListTile(
-            key: const ValueKey('profile-group-pick-new'),
-            leading: const Icon(Icons.add),
-            title: const Text('New profile group…'),
-            onTap: () => Navigator.pop(s, '__new__'),
-          ),
+          if (newLabel != null)
+            ListTile(
+              key: newKey,
+              leading: const Icon(Icons.add),
+              title: Text(newLabel),
+              onTap: () => Navigator.pop(s, '__new__'),
+            ),
         ],
       ),
     ),
   );
   if (chosen == null || !context.mounted) return null;
   if (chosen == '__new__') {
-    final created = onAddGroup != null
-        ? await onAddGroup()
-        : await showAddProfileGroupDialog(context);
+    final created = onAdd != null ? await onAdd() : null;
     if (created == null || created.trim().isEmpty) return null;
     return created.trim();
   }
   return chosen;
 }
+
+/// Asks for a new profile workspace name (e.g. "Work Profiles", "Backup").
+Future<String?> showAddProfileGroupDialog(BuildContext context) =>
+    showAddNamedGroupDialog(
+      context,
+      title: 'New profile group',
+      hintText: 'e.g. Paid Profiles, Backup',
+      inputKey: const ValueKey('profile-group-new-input'),
+      saveKey: const ValueKey('profile-group-new-save'),
+    );
+
+/// Bottom sheet to move a profile into another profile workspace (or create a new one).
+Future<String?> showMoveProfileGroupSheet(
+  BuildContext context, {
+  required String profileName,
+  required String currentGroup,
+  required List<String> groups,
+  Future<String?> Function()? onAddGroup,
+}) => showMoveToNamedGroupSheet(
+  context,
+  title: 'Move $profileName to group',
+  current: currentGroup,
+  groups: normalizeProfileGroups(groups),
+  pickKeyPrefix: 'profile-group-pick-',
+  newKey: const ValueKey('profile-group-pick-new'),
+  newLabel: 'New profile group…',
+  onAdd: onAddGroup ?? () => showAddProfileGroupDialog(context),
+);
 
 /// One limit window cell: short label, color bar, remaining %, and reset countdown.
 class ProfileLimitWindow extends StatelessWidget {

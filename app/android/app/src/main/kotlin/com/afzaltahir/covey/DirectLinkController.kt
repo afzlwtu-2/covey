@@ -51,7 +51,7 @@ class DirectLinkController(
     private val tag = "Covey.DirectLink"
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     private val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-    private val settingsPrefs = context.getSharedPreferences("covey-settings", Context.MODE_PRIVATE)
+    private val settingsPrefs = DeviceSettings.prefs(context)
     private val linkPrefs = context.getSharedPreferences("covey-direct-link", Context.MODE_PRIVATE)
     private val reconnectPrefs = context.getSharedPreferences("covey-direct-reconnect", Context.MODE_PRIVATE)
     private val lanPrefs = context.getSharedPreferences("covey-lan", Context.MODE_PRIVATE)
@@ -78,8 +78,6 @@ class DirectLinkController(
     @Volatile private var p2pChannel: WifiP2pManager.Channel? = null
     @Volatile private var specifierCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var joinedNetwork: Network? = null
-    @Volatile private var lastRootCheckMs: Long = 0L
-    @Volatile private var lastRootOk: Boolean = false
     @Volatile private var cachedUsbSerial: String = ""
 
     init {
@@ -116,45 +114,9 @@ class DirectLinkController(
         return network.networkHandle.toString() to cidr
     }
 
-    private fun checkRootLive(): Boolean {
-        if (!settingsPrefs.getBoolean("root_enabled", false)) {
-            lastRootOk = false
-            return false
-        }
-        val now = System.currentTimeMillis()
-        if (lastRootCheckMs > 0 && (now - lastRootCheckMs) < 30_000L) {
-            return lastRootOk
-        }
-        var child: Process? = null
-        val ok = try {
-            child = ProcessBuilder("su", "-c", "id -u").start()
-            child.waitFor(3, TimeUnit.SECONDS) &&
-                child.inputStream.bufferedReader().use { it.readText().trim() } == "0" &&
-                child.exitValue() == 0
-        } catch (_: Exception) {
-            false
-        } finally {
-            child?.destroyForcibly()
-        }
-        lastRootCheckMs = now
-        lastRootOk = ok
-        if (!ok) {
-            settingsPrefs.edit()
-                .putBoolean("root_enabled", false)
-                .putString("root_status", "Root removed or denied (auto-disabled)")
-                .apply()
-        }
-        return ok
-    }
+    private fun checkRootLive(): Boolean = DeviceSettings.isRootVerified(context)
 
-    private fun isShizukuActive(): Boolean {
-        if (!settingsPrefs.getBoolean("shizuku_enabled", false)) return false
-        return try {
-            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) {
-            false
-        }
-    }
+    private fun isShizukuActive(): Boolean = DeviceSettings.isShizukuActive(context)
 
     private fun activePrivilegeMode(featureKeyRoot: String, featureKeyShizuku: String): String {
         if (checkRootLive() && settingsPrefs.getBoolean(featureKeyRoot, true)) {
