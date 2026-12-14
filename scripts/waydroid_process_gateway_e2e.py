@@ -19,6 +19,8 @@ parser.add_argument("container", help="the Waydroid profile's verified container
 parser.add_argument("host", type=ipaddress.IPv4Address, help="the laptop's address on the Waydroid bridge")
 parser.add_argument("mode", choices=["vpn", "root"])
 parser.add_argument("--responder-adb", help="serve the fixture on another Waydroid profile instead of the laptop")
+parser.add_argument("--allow-asymmetric-routes", action="store_true",
+                    help="temporarily use loose reverse-path filtering in the disposable VPN profile")
 args = parser.parse_args()
 
 
@@ -53,8 +55,7 @@ cli = [binary, "--state", state, "network-process"]
 saved = inside(cli + ["config"], uid=uid).stdout
 base = json.loads(saved)
 if args.mode == "vpn":
-    status = json.loads(inside(cli + ["status"], uid=uid).stdout)["vpn"]
-    if not status or base["android"] != "vpn":
+    if not json.loads(inside(cli + ["status"], uid=uid).stdout)["vpn"] or base["android"] != "vpn":
         raise SystemExit("enable Covey VPN in the disposable profile before testing")
 elif base["android"] == "vpn":
     raise SystemExit("turn off the profile's VPN before testing the Root backend")
@@ -65,6 +66,33 @@ class Echo(socketserver.BaseRequestHandler):
         self.request.settimeout(4)
         if self.request.recv(32):
             self.request.sendall(b"covey-network-ok\n")
+
+
+@contextmanager
+def use_vpn_routes():
+    if args.mode != "vpn" or not args.allow_asymmetric_routes:
+        yield
+        return
+    pid = subprocess.check_output(
+        ["sudo", "-n", "lxc-info", "-P", args.lxc_path, "-n", args.container, "-pH"], text=True,
+    ).strip()
+    if not pid.isdecimal():
+        raise RuntimeError("the disposable profile is not running")
+    ns = ["sudo", "-n", "nsenter", "-t", pid, "-n"]
+    keys = [f"net.ipv4.conf.{iface}.rp_filter" for iface in ("all", "eth0", "tun0")]
+    saved_values = [subprocess.check_output(ns + ["sysctl", "-n", key], text=True).strip() for key in keys]
+    try:
+        subprocess.run(ns + ["sysctl", "-q", "-w", *[f"{key}=2" for key in keys]], check=True)
+        yield
+    finally:
+        subprocess.run(
+            ns + ["sysctl", "-q", "-w", *[f"{key}={value}" for key, value in zip(keys, saved_values)]],
+            check=True,
+        )
+
+
+def vpn_status():
+    return json.loads(inside(cli + ["status"], uid=uid).stdout)["vpn"]
 
 
 @contextmanager
@@ -96,7 +124,7 @@ def serve():
                 worker.join(timeout=2)
 
 
-with serve() as port:
+with use_vpn_routes(), serve() as port:
     request = ["sh", "-c", "/system/bin/toybox printf fixture | /system/bin/toybox nc -w 3 "
                + shlex.join([str(args.host), str(port)])]
 
@@ -106,22 +134,26 @@ with serve() as port:
     try:
         policy = {**base, "android": args.mode, "deny": []}
         inside(cli + ["config", "-"], uid=uid, data=json.dumps(policy))
+        before = vpn_status() if args.mode == "vpn" else None
         allowed = request_as(uid)
         if "covey-network-ok" not in allowed.stdout:
             outside = request_as(2000)
             raise RuntimeError(f"expected app traffic: result {allowed.returncode}, {allowed.stderr!r}, outside {outside.stdout!r} {outside.stderr!r}")
-        if args.mode == "vpn":
-            status = json.loads(inside(cli + ["status"], uid=uid).stdout)["vpn"]
-            before = status["received_bytes"]
         policy["deny"] = [str(args.host) + "/32"]
         inside(cli + ["config", "-"], uid=uid, data=json.dumps(policy))
         if args.mode == "root":
             inside(cli + ["root", str(uid), "on"])
-        assert "covey-network-ok" not in request_as(uid).stdout
-        assert "covey-network-ok" in request_as(2000).stdout
-        if args.mode == "vpn":
-            status = json.loads(inside(cli + ["status"], uid=uid).stdout)["vpn"]
-            assert status["received_bytes"] >= before and status["blocked_connections"] > 0
+        assert "covey-network-ok" not in request_as(uid).stdout, "app destination deny failed"
+        assert "covey-network-ok" in request_as(2000).stdout, "app rule affected another UID"
+        if before is not None:
+            for _ in range(10):
+                status = vpn_status()
+                if (status["received_bytes"] > before["received_bytes"]
+                        and status["blocked_connections"] > before["blocked_connections"]):
+                    break
+                time.sleep(.2)
+            else:
+                raise RuntimeError(f"the VPN did not report a forwarded response and a deny: {status}")
     finally:
         if args.mode == "root":
             inside(cli + ["root", str(uid), "off"])
