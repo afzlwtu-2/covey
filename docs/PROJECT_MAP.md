@@ -315,6 +315,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_limits_panel.dart` — Every sign-in's limit windows (5-hour, weekly, monthly, per model) with what is left and when each resets, compact for the bottom of the wide sidebar; a signed-out accou… · AccountLimitsPanel
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
+- `chat_pair_editing.dart` — Adds VS Code-style paired delimiters, selection wrapping, smart backspace, and auto-indentation while typing. · ChatPairEditing
 - `chat_queue.dart` — Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running. · QueuedMessages, RunningWork
 - `chat_thread.dart` — One agent chat: its timeline (messages, thoughts, tool steps with diffs, plans), a step viewer (beside the chat on wide screens, a sheet on phones), a dock for the agent… · HostName, ChatThreadView, ModelSheet, ModeSheet, McpSheet, CopyableMessage, CopyButton
 - `chat_usage_panel.dart` — A chat's usage at a glance: context used up to the agent's auto-compact point, each limit window with its reset, tokens and cost (the wide sidebar's panel), and the smal… · UsageRing, UsagePillPart, UsagePill, ChatUsagePanel
@@ -333,7 +334,7 @@ first comment does not describe it yet; adding one improves this map.
 
 ### `app/test/`
 
-- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_device_stats_test.dart`, `chat_limits_panel_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
+- tests: `agent_chats_test.dart`, `agent_hub_test.dart`, `app_updates_test.dart`, `changelog_test.dart`, `chat_browser_test.dart`, `chat_device_stats_test.dart`, `chat_limits_panel_test.dart`, `chat_pair_editing_test.dart`, `chat_paths_test.dart`, `chat_presence_test.dart`, `chat_token_line_test.dart`, `circuit_theme_test.dart`, `covey_keyboard_test.dart`, `covey_traffic_card_test.dart`, `dev_server_test.dart`, `device_access_test.dart`, `device_alerts_test.dart`, `device_groups_test.dart`, `device_ring_test.dart`, `device_software_test.dart`, `file_manager_batch_test.dart`, `folder_sync_test.dart`, `home_quick_chats_test.dart`, `keyboard_decoration_test.dart`, `launcher_icon_test.dart`, `linux_window_settings_test.dart`, `local_terminal_setup_test.dart`, `matte_night_lit_test.dart`, `matte_night_test.dart`, `operator_open_test.dart`, `peer_link_badge_test.dart`, `read_aloud_live_test.dart`, `remote_stream_test.dart`, `roman_urdu_transcribe_test.dart`, `roman_voice_mode_test.dart`, `terminal_bell_scanner_test.dart`, `terminal_browser_ssh_names_test.dart`, `terminal_browser_tabs_test.dart`, `terminal_copy_mode_test.dart`, `terminal_presets_voice_test.dart`, `terminal_prompt_box_test.dart`, `terminal_status_band_test.dart`, `terminal_voice_language_test.dart`, `termux_backup_progress_test.dart`, `termux_open_manifest_test.dart`, `tool_updates_test.dart`, `update_migrations_test.dart`, `usage_sheet_test.dart`, `vaults_public_share_test.dart`, `widget_test.dart`, `working_line_test.dart`
 
 ### `app/tool/`
 
@@ -393,9 +394,9 @@ first comment does not describe it yet; adding one improves this map.
 - `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolSpeak, toolDevicesList, toolDeviceInfo, browserOpts, snapshotOf +40
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
-- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, cachedMetered, startTrafficHistory
+- `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, enrichGatewaySnapshot, cachedMetered, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
-- `network_process.go` — Provides the local process network policy CLI and starts managed commands with their scope. · networkProcessCommand, parseProperties
+- `network_process.go` — Provides the local process network policy CLI and starts managed commands with their scope. · networkProcessCommand, linuxManagedScopes, parseProperties
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath, browserOptions, browserQuery, debouncer
 - `operator_cmd.go` — `covey operator`: for an agent in a Covey chat, the device the owner operates the chat from, and opening a page in that device's chat browser or ringing it. · operatorCommand
@@ -742,7 +743,7 @@ Package netgw applies local outbound policy before Covey opens a peer stream or 
 
 - `android_root.go` — Applies explicit Android destination denies to Covey's app UID using owned iptables chains. · ApplyAndroidRoot
 - `policy.go` — Defines the shared destination rules for terminal and agent processes. · ProcessPolicy, ProcessPolicyPath, LoadProcessPolicy, SaveProcessPolicy, SetProcessProxyEnv
-- `proxy.go` — Runs a private authenticated loopback proxy for managed tools that honor proxy variables. · ProcessProxyAddress, DialProcess, ServeProcessProxy
+- `proxy.go` — Runs a private authenticated loopback proxy for managed tools that honor proxy variables. · ProxyBlockedCount, ProcessProxyAddress, DialProcess, ServeProcessProxy
 - `scope.go` — Starts managed Linux tools in dedicated systemd scopes and limits filtering to their sockets. · ProcessCommand, EnterProcess
 - tests: `process_test.go`
 
@@ -762,7 +763,7 @@ Package netstats counts Covey's own network bytes by service, transport and link
 - `netstats.go` — Key says what a byte was for, how it travelled and on which network link. · Key, Add, Record, Records, SetDefaultService, Meter, NewMeter, Conn, Wrap, MeterOf +7
 - `platform_linux.go` — Linux and Android specifics: interface addresses without netlink (refused to Android apps) and the boot clock. · fallbackLinks, uptime
 - `platform_other.go` — Platforms other than Linux and Android: net.Interfaces only, and /proc/uptime for the boot time. · fallbackLinks, uptime
-- `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, MarkTerminalBusy, Flush, Snapshot, Read, ReadUID, ResetTotals, CloseTerminalInterval
+- `store.go` — Keeps each Covey process's byte counts in STATE/netstats and adds them up since the device started. · Dir, MarkTerminalBusy, Flush, GatewaySummary, Snapshot, Read, ReadUID, ResetTotals, CloseTerminalInterval
 - tests: `netstats_test.go`
 
 ### `internal/opgrant/`
@@ -1145,4 +1146,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_890 files indexed, 100 without a descriptive header._
+_892 files indexed, 100 without a descriptive header._

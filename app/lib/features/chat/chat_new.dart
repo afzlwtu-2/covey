@@ -10,6 +10,7 @@ import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
+import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
@@ -630,6 +631,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 controller: prompt,
                 minLines: 2,
                 maxLines: 8,
+                inputFormatters: const [ChatPairEditing()],
                 decoration: InputDecoration(
                   hintText: 'What should the agent do? (optional)',
                   border: OutlineInputBorder(

@@ -979,14 +979,15 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	}
 	// The old agent must be gone before the new one takes over its lock.
 	s.stopDriver()
+	group := firstNonEmpty(cur.Group, cur.ID)
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
 		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
 		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit, RetryAlert: cur.RetryAlert,
-		Plan: cur.Plan, Group: cur.Group, from: cur.ID, origin: cur.Origin, alertsTo: cur.AlertsTo, alertsSet: cur.AlertsSet})
+		Plan: cur.Plan, Group: group, from: cur.ID, origin: cur.Origin, alertsTo: cur.AlertsTo, alertsSet: cur.AlertsSet})
 	if err != nil {
 		return Info{}, err
 	}
-	s.update(func(i *Info) { i.Next, i.Loop = next.ID, false })
+	s.update(func(i *Info) { i.Group, i.Next, i.Loop = group, next.ID, false })
 	s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: note})
 	return next, nil
 }

@@ -29,6 +29,7 @@ import 'chat_device_stats.dart';
 import 'chat_controls.dart';
 import 'chat_files.dart';
 import 'chat_limits_panel.dart';
+import 'chat_pair_editing.dart';
 import 'chat_new.dart' show signinTargets;
 import 'chat_queue.dart';
 import 'chat_usage_panel.dart';
@@ -698,6 +699,31 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ],
           ),
         ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<void>(
+          key: const ValueKey('chat-agent-card-signins'),
+          onTap: () => unawaited(_pickSignins()),
+          child: Row(
+            children: [
+              Icon(Icons.manage_accounts_outlined, size: 18, color: p.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Switch or add sign-ins…',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary,
+                  ),
+                ),
+              ),
+              Text(
+                _signinState(info),
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1194,9 +1220,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final chat = Column(
       children: [
         _header(p),
-        // Phones: the route and the usage meters get their own slim row, so the title keeps
-        // the header's width.
-        if (MediaQuery.sizeOf(context).width < 600) ?_usageStrip(p),
+        if (MediaQuery.sizeOf(context).width < 600)
+          if (_linkChip() case final link?)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: _chatInset(10)),
+                child: link,
+              ),
+            ),
         // The working line above the composer shows the turn; no bar under the header.
         Container(height: 1, color: p.border),
         if (t.error != null)
@@ -1393,40 +1425,68 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         Container(
           key: const ValueKey('chat-quota-wait'),
           margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 4),
           decoration: BoxDecoration(
             color: p.warningBg,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.hourglass_top, size: 16, color: p.warning),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Tooltip(
-                  message: why,
-                  child: Text(
-                    'Waiting for quota · checks again '
-                    '${left.inSeconds > 0 ? 'in ${agentsElapsed(left)}' : 'now'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: p.warning),
+              Row(
+                children: [
+                  Icon(Icons.hourglass_top, size: 16, color: p.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Tooltip(
+                      message: why,
+                      child: Text(
+                        'Waiting for quota · checks again '
+                        '${left.inSeconds > 0 ? 'in ${agentsElapsed(left)}' : 'now'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: p.warning),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-              TextButton(
-                key: const ValueKey('chat-quota-check'),
-                onPressed: () => unawaited(
-                  _run(() => client.action(t.host, t.id, 'quota-check')),
-                ),
-                child: const Text('Check now'),
-              ),
-              TextButton(
-                key: const ValueKey('chat-quota-stop'),
-                onPressed: () => unawaited(
-                  _run(() => client.configure(t.host, t.id, {'loop': false})),
-                ),
-                child: const Text('Stop loop'),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 2,
+                children: [
+                  TextButton(
+                    key: const ValueKey('chat-quota-switch'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => unawaited(_pickSignins()),
+                    child: const Text('Switch'),
+                  ),
+                  TextButton(
+                    key: const ValueKey('chat-quota-check'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => unawaited(
+                      _run(() => client.action(t.host, t.id, 'quota-check')),
+                    ),
+                    child: const Text('Check now'),
+                  ),
+                  TextButton(
+                    key: const ValueKey('chat-quota-stop'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => unawaited(
+                      _run(
+                        () => client.configure(t.host, t.id, {'loop': false}),
+                      ),
+                    ),
+                    child: const Text('Stop loop'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1591,18 +1651,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ),
           // Working and starting show on the working line, and idle or asleep needs no word
           // (a message wakes it). Only what the screen does not say otherwise gets a pill
-          // (needs you, error), and only on wide screens: a phone's bar keeps its room for
-          // the usage rings.
+          // (needs you, error), and only where the header has room.
           if (!narrow && (status == 'waiting' || status == 'error'))
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: narrow ? 104 : 260),
               child: AgentsPill(label: statusLabel, color: statusColor),
             ),
-          if (!narrow) ...[
-            ?_linkChip(),
-            const SizedBox(width: 6),
-            _usageGauge(p, wide: true),
-          ],
+          if (!narrow) ?_linkChip(),
           if (!narrow)
             IconButton(
               key: const ValueKey('chat-context'),
@@ -1702,7 +1757,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 p,
                 'signins',
                 Icons.manage_accounts_outlined,
-                'Sign-ins…',
+                'Switch or manage sign-ins…',
                 state: _signinState(info),
               ),
               _menuItem(
@@ -1842,155 +1897,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
-  /// What the usage meters show: the context left before the agent compacts by itself, then
-  /// what each of the sign-in's main windows (5h, day, week, month) has left, tightest model
-  /// group of each.
-  List<({String key, String label, double left, String tip})> _meters() {
-    final limits = _limits(t.info);
-    final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
-    final out = <({String key, String label, double left, String tip})>[];
-    if (chatContextLimit(usage) > 0) {
-      final used = chatContextUsed(usage);
-      out.add((
-        key: 'usage-context',
-        label: 'Context',
-        left: (100 - used).clamp(0, 100).toDouble(),
-        tip: '${used.round()}% of the context used before it compacts',
-      ));
-    }
-    if (_signedOut) return out;
-    final main = <String, Map>{};
-    for (final l in limits) {
-      final base = _windowName('${l['window'] ?? ''}'.split('·').first.trim());
-      final had = main[base];
-      if (had == null || chatLimitLeft(l) < chatLimitLeft(had)) main[base] = l;
-    }
-    int rank(String w) => switch (w) {
-      '5h' => 0,
-      'day' => 1,
-      'wk' => 2,
-      'mo' => 3,
-      _ => 4,
-    };
-    final windows = main.keys.toList()
-      ..sort((a, b) => rank(a).compareTo(rank(b)));
-    for (final w in windows) {
-      out.add((
-        key: 'usage-limit-$w',
-        label: switch (w) {
-          'wk' => 'Week',
-          'mo' => 'Month',
-          'day' => 'Day',
-          _ => w,
-        },
-        left: chatLimitLeft(main[w]!),
-        tip: chatWindowTitle('${main[w]!['window'] ?? ''}'),
-      ));
-    }
-    return out;
-  }
-
-  /// A phone's slim row under the header: the route chip, then one small meter per window
-  /// (label, % left and a thin bar that drains), at most three; tapping opens the usage card.
-  Widget? _usageStrip(AgentsPalette p) {
-    final link = _linkChip();
-    var meters = _meters();
-    if (meters.length > 3) {
-      // The context, the first window and the tightest other one.
-      final ctx = meters.where((m) => m.key == 'usage-context').toList();
-      final windows = meters.where((m) => m.key != 'usage-context').toList();
-      final rest = windows.skip(1).toList()
-        ..sort((a, b) => a.left.compareTo(b.left));
-      meters = [...ctx, windows.first, ...rest.take(3 - ctx.length - 1)];
-    }
-    if (link == null && meters.isEmpty && !_signedOut) return null;
-    final label = TextStyle(fontSize: 10.5, height: 1, color: p.muted);
-    Widget meter(({String key, String label, double left, String tip}) m) {
-      final color = chatLeftColor(p, m.left);
-      return Expanded(
-        key: ValueKey(m.key),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    m.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: label,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '${m.left.round()}% left',
-                  maxLines: 1,
-                  style: label.copyWith(
-                    color: m.left < 20 ? color : p.foreground,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: (m.left / 100).clamp(0.0, 1.0),
-                minHeight: 3,
-                color: color,
-                backgroundColor: p.subtle,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final tip = [for (final m in meters) '${m.tip}: ${m.left.round()}% left']
-        .join('\n');
-    return Semantics(
-      label: tip.isEmpty ? null : tip,
-      button: true,
-      child: InkWell(
-        key: const ValueKey('chat-usage'),
-        onTap: () => unawaited(_openUsageCard()),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
-          child: Row(
-            children: [
-              if (link != null) ...[link, const SizedBox(width: 12)],
-              for (final (i, m) in meters.indexed) ...[
-                if (i > 0) const SizedBox(width: 12),
-                meter(m),
-              ],
-              if (_signedOut) ...[
-                if (meters.isNotEmpty) const SizedBox(width: 12),
-                Text(
-                  'Sign in',
-                  key: const ValueKey('usage-signed-out'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: p.warning,
-                  ),
-                ),
-              ],
-              if (meters.isEmpty) const Spacer(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   /// One small button with tiny rings: the context used up to where the agent compacts by
   /// itself (Claude Code and Codex count it so), then what the sign-in's main windows (5h,
-  /// day, week, month) have left. Opens the usage card.
-  Widget _usageGauge(AgentsPalette p, {required bool wide}) {
+  /// day, week, month) have left. Hovering or long-pressing shows full context and reset
+  /// details; tapping opens the usage card.
+  Widget? _usageGauge(AgentsPalette p, {required bool wide}) {
     final limits = _limits(t.info);
     final usage = t.info['usage'] is Map ? t.info['usage'] as Map : null;
     final size = (usage?['context_size'] as num?)?.toDouble() ?? 0;
@@ -1998,7 +1909,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final used = (usage?['context_used'] as num?)?.toDouble() ?? 0;
     final signedOut = _signedOut;
     if (limits.isEmpty && limit <= 0 && !signedOut) {
-      return const SizedBox.shrink();
+      return null;
     }
     // One ring per window kind (5h, week, month): the tightest model group of each.
     final main = <String, Map>{};
@@ -2016,17 +1927,27 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     };
     final windows = main.keys.toList()
       ..sort((a, b) => rank(a).compareTo(rank(b)));
+    final now = DateTime.now();
     final ctxUsed = chatContextUsed(usage);
+    final tokenLine = chatTokenLine(t.info);
+    final worked = chatWorked(t.info, now);
     final tip = [
+      if (signedOut) 'This sign-in needs attention',
       if (limit > 0)
         limit < size
-            ? 'Context: ${ctxUsed.round()}% used, ${chatTokens(used)} of ${chatTokens(limit)}; it compacts at ${chatTokens(limit)} (${chatTokens(size)} window)'
-            : 'Context: ${ctxUsed.round()}% used, ${chatTokens(used)} of ${chatTokens(limit)}',
+            ? 'Context: ${ctxUsed.round()}% used · ${chatTokens(used)} / ${chatTokens(limit)} (compacts at ${chatTokens(limit)} of ${chatTokens(size)})'
+            : 'Context: ${ctxUsed.round()}% used · ${chatTokens(used)} / ${chatTokens(limit)}',
+      if (tokenLine.isNotEmpty) 'Tokens: $tokenLine',
+      if (worked.inSeconds > 0) 'Worked: ${chatDuration(worked)}',
       for (final l in limits)
-        '${chatWindowTitle('${l['window'] ?? ''}')}: ${chatLimitLeft(l).round()}% left',
+        () {
+          final reset = limitResetShort(l, now);
+          final base =
+              '${chatWindowTitle('${l['window'] ?? ''}')}: ${chatLimitLeft(l).round()}% left';
+          return reset.isEmpty ? base : '$base ($reset)';
+        }(),
     ].join('\n');
-    // On a phone the header keeps the context and two windows (5h and week), the tightest
-    // one always among them; the card has the rest.
+    // The compact composer keeps the tightest window visible; the details contain the rest.
     final tightest = windows.isEmpty
         ? null
         : windows.reduce(
@@ -2039,6 +1960,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         : [windows.first, tightest!];
     return Tooltip(
       message: tip,
+      waitDuration: const Duration(milliseconds: 250),
+      showDuration: const Duration(seconds: 6),
       child: Semantics(
         label: tip,
         button: true,
@@ -2726,21 +2649,50 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       case 'open':
         return _openItem(p, it);
       case 'error':
+        final limitError =
+            RegExp(
+              r'limit|quota|credit|capacity|rate.?limit',
+              caseSensitive: false,
+            ).hasMatch(text) &&
+            '${t.info['next'] ?? ''}'.isEmpty;
         return AgentsCard(
           color: p.dangerBg,
           borderColor: p.danger.withValues(alpha: 0.3),
           padding: const EdgeInsets.all(12),
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline, size: 18, color: p.danger),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  text,
-                  style: TextStyle(color: p.danger, fontSize: 13),
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error_outline, size: 18, color: p.danger),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: TextStyle(color: p.danger, fontSize: 13),
+                    ),
+                  ),
+                ],
               ),
+              if (limitError)
+                Padding(
+                  padding: const EdgeInsets.only(left: 22, top: 6),
+                  child: TextButton.icon(
+                    key: const ValueKey('chat-error-switch'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                    ),
+                    icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+                    label: const Text('Continue with another profile'),
+                    onPressed: () => unawaited(_pickSignins()),
+                  ),
+                ),
             ],
           ),
         );
@@ -2968,6 +2920,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       if (edits.isNotEmpty)
         'edited ${edits.length} file${edits.length == 1 ? '' : 's'} (+$added −$removed)',
     ].join(' · ');
+    final allGenericCommands =
+        tools.length >= 2 && tools.every(_isGenericCommand);
     final header = Padding(
       padding: EdgeInsets.fromLTRB(14, foldable ? 8 : 6, 10, foldable ? 6 : 2),
       child: Row(
@@ -3007,9 +2961,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               }),
               child: SelectionContainer.disabled(child: header),
             )
-          else if (tools.length > 2 || edits.isNotEmpty)
+          else if ((tools.length > 2 && !allGenericCommands) || edits.isNotEmpty)
             header,
-          for (final it in shown) _tool(p, it),
+          ..._toolRows(p, shown),
           if (!expanded && shown.length < tools.length)
             InkWell(
               mouseCursor: SystemMouseCursors.click,
@@ -3030,6 +2984,133 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ),
         ],
       ),
+    );
+  }
+
+  /// Whether a tool step is a plain "Run a command" shell call whose title repeats across
+  /// consecutive steps and can be wrapped under one shared heading.
+  static bool _isGenericCommand(Map<String, dynamic> it) {
+    final tool = it['tool'] is Map ? it['tool'] as Map : const {};
+    if (tool['kind'] != 'exec') return false;
+    if (it['agent'] is Map) return false;
+    if (((tool['diffs'] as List?) ?? const []).isNotEmpty) return false;
+    final title = '${tool['title'] ?? tool['name'] ?? ''}'.trim();
+    return title.isEmpty || title == 'Run a command' || title == 'shell';
+  }
+
+  /// Renders [tools], wrapping consecutive generic "Run a command" steps under one heading.
+  List<Widget> _toolRows(AgentsPalette p, List<Map<String, dynamic>> tools) {
+    final out = <Widget>[];
+    var i = 0;
+    while (i < tools.length) {
+      if (_isGenericCommand(tools[i])) {
+        var j = i + 1;
+        while (j < tools.length && _isGenericCommand(tools[j])) {
+          j++;
+        }
+        if (j - i >= 2) {
+          out.add(_commandCluster(p, tools.sublist(i, j)));
+          i = j;
+          continue;
+        }
+      }
+      out.add(_tool(p, tools[i]));
+      i++;
+    }
+    return out;
+  }
+
+  /// One "Run a command" heading with every consecutive command wrapped compactly below it.
+  Widget _commandCluster(
+    AgentsPalette p,
+    List<Map<String, dynamic>> commands,
+  ) {
+    final mono = TextStyle(
+      fontFamily: kAgentsMono,
+      fontSize: 12,
+      color: p.muted,
+      height: 1.35,
+    );
+    return Column(
+      key: ValueKey('command-cluster-${commands.first['id']}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 7, 14, 2),
+          child: Row(
+            children: [
+              Icon(Icons.terminal, size: 16, color: p.muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Run a command',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: p.foreground),
+                ),
+              ),
+              Text(
+                '${commands.length}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: p.tertiary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final it in commands)
+          Builder(
+            builder: (context) {
+              final id = '${it['id']}';
+              final tool = Map<String, dynamic>.from(
+                it['tool'] as Map? ?? const {},
+              );
+              final status = '${tool['status'] ?? ''}';
+              final cmd = bareCommand('${tool['input'] ?? ''}');
+              final selected =
+                  _sideBySide && _steps.isNotEmpty && _steps.last == id;
+              return Material(
+                color: selected
+                    ? p.primary.withValues(alpha: 0.10)
+                    : Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('tool-$id'),
+                  mouseCursor: SystemMouseCursors.click,
+                  onTap: () => _openStep(id),
+                  child: SelectionContainer.disabled(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(38, 4, 14, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              cmd.isEmpty ? 'Run a command' : cmd,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: mono,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _toolStatus(p, status),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Icon(
+                              Icons.chevron_right,
+                              size: 15,
+                              color: p.tertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 
@@ -3901,6 +3982,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                         maxLines: 6,
                         textInputAction: TextInputAction.newline,
                         enabled: !blocked,
+                        inputFormatters: const [ChatPairEditing()],
                         contentInsertionConfiguration:
                             ContentInsertionConfiguration(
                               onContentInserted: (c) => unawaited(_inserted(c)),
@@ -3946,10 +4028,23 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ),
                       if (!wide)
                         Padding(
-                          padding: const EdgeInsets.only(left: 4, bottom: 2),
+                          padding: const EdgeInsets.fromLTRB(4, 0, 6, 2),
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
-                            child: modelChip,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  modelChip,
+                                  if (_usageGauge(p, wide: false)
+                                      case final gauge?) ...[
+                                    const SizedBox(width: 6),
+                                    gauge,
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       Row(
@@ -3997,6 +4092,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                               child: Row(children: settings),
                             ),
                           ),
+                          if (wide)
+                            if (_usageGauge(p, wide: true) case final gauge?)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: gauge,
+                              ),
                           if (working)
                             Padding(
                               padding: const EdgeInsets.only(left: 6),

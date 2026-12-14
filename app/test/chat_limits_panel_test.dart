@@ -117,4 +117,77 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'puts currently using limits on top, signed out at the end, and hides open chat limits when requested',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 290,
+              child: AccountLimitsPanel(
+                open: true,
+                onToggle: () {},
+                highlight: 'codex/osama',
+                inUse: const {'claude/work'},
+                hideHighlightedLimits: true,
+                onSignIn: (_) {},
+                quotas: const [
+                  {
+                    'provider': 'codex',
+                    'account': 'expired',
+                    'signin': true,
+                    'error': '401',
+                  },
+                  {
+                    'provider': 'claude',
+                    'account': 'idle',
+                    'limits': [
+                      {'window': '5h', 'used_percent': 0},
+                    ],
+                  },
+                  {
+                    'provider': 'codex',
+                    'account': 'osama',
+                    'active': true,
+                    'limits': [
+                      {'window': '5h', 'used_percent': 35},
+                      {'window': 'week', 'used_percent': 40},
+                    ],
+                  },
+                  {
+                    'provider': 'claude',
+                    'account': 'work',
+                    'limits': [
+                      {'window': '5h', 'used_percent': 20},
+                    ],
+                  },
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      // Open chat's redundant 5h/week limits are omitted from the left pane.
+      expect(
+        find.byKey(const ValueKey('sidebar-limit-codex-osama')),
+        findsNothing,
+      );
+      // Currently using (claude/work) sits above untouched (claude/idle), and signed out is last.
+      final workY = tester
+          .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-work')))
+          .dy;
+      final idleY = tester
+          .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-idle')))
+          .dy;
+      final expiredY = tester
+          .getTopLeft(
+            find.byKey(const ValueKey('sidebar-limit-codex-expired')),
+          )
+          .dy;
+      expect(workY, lessThan(idleY));
+      expect(idleY, lessThan(expiredY));
+    },
+  );
 }

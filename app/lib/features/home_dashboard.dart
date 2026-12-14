@@ -11,6 +11,7 @@ import 'covey_traffic_card.dart';
 import 'chat/quick_chats.dart';
 import 'device_software.dart';
 import 'device_status.dart';
+import 'process_network.dart';
 import 'public_shares.dart';
 import 'tailnet_panel.dart';
 import 'terminal_traffic.dart';
@@ -401,7 +402,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     try {
       final r = await widget.core.run(args);
       if (r is Map) {
-        return (Map<String, dynamic>.from(r), args.length == (reset ? 4 : 3));
+        final measured =
+            r['terminal_measured'] == true ||
+            args.length == (reset ? 4 : 3);
+        return (Map<String, dynamic>.from(r), measured);
       }
     } catch (_) {
       if (reset) rethrow;
@@ -584,6 +588,12 @@ class _HomeDashboardState extends State<HomeDashboard>
                 context,
                 MaterialPageRoute(
                   builder: (_) => TerminalTrafficScreen(core: widget.core),
+                ),
+              ),
+              onOpenGateway: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProcessNetworkScreen(core: widget.core),
                 ),
               ),
               extraActive: [

@@ -2428,4 +2428,100 @@ void main() {
     expect(agentsWindowLabel('5h · other models'), '5h other');
     expect(agentsWindowLabel('month'), 'mo');
   });
+
+  testWidgets(
+    'composer holds usage gauge with context tooltip, consecutive commands share one Run a command header, and quota error offers profile continue',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.status = 'error';
+      client.extra = {
+        'usage': {
+          'context_used': 120000,
+          'context_size': 400000,
+          'input_tokens': 120000,
+          'output_tokens': 4500,
+        },
+        'limits': [
+          {'window': '5h', 'used_percent': 25},
+          {'window': 'week', 'used_percent': 40},
+        ],
+      };
+      client.items = [
+        {'id': 'u1', 'kind': 'user', 'text': 'Check the repo'},
+        {
+          'id': 't1',
+          'kind': 'tool',
+          'tool': {
+            'kind': 'exec',
+            'title': 'Run a command',
+            'input': 'git status -s',
+            'status': 'done',
+          },
+        },
+        {
+          'id': 't2',
+          'kind': 'tool',
+          'tool': {
+            'kind': 'exec',
+            'title': 'Run a command',
+            'input': 'go test ./...',
+            'status': 'done',
+          },
+        },
+        {
+          'id': 't3',
+          'kind': 'tool',
+          'tool': {
+            'kind': 'exec',
+            'title': 'Run a command',
+            'input': 'flutter test',
+            'status': 'done',
+          },
+        },
+        {
+          'id': 'e1',
+          'kind': 'error',
+          'text': 'You’ve hit your usage limit. Try again later.',
+        },
+      ];
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+
+      // Composer carries the usage pill (not duplicated under Limits on the left).
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-box')),
+          matching: find.byKey(const ValueKey('chat-usage')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('usage-panel-c1')), findsNothing);
+      final tipWidget = tester.widget<Tooltip>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('chat-usage')),
+          matching: find.byType(Tooltip),
+        ).first,
+      );
+      expect(tipWidget.message, contains('Context: 30% used'));
+      expect(tipWidget.message, contains('Tokens:'));
+
+      // Three consecutive "Run a command" steps show ONE heading and wrap all commands below it.
+      expect(find.text('Run a command'), findsOneWidget);
+      expect(find.text('git status -s'), findsOneWidget);
+      expect(find.text('go test ./...'), findsOneWidget);
+      expect(find.text('flutter test'), findsOneWidget);
+
+      // Quota error offers direct switching to another profile.
+      expect(find.byKey(const ValueKey('chat-error-switch')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-error-switch')));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue'), findsAtLeastNWidgets(1));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

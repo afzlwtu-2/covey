@@ -852,12 +852,23 @@ String _targetKey(Map t) => '${t['provider']}/${t['account'] ?? ''}';
 
 class _SigninsSheetState extends State<SigninsSheet> {
   late final Map? fallback = (widget.info['plan'] as Map?)?['fallback'] as Map?;
-  late final List<String> order = [
-    for (final t
-        in ((widget.info['plan'] as Map?)?['targets'] as List?) ?? const [])
-      if (t is Map) _targetKey(t),
-  ];
+  late final List<String> order = () {
+    final existing = [
+      for (final t
+          in ((widget.info['plan'] as Map?)?['targets'] as List?) ?? const [])
+        if (t is Map) _targetKey(t),
+    ];
+    if (existing.isNotEmpty) return existing;
+    if (widget.targets.any((t) => _targetKey(t) == _current)) {
+      return [_current];
+    }
+    return <String>[];
+  }();
   late bool loop = widget.info['loop'] == true;
+
+  bool get _needsContinue =>
+      widget.info['status'] == 'error' ||
+      ((widget.info['quota_wait'] as num?)?.toInt() ?? 0) > 0;
 
   String get _current =>
       '${widget.info['provider']}/${widget.info['account'] ?? ''}';
@@ -888,7 +899,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
         child: Text(
           'Tick the sign-ins that take turns when one reaches its usage limit. '
-          'Switch moves the chat now.',
+          '${_needsContinue ? 'Continue resumes the work on another sign-in now.' : 'Switch moves the chat now.'}',
           style: TextStyle(fontSize: 13, color: p.muted),
         ),
       ),
@@ -936,9 +947,10 @@ class _SigninsSheetState extends State<SigninsSheet> {
                           'provider': t['provider'],
                           if ('${t['account']}'.isNotEmpty)
                             'account': t['account'],
+                          if (_needsContinue) 'continue': true,
                         },
                       }),
-                      child: const Text('Switch'),
+                      child: Text(_needsContinue ? 'Continue' : 'Switch'),
                     ),
             );
           },

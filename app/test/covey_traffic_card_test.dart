@@ -478,4 +478,43 @@ void main() {
     expect(formatBytesCompact(1057665679), '0.99 GiB');
     expect(formatBytesCompact(1024 * 1024), '1.00 MiB');
   });
+
+  testWidgets('shows unified gateway summary row and opens gateway settings', (
+    tester,
+  ) async {
+    var opened = false;
+    final snap = {
+      ..._snapshot,
+      'terminal_measured': true,
+      'gateway': {
+        'mode': 'filter',
+        'active': true,
+        'proxy': true,
+        'scopes': 2,
+        'deny_count': 3,
+        'peer_rules': 1,
+        'blocked': 4,
+      },
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoveyTrafficCard(
+            snapshot: snap,
+            terminalMeasured: true,
+            onOpenGateway: () => opened = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('home-traffic-gateway')), findsOneWidget);
+    expect(
+      find.text(
+        'Gateway · Filter sessions · 2 sessions · proxy · 4 blocked · 1 peer rule',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('home-traffic-gateway')));
+    expect(opened, isTrue);
+  });
 }

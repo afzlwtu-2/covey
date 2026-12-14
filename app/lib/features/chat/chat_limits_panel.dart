@@ -59,6 +59,8 @@ class AccountLimitsPanel extends StatelessWidget {
     this.onRefresh,
     this.onSignIn,
     this.highlight,
+    this.inUse = const {},
+    this.hideHighlightedLimits = false,
     this.maxHeight = 320,
     this.fill = false,
     this.foldable = true,
@@ -85,6 +87,12 @@ class AccountLimitsPanel extends StatelessWidget {
   /// The open chat's sign-in (`provider/account`), marked in the list.
   final String? highlight;
 
+  /// Sign-ins (`provider/account`) currently used by running chats on this device.
+  final Set<String> inUse;
+
+  /// Hides the open chat's redundant limit windows when they are already shown in the composer.
+  final bool hideHighlightedLimits;
+
   /// The list scrolls inside this height, so the chats keep their room.
   final double maxHeight;
 
@@ -92,13 +100,38 @@ class AccountLimitsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final now = DateTime.now();
-    final shown = [
+    final available = [
       for (final q in quotas)
-        if ((q['limits'] as List?)?.isNotEmpty == true ||
-            q['signin'] == true ||
-            '${q['text'] ?? ''}'.isNotEmpty ||
-            '${q['error'] ?? ''}'.isNotEmpty)
+        if (((q['limits'] as List?)?.isNotEmpty == true ||
+                q['signin'] == true ||
+                '${q['text'] ?? ''}'.isNotEmpty ||
+                '${q['error'] ?? ''}'.isNotEmpty) &&
+            !(hideHighlightedLimits &&
+                highlight == '${q['provider']}/${q['account'] ?? ''}' &&
+                q['signin'] != true &&
+                '${q['error'] ?? ''}'.trim().isEmpty))
           q,
+    ];
+    bool hasUsedQuota(Map q) {
+      for (final l in (q['limits'] as List?) ?? const []) {
+        if (l is Map && ((l['used_percent'] as num?)?.toDouble() ?? 0) > 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    int rank(Map q) {
+      if (q['signin'] == true) return 3;
+      final key = '${q['provider']}/${q['account'] ?? ''}';
+      if (highlight == key || inUse.contains(key)) return 0;
+      if (q['active'] == true || hasUsedQuota(q)) return 1;
+      return 2;
+    }
+
+    final shown = [
+      for (final priority in [0, 1, 2, 3])
+        ...available.where((q) => rank(q) == priority),
     ];
     if (shown.isEmpty && !loading) return const SizedBox.shrink();
     final signedOut = shown.where((q) => q['signin'] == true).length;
@@ -211,10 +244,11 @@ class AccountLimitsPanel extends StatelessWidget {
   ) {
     final provider = '${q['provider']}';
     final account = '${q['account'] ?? ''}';
+    final marked = highlight == '$provider/$account';
     final limits =
         [
           for (final l in (q['limits'] as List?) ?? const [])
-            if (l is Map) l,
+            if (l is Map && !(marked && hideHighlightedLimits)) l,
         ]..sort((a, b) {
           final r = _windowRank('${a['window']}')
               .compareTo(_windowRank('${b['window']}'));
@@ -224,7 +258,6 @@ class AccountLimitsPanel extends StatelessWidget {
     final note = '${q['text'] ?? ''}'.trim().isNotEmpty
         ? '${q['text']}'.trim()
         : '${q['error'] ?? ''}'.trim();
-    final marked = highlight == '$provider/$account';
     return Container(
       key: ValueKey('sidebar-limit-$provider-$account'),
       color: marked ? p.subtle.withValues(alpha: 0.5) : null,

@@ -103,6 +103,17 @@ func Flush(state string) error {
 	return nil
 }
 
+// GatewaySummary describes the active unified network gateway state for Home's traffic card.
+type GatewaySummary struct {
+	Mode      string `json:"mode"`
+	Active    bool   `json:"active"`
+	Proxy     bool   `json:"proxy,omitempty"`
+	Scopes    int    `json:"scopes,omitempty"`
+	DenyCount int    `json:"deny_count,omitempty"`
+	PeerRules int    `json:"peer_rules,omitempty"`
+	Blocked   int64  `json:"blocked,omitempty"`
+}
+
 // Snapshot is everything Covey counted on this device since it started.
 type Snapshot struct {
 	Since   int64    `json:"since"`   // Unix milliseconds
@@ -122,6 +133,11 @@ type Snapshot struct {
 	// command fills both in.
 	Metered bool   `json:"metered"`
 	Network string `json:"network,omitempty"`
+	// TerminalMeasured reports whether terminal/agent traffic is counted on this device
+	// (Android UID / VPN counters, or Linux process proxy / scope counters).
+	TerminalMeasured bool `json:"terminal_measured,omitempty"`
+	// Gateway summarizes the unified outbound/process gateway state for Home's traffic card.
+	Gateway *GatewaySummary `json:"gateway,omitempty"`
 }
 
 // Read adds up the counts of running and finished Covey processes. Finished processes are

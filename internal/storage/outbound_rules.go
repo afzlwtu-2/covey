@@ -23,3 +23,10 @@ func (s *Store) SetOutboundBlocked(ctx context.Context, peer, feature string, bl
 	_, err := s.DB.ExecContext(ctx, "DELETE FROM preferences WHERE key=?", key)
 	return err
 }
+
+// CountOutboundBlocked returns how many per-device outbound deny rules are currently active.
+func (s *Store) CountOutboundBlocked(ctx context.Context) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM preferences WHERE key LIKE ?", outboundRulePrefix+"%").Scan(&n)
+	return n, err
+}

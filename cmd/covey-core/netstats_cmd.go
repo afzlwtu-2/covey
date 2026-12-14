@@ -14,7 +14,9 @@ import (
 	"sync"
 	"time"
 
+	netprocess "covey/internal/netgw/process"
 	"covey/internal/netstats"
+	"covey/internal/storage"
 	"covey/internal/toolupdate"
 )
 
@@ -102,7 +104,80 @@ func netstatsCommand(state string, args []string) error {
 		return err
 	}
 	snap.Metered, snap.Network = cachedMetered(state, time.Now())
+	enrichGatewaySnapshot(state, &snap, uid != nil)
 	return output(snap)
+}
+
+// enrichGatewaySnapshot attaches the unified gateway summary and sets TerminalMeasured
+// when Android UID/VPN counters or Linux managed process/proxy counters are active.
+func enrichGatewaySnapshot(state string, snap *netstats.Snapshot, hasUID bool) {
+	policy, err := netprocess.LoadProcessPolicy(state)
+	if err != nil {
+		policy = netprocess.ProcessPolicy{Version: 1, Linux: "off", Android: "off"}
+	}
+	proxyRunning := netprocess.ProcessProxyAddress(state) != ""
+	blocked := netprocess.ProxyBlockedCount(state)
+
+	var scopes int
+	var vpnActive, rootActive bool
+	if runtime.GOOS == "linux" {
+		if policy.Linux != "off" {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			scopes = len(linuxManagedScopes(ctx))
+			cancel()
+		}
+	} else if runtime.GOOS == "android" {
+		if b, err := os.ReadFile(filepath.Join(state, "network-vpn-status.json")); err == nil {
+			var v struct {
+				Blocked int64 `json:"blocked_connections"`
+				PID     int   `json:"pid"`
+			}
+			if json.Unmarshal(b, &v) == nil && v.PID > 0 {
+				if _, err := os.Stat(fmt.Sprintf("/proc/%d", v.PID)); err == nil {
+					vpnActive = true
+					blocked += v.Blocked
+				}
+			}
+		}
+		if _, err := os.Stat(filepath.Join(state, "network-root-uid")); err == nil {
+			rootActive = true
+		}
+	}
+
+	var peerRules int
+	if _, err := os.Stat(filepath.Join(state, "state.db")); err == nil {
+		if s, err := storage.Open(state); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			peerRules, _ = s.CountOutboundBlocked(ctx)
+			cancel()
+			_ = s.Close()
+		}
+	}
+
+	mode := policy.Linux
+	active := policy.Linux != "off" || proxyRunning
+	if runtime.GOOS == "android" {
+		mode = policy.Android
+		active = vpnActive || rootActive || proxyRunning
+	}
+	snap.Gateway = &netstats.GatewaySummary{
+		Mode:      mode,
+		Active:    active,
+		Proxy:     proxyRunning,
+		Scopes:    scopes,
+		DenyCount: len(policy.Deny),
+		PeerRules: peerRules,
+		Blocked:   blocked,
+	}
+
+	hasTerminalBytes := false
+	for _, r := range snap.Records {
+		if r.Service == netstats.ServiceTerminal && (r.Rx > 0 || r.Tx > 0) {
+			hasTerminalBytes = true
+			break
+		}
+	}
+	snap.TerminalMeasured = hasUID || vpnActive || proxyRunning || hasTerminalBytes
 }
 
 // meteredNow asks the system whether the network is metered (NetworkManager over D-Bus on

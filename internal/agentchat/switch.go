@@ -126,10 +126,16 @@ func (m *Manager) switchTarget(s *Session, t Target) (Info, error) {
 				i.Status, i.Error = StatusSleeping, ""
 			}
 		})
-		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: "Switched to " + label + ". The next message continues this session there."})
+		notice := "Switched to " + label + ". The next message continues this session there."
+		if t.Continue {
+			notice = "Switched to " + label + " and continuing this session there."
+		}
+		s.upsert(Item{ID: "n-" + newID(), Kind: KindNotice, Text: notice})
 		info := s.Info()
 		if info.Loop {
 			go m.loopContinue(s)
+		} else if t.Continue {
+			go func() { _ = m.Prompt(info.ID, "continue") }()
 		}
 		return info, nil
 	}

@@ -32,24 +32,19 @@ func networkProcessCommand(state string, args []string) error {
 		if runtime.GOOS == "linux" {
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancel()
-			if data, err := exec.CommandContext(ctx, "systemctl", "--user", "list-units", "--type=scope", "--plain", "--no-legend", "covey-net-*.scope").Output(); err == nil {
-				for _, line := range strings.Split(string(data), "\n") {
-					fields := strings.Fields(line)
-					if len(fields) == 0 {
-						continue
-					}
-					out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", fields[0], "-p", "Id,IPIngressBytes,IPEgressBytes").Output()
-					if err == nil {
-						sessions = append(sessions, parseProperties(string(out)))
-					}
-				}
-			}
+			sessions = linuxManagedScopes(ctx)
 		}
 		var vpn any
 		if b, err := os.ReadFile(filepath.Join(state, "network-vpn-status.json")); err == nil {
 			_ = json.Unmarshal(b, &vpn)
 		}
-		return output(map[string]any{"policy": policy, "sessions": sessions, "proxy_available": netprocess.ProcessProxyAddress(state) != "", "vpn": vpn})
+		return output(map[string]any{
+			"policy":          policy,
+			"sessions":        sessions,
+			"proxy_available": netprocess.ProcessProxyAddress(state) != "",
+			"proxy_blocked":   netprocess.ProxyBlockedCount(state),
+			"vpn":             vpn,
+		})
 	case "config":
 		if len(args) == 2 && args[1] == "-" {
 			var policy netprocess.ProcessPolicy
@@ -106,10 +101,29 @@ func networkProcessCommand(state string, args []string) error {
 	}
 }
 
+func linuxManagedScopes(ctx context.Context) []map[string]string {
+	sessions := []map[string]string{}
+	data, err := exec.CommandContext(ctx, "systemctl", "--user", "list-units", "--type=scope", "--plain", "--no-legend", "covey-net-*.scope").Output()
+	if err != nil {
+		return sessions
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", fields[0], "-p", "Id,IPIngressBytes,IPEgressBytes").Output()
+		if err == nil {
+			sessions = append(sessions, parseProperties(string(out)))
+		}
+	}
+	return sessions
+}
+
 func parseProperties(raw string) map[string]string {
 	out := make(map[string]string)
 	for _, line := range strings.Split(raw, "\n") {
-		if key, value, ok := strings.Cut(line, "="); ok && value != "[not set]" && value != "18446744073709551615" {
+		if key, value, ok := strings.Cut(line, "="); ok && value != "[not set]" && value != "[no data]" && value != "18446744073709551615" {
 			out[key] = value
 		}
 	}

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat/agents_style.dart';
+import 'chat/chat_pair_editing.dart';
 import 'chat/markdown.dart';
 
 /// What a viewer loads: the file's text and whether it was cut short.
@@ -286,6 +287,7 @@ class _MarkdownViewerScreenState extends State<MarkdownViewerScreen> {
             expands: true,
             maxLines: null,
             minLines: null,
+            inputFormatters: const [ChatPairEditing()],
             autofocus: true,
             textAlignVertical: TextAlignVertical.top,
             keyboardType: TextInputType.multiline,

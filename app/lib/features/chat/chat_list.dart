@@ -18,9 +18,7 @@ import 'chat_client.dart';
 import 'chat_keys.dart';
 import 'chat_limits_panel.dart';
 import 'chat_new.dart';
-import 'chat_controls.dart' show UsageSheet;
 import 'chat_thread.dart';
-import 'chat_usage_panel.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
 
@@ -564,17 +562,28 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return foldHandoffs(out);
   }
 
-  /// A chat that handed its work to another (its `next` is listed) folds under the last
-  /// chat of the chain, unless it needs the owner.
+  /// A chat that handed its work to another (its `next` is listed, or another chat names it
+  /// in `from`) folds under the last chat of the chain, unless it needs the owner.
   List<_Chat> foldHandoffs(List<_Chat> chats) {
     final byKey = {for (final c in chats) c.key: c};
+    final forward = <String, String>{};
+    for (final c in chats) {
+      final next = '${c.info['next'] ?? ''}';
+      if (next.isNotEmpty) forward[c.key] = '${c.host.id}|$next';
+      final from = '${c.info['from'] ?? ''}';
+      if (from.isNotEmpty) {
+        forward.putIfAbsent('${c.host.id}|$from', () => c.key);
+      }
+    }
     _Chat? last(_Chat c) {
       var cur = c;
       final seen = <String>{c.key};
       while (true) {
-        final next = '${cur.info['next'] ?? ''}';
-        if (next.isEmpty) return identical(cur, c) ? null : cur;
-        final n = byKey['${cur.host.id}|$next'];
+        final nextKey = forward[cur.key];
+        if (nextKey == null || nextKey.isEmpty) {
+          return identical(cur, c) ? null : cur;
+        }
+        final n = byKey[nextKey];
         if (n == null || !seen.add(n.key)) {
           return identical(cur, c) ? null : cur;
         }
@@ -643,6 +652,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (_openChains.contains(c.key))
       for (final e in c.earlier) _row(p, e, wide: wide, earlier: true),
   ];
+
+  void _openHandoff(String? host, Map<String, dynamic> info, {required bool wide}) {
+    _open(host, info, wide: wide);
+    unawaited(_refresh(force: true));
+  }
 
   bool _wide(BoxConstraints c) => c.maxWidth >= 900;
 
@@ -854,7 +868,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 focusComposer: _focusOnOpen.remove(thread),
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => Navigator.pop(c),
-                onOpenChat: (info) => _open(thread.host, info, wide: false),
+                onOpenChat: (info) => _openHandoff(thread.host, info, wide: false),
               ),
               Positioned.fill(
                 child: IgnorePointer(
@@ -1401,7 +1415,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           _stepWidth = w;
           _saveLayout();
         },
-        onOpenChat: (info) => _open(t.host, info, wide: true),
+        onOpenChat: (info) => _openHandoff(t.host, info, wide: true),
         onDeleted: () {
           _thread?.dispose();
           setState(() => _thread = null);
@@ -1636,6 +1650,15 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
             highlight: _thread != null && _thread!.host == _quotaHost
                 ? '${_thread!.info['provider'] ?? ''}/${_thread!.info['account'] ?? ''}'
                 : null,
+            inUse: {
+              for (final c in _chats)
+                if (c.host.id == _quotaHost &&
+                    (c.status == 'working' ||
+                        c.status == 'starting' ||
+                        c.status == 'waiting'))
+                  '${c.info['provider'] ?? ''}/${c.info['account'] ?? ''}',
+            },
+            hideHighlightedLimits: _thread != null && _composing == null,
             maxHeight:
                 (_limitsHeight ?? MediaQuery.sizeOf(context).height * 0.38)
                     .clamp(
@@ -1644,7 +1667,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     ),
             fill: _limitsHeight != null,
           ),
-          if (_thread != null && _composing == null) _openChatUsage(_thread!),
           Container(height: 1, color: p.border),
           // The system's navigation bar must not cover the toolbar (the chat pane beside it
           // keeps its own SafeArea).
@@ -1705,34 +1727,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
-  /// The open chat's limit windows: its own over its sign-in's last readout.
-  List<Map> _chatLimits(ChatThread t) {
-    var readout = const <Map>[];
-    if (_quotaHost == t.host) {
-      for (final q in _quotas) {
-        if ('${q['provider']}' == '${t.info['provider'] ?? ''}' &&
-            '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}') {
-          readout = [
-            for (final l in (q['limits'] as List?) ?? const [])
-              if (l is Map) l,
-          ];
-        }
-      }
-    }
-    return chatLimitsOf(t.info, readout);
-  }
-
-  /// Whether the sidebar's limits list already shows the open chat's sign-in.
-  bool _chatInLimits(ChatThread t) =>
-      _quotaHost == t.host &&
-      _quotaHost == _quotaTarget &&
-      _quotas.any(
-        (q) =>
-            '${q['provider']}' == '${t.info['provider'] ?? ''}' &&
-            '${q['account'] ?? ''}' == '${t.info['account'] ?? ''}' &&
-            (q['limits'] as List?)?.isNotEmpty == true,
-      );
-
   /// Signs a signed-out account in again, then reads the limits anew.
   Future<void> _signIn(Map q) async {
     final client = _client;
@@ -1752,31 +1746,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     await _loadQuota(refresh: true);
   }
 
-  /// The open chat's context, limits and tokens under the chat list (wide screens).
-  Widget _openChatUsage(ChatThread t) => ListenableBuilder(
-    listenable: t,
-    builder: (context, _) => ChatUsagePanel(
-      key: ValueKey('usage-panel-${t.id}'),
-      info: t.info,
-      // The Limits list shows the sign-in already while it is open.
-      limits: _limitsOpen && _chatInLimits(t) ? const [] : _chatLimits(t),
-      onOpen: () => unawaited(
-        showModalBottomSheet<void>(
-          context: context,
-          showDragHandle: true,
-          isScrollControlled: true,
-          builder: (_) => UsageSheet(
-            limits: _chatLimits(t),
-            worked: chatWorked(t.info),
-            usage: t.info['usage'] is Map ? t.info['usage'] as Map : null,
-            provider: '${t.info['provider_name'] ?? ''}',
-            account: '${t.info['account'] ?? ''}',
-          ),
-        ),
-      ),
-    ),
-  );
-
   /// A folder's header and rows. A folded folder still shows a chat that needs you; an open
   /// one shows its active chats and the open chat, with its idle chats behind one row.
   List<Widget> _folder(AgentsPalette p, String k, List<_Chat> chats) {
@@ -1789,7 +1758,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       for (final c in chats)
         if (folded
             ? c.status == 'waiting'
-            : idleShown || _active(c) || c.key == current || c.key == newest)
+            : idleShown ||
+                _active(c) ||
+                c.key == current ||
+                c.earlier.any((e) => e.key == current) ||
+                c.key == newest)
           c,
     ];
     final hidden = folded ? 0 : chats.length - shown.length;

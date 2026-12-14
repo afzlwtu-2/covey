@@ -241,6 +241,7 @@ class CoveyTrafficCard extends StatefulWidget {
     required this.terminalMeasured,
     this.onOpenDetails,
     this.onOpenTerminal,
+    this.onOpenGateway,
     this.onReset,
     this.extraActive = const [],
     this.peerNames = const {},
@@ -254,6 +255,9 @@ class CoveyTrafficCard extends StatefulWidget {
 
   /// Opens the programs in the terminal that use the network (the Terminal row).
   final VoidCallback? onOpenTerminal;
+
+  /// Opens the Process network gateway settings (Android VPN/Root, Linux scopes/proxy).
+  final VoidCallback? onOpenGateway;
 
   /// Zeroes the 24 h and 7 day totals (`covey-core netstats reset`), after the owner confirms.
   final Future<void> Function()? onReset;
@@ -533,6 +537,14 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                     ? rowActivities(active, row.id)
                     : const [],
               ),
+            if (widget.snapshot['gateway'] is Map ||
+                widget.onOpenGateway != null)
+              _gatewayRow(
+                theme,
+                widget.snapshot['gateway'] is Map
+                    ? widget.snapshot['gateway'] as Map
+                    : const {},
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 8),
               child: Wrap(
@@ -678,7 +690,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Tooltip(
-                    message: 'Linux keeps no per-program totals without root. Tap to see the programs using the network now.',
+                    message: 'Linux keeps no per-program totals without the process gateway. Enable Process proxy in Gateway or tap to see live programs.',
                     child: Text('live only', style: muted),
                   ),
                 ),
@@ -699,7 +711,7 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
               SizedBox(
                 width: 72,
                 child: Tooltip(
-                  message: row.measured ? '' : 'SSH only: Linux keeps no per-program totals for the terminal without root. Tap to see the programs using the network now.',
+                  message: row.measured ? '' : 'SSH only: enable Process proxy in Gateway to count terminal and agent traffic on Linux, or tap to see live programs.',
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
@@ -731,6 +743,85 @@ class _CoveyTrafficCardState extends State<CoveyTrafficCard> {
       borderRadius: BorderRadius.circular(8),
       onTap: open,
       child: line,
+    );
+  }
+
+  /// Compact one-line summary of the unified gateway (Android VPN/Root, Linux scopes/proxy,
+  /// blocked destinations, peer rules); tapping opens Process network settings.
+  Widget _gatewayRow(ThemeData theme, Map gateway) {
+    final mode = '${gateway['mode'] ?? 'off'}';
+    final active = gateway['active'] == true;
+    final proxy = gateway['proxy'] == true;
+    final scopes = (gateway['scopes'] as num?)?.toInt() ?? 0;
+    final deny = (gateway['deny_count'] as num?)?.toInt() ?? 0;
+    final peerRules = (gateway['peer_rules'] as num?)?.toInt() ?? 0;
+    final blocked = (gateway['blocked'] as num?)?.toInt() ?? 0;
+    final modeLabel = switch (mode) {
+      'vpn' => 'Covey VPN',
+      'root' => 'Root firewall',
+      'filter' => 'Filter sessions',
+      'observe' => 'Monitor sessions',
+      _ => proxy ? 'Process proxy' : 'Off',
+    };
+    final parts = <String>[
+      modeLabel,
+      if (scopes > 0) '$scopes session${scopes == 1 ? '' : 's'}',
+      if (proxy && mode != 'off') 'proxy',
+      if (blocked > 0)
+        '$blocked blocked'
+      else if (deny > 0)
+        '$deny blocked net${deny == 1 ? '' : 's'}',
+      if (peerRules > 0) '$peerRules peer rule${peerRules == 1 ? '' : 's'}',
+    ];
+    final small = theme.textTheme.bodySmall;
+    final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final green = trafficLightColor(context, TrafficLightLevel.green);
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
+      child: Row(
+        children: [
+          Icon(
+            active ? Icons.shield_outlined : Icons.gpp_maybe_outlined,
+            size: 16,
+            color: active ? green : theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Gateway · ${parts.join(' · ')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: active
+                  ? small?.copyWith(fontWeight: FontWeight.w600)
+                  : muted,
+            ),
+          ),
+          if (widget.onOpenGateway != null)
+            Icon(
+              Icons.chevron_right,
+              size: 16,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+        ],
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Divider(height: 8),
+        if (widget.onOpenGateway != null)
+          InkWell(
+            key: const ValueKey('home-traffic-gateway'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: widget.onOpenGateway,
+            child: content,
+          )
+        else
+          KeyedSubtree(
+            key: const ValueKey('home-traffic-gateway'),
+            child: content,
+          ),
+      ],
     );
   }
 }

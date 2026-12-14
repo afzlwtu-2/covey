@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,7 +26,52 @@ import (
 	"covey/internal/netstats"
 )
 
-func proxyFile(state string) string { return filepath.Join(state, "network-proxy-v1") }
+func proxyFile(state string) string      { return filepath.Join(state, "network-proxy-v1") }
+func proxyStatsFile(state string) string { return filepath.Join(state, "network-proxy-stats.json") }
+
+// ProxyBlockedCount returns the live local process proxy's blocked connection count.
+func ProxyBlockedCount(state string) int64 {
+	if state == "" {
+		return 0
+	}
+	raw, err := os.ReadFile(proxyStatsFile(state))
+	if err != nil {
+		return 0
+	}
+	var stats struct {
+		Blocked int64 `json:"blocked_connections"`
+		PID     int   `json:"pid"`
+	}
+	if json.Unmarshal(raw, &stats) != nil || stats.Blocked <= 0 {
+		return 0
+	}
+	if stats.PID > 0 {
+		if _, err := os.Stat(fmt.Sprintf("/proc/%d", stats.PID)); err != nil {
+			return 0
+		}
+	}
+	return stats.Blocked
+}
+
+func writeProxyBlocked(state string, blocked int64) {
+	if state == "" {
+		return
+	}
+	f, err := os.CreateTemp(state, ".network-proxy-stats-*")
+	if err != nil {
+		return
+	}
+	err = json.NewEncoder(f).Encode(map[string]any{
+		"blocked_connections": blocked,
+		"pid":                 os.Getpid(),
+	})
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil || os.Rename(f.Name(), proxyStatsFile(state)) != nil {
+		_ = os.Remove(f.Name())
+	}
+}
 
 func ProcessProxyAddress(state string) string {
 	if state == "" {
@@ -124,10 +171,16 @@ func ServeProcessProxy(ctx context.Context, state string) error {
 		if got, _ := os.ReadFile(proxyFile(state)); strings.TrimSpace(string(got)) == endpoint {
 			_ = os.Remove(proxyFile(state))
 		}
+		_ = os.Remove(proxyStatsFile(state))
 	}()
+	var blockedCount atomic.Int64
 	d := &gwsocket.Dialer{Timeout: 12 * time.Second, KeepAlive: 30 * time.Second}
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return DialProcess(ctx, state, network, addr, d.DialContext)
+		conn, err := DialProcess(ctx, state, network, addr, d.DialContext)
+		if errors.Is(err, ErrBlocked) {
+			writeProxyBlocked(state, blockedCount.Add(1))
+		}
+		return conn, err
 	}
 	transport := &http.Transport{DialContext: dial, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 45 * time.Second}
 	defer transport.CloseIdleConnections()

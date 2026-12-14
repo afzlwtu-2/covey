@@ -58,6 +58,7 @@ type Target struct {
 	Account  string `json:"account,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+	Continue bool   `json:"continue,omitempty"`
 }
 
 // Settings are this device's agent-chat settings.

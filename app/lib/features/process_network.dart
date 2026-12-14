@@ -26,6 +26,8 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
   bool _loaded = false;
   bool _saving = false;
   bool _proxy = false;
+  bool _proxyAvailable = false;
+  int _blockedCount = 0;
   String _mode = 'off';
   String? _error;
 
@@ -48,6 +50,11 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
     _previous = Map<String, dynamic>.from(state['policy'] as Map);
     _mode = '${_previous[_platform] ?? 'off'}';
     _proxy = _previous['proxy'] == true;
+    _proxyAvailable = state['proxy_available'] == true;
+    final vpn = state['vpn'] is Map ? state['vpn'] as Map : const {};
+    _blockedCount =
+        ((vpn['blocked_connections'] as num?)?.toInt() ?? 0) +
+        ((state['proxy_blocked'] as num?)?.toInt() ?? 0);
     _blocked.text = (_previous['deny'] as List? ?? const []).join('\n');
     _sessions = state['sessions'] as List? ?? const [];
     _loaded = true;
@@ -61,7 +68,16 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
       if (!mounted) return;
       _cached[widget.core] = state;
       setState(() {
-        if (!_loaded) _populate(state);
+        if (!_loaded) {
+          _populate(state);
+        } else {
+          _sessions = state['sessions'] as List? ?? const [];
+          _proxyAvailable = state['proxy_available'] == true;
+          final vpn = state['vpn'] is Map ? state['vpn'] as Map : const {};
+          _blockedCount =
+              ((vpn['blocked_connections'] as num?)?.toInt() ?? 0) +
+              ((state['proxy_blocked'] as num?)?.toInt() ?? 0);
+        }
         _android = android;
       });
     } catch (_) {
@@ -187,12 +203,21 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
             'filter': 'Filter sessions',
           };
     final applied = Platform.isAndroid
-        ? _android['vpn'] == true
-              ? 'Covey VPN active'
-              : _android['root'] == true
-              ? 'Root firewall active'
-              : 'Gateway off'
-        : '${_sessions.length} managed session${_sessions.length == 1 ? '' : 's'}';
+        ? [
+            _android['vpn'] == true
+                ? 'Covey VPN active'
+                : _android['root'] == true
+                ? 'Root firewall active'
+                : _proxyAvailable
+                ? 'Process proxy active'
+                : 'Gateway off',
+            if (_blockedCount > 0) '$_blockedCount blocked',
+          ].join(' · ')
+        : [
+            '${_sessions.length} managed session${_sessions.length == 1 ? '' : 's'}',
+            if (_proxyAvailable) 'local proxy active',
+            if (_blockedCount > 0) '$_blockedCount blocked',
+          ].join(' · ');
     return Scaffold(
       appBar: AppBar(title: const Text('Process network')),
       body: ListView(
