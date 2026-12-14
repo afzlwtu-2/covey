@@ -17,7 +17,7 @@ import 'chat_limits_panel.dart'
         findProfileQuota,
         normalizeProfileGroups;
 import 'chat_pair_editing.dart';
-import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
+import 'chat_thread.dart' show ModeSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
 import 'provider_mark.dart';
 
@@ -331,98 +331,28 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// Every sign-in a plan can use (see [signinTargets]).
   List<Map<String, dynamic>> get _targets => signinTargets(overview);
 
-  static String _key(Map t) =>
-      '${t['provider']}'
-      '${'${t['account'] ?? ''}'.isEmpty ? '' : '/${t['account']}'}';
+  Map get _knownModels => (overview?['known_models'] as Map?) ?? const {};
 
-  Map<String, dynamic> _target(Map t) {
-    final c = choices[_key(t)] ?? const {};
-    final effort = _effort(t);
-    return {
-      'provider': t['provider'],
-      if ('${t['account']}'.isNotEmpty) 'account': t['account'],
-      if ((c['model'] ?? '').isNotEmpty) 'model': c['model'],
-      if (effort.isNotEmpty) 'effort': effort,
-    };
-  }
-
-  /// The picked effort, else High when the model offers it (the owner's default for new
-  /// chats, 2026-12-13), else empty (the agent's default).
-  String _effort(Map t) {
-    final c = choices[_key(t)] ?? const {};
-    if ((c['effort'] ?? '').isNotEmpty) return c['effort']!;
-    final k = _known(t);
-    final model = (c['model'] ?? '').isNotEmpty
-        ? c['model']!
-        : '${k['model'] ?? ''}';
-    final models = [
-      for (final m in (k['models'] as List?) ?? const [])
-        if (m is Map) m,
-    ];
-    // The agent's default model when none is known by name; a custom model gets no default.
-    final m = models.firstWhere(
-      (m) => m['id'] == model,
-      orElse: () =>
-          model.isEmpty && models.isNotEmpty ? models.first : const {},
-    );
-    final efforts = [for (final e in (m['efforts'] as List?) ?? const []) '$e'];
-    return efforts.contains('high') ? 'high' : '';
-  }
-
-  /// The sign-in's models from its last chat here, else the agent's default sign-in's.
-  Map<String, dynamic> _known(Map t) {
-    final all = (overview?['known_models'] as Map?) ?? const {};
-    final k = all[_key(t)] ?? all['${t['provider']}'];
-    if (k is Map) return Map<String, dynamic>.from(k);
-    // Another sign-in of the same agent offers the same models.
-    for (final e in all.entries) {
-      if ('${e.key}'.split('/').first == '${t['provider']}' && e.value is Map) {
-        return {...Map<String, dynamic>.from(e.value as Map), 'model': ''};
-      }
-    }
-    return const {};
-  }
-
-  String _choiceLabel(Map t) {
-    final c = choices[_key(t)] ?? const {};
-    final model = c['model'] ?? '';
-    final models = (_known(t)['models'] as List?) ?? const [];
-    var name = model.isEmpty ? 'default model' : model;
-    for (final m in models) {
-      if (m is Map && m['id'] == model && '${m['name'] ?? ''}'.isNotEmpty) {
-        name = '${m['name']}';
-      }
-    }
-    final effort = _effort(t);
-    return effort.isEmpty ? name : '$name · $effort';
-  }
+  Map<String, dynamic> _target(Map t) => targetWithModelPayload(
+    t,
+    knownModels: _knownModels,
+    choices: choices,
+  );
 
   Future<void> _pickModel(Map t) async {
-    final k = _known(t);
-    final c = choices[_key(t)] ?? const {};
-    final r = await showModalBottomSheet<Map<String, String>>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => ModelSheet(
-        title: 'Model · ${t['name'] ?? t['provider']}',
-        models: [
-          for (final m in (k['models'] as List?) ?? const [])
-            if (m is Map) m,
-        ],
-        model: c['model'] ?? '',
-        effort: _effort(t),
-        offerDefault: true,
-        defaultModel: '${k['model'] ?? ''}',
-        offerCustom: true,
-      ),
+    final r = await showTargetModelPicker(
+      context,
+      t: t,
+      knownModels: _knownModels,
+      choices: choices,
     );
     if (r == null || !mounted) return;
+    final k = targetChoiceKey(t);
     setState(() {
       if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
-        choices.remove(_key(t));
+        choices.remove(k);
       } else {
-        choices[_key(t)] = {
+        choices[k] = {
           'model': r['model'] ?? '',
           'effort': r['effort'] ?? '',
         };
@@ -483,31 +413,14 @@ class _NewChatSheetState extends State<NewChatSheet> {
 
   /// One chip per agent in the line: its model and effort, tap to change.
   Widget _modelRow(AgentsPalette p) {
-    final line = [...plan, ?fallback];
-    if (line.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final (i, t) in line.indexed)
-            ActionChip(
-              key: ValueKey('new-chat-model-${_key(t).replaceAll('/', '-')}'),
-              visualDensity: VisualDensity.compact,
-              avatar: ProviderMark(providerId: '${t['provider']}', size: 16),
-              tooltip: 'Model and effort for ${t['name'] ?? t['provider']}',
-              label: Text(
-                [
-                  if (line.length > 1) t == fallback ? 'fallback' : '${i + 1}',
-                  _choiceLabel(t),
-                ].join(' · '),
-              ),
-              onPressed: () => unawaited(_pickModel(t)),
-            ),
-          ?_modeChip(p),
-        ],
-      ),
+    final modeChip = _modeChip(p);
+    return TargetModelChips(
+      order: plan,
+      fallback: fallback,
+      knownModels: _knownModels,
+      choices: choices,
+      onPick: (t) => unawaited(_pickModel(t)),
+      extraChips: [?modeChip],
     );
   }
 

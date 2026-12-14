@@ -2832,7 +2832,13 @@ void _signinsSheetMain() {
       await tester.tap(find.byKey(const ValueKey('signin-agy/gymfi')));
       await tester.tap(find.byKey(const ValueKey('signin-agy/gemsharing')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('signins-save')));
+      final saveBtn = find.byKey(const ValueKey('signins-save'));
+      await tester.scrollUntilVisible(
+        saveBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(saveBtn);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final targets = (result!['plan'] as Map)['targets'] as List;
@@ -2881,6 +2887,162 @@ void _signinsSheetMain() {
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'SigninsSheet reuses TargetModelChips to pick model and effort for plan targets and Switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Map<String, dynamic>? result;
+      final knownModels = {
+        'claude': {
+          'model': 'sonnet',
+          'models': [
+            {
+              'id': 'sonnet',
+              'name': 'Sonnet',
+              'efforts': ['low', 'medium', 'high'],
+            },
+            {
+              'id': 'opus',
+              'name': 'Opus',
+              'efforts': ['medium', 'high'],
+            },
+          ],
+        },
+        'codex': {
+          'model': 'gpt-6',
+          'models': [
+            {
+              'id': 'gpt-6',
+              'name': 'GPT-6',
+              'efforts': ['low', 'medium', 'high'],
+            },
+          ],
+        },
+      };
+
+      Future<void> openSheet() async {
+        result = null;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showModalBottomSheet<Map<String, dynamic>>(
+                      context: context,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      builder: (_) => SigninsSheet(
+                        info: const {
+                          'provider': 'claude',
+                          'account': 'hsaan',
+                          'model': 'sonnet',
+                          'effort': 'medium',
+                        },
+                        knownModels: knownModels,
+                        targets: const [
+                          {
+                            'provider': 'claude',
+                            'account': 'hsaan',
+                            'name': 'Claude Code · hsaan',
+                            'group': 'Paid Profiles',
+                          },
+                          {
+                            'provider': 'codex',
+                            'account': 'osama',
+                            'name': 'Codex · osama',
+                            'group': 'Paid Profiles',
+                          },
+                        ],
+                      ),
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Pick model & effort for a ticked sign-in via the shared TargetModelChips and Save.
+      await openSheet();
+      await tester.tap(find.byKey(const ValueKey('signin-codex/osama')));
+      await tester.pumpAndSettle();
+
+      final codexChip = find.byKey(
+        const ValueKey('signin-model-codex-osama'),
+      );
+      await tester.ensureVisible(codexChip);
+      await tester.pumpAndSettle();
+      await tester.tap(codexChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GPT-6'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('effort-high')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-use')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: codexChip,
+          matching: find.text('2 · GPT-6 · high'),
+        ),
+        findsOneWidget,
+      );
+      final saveBtn = find.byKey(const ValueKey('signins-save'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(result?['plan'], {
+        'targets': [
+          {
+            'provider': 'claude',
+            'account': 'hsaan',
+            'model': 'sonnet',
+            'effort': 'medium',
+          },
+          {
+            'provider': 'codex',
+            'account': 'osama',
+            'model': 'gpt-6',
+            'effort': 'high',
+          },
+        ],
+      });
+
+      // 2. Pick model & effort for an unticked profile via its ⋮ menu, then Switch immediately.
+      await openSheet();
+      await tester.tap(find.byKey(const ValueKey('signin-menu-codex/osama')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Model & effort…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GPT-6'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('effort-high')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-use')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('signin-switch-codex/osama')));
+      await tester.pumpAndSettle();
+      expect(result?['switch'], {
+        'provider': 'codex',
+        'account': 'osama',
+        'model': 'gpt-6',
+        'effort': 'high',
+      });
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -1932,6 +1932,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         info: Map<String, dynamic>.from(t.info),
         targets: targets,
         quotas: _quotas,
+        knownModels: (ov['known_models'] as Map?) ?? const {},
         profileGroups: _profileGroups.isNotEmpty
             ? _profileGroups
             : kDefaultProfileGroups,

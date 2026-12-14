@@ -7,13 +7,210 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
 import 'chat_limits_panel.dart';
+import 'chat_thread.dart' show ModelSheet;
 import 'provider_mark.dart';
 
 /// One sign-in a chat can run on: {provider, account, name, group?, borrowed_from?, hold_state?}.
 typedef AgentTarget = Map<String, dynamic>;
 
 bool sameTarget(Map a, Map b) =>
-    a['provider'] == b['provider'] && '${a['account']}' == '${b['account']}';
+    a['provider'] == b['provider'] && '${a['account'] ?? ''}' == '${b['account'] ?? ''}';
+
+/// Canonical key for per-sign-in model/effort overrides (`provider` or `provider/account`).
+String targetChoiceKey(Map t) =>
+    '${t['provider']}'
+    '${'${t['account'] ?? ''}'.isEmpty ? '' : '/${t['account']}'}';
+
+/// Resolves a sign-in's known models from `/v1/chat`'s `known_models` map, falling back
+/// to the provider default or another sign-in of the same agent.
+Map<String, dynamic> knownModelsForTarget(Map knownModels, Map t) {
+  final k = knownModels[targetChoiceKey(t)] ?? knownModels['${t['provider']}'];
+  if (k is Map) return Map<String, dynamic>.from(k);
+  for (final e in knownModels.entries) {
+    if ('${e.key}'.split('/').first == '${t['provider']}' && e.value is Map) {
+      return {...Map<String, dynamic>.from(e.value as Map), 'model': ''};
+    }
+  }
+  return const {};
+}
+
+/// The picked effort for [t], else `'high'` when the model offers it (if [defaultHigh]),
+/// else empty (the agent's default).
+String effectiveEffortForTarget(
+  Map t, {
+  required Map knownModels,
+  required Map<String, Map<String, String>> choices,
+  bool defaultHigh = true,
+}) {
+  final c = choices[targetChoiceKey(t)] ?? const {};
+  if ((c['effort'] ?? '').isNotEmpty) return c['effort']!;
+  if (!defaultHigh) return '';
+  final k = knownModelsForTarget(knownModels, t);
+  final model = (c['model'] ?? '').isNotEmpty
+      ? c['model']!
+      : '${k['model'] ?? ''}';
+  final models = [
+    for (final m in (k['models'] as List?) ?? const [])
+      if (m is Map) m,
+  ];
+  final m = models.firstWhere(
+    (m) => m['id'] == model,
+    orElse: () => model.isEmpty && models.isNotEmpty ? models.first : const {},
+  );
+  final efforts = [for (final e in (m['efforts'] as List?) ?? const []) '$e'];
+  return efforts.contains('high') ? 'high' : '';
+}
+
+/// Short human label for a target's chosen model & effort (e.g. `Sonnet · high`).
+String targetModelChoiceLabel(
+  Map t, {
+  required Map knownModels,
+  required Map<String, Map<String, String>> choices,
+  bool defaultHigh = true,
+}) {
+  final c = choices[targetChoiceKey(t)] ?? const {};
+  final model = c['model'] ?? '';
+  final models = (knownModelsForTarget(knownModels, t)['models'] as List?) ?? const [];
+  var name = model.isEmpty ? 'default model' : model;
+  for (final m in models) {
+    if (m is Map && m['id'] == model && '${m['name'] ?? ''}'.isNotEmpty) {
+      name = '${m['name']}';
+    }
+  }
+  final effort = effectiveEffortForTarget(
+    t,
+    knownModels: knownModels,
+    choices: choices,
+    defaultHigh: defaultHigh,
+  );
+  return effort.isEmpty ? name : '$name · $effort';
+}
+
+/// Builds the API `Target` payload for [t], carrying its chosen `model` and `effort`.
+Map<String, dynamic> targetWithModelPayload(
+  Map t, {
+  required Map knownModels,
+  required Map<String, Map<String, String>> choices,
+  bool defaultHigh = true,
+  bool includeContinue = false,
+}) {
+  final c = choices[targetChoiceKey(t)] ?? const {};
+  final effort = effectiveEffortForTarget(
+    t,
+    knownModels: knownModels,
+    choices: choices,
+    defaultHigh: defaultHigh,
+  );
+  return {
+    'provider': t['provider'],
+    if ('${t['account'] ?? ''}'.isNotEmpty) 'account': t['account'],
+    if ((c['model'] ?? '').isNotEmpty) 'model': c['model'],
+    if (effort.isNotEmpty) 'effort': effort,
+    if (includeContinue) 'continue': true,
+  };
+}
+
+/// Opens the shared [ModelSheet] to pick a model and effort for [t].
+Future<Map<String, String>?> showTargetModelPicker(
+  BuildContext context, {
+  required Map t,
+  required Map knownModels,
+  required Map<String, Map<String, String>> choices,
+  bool defaultHigh = true,
+}) {
+  final k = knownModelsForTarget(knownModels, t);
+  final c = choices[targetChoiceKey(t)] ?? const {};
+  return showModalBottomSheet<Map<String, String>>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => ModelSheet(
+      title: 'Model · ${t['name'] ?? t['provider']}',
+      models: [
+        for (final m in (k['models'] as List?) ?? const [])
+          if (m is Map) m,
+      ],
+      model: c['model'] ?? '',
+      effort: effectiveEffortForTarget(
+        t,
+        knownModels: knownModels,
+        choices: choices,
+        defaultHigh: defaultHigh,
+      ),
+      offerDefault: true,
+      defaultModel: '${k['model'] ?? ''}',
+      offerCustom: true,
+    ),
+  );
+}
+
+/// Shared model & effort chip strip used across New chat and "Switch or manage sign-ins":
+/// one [ActionChip] per sign-in in the line (plus optional fallback and trailing chips),
+/// tapping a chip opens the shared [ModelSheet] for that sign-in.
+class TargetModelChips extends StatelessWidget {
+  const TargetModelChips({
+    super.key,
+    required this.order,
+    this.fallback,
+    required this.knownModels,
+    required this.choices,
+    required this.onPick,
+    this.extraChips = const [],
+    this.keyPrefix = 'new-chat-model-',
+    this.defaultHigh = true,
+    this.padding = const EdgeInsets.only(top: 8),
+  });
+
+  final List<Map<String, dynamic>> order;
+  final Map<String, dynamic>? fallback;
+  final Map knownModels;
+  final Map<String, Map<String, String>> choices;
+  final ValueChanged<Map<String, dynamic>> onPick;
+  final List<Widget> extraChips;
+  final String keyPrefix;
+  final bool defaultHigh;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = [...order, ?fallback];
+    if (line.isEmpty && extraChips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: padding,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final (i, t) in line.indexed)
+            ActionChip(
+              key: ValueKey(
+                '$keyPrefix${targetChoiceKey(t).replaceAll('/', '-')}',
+              ),
+              visualDensity: VisualDensity.compact,
+              avatar: ProviderMark(providerId: '${t['provider']}', size: 16),
+              tooltip: 'Model and effort for ${t['name'] ?? t['provider']}',
+              label: Text(
+                [
+                  if (line.length > 1)
+                    fallback != null && sameTarget(t, fallback!)
+                        ? 'fallback'
+                        : '${i + 1}',
+                  targetModelChoiceLabel(
+                    t,
+                    knownModels: knownModels,
+                    choices: choices,
+                    defaultHigh: defaultHigh,
+                  ),
+                ].join(' · '),
+              ),
+              onPressed: () => onPick(t),
+            ),
+          ...extraChips,
+        ],
+      ),
+    );
+  }
+}
 
 class AgentTiles extends StatefulWidget {
   const AgentTiles({

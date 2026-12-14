@@ -8,6 +8,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show formatBytesHuman, shortPath;
 import '../../core/ui_helpers.dart' show EnterSubmitField;
+import 'agent_tiles.dart'
+    show
+        TargetModelChips,
+        showTargetModelPicker,
+        targetChoiceKey,
+        targetModelChoiceLabel,
+        targetWithModelPayload;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
@@ -825,6 +832,7 @@ class SigninsSheet extends StatefulWidget {
     required this.info,
     required this.targets,
     this.quotas = const [],
+    this.knownModels = const {},
     this.profileGroups = kDefaultProfileGroups,
     this.onSignIn,
     this.onAddGroup,
@@ -838,6 +846,9 @@ class SigninsSheet extends StatefulWidget {
 
   /// Usage limits per sign-in on the chat's device (`GET /quota?accounts=1`).
   final List<Map<String, dynamic>> quotas;
+
+  /// Known models per sign-in (`overview['known_models']`), used by [TargetModelChips].
+  final Map knownModels;
 
   /// Named profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, custom).
   final List<String> profileGroups;
@@ -865,7 +876,12 @@ class SigninsSheet extends StatefulWidget {
 String _targetKey(Map t) => '${t['provider']}/${t['account'] ?? ''}';
 
 class _SigninsSheetState extends State<SigninsSheet> {
-  late final Map? fallback = (widget.info['plan'] as Map?)?['fallback'] as Map?;
+  late final Map<String, dynamic>? fallback =
+      (widget.info['plan'] as Map?)?['fallback'] is Map
+      ? Map<String, dynamic>.from(
+          (widget.info['plan'] as Map)['fallback'] as Map,
+        )
+      : null;
   late List<Map<String, dynamic>> _targets = [
     for (final t in widget.targets) Map<String, dynamic>.from(t),
   ];
@@ -874,6 +890,34 @@ class _SigninsSheetState extends State<SigninsSheet> {
   ];
   late List<String> _profileGroups = [...widget.profileGroups];
   String? _selectedGroup;
+
+  /// Per-sign-in model and effort overrides (keyed by [targetChoiceKey]), seeded from the
+  /// chat's existing plan targets and the running chat's active model/effort.
+  late final Map<String, Map<String, String>> _choices = () {
+    final map = <String, Map<String, String>>{};
+    void seed(Map t) {
+      final m = '${t['model'] ?? ''}'.trim();
+      final e = '${t['effort'] ?? ''}'.trim();
+      if (m.isNotEmpty || e.isNotEmpty) {
+        map[targetChoiceKey(t)] = {'model': m, 'effort': e};
+      }
+    }
+
+    for (final t
+        in ((widget.info['plan'] as Map?)?['targets'] as List?) ?? const []) {
+      if (t is Map) seed(t);
+    }
+    if (fallback != null) seed(fallback!);
+    final curModel = '${widget.info['model'] ?? ''}'.trim();
+    final curEffort = '${widget.info['effort'] ?? ''}'.trim();
+    if (curModel.isNotEmpty || curEffort.isNotEmpty) {
+      map.putIfAbsent(
+        targetChoiceKey(widget.info),
+        () => {'model': curModel, 'effort': curEffort},
+      );
+    }
+    return map;
+  }();
   late final List<String> order = () {
     final existing = [
       for (final t
@@ -895,20 +939,68 @@ class _SigninsSheetState extends State<SigninsSheet> {
   String get _current =>
       '${widget.info['provider']}/${widget.info['account'] ?? ''}';
 
+  Map<String, dynamic> _targetPayload(
+    Map t, {
+    bool includeContinue = false,
+  }) => targetWithModelPayload(
+    t,
+    knownModels: widget.knownModels,
+    choices: _choices,
+    defaultHigh: false,
+    includeContinue: includeContinue,
+  );
+
   Map<String, dynamic> _plan() {
     final byKey = {for (final t in _targets) _targetKey(t): t};
     return {
       'targets': [
         for (final k in order)
-          if (byKey[k] != null)
-            {
-              'provider': byKey[k]!['provider'],
-              if ('${byKey[k]!['account']}'.isNotEmpty)
-                'account': byKey[k]!['account'],
-            },
+          if (byKey[k] != null) _targetPayload(byKey[k]!),
       ],
-      'fallback': ?fallback,
+      if (fallback != null) 'fallback': _targetPayload(fallback!),
     };
+  }
+
+  Future<void> _pickModel(Map<String, dynamic> t) async {
+    final r = await showTargetModelPicker(
+      context,
+      t: t,
+      knownModels: widget.knownModels,
+      choices: _choices,
+      defaultHigh: false,
+    );
+    if (r == null || !mounted) return;
+    final k = targetChoiceKey(t);
+    setState(() {
+      if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
+        _choices.remove(k);
+      } else {
+        _choices[k] = {
+          'model': r['model'] ?? '',
+          'effort': r['effort'] ?? '',
+        };
+      }
+    });
+  }
+
+  Map<String, dynamic> _saveResult() {
+    final out = <String, dynamic>{'plan': _plan(), 'loop': loop};
+    // If the user changed the running sign-in's model or effort while keeping it in the plan,
+    // apply that change to the live chat as well.
+    if (order.contains(_current)) {
+      final curChoice = _choices[targetChoiceKey(widget.info)];
+      if (curChoice != null) {
+        final nextModel = curChoice['model'] ?? '';
+        final nextEffort = curChoice['effort'] ?? '';
+        if (nextModel != '${widget.info['model'] ?? ''}') {
+          out['model'] = nextModel;
+        }
+        if (nextEffort != '${widget.info['effort'] ?? ''}') {
+          out['effort'] = nextEffort;
+        }
+      }
+    }
+    return out;
   }
 
   void _toggle(String k) {
@@ -1063,6 +1155,15 @@ class _SigninsSheetState extends State<SigninsSheet> {
                   if (providerLabel.isNotEmpty) providerLabel,
                   if (i >= 0) 'turn ${i + 1}',
                   if (isCurrent) 'running now',
+                  // Ticked profiles already show their model & effort chip in MODEL & EFFORT below;
+                  // unticked profiles customized via ⋮ show their chosen model here without clipping.
+                  if (i < 0 && _choices.containsKey(targetChoiceKey(t)))
+                    targetModelChoiceLabel(
+                      t,
+                      knownModels: widget.knownModels,
+                      choices: _choices,
+                      defaultHigh: false,
+                    ),
                 ];
                 return ProfileLimitTile(
                   card: true,
@@ -1120,34 +1221,72 @@ class _SigninsSheetState extends State<SigninsSheet> {
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           onPressed: () => Navigator.pop(context, {
-                            'switch': {
-                              'provider': t['provider'],
-                              if ('${t['account']}'.isNotEmpty)
-                                'account': t['account'],
-                              if (_needsContinue) 'continue': true,
-                            },
+                            'switch': _targetPayload(
+                              t,
+                              includeContinue: _needsContinue,
+                            ),
                           }),
                           child: Text(_needsContinue ? 'Continue' : 'Switch'),
                         ),
-                      if (widget.onMoveGroup != null)
-                        SizedBox.square(
-                          dimension: 28,
-                          child: IconButton(
-                            key: ValueKey('signin-group-$k'),
-                            padding: EdgeInsets.zero,
-                            iconSize: 16,
-                            tooltip: 'Move to group…',
-                            icon: Icon(Icons.workspaces_outlined, color: p.muted),
-                            onPressed: () =>
-                                unawaited(_moveGroup(context, t, groups)),
-                          ),
+                      SizedBox.square(
+                        dimension: 28,
+                        child: PopupMenuButton<String>(
+                          key: ValueKey('signin-menu-$k'),
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          tooltip: 'Model, effort & group…',
+                          icon: Icon(Icons.more_vert, color: p.muted),
+                          onSelected: (action) {
+                            if (action == 'model') {
+                              unawaited(_pickModel(t));
+                            } else if (action == 'group') {
+                              unawaited(_moveGroup(context, t, groups));
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'model',
+                              child: ListTile(
+                                dense: true,
+                                leading: Icon(Icons.tune),
+                                title: Text('Model & effort…'),
+                              ),
+                            ),
+                            if (widget.onMoveGroup != null)
+                              const PopupMenuItem(
+                                value: 'group',
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.workspaces_outlined),
+                                  title: Text('Move to group…'),
+                                ),
+                              ),
+                          ],
                         ),
+                      ),
                     ],
                   ),
                 );
               },
             ),
           ),
+      ],
+      if (order.isNotEmpty || fallback != null) ...[
+        _section(p, 'MODEL & EFFORT'),
+        TargetModelChips(
+          order: [
+            for (final k in order)
+              for (final t in _targets)
+                if (_targetKey(t) == k) t,
+          ],
+          fallback: fallback,
+          knownModels: widget.knownModels,
+          choices: _choices,
+          keyPrefix: 'signin-model-',
+          defaultHigh: false,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          onPick: (t) => unawaited(_pickModel(t)),
+        ),
       ],
       SwitchListTile(
         key: const ValueKey('signins-loop'),
@@ -1168,8 +1307,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
             const SizedBox(width: 8),
             FilledButton(
               key: const ValueKey('signins-save'),
-              onPressed: () =>
-                  Navigator.pop(context, {'plan': _plan(), 'loop': loop}),
+              onPressed: () => Navigator.pop(context, _saveResult()),
               child: const Text('Save'),
             ),
           ],
