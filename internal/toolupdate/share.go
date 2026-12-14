@@ -30,14 +30,17 @@ type PeerSource interface {
 	Client(peerID string) *http.Client
 }
 
-// Offer is what a device can give: its shareable installations and kept Termux packages.
+// Offer is what a device can give: its shareable installations, kept Termux packages,
+// universal models (TTS/STT/LLMs), and architecture-tagged Covey release artifacts.
 type Offer struct {
-	Registry int         `json:"registry"`
-	OS       string      `json:"os"`
-	Arch     string      `json:"arch"`
-	Home     string      `json:"home"`
-	Tools    []OfferTool `json:"tools"`
-	Debs     []Deb       `json:"debs,omitempty"`
+	Registry int             `json:"registry"`
+	OS       string          `json:"os"`
+	Arch     string          `json:"arch"`
+	Home     string          `json:"home"`
+	Tools    []OfferTool     `json:"tools"`
+	Debs     []Deb           `json:"debs,omitempty"`
+	Models   []OfferModel    `json:"models,omitempty"`
+	Covey    []OfferArtifact `json:"covey,omitempty"`
 }
 
 // OfferTool is one installation on offer.
@@ -67,6 +70,8 @@ func (m *Manager) Offer() Offer {
 	}
 	m.mu.Unlock()
 	o.Debs = listDebs(m.debDir())
+	o.Models = m.offerModels()
+	o.Covey = m.offerCoveyArtifacts()
 	return o
 }
 
@@ -231,7 +236,13 @@ func (m *Manager) findPeers(ctx context.Context) {
 	best := map[string]found{}
 	for _, p := range m.Peers.Peers() {
 		o, err := m.peerOffer(ctx, p.ID)
-		if err != nil || o.OS != runtime.GOOS || o.Arch != runtime.GOARCH || o.Registry != RegistryVersion {
+		if err != nil || o.Registry != RegistryVersion {
+			continue
+		}
+		// Universal models (arch="any") and OS/arch-tagged Covey artifacts sync across any
+		// paired LAN peer (for example, a laptop serving a signed arm64 APK or STT model).
+		m.syncPeerUniversalAndCovey(ctx, p, o)
+		if o.OS != runtime.GOOS || o.Arch != runtime.GOARCH {
 			continue
 		}
 		m.mu.Lock()

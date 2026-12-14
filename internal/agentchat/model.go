@@ -219,6 +219,8 @@ type Info struct {
 	AccountLabel string `json:"account_label,omitempty"`
 	// Group ties chats started together (parallel agents).
 	Group string `json:"group,omitempty"`
+	// Workspace organizes chats into owner-defined workspaces (Personal, Teresol, Gymfi, Faisal…).
+	Workspace string `json:"workspace,omitempty"`
 	// Worktree is the git worktree Covey made for this chat, if any.
 	Worktree string `json:"worktree,omitempty"`
 	// Loop sends "continue" whenever a turn ends and no background work is left.
@@ -317,16 +319,17 @@ type Delta struct {
 
 // CreateRequest starts a chat or resumes an agent's saved session.
 type CreateRequest struct {
-	Provider string `json:"provider"`
-	Cwd      string `json:"cwd"`
-	Model    string `json:"model,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Resume   string `json:"resume,omitempty"` // the agent's own session ID
-	Title    string `json:"title,omitempty"`
-	Prompt   string `json:"prompt,omitempty"`
-	Account  string `json:"account,omitempty"`
-	Group    string `json:"group,omitempty"`
+	Provider  string `json:"provider"`
+	Cwd       string `json:"cwd"`
+	Model     string `json:"model,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Resume    string `json:"resume,omitempty"` // the agent's own session ID
+	Title     string `json:"title,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+	Account   string `json:"account,omitempty"`
+	Group     string `json:"group,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
 	// Worktree runs the chat in a new git worktree of Cwd on its own branch.
 	Worktree bool `json:"worktree,omitempty"`
 	// HubTicket is an unlock the owner gave at New chat (POST /hub/store/unlock with ticket);
@@ -363,6 +366,7 @@ type ConfigRequest struct {
 	RetryAlert  *string `json:"retry_alert,omitempty"`
 	CompactAt   *int    `json:"compact_at,omitempty"`
 	CompactNext *bool   `json:"compact_next,omitempty"`
+	Workspace   *string `json:"workspace,omitempty"`
 	// Remember makes the loop or retry settings in this request the device's defaults for new
 	// chats.
 	Remember bool `json:"remember,omitempty"`

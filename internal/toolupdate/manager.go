@@ -87,23 +87,39 @@ type Manager struct {
 	// Network overrides the system's (tests).
 	Network func() Network
 	// HTTP is used for version lookups (tests point it elsewhere).
-	HTTP      *http.Client
-	NPMBase   string // https://registry.npmjs.org
-	Peers     PeerSource
-	OnUpdated func(t ToolStatus)
+	HTTP            *http.Client
+	NPMBase         string // https://registry.npmjs.org
+	Peers           PeerSource
+	OnUpdated       func(t ToolStatus)
+	OnCoveyArtifact func(peer Peer, art OfferArtifact, filePath string)
 
-	mu      sync.Mutex
-	status  Status
-	running string
-	wake    chan struct{}
+	mu       sync.Mutex
+	status   Status
+	running  string
+	wake     chan struct{}
+	lanWake  chan struct{}
+	lastFail map[string]time.Time
 }
 
 // New creates a manager and loads its last status.
 func New(state string, env func() []string, shell string) *Manager {
 	m := &Manager{State: state, Env: env, Shell: shell, Android: runtime.GOOS == "android",
-		HTTP: gwsocket.HTTPClient(20 * time.Second), NPMBase: "https://registry.npmjs.org", wake: make(chan struct{}, 1)}
+		HTTP: gwsocket.HTTPClient(20 * time.Second), NPMBase: "https://registry.npmjs.org",
+		wake: make(chan struct{}, 1), lanWake: make(chan struct{}, 1), lastFail: map[string]time.Time{}}
 	m.status = m.load()
 	return m
+}
+
+// TriggerLANSync wakes the background loop to check paired LAN peers for newer tools,
+// packages, universal models, and Covey releases without waiting for the 15-minute timer.
+func (m *Manager) TriggerLANSync() {
+	if m == nil || m.lanWake == nil {
+		return
+	}
+	select {
+	case m.lanWake <- struct{}{}:
+	default:
+	}
 }
 
 func (m *Manager) dir() string { return filepath.Join(m.State, "toolupdate") }
@@ -621,6 +637,12 @@ func (m *Manager) Update(ctx context.Context, id string) error {
 		err = m.install(ctx, t, ts)
 	}
 	if err != nil {
+		m.mu.Lock()
+		if m.lastFail == nil {
+			m.lastFail = map[string]time.Time{}
+		}
+		m.lastFail[id] = time.Now()
+		m.mu.Unlock()
 		m.setState(id, "failed", err.Error())
 		return err
 	}
@@ -680,8 +702,9 @@ func (m *Manager) install(ctx context.Context, t Tool, ts ToolStatus) error {
 	if logf != nil {
 		defer logf.Close()
 	}
-	for _, c := range cmds {
+	runOne := func(c []string) (string, error) {
 		cctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		defer cancel()
 		cmd := m.command(cctx, append(env, "DEBIAN_FRONTEND=noninteractive"), c...)
 		var tail tailBuffer
 		if logf != nil {
@@ -693,9 +716,21 @@ func (m *Manager) install(ctx context.Context, t Tool, ts ToolStatus) error {
 		cmd.Stderr = cmd.Stdout
 		cmd.Stdin = nil
 		err := cmd.Run()
-		cancel()
+		return tail.last(), err
+	}
+	repairedMirror := false
+	for _, c := range cmds {
+		lastLine, err := runOne(c)
+		if err != nil && m.Android && c[0] == "apt-get" && !repairedMirror &&
+			(strings.Contains(lastLine, "404") || strings.Contains(lastLine, "Unable to fetch some archives")) {
+			if repairBrokenTermuxMirror(env) {
+				repairedMirror = true
+				_, _ = runOne([]string{"apt-get", "update"})
+				lastLine, err = runOne(c)
+			}
+		}
 		if err != nil {
-			return fmt.Errorf("%s: %s", strings.Join(c, " "), tail.last())
+			return fmt.Errorf("%s: %s", strings.Join(c, " "), lastLine)
 		}
 	}
 	if ts.Wrapper != "" {
@@ -760,7 +795,7 @@ func tailOf(s string, n int) string {
 func (m *Manager) termuxUpgrade() [][]string {
 	return keepDebs([][]string{
 		{"apt-get", "update"},
-		{"apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "upgrade"},
+		{"apt-get", "-y", "--with-new-pkgs", "-o", "Dpkg::Options::=--force-confold", "upgrade"},
 	}, m.debDir())
 }
 
@@ -812,6 +847,7 @@ func (m *Manager) Run(ctx context.Context) {
 	defer tick.Stop()
 	var lastPeers time.Time
 	for {
+		lanTriggered := false
 		select {
 		case <-ctx.Done():
 			return
@@ -820,9 +856,15 @@ func (m *Manager) Run(ctx context.Context) {
 			check.Reset(6 * time.Hour)
 		case <-tick.C:
 		case <-m.wake:
+		case <-m.lanWake:
+			lanTriggered = true
 		}
 		set := m.Settings()
-		if m.Peers != nil && on(set.FromPeers) && time.Since(lastPeers) > 15*time.Minute {
+		cooldown := 15 * time.Minute
+		if lanTriggered {
+			cooldown = 20 * time.Second
+		}
+		if m.Peers != nil && on(set.FromPeers) && time.Since(lastPeers) > cooldown {
 			lastPeers = time.Now()
 			m.findPeers(ctx)
 		}
@@ -831,17 +873,25 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 // autoUpdate installs what waits: copies from a LAN peer on any network, downloads only on an
-// unmetered one.
+// unmetered one. Previously failed updates retry after 30 minutes (or at once from a LAN peer).
 func (m *Manager) autoUpdate(ctx context.Context) {
 	st := m.Status()
 	if !on(st.Settings.Auto) || st.Running != "" {
 		return
 	}
 	for _, t := range st.Tools {
-		if !t.Update || t.State == "skipped" || t.State == "failed" {
+		if !t.Update || t.State == "skipped" {
 			continue
 		}
 		fromPeer := t.PeerID != "" && on(st.Settings.FromPeers) && peerable(t.Kind)
+		if t.State == "failed" && !fromPeer {
+			m.mu.Lock()
+			failedAt := m.lastFail[t.ID]
+			m.mu.Unlock()
+			if !failedAt.IsZero() && time.Since(failedAt) < 30*time.Minute {
+				continue
+			}
+		}
 		if !fromPeer && !st.Free {
 			continue
 		}

@@ -983,7 +983,7 @@ func (m *Manager) moveTo(s *Session, p Provider, t Target, prompt, note string) 
 	next, err := m.Create(CreateRequest{Provider: t.Provider, Account: t.Account, Cwd: cur.Cwd, Model: t.Model, Effort: t.Effort,
 		Mode: mode, Title: cur.Title, Prompt: prompt, Loop: cur.Loop, Interaction: cur.Interaction, Failover: true,
 		LoopPrompt: cur.LoopPrompt, LoopAlert: firstNonEmpty(cur.LoopAlert, LoopAlertRing), RetryLimit: cur.RetryLimit, RetryAlert: cur.RetryAlert,
-		Plan: cur.Plan, Group: group, from: cur.ID, origin: cur.Origin, alertsTo: cur.AlertsTo, alertsSet: cur.AlertsSet})
+		Plan: cur.Plan, Group: group, Workspace: cur.Workspace, from: cur.ID, origin: cur.Origin, alertsTo: cur.AlertsTo, alertsSet: cur.AlertsSet})
 	if err != nil {
 		return Info{}, err
 	}

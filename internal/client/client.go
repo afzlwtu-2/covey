@@ -82,6 +82,9 @@ func (t *peerHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if err := netgw.Check(req.Context(), t.store, t.peer, feature); err != nil {
 		return nil, err
 	}
+	if err := netgw.DefaultSwitcher.WaitIfSwitching(req.Context(), t.peer); err != nil {
+		return nil, err
+	}
 	ctx := netgw.WithFeature(req.Context(), feature)
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
@@ -90,7 +93,18 @@ func (t *peerHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			meter.SetPeerFeature(t.peer, feature)
 		},
 	})
-	return t.Transport.RoundTrip(req.WithContext(ctx))
+	res, err := t.Transport.RoundTrip(req.WithContext(ctx))
+	if err != nil &&
+		(req.Method == http.MethodGet || req.Method == http.MethodHead) &&
+		netgw.IsTransientLinkError(err) &&
+		req.Context().Err() == nil {
+		// Pause briefly for any active transport switchover, then retry once on a fresh conn.
+		t.Transport.CloseIdleConnections()
+		if werr := netgw.DefaultSwitcher.WaitIfSwitching(req.Context(), t.peer); werr == nil {
+			res, err = t.Transport.RoundTrip(req.WithContext(ctx))
+		}
+	}
+	return res, err
 }
 
 func (c *Client) Close() { c.HTTP.CloseIdleConnections() }

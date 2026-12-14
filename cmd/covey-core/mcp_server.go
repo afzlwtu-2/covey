@@ -35,7 +35,8 @@ const mcpInstructions = `Covey connects this device with the owner's other devic
 - ask_user / notify_user reach the owner on the operating device. browser_* drive the operating device's browser (Covey's built-in browser on Android); localhost URLs of this device are exposed there automatically.
 - port_expose makes this device's dev server reachable on another device's localhost (for an APK or Chrome there); port_forward does the reverse.
 - devices_list, files_*, run_command, dev, covey_cli cover paired devices, files, commands, Developer Mode, vaults, sync and more.
-- hub_* read and write the shared agent rules, memories and installed-tools log (Agent Hub); agent_rules returns the shared rules with a project's AGENTS.md/CLAUDE.md files.`
+- hub_* read and write the shared agent rules, memories and installed-tools log (Agent Hub); agent_rules returns the shared rules with a project's AGENTS.md/CLAUDE.md files.
+- project_recent_chats returns the last 3 chat paths (Covey journals + native CLI transcripts) that worked on a project folder; project_lock manages flock-guarded project session locks (status, claim, takeover, release) with live-owner verification.`
 
 type mcpEnv struct {
 	state string

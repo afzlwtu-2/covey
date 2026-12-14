@@ -76,6 +76,7 @@ func (m *Manager) Mount(next http.Handler) http.Handler {
 		}
 		serveFile(w, r, path, sum)
 	})
+	m.mountLANSyncRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == Prefix || strings.HasPrefix(r.URL.Path, Prefix+"/") {
 			mux.ServeHTTP(w, r)

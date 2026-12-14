@@ -536,6 +536,7 @@ func runAgent() error {
 		chatMgr.DeviceKey = deviceKey
 		tools = newToolUpdater(*state, chatMgr)
 		chatHandler = tools.Mount(chatMgr.Handler())
+		onLANChange(func(liveLAN) { tools.TriggerLANSync() })
 		go chatMgr.Run(ctx)
 	}
 	grants := opgrant.Open(*state)

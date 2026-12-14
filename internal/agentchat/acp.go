@@ -693,7 +693,11 @@ func (d *acpDriver) onNotify(method string, params json.RawMessage) {
 		d.mu.Unlock()
 		d.s.appendText(id, kind, chunk.Text)
 		if !replaying && kind == KindThought {
-			d.s.setStatusIfWorking("Thinking")
+			if it, ok := d.s.item(id); ok {
+				d.s.setStatusIfWorking(thoughtHeadline(it.Text))
+			} else {
+				d.s.setStatusIfWorking("Thinking")
+			}
 		} else if !replaying && kind == KindText {
 			d.s.setStatusIfWorking("Writing")
 		}
@@ -770,4 +774,26 @@ func (s *Session) setStatusIfWorking(activity string) {
 	if working {
 		s.update(func(i *Info) { i.Activity = activity })
 	}
+}
+
+// thoughtHeadline returns a concise one-line status from a streaming thought so ACP agents
+// like Antigravity show live progress instead of a generic "Thinking" label.
+func thoughtHeadline(text string) string {
+	var line string
+	for _, raw := range strings.Split(strings.TrimSpace(text), "\n") {
+		s := strings.TrimSpace(strings.TrimLeft(raw, "#*-•> "))
+		s = strings.ReplaceAll(s, "**", "")
+		s = strings.ReplaceAll(s, "`", "")
+		if s != "" {
+			line = s
+		}
+	}
+	if line == "" {
+		return "Thinking"
+	}
+	r := []rune(line)
+	if len(r) > 100 {
+		return strings.TrimSpace(string(r[:99])) + "…"
+	}
+	return line
 }

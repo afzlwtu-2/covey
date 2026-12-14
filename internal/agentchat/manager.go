@@ -380,9 +380,15 @@ func (m *Manager) Create(req CreateRequest) (Info, error) {
 		cwd, worktree = wt, wt
 	}
 	now := nowMS()
+	ws := strings.TrimSpace(req.Workspace)
+	if ws == "" {
+		ws = InferWorkspace(cwd, m.Workspaces())
+	} else {
+		m.EnsureWorkspace(ws)
+	}
 	info := Info{ID: id, Provider: p.ID, ProviderName: p.Name, Title: title, Cwd: cwd,
 		Model: req.Model, Mode: req.Mode, Effort: req.Effort, NativeID: req.Resume,
-		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group,
+		Status: StatusStarting, Created: now, Updated: now, Account: req.Account, Group: req.Group, Workspace: ws,
 		Worktree: worktree, Loop: req.Loop, Interaction: req.Interaction, Failover: req.Failover || req.Plan != nil, Plan: req.Plan, From: req.from, Origin: req.origin, AlertsTo: req.alertsTo, AlertsSet: req.alertsSet,
 		LoopPrompt: strings.TrimSpace(req.LoopPrompt), LoopAlert: req.LoopAlert, RetryLimit: req.RetryLimit, RetryAlert: req.RetryAlert}
 	if req.from == "" && !req.quiet {
@@ -1022,6 +1028,13 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 				go m.loopContinue(s)
 			}
 		}
+	}
+	if req.Workspace != nil {
+		ws := strings.TrimSpace(*req.Workspace)
+		if ws != "" {
+			m.EnsureWorkspace(ws)
+		}
+		s.update(func(i *Info) { i.Workspace = ws })
 	}
 	if req.Plan != nil {
 		if err := m.setPlan(s, req.Plan); err != nil {

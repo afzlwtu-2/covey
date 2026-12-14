@@ -1762,6 +1762,15 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               ),
               _menuItem(
                 p,
+                'workspace',
+                Icons.workspaces_outlined,
+                'Move to workspace…',
+                state: '${info['workspace'] ?? ''}'.isEmpty
+                    ? null
+                    : '${info['workspace']}',
+              ),
+              _menuItem(
+                p,
                 'failover',
                 Icons.swap_horiz,
                 'Fail over at usage limits',
@@ -1875,6 +1884,50 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         widget.onOpenChat?.call(info);
       }
     });
+  }
+
+  /// Moves this chat to another workspace (Personal, Teresol, Gymfi, Faisal, or a new one).
+  Future<void> _pickWorkspace() async {
+    List<String> workspaces = const ['Personal', 'Teresol', 'Gymfi', 'Faisal'];
+    try {
+      final ov = await client.overview(t.host);
+      final raw = ov['workspaces'];
+      if (raw is List && raw.isNotEmpty) {
+        workspaces = [for (final w in raw) '$w'];
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    final current = '${t.info['workspace'] ?? ''}';
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Move to workspace',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (final w in workspaces)
+              ListTile(
+                key: ValueKey('chat-move-workspace-$w'),
+                leading: Icon(
+                  w.toLowerCase() == current.toLowerCase()
+                      ? Icons.check
+                      : Icons.workspaces_outlined,
+                ),
+                title: Text(w),
+                onTap: () => Navigator.pop(s, w),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _configure({'workspace': chosen});
   }
 
   /// Retries in short: "6×", "off", or "retrying" while one waits.
@@ -2353,6 +2406,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         await _pickRetry();
       case 'signins':
         await _pickSignins();
+      case 'workspace':
+        await _pickWorkspace();
       case 'failover':
         await _configure({'failover': t.info['failover'] != true});
       case 'stop':
@@ -2708,9 +2763,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     final text = '${it['text'] ?? ''}'.trim();
     final streaming = it['streaming'] == true;
     final open = _expanded.contains(id);
-    final last = text
+    final lines = text
         .split('\n')
-        .lastWhere((l) => l.trim().isNotEmpty, orElse: () => '');
+        .map((l) => l.trim().replaceAll('**', ''))
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final preview = lines.isEmpty
+        ? ''
+        : (streaming ? lines.last : lines.first);
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       mouseCursor: SystemMouseCursors.click,
@@ -2750,14 +2810,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   style: TextStyle(fontSize: 13, color: p.muted, height: 1.4),
                 ),
               )
-            else if (streaming && last.isNotEmpty)
+            else if (preview.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 22, top: 2),
                 child: Text(
-                  last,
-                  maxLines: 1,
+                  preview,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: p.tertiary),
+                  style: TextStyle(fontSize: 12, color: p.muted, height: 1.35),
                 ),
               ),
           ],
@@ -4028,22 +4088,33 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       ),
                       if (!wide)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 0, 6, 2),
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  modelChip,
-                                  if (_usageGauge(p, wide: false)
-                                      case final gauge?) ...[
-                                    const SizedBox(width: 6),
-                                    gauge,
-                                  ],
+                          padding: const EdgeInsets.fromLTRB(4, 0, 12, 2),
+                          child: LayoutBuilder(
+                            builder: (context, c) => Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: modelChip,
+                                  ),
+                                ),
+                                if (_usageGauge(p, wide: false)
+                                    case final gauge?) ...[
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: (c.maxWidth - 88.0).clamp(
+                                        120.0,
+                                        c.maxWidth,
+                                      ),
+                                    ),
+                                    child: SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: gauge,
+                                    ),
+                                  ),
                                 ],
-                              ),
+                              ],
                             ),
                           ),
                         ),
@@ -4250,16 +4321,18 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                   Icon(icon, size: 15, color: c),
                   if (label != null) ...[
                     const SizedBox(width: 5),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxWidth),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: color ?? p.foreground,
-                          fontWeight: FontWeight.w500,
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxWidth),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: color ?? p.foreground,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),

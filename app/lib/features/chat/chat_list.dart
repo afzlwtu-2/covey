@@ -178,6 +178,55 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  /// Active workspace filter (`null` = all workspaces).
+  String? _workspace;
+
+  static const _defaultWorkspaces = ['Personal', 'Teresol', 'Gymfi', 'Faisal'];
+
+  List<String> get _workspaces {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String raw) {
+      final w = raw.trim();
+      if (w.isEmpty) return;
+      if (seen.add(w.toLowerCase())) out.add(w);
+    }
+
+    final local = _overviews[null]?['workspaces'];
+    if (local is List && local.isNotEmpty) {
+      for (final w in local) {
+        add('$w');
+      }
+    } else {
+      for (final w in _defaultWorkspaces) {
+        add(w);
+      }
+    }
+    for (final e in _overviews.values) {
+      for (final s in (e['sessions'] as List?) ?? const []) {
+        if (s is Map) add('${s['workspace'] ?? ''}');
+      }
+    }
+    return out;
+  }
+
+  String _chatWorkspace(_Chat c) {
+    final explicit = '${c.info['workspace'] ?? ''}'.trim();
+    if (explicit.isNotEmpty) return explicit;
+    final ws = _workspaces;
+    final cwd = '${c.info['cwd'] ?? ''}'.toLowerCase().replaceAll('\\', '/');
+    final parts = cwd.split('/');
+    for (final w in ws) {
+      final wl = w.toLowerCase();
+      if (wl == 'personal') continue;
+      if (parts.any((p) => p == wl || p.contains(wl))) return w;
+    }
+    return ws.firstWhere(
+      (w) => w.toLowerCase() == 'personal',
+      orElse: () => ws.isEmpty ? 'Personal' : ws.first,
+    );
+  }
+
   /// A chat fills the screen (phones): only it is followed, the list waits.
   bool _routeOpen = false;
 
@@ -206,7 +255,6 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   ModalRoute<Object?>? _ownRoute;
   Timer? _poll;
   Timer? _clock;
-  bool _recentOpen = true;
 
   /// Handoff chains shown unfolded (the last chat's host|id).
   final _openChains = <String>{};
@@ -559,7 +607,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
     }
     out.sort((a, b) => b.updated.compareTo(a.updated));
-    return foldHandoffs(out);
+    final folded = foldHandoffs(out);
+    if (_workspace == null) return folded;
+    final target = _workspace!.toLowerCase();
+    return [
+      for (final c in folded)
+        if (_chatWorkspace(c).toLowerCase() == target) c,
+    ];
   }
 
   /// A chat that handed its work to another (its `next` is listed, or another chat names it
@@ -1098,11 +1152,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     setState(() => _composing = (host: pickHost ? _filter : host, cwd: cwd));
   }
 
-  Future<void> _newChat({required bool wide, String? localProject}) async {
+  Future<void> _newChat({
+    required bool wide,
+    String? localProject,
+    String? host,
+  }) async {
     final client = _client;
     if (client == null) return;
     if (wide) {
-      _compose(cwd: localProject, pickHost: localProject == null);
+      _compose(
+        host: host,
+        cwd: localProject,
+        pickHost: localProject == null && host == null,
+      );
       return;
     }
     final open = await showModalBottomSheet<OpenChat>(
@@ -1112,12 +1174,21 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (_) => NewChatSheet(
         client: client,
         hosts: _hosts,
-        host: _host(localProject == null ? _filter : null),
+        host: _host(host ?? (localProject == null ? _filter : null)),
         cwd: localProject,
         quotas: _quotaHost == _quotaTarget ? _quotas : const [],
       ),
     );
     if (open == null || !mounted) return;
+    if (_workspace != null && open.info['id'] != null) {
+      unawaited(
+        client
+            .configure(open.host, '${open.info['id']}', {
+              'workspace': _workspace,
+            })
+            .catchError((_) => const <String, dynamic>{}),
+      );
+    }
     _noteStarted(open.host);
     unawaited(_refresh(force: true));
     _open(open.host, open.info, wide: wide);
@@ -1217,6 +1288,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              key: const ValueKey('chat-row-workspace'),
+              leading: const Icon(Icons.workspaces_outlined),
+              title: const Text('Move to workspace…'),
+              subtitle: Text(_chatWorkspace(c)),
+              onTap: () => Navigator.pop(s, 'workspace'),
+            ),
+            ListTile(
               leading: const Icon(Icons.all_inclusive),
               title: Text(
                 info['loop'] == true ? 'Stop loop mode' : 'Loop mode',
@@ -1262,6 +1340,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     if (v == null || client == null) return;
     try {
       switch (v) {
+        case 'workspace':
+          await _moveChatWorkspace(c);
         case 'loop':
           await client.configure(c.host.id, c.id, {
             'loop': info['loop'] != true,
@@ -1280,6 +1360,162 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       }
     }
     unawaited(_refresh(force: true));
+  }
+
+  Future<void> _moveChatWorkspace(_Chat c) async {
+    final client = _client;
+    if (client == null || !mounted) return;
+    final current = _chatWorkspace(c);
+    final ws = _workspaces;
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Move chat to workspace',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (final w in ws)
+              ListTile(
+                key: ValueKey('workspace-pick-$w'),
+                leading: Icon(
+                  w.toLowerCase() == current.toLowerCase()
+                      ? Icons.check
+                      : Icons.workspaces_outlined,
+                ),
+                title: Text(w),
+                onTap: () => Navigator.pop(s, w),
+              ),
+            ListTile(
+              key: const ValueKey('workspace-pick-new'),
+              leading: const Icon(Icons.add),
+              title: const Text('New workspace…'),
+              onTap: () => Navigator.pop(s, '__new__'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    var target = chosen;
+    if (chosen == '__new__') {
+      final created = await _addWorkspaceDialog();
+      if (created == null || created.isEmpty) return;
+      target = created;
+    }
+    await client.configure(c.host.id, c.id, {'workspace': target});
+    unawaited(_refresh(force: true));
+  }
+
+  Future<String?> _addWorkspaceDialog() async {
+    final ctl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('New workspace'),
+        content: TextField(
+          key: const ValueKey('workspace-new-input'),
+          controller: ctl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Workspace name'),
+          onSubmitted: (v) => Navigator.pop(d, v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('workspace-new-save'),
+            onPressed: () => Navigator.pop(d, ctl.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (name == null || name.isEmpty || _client == null) return null;
+    final next = [..._workspaces];
+    if (!next.any((w) => w.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        await _client!.saveWorkspaces(null, next);
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          final local = _overviews[null];
+          if (local != null) local['workspaces'] = next;
+        });
+      }
+    }
+    return name;
+  }
+
+  Widget _workspaceStrip(AgentsPalette p, {required double horizontal}) {
+    final ws = _workspaces;
+    return SizedBox(
+      height: 40,
+      child: SingleChildScrollView(
+        key: const ValueKey('chat-workspaces'),
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: horizontal, vertical: 3),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                key: const ValueKey('workspace-chip-all'),
+                label: const Text('All'),
+                selected: _workspace == null,
+                visualDensity: const VisualDensity(
+                  horizontal: -3,
+                  vertical: -4,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _workspace = null),
+              ),
+            ),
+            for (final w in ws)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  key: ValueKey('workspace-chip-$w'),
+                  label: Text(w),
+                  selected: _workspace?.toLowerCase() == w.toLowerCase(),
+                  visualDensity: const VisualDensity(
+                    horizontal: -3,
+                    vertical: -4,
+                  ),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(
+                    () =>
+                        _workspace = _workspace?.toLowerCase() == w.toLowerCase()
+                        ? null
+                        : w,
+                  ),
+                ),
+              ),
+            ActionChip(
+              key: const ValueKey('workspace-chip-add'),
+              avatar: const Icon(Icons.add, size: 15),
+              label: const Text('Add'),
+              visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onPressed: _client == null
+                  ? null
+                  : () => unawaited(_addWorkspaceDialog()),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _openHub() {
@@ -1579,6 +1815,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 children: [for (final h in hosts) _hostChip(p, h.id, h.name)],
               ),
             ),
+          _workspaceStrip(p, horizontal: 12),
           if (error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
@@ -1608,7 +1845,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       key: const ValueKey('chats-need-you'),
                       label: 'Needs you · $waiting',
                     ),
-                  for (final k in order) ..._folder(p, k, groups[k]!),
+                  for (final k in order) ..._folder(p, k, groups[k]!, wide: true),
                   if (chats.isEmpty && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
@@ -1748,7 +1985,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   /// A folder's header and rows. A folded folder still shows a chat that needs you; an open
   /// one shows its active chats and the open chat, with its idle chats behind one row.
-  List<Widget> _folder(AgentsPalette p, String k, List<_Chat> chats) {
+  List<Widget> _folder(
+    AgentsPalette p,
+    String k,
+    List<_Chat> chats, {
+    required bool wide,
+  }) {
     final folded = _folded.contains(k);
     final idleShown = _idleShown.contains(k);
     final current = _currentKey;
@@ -1767,8 +2009,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ];
     final hidden = folded ? 0 : chats.length - shown.length;
     return [
-      _projectHeader(p, k, chats),
-      for (final c in shown) ..._rows(p, c, wide: true),
+      _projectHeader(p, k, chats, wide: wide),
+      for (final c in shown) ..._rows(p, c, wide: wide),
       if (!folded && (hidden > 0 || idleShown && chats.any((c) => !_active(c))))
         InkWell(
           key: ValueKey('project-idle-$k'),
@@ -1798,8 +2040,13 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ];
   }
 
-  /// A project folder in the sidebar: fold it, or start a chat there.
-  Widget _projectHeader(AgentsPalette p, String key, List<_Chat> chats) {
+  /// A project folder in the sidebar or phone list: fold it, or start a chat there.
+  Widget _projectHeader(
+    AgentsPalette p,
+    String key,
+    List<_Chat> chats, {
+    required bool wide,
+  }) {
     final first = chats.first;
     final cwd = '${first.info['cwd'] ?? ''}';
     final name = cwd.isEmpty ? 'No folder' : _tail(cwd);
@@ -1854,11 +2101,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               icon: const Icon(Icons.add),
               onPressed: _client == null
                   ? null
-                  : () => _compose(
-                      host: first.host.id,
-                      cwd: cwd.isEmpty ? null : cwd,
-                      pickHost: false,
-                    ),
+                  : () => wide
+                      ? _compose(
+                          host: first.host.id,
+                          cwd: cwd.isEmpty ? null : cwd,
+                          pickHost: false,
+                        )
+                      : unawaited(
+                          _newChat(
+                            wide: false,
+                            host: first.host.id,
+                            localProject: cwd.isEmpty ? null : cwd,
+                          ),
+                        ),
             ),
           ],
         ),
@@ -1869,12 +2124,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   Widget _list(AgentsPalette p, {required bool wide}) {
     final chats = _chats;
     final waiting = chats.where((c) => c.status == 'waiting').toList();
-    final working = chats
-        .where((c) => c.status == 'working' || c.status == 'starting')
-        .toList();
-    final rest = chats
-        .where((c) => !waiting.contains(c) && !working.contains(c))
-        .toList();
+    final groups = <String, List<_Chat>>{};
+    for (final c in chats) {
+      if (c.status == 'waiting') continue;
+      groups
+          .putIfAbsent('${c.host.id}|${c.info['cwd'] ?? ''}', () => [])
+          .add(c);
+    }
+    final order = groups.keys.toList();
     final hosts = _hosts;
     final localError = _errors[null];
     return Material(
@@ -1969,6 +2226,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       ],
                     ),
                   ),
+                _workspaceStrip(p, horizontal: 16),
                 if (_clientError != null || localError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -2004,19 +2262,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
                   for (final c in waiting) ..._rows(p, c, wide: wide),
                 ],
-                if (working.isNotEmpty) ...[
-                  AgentsSectionHeader(label: 'Working · ${working.length}'),
-                  for (final c in working) ..._rows(p, c, wide: wide),
-                ],
-                if (rest.isNotEmpty) ...[
-                  AgentsSectionHeader(
-                    label: 'Recent',
-                    expanded: _recentOpen,
-                    onToggle: () => setState(() => _recentOpen = !_recentOpen),
-                  ),
-                  if (_recentOpen)
-                    for (final c in rest) ..._rows(p, c, wide: wide),
-                ],
+                for (final k in order) ..._folder(p, k, groups[k]!, wide: wide),
                 if (chats.isEmpty && _client != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"covey/internal/netgw"
 )
 
 // liveLANName is written by the agent each time it binds its LAN listener.
@@ -55,6 +57,7 @@ func writeLiveLAN(state, iface, cidr string) {
 }
 
 func lanChanged(now liveLAN) {
+	netgw.DefaultSwitcher.NotifyNetworkChange()
 	lanHooksMu.Lock()
 	hooks := append([]func(liveLAN){}, lanHooks...)
 	lanHooksMu.Unlock()

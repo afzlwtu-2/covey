@@ -37,6 +37,20 @@ const HubAccessHeader = "X-Covey-Hub-Access"
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Prefix, m.apiOverview)
+	mux.HandleFunc("PUT "+Prefix+"/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Workspaces []string `json:"workspaces"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		ws, err := m.SaveWorkspaces(req.Workspaces)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"workspaces": ws})
+	})
 	// The app pings while its owner uses it, so chats alert this device alone (NoteHere below).
 	mux.HandleFunc("POST "+Prefix+"/here", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]bool{"here": r.Header.Get(PeerHeader) == "" && r.URL.Query().Get("active") == "1"})
@@ -514,7 +528,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts})
+		"mode": mode, "accounts": accts, "workspaces": m.Workspaces()})
 }
 
 // recentDirs lists folders chats ran in, most recent first.

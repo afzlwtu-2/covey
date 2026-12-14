@@ -14,7 +14,7 @@ import (
 
 func projectTools() []mcpTool {
 	dev := "Device name or ID; empty: this device."
-	return []mcpTool{
+	return append([]mcpTool{
 		{Name: "projects_list", Description: "Projects under ~/@Projects (and its subfolders) on this device or a paired device: their path relative to ~/@Projects. On this device it also lists projects borrowed here (with id and status) for project_return.",
 			Schema: schema(map[string]string{"device": "string: " + dev}), run: toolProjectsList},
 		{Name: "project_borrow", Description: "Copy a project from a paired device's ~/@Projects to this device to work on it here (no .git, dependencies or build output; .env files kept), optionally with named Agent Hub credentials from the lending device. Returns where it landed and its id. Return it with project_return when done.",
@@ -27,7 +27,7 @@ func projectTools() []mcpTool {
 			Schema: schema(map[string]string{"device": "string: The lending device (name or ID).", "provider": "string: claude, codex, qwen or agy.", "name": "string: The sign-in's name there (signins_list)."}, "device", "provider", "name"), run: toolSigninBorrow},
 		{Name: "signin_return", Description: "Return a borrowed sign-in (with its refreshed token) to the device it came from.",
 			Schema: schema(map[string]string{"provider": "string: claude, codex, qwen or agy.", "name": "string: The borrowed sign-in's name here."}, "provider", "name"), run: toolSigninReturn},
-	}
+	}, projectSessionTools()...)
 }
 
 // chatPath is a chat API path on this device ("") or a paired one.

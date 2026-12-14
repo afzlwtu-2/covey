@@ -2,10 +2,18 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,7 +36,112 @@ func newToolUpdater(state string, chats *agentchat.Manager) *toolupdate.Manager 
 		}
 		return false
 	}
+	tu.OnCoveyArtifact = func(peer toolupdate.Peer, art toolupdate.OfferArtifact, filePath string) {
+		applyLANCoveyArtifact(state, chats, peer, art, filePath)
+	}
 	return tu
+}
+
+// applyLANCoveyArtifact stages a verified Covey APK (Android) or covey-core (Linux) fetched
+// from a paired LAN peer, caches it for forwarding to other devices, and upgrades safely.
+func applyLANCoveyArtifact(state string, chats *agentchat.Manager, peer toolupdate.Peer, art toolupdate.OfferArtifact, filePath string) {
+	defer os.Remove(filePath)
+	if art.OS != runtime.GOOS || art.Arch != runtime.GOARCH {
+		return
+	}
+	if art.Kind == "apk" && runtime.GOOS == "android" {
+		// Basic APK archive integrity check before staging or installing.
+		zr, err := zip.OpenReader(filePath)
+		if err != nil {
+			return
+		}
+		hasManifest := false
+		for _, f := range zr.File {
+			if f.Name == "AndroidManifest.xml" {
+				hasManifest = true
+				break
+			}
+		}
+		_ = zr.Close()
+		if !hasManifest {
+			return
+		}
+		// Cache in STATE/releases so this phone can also pass the APK to other phones on LAN.
+		relDir := filepath.Join(state, "releases")
+		_ = os.MkdirAll(relDir, 0o700)
+		cachedAPK := filepath.Join(relDir, "covey-arm64-v8a.apk")
+		if copyFileAtomic(filePath, cachedAPK, 0o600) == nil {
+			meta, _ := json.Marshal(map[string]any{"version": art.Version, "xxh64": art.XXH64, "peer": peer.Name})
+			_ = os.WriteFile(cachedAPK+".json", meta, 0o600)
+		}
+		// Avoid interrupting an active chat; wait briefly if busy.
+		for _, s := range chats.List() {
+			if s.Status == agentchat.StatusWorking || s.Status == agentchat.StatusStarting || s.Status == agentchat.StatusWaiting {
+				return
+			}
+		}
+		// Try silent in-place upgrade via shudo (Root/Shizuku/Local ADB) — Android itself
+		// enforces identical signing certificate on `pm install -r`.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if shudo, err := exec.LookPath("shudo"); err == nil {
+			_ = exec.CommandContext(ctx, shudo, "pm", "install", "-r", cachedAPK).Run()
+			return
+		}
+		// Standard fallback: stage in Downloads so the user can tap once if needed.
+		dl := filepath.Join("/sdcard/Download", fmt.Sprintf("covey-%s.apk", art.Version))
+		_ = copyFileAtomic(cachedAPK, dl, 0o644)
+		return
+	}
+	if art.Kind == "core" && runtime.GOOS == "linux" {
+		if err := os.Chmod(filePath, 0o755); err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, filePath, "--version").Output()
+		cancel()
+		if err != nil || !strings.Contains(string(out), art.Version) {
+			return
+		}
+		for _, s := range chats.List() {
+			if s.Status == agentchat.StatusWorking || s.Status == agentchat.StatusStarting || s.Status == agentchat.StatusWaiting {
+				return
+			}
+		}
+		target := filepath.Join(state, "bin", "covey-core")
+		if copyFileAtomic(filePath, target, 0o755) == nil {
+			fmt.Fprintf(os.Stderr, "{\"lan_core_updated\":\"%s\",\"from\":\"%s\"}\n", art.Version, peer.Name)
+		}
+	}
+}
+
+func copyFileAtomic(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".covey-lan-*")
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(tmp, in)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), dst)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // lanPeers reaches paired devices over direct LAN connections only: copies of large

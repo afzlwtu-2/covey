@@ -1007,6 +1007,24 @@ class ChatClient {
   Future<void> saveSettings(String? host, Map<String, dynamic> settings) =>
       request('POST', host, '/settings', body: settings);
 
+  /// Saves the owner's named chat workspaces on [host].
+  Future<List<String>> saveWorkspaces(
+    String? host,
+    List<String> workspaces,
+  ) async {
+    final res = await request(
+      'PUT',
+      host,
+      '/workspaces',
+      body: {'workspaces': workspaces},
+    );
+    return [
+      for (final w
+          in (res is Map ? res['workspaces'] as List? : null) ?? workspaces)
+        '$w',
+    ];
+  }
+
   /// Sets the device's interaction mode (agents read it through `covey mcp` or `covey mode`).
   Future<void> setMode(String? host, String mode) =>
       request('POST', host, '/mode', body: {'mode': mode});

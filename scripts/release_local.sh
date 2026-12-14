@@ -71,6 +71,14 @@ laptop() {
   cp -a "$state/bin/covey-core" "$rb/covey-core"
   cp "$state/app/covey-core" "$state/bin/covey-core.new"
   mv -f "$state/bin/covey-core.new" "$state/bin/covey-core"
+  if [[ -f "$apk" ]]; then
+    mkdir -p "$state/releases"
+    local apk_sum
+    apk_sum=$(xxhsum -H1 "$apk" | awk '{print $1}')
+    cp "$apk" "$state/releases/covey-arm64-v8a.apk.new"
+    mv -f "$state/releases/covey-arm64-v8a.apk.new" "$state/releases/covey-arm64-v8a.apk"
+    printf '{"version":"%s","xxh64":"%s"}\n' "$version" "$apk_sum" > "$state/releases/covey-arm64-v8a.apk.json"
+  fi
   log "laptop files installed ($version), rollback $rb"
   # Intel GPU meter: refresh the CAP_PERFMON helper from the new bundle (sudo -n; no prompt).
   log "GPU access: $("$state/bin/covey-core" --state "$state" gpu-access on 2>&1 | tail -1)"

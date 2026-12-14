@@ -1238,12 +1238,65 @@ class _BridgeHomeState extends State<BridgeHome> {
     _peerListPoll = Timer.periodic(const Duration(seconds: 3), (_) => reload());
   }
 
+  Widget _settingsActionButton() => IconButton(
+    key: const ValueKey('top-settings-button'),
+    tooltip: 'Settings',
+    icon: const Icon(Icons.settings_outlined),
+    onPressed: () async {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsScreen(
+            core: widget.core,
+            appearance: widget.appearance,
+            onAppearance: _chooseAppearance,
+          ),
+        ),
+      );
+      if (mounted && Platform.isAndroid && widget.core is LocalCore) {
+        unawaited(_refreshPermissions(autoGrant: false));
+      }
+    },
+  );
+
+  Widget _networksActionButton() => IconButton(
+    key: const ValueKey('top-networks-button'),
+    onPressed: busy ? null : _openConnections,
+    icon: const Icon(Icons.wifi),
+    tooltip: 'Networks',
+  );
+
+  bool get _hideWideAgentsTopBar => _wideLayout && !_terminalOpen && tab == 3;
+
   Widget _navigationRail() => NavigationRail(
     key: const ValueKey('main-navigation-rail'),
     selectedIndex: tab.clamp(0, 3),
     onDestinationSelected: _selectTab,
     labelType: NavigationRailLabelType.all,
     groupAlignment: -0.85,
+    leading: _hideWideAgentsTopBar
+        ? Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 6),
+            child: CoveyMark(appearance: widget.appearance),
+          )
+        : null,
+    trailing: _hideWideAgentsTopBar
+        ? Expanded(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _networksActionButton(),
+                    _settingsActionButton(),
+                  ],
+                ),
+              ),
+            ),
+          )
+        : null,
     destinations: [
       for (final (icon, selected, label) in const [
         (Icons.home_outlined, Icons.home, 'Home'),
@@ -1578,6 +1631,8 @@ class _BridgeHomeState extends State<BridgeHome> {
           ? (_terminalFilesVisible || _browserFullscreen
                 ? null
                 : _terminalToolbar())
+          : _hideWideAgentsTopBar
+          ? null
           : AppBar(
               title: Row(
                 children: [
@@ -1600,34 +1655,8 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ],
               ),
               actions: [
-                IconButton(
-                  key: const ValueKey('top-settings-button'),
-                  tooltip: 'Settings',
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => SettingsScreen(
-                          core: widget.core,
-                          appearance: widget.appearance,
-                          onAppearance: _chooseAppearance,
-                        ),
-                      ),
-                    );
-                    if (mounted &&
-                        Platform.isAndroid &&
-                        widget.core is LocalCore) {
-                      unawaited(_refreshPermissions(autoGrant: false));
-                    }
-                  },
-                ),
-                IconButton(
-                  key: const ValueKey('top-networks-button'),
-                  onPressed: busy ? null : _openConnections,
-                  icon: const Icon(Icons.wifi),
-                  tooltip: 'Networks',
-                ),
+                _settingsActionButton(),
+                _networksActionButton(),
                 if (tab == 0) _homeMenu(),
               ],
             ),

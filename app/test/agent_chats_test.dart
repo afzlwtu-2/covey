@@ -2524,4 +2524,73 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'narrow phone groups chats by directory, filters default workspaces, aligns composer limits right, and previews collapsed thoughts',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      client.status = 'idle';
+      client.extra = {
+        'usage': {
+          'context_used': 120000,
+          'context_size': 400000,
+        },
+        'limits': [
+          {'window': '5h', 'used_percent': 25},
+          {'window': 'week', 'used_percent': 40},
+        ],
+      };
+      client.items = [
+        {'id': 'u1', 'kind': 'user', 'text': 'Inspect the mirror'},
+        {
+          'id': 'th1',
+          'kind': 'thought',
+          'text': 'Checking Termux apt mirror configuration for 404 responses.',
+        },
+      ];
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+
+      // Default workspaces strip appears.
+      for (final w in const ['Personal', 'Teresol', 'Gymfi', 'Faisal']) {
+        expect(find.byKey(ValueKey('workspace-chip-$w')), findsOneWidget);
+      }
+      // Directory grouping header appears on narrow phone too.
+      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsOneWidget);
+
+      // Filtering to Gymfi hides the Personal chat; tapping All brings it back.
+      await tester.ensureVisible(find.byKey(const ValueKey('workspace-chip-Gymfi')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace-chip-Gymfi')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-row-c1')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('workspace-chip-all')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace-chip-all')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-row-c1')), findsOneWidget);
+
+      // Open the chat: collapsed thought shows its preview line, and composer limits align right.
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Checking Termux apt mirror configuration for 404 responses.'),
+        findsOneWidget,
+      );
+      final boxRight = tester.getTopRight(find.byKey(const ValueKey('chat-box'))).dx;
+      final usageBox = tester.getRect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('chat-usage')),
+          matching: find.byType(SingleChildScrollView),
+        ).first,
+      );
+      final modelRight = tester.getTopRight(find.byKey(const ValueKey('pill-model'))).dx;
+      expect(usageBox.left, greaterThanOrEqualTo(modelRight));
+      expect((boxRight - usageBox.right).abs(), lessThan(20));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

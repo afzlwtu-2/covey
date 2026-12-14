@@ -389,6 +389,7 @@ first comment does not describe it yet; adding one improves this map.
 - `mcp_browser.go` — The MCP server's long-lived connections: a CDP session per device's browser (this device's, or a paired device's through its operator grant or agent SSH) and the port fo… · tunnelDialer, mcpBrowser, mcpBrowsers, browserFlags, shellQuote, sshOutput, lastLine, localhostPort, mcpForward, mcpPorts +1
 - `mcp_context.go` — What `covey mcp` tells an agent that knows nothing about Covey: the shared rules (AGENTS.md) in its instructions unless its own rules file already links them, the Agent… · clientAgent, rulesLinked, hubResourceURI, toolAgentRules
 - `mcp_credentials.go` — Uses named Agent Hub credentials from MCP without returning their values. · toolCredentialNames, toolCredentialRun, toolCredentialStoreFile
+- `mcp_project_session.go` — MCP tools for project chat history and flock-guarded project session locks, replacing manual lock files and transcript searches. · projectSessionTools, recentProjectChat, resolveProjectFolder, sameOrChildFolder, nativeTranscriptPath, toolProjectRecentChats, projectLockClaim, projectLockPaths, readLegacyProjectLock, readProjectLock +3
 - `mcp_projects.go` — MCP tools for borrowing: list the projects under ~/@Projects on any device, borrow one here and return its changes, and borrow or return agent sign-ins between paired de… · projectTools, chatPath, toolProjectsList, toolProjectBorrow, toolProjectReturn, toolSigninsList, toolSigninBorrow, toolSigninReturn
 - `mcp_server.go` — `covey mcp`: an MCP server (stdio, JSON-RPC 2.0) that gives coding agents Covey's tools — their chat and its operating device, the interaction mode, paired devices, the… · mcpEnv, mcpTool, mcpImage, rpcMsg, mcpCommand, toolResult, argString, argInt, argBool, argStrings +8
 - `mcp_tools.go` — The Covey MCP server's tools: session and mode, questions and notifications for the owner, paired devices, the browser, ports, files, commands, Developer Mode, the Covey… · mcpTools, toolSessionStatus, toolAsk, toolAskResult, toolNotify, toolSpeak, toolDevicesList, toolDeviceInfo, browserOpts, snapshotOf +40
@@ -433,14 +434,14 @@ first comment does not describe it yet; adding one improves this map.
 - `termux_files.go` — (no header) · pushTermuxFiles, removeTermuxFiles
 - `text_preview.go` — The text preview size shared by local, vault and paired-device Files, and the cut that keeps it valid UTF-8. · trimPartialRune
 - `tmux_tabs_cmd.go` — `covey tmux-tabs refresh [SESSION]` runs from the Termux ~/.tmux.conf status-right every few seconds, so it is dispatched here, before main() and its state setup, to sta…
-- `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, lanPeers
+- `toolupdate.go` — Coding-agent CLI updates in the Covey agent: the updater with the agents' own environment, chats kept from updating their CLI, a LAN-only path to paired devices for copy… · newToolUpdater, applyLANCoveyArtifact, copyFileAtomic, lanPeers
 - `tray_linux.go` — trayCommand: tray [run] [--app PATH] \| tray autostart on\|off\|status \| tray status \| tray quit · trayPeer, trayText, trayModel, trayApp, trayCommand, nameOwned, trayStatus, trayAutostartPath, trayAutostartEnabled, desktopQuote +12
 - `tray_other.go` — (no header) · trayCommand, linuxIntegrateCommand
 - `vault.go` — passwordStore returns where password vaults live: app-private state by default, or a folder the owner chose. · passwordStore, vaultRecord, vaultRequest, vaultCommand, limitedBuffer, outputOr, readVaults, findVault, registerVault, editVaults +3
 - `watch_linux.go` — Wakes a goroutine when files land in a directory, using inotify (Linux and Android). · watchDir, pollDir
 - `watch_other.go` — Directory watching where inotify is unavailable: a once-a-minute check. · watchDir
 - `write_file.go` — writeIfChanged replaces path atomically when its content differs. · writeIfChanged
-- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
+- tests: `adb_discovery_test.go`, `agent_main_test.go`, `agent_ssh_test.go`, `agent_wake_test.go`, `agentchat_test.go`, `ai_cmd_test.go`, `alerts_agent_test.go`, `app_cache_test.go`, `app_update_test.go`, `attention_test.go`, `chat_reconnect_test.go`, `chat_snapshot_test.go`, `desktop_test.go`, `dev_cmd_test.go`, `gpu_access_test.go`, `lan_switch_test.go`, `linux_integrate_linux_test.go`, `live_lan_test.go`, `local_files_test.go`, `main_test.go`, `mcp_project_session_test.go`, `mcp_server_test.go`, `media_serve_test.go`, `netstats_cmd_test.go`, `netstats_procs_test.go`, `pairing_test.go`, `peer_link_test.go`, `port_forward_test.go`, `pull_policy_test.go`, `relay_doze_test.go`, `relay_test.go`, `secret_test.go`, `shell_user_test.go`, `ssh_names_test.go`, `status_test.go`, `syncthing_test.go`, `terminal_busy_test.go`, `tray_linux_test.go`, `vault_paths_test.go`
 
 ### `cmd/covey-gpu-pmu/`
 
@@ -476,8 +477,8 @@ Package actions implements finite, typed diagnostics for an approved peer.
 
 Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen Code and any ACP agent) inside the Covey agent, in each CLI's own structured protocol, s…
 
-- `accounts.go` — Agent accounts: each agent's default sign-in plus the ones Covey holds (signins.go), extra logins (logins.go) and sign-ins borrowed from paired devices (lend.go), their… · Account, AccountPrefs, Target, Settings, LoopDefaults
-- `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +3
+- `accounts.go` — Agent accounts: each agent's default sign-in plus the ones Covey holds (signins.go), extra logins (logins.go) and sign-ins borrowed from paired devices (lend.go), their… · Account, AccountPrefs, Target, Settings, LoopDefaults, InferWorkspace
+- `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +4
 - `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sig… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
 - `agylogin.go` — Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign… · AgyLogin
 - `api.go` — HTTP API for agent chats (`/v1/chat/…`), served on the app's private Unix socket and, for paired devices with Terminal and commands, over Covey's mTLS link. · makeChatDir, decode, send, reply, fail, mine
@@ -737,7 +738,8 @@ Package migrate carries a device's Covey state forward across releases.
 Package netgw applies local outbound policy before Covey opens a peer stream or sends a request.
 
 - `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, WithFeature, CheckDial, Check, AllowsTransport, Dial
-- tests: `gateway_test.go`
+- `switch.go` — Coordinates unified peer link/transport switching and pauses concurrent requests while a dropped route recovers. · LinkSwitcher, NewLinkSwitcher, IsTransientLinkError
+- tests: `gateway_test.go`, `switch_test.go`
 
 ### `internal/netgw/process/`
 
@@ -867,7 +869,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 - `actions.go` — (no header) · agentActions
 - `agents.go` — Serves a paired device's chat alerts: its subscription (on, paused, off) and answers sent from a chat alert's notification. · AgentWatch
 - `alerts.go` — Receives "an agent needs you" alerts from paired devices this one subscribed to, or started agent chats on (POST /v1/alerts).
-- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatStreamWriter, projectReturn, projectArchive, chatBodyLimit, readCloser, hubPath, hubNeed, hubLevelName
+- `chat.go` — Serves this device's agent chats to paired devices that hold its "Terminal and commands" grant (`/v1/chat/…`), so a phone sees and steers chats running on the laptop and… · chatStreamWriter, projectReturn, projectArchive, chatBodyLimit, readCloser, hubPath, updateSharePath, hubNeed, hubLevelName
 - `desktop.go` — desktopAvailable caches whether any capture backend works; /v1/device is polled, and probing the portal and GStreamer each time would be wasteful. · desktopAvailable, desktopRank
 - `devmode.go` — Serves Developer Mode to paired devices: with the switch on here and terminal access granted, a device can read this app's logs and errors and drive its screens.
 - `introduce.go` — introduce pairs this device with another device on the word of a paired device the owner allowed to introduce (the "introduce" access).
@@ -987,6 +989,7 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 
 - `api.go` — HTTP API under /v1/chat/updates (served beside the chat API, so paired devices reach it with the same Terminal and commands grant): status, check, update now, settings,… · longWrite, serveFile, code, send, fail
 - `hold.go` — Stops coding-agent CLIs updating themselves: keys in their own settings files (edited in place, other keys and their order kept) and environment variables exported for s… · HoldResult, HoldEnv
+- `lan_sync.go` — Automatic LAN peer-to-peer sync of universal models (STT/TTS/LLMs) and architecture-matched Covey core/APK releases, with XXH64 verification and zero-prompt upgrades bet… · OfferModel, OfferArtifact
 - `manager.go` — The updater: finds each tool's installed and newest version, keeps the CLIs from updating themselves, installs updates only on unmetered networks (or when the owner says… · Settings, ToolStatus, Status, Manager, New
 - `network.go` — Whether this device's internet is unmetered: the owner's list of free Wi-Fi networks when set, else the system's own metered flag (NetworkManager on Linux, Android's def… · Network, MeteredNow
 - `network_android.go` — Reads the default network the app publishes (STATE/metered.json, NetworkState.kt): Android's own metered flag. · networkFromState
@@ -994,7 +997,7 @@ Package toolupdate keeps coding-agent CLIs (and Termux's packages) from updating
 - `network_other.go` — Other systems have no metered-network source yet: every network counts as metered. · networkFromState
 - `registry.go` — Tool is one entry of the versioned registry of updatable tools. · Tool, Setting
 - `share.go` — LAN sharing between paired devices of the same system and architecture: a device offers its tool installations (as tar bundles) and the Termux packages its upgrades down… · Peer, PeerSource, Offer, OfferTool, Deb
-- tests: `signin_env_test.go`, `toolupdate_test.go`
+- tests: `lan_sync_test.go`, `signin_env_test.go`, `toolupdate_test.go`
 
 ### `internal/transcribe/`
 
@@ -1146,4 +1149,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_892 files indexed, 100 without a descriptive header._
+_898 files indexed, 100 without a descriptive header._

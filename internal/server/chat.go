@@ -24,7 +24,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "chat_unavailable")
 		return
 	}
-	if hubPath(r.URL.Path) {
+	if updateSharePath(r.Method, r.URL.Path) {
+		// Paired devices on LAN can automatically sync verified tools, Termux packages,
+		// universal models, and Covey updates without extra per-feature authorization.
+	} else if hubPath(r.URL.Path) {
 		// The Agent Hub has its own grant: names only, read or manage.
 		need := hubNeed(r.Method, r.URL.Path)
 		level, err := s.Store.HubAccess(r.Context(), peerID(r))
@@ -58,7 +61,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if level, err := s.Store.HubAccess(r.Context(), peerID(r)); err == nil {
 		r.Header.Set(chatHubHeader, level)
 	}
-	if projectArchive(r.URL.Path) {
+	if projectArchive(r.URL.Path) || updateSharePath(r.Method, r.URL.Path) {
 		w = chatStreamWriter{ResponseWriter: w, output: beginStreamDownload(w)}
 	}
 	if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/attachments") || projectReturn(r.URL.Path)) {
@@ -113,6 +116,18 @@ const chatHubHeader = "X-Covey-Hub-Access"
 
 func hubPath(p string) bool {
 	return p == chatPrefix+"/hub" || strings.HasPrefix(p, chatPrefix+"/hub/")
+}
+
+func updateSharePath(method, p string) bool {
+	if method != http.MethodGet {
+		return false
+	}
+	const base = chatPrefix + "/updates/"
+	return p == base+"offer" ||
+		strings.HasPrefix(p, base+"bundle/") ||
+		strings.HasPrefix(p, base+"deb/") ||
+		strings.HasPrefix(p, base+"model/") ||
+		strings.HasPrefix(p, base+"covey/")
 }
 
 // hubNeed is the Agent Hub level a request needs: listing names, reading Markdown or a

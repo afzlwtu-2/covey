@@ -61,9 +61,14 @@ type Target struct {
 	Continue bool   `json:"continue,omitempty"`
 }
 
+// DefaultWorkspaces are the initial workspaces that keep chats organized.
+var DefaultWorkspaces = []string{"Personal", "Teresol", "Gymfi", "Faisal"}
+
 // Settings are this device's agent-chat settings.
 type Settings struct {
 	Accounts map[string]AccountPrefs `json:"accounts,omitempty"` // key provider/account
+	// Workspaces are the owner's named chat workspaces (default: Personal, Teresol, Gymfi, Faisal).
+	Workspaces []string `json:"workspaces,omitempty"`
 	// Failover is the order work moves through when a chat's account hits a usage limit.
 	// Empty means: the same agent's other accounts, then the other agents.
 	Failover []Target `json:"failover,omitempty"`
@@ -112,6 +117,88 @@ func (s Settings) SmokeEnabled() bool { return boolOr(s.SmokeChecks, runtime.GOO
 func accountKey(provider, account string) string { return provider + "/" + account }
 
 func (m *Manager) settingsFile() string { return filepath.Join(m.State, "agentchat", "settings.json") }
+
+// Workspaces returns the device's configured chat workspaces (defaulting to DefaultWorkspaces).
+func (m *Manager) Workspaces() []string {
+	ws := normalizeWorkspaces(m.Settings().Workspaces)
+	if len(ws) == 0 {
+		return slices.Clone(DefaultWorkspaces)
+	}
+	return ws
+}
+
+// SaveWorkspaces persists the device's chat workspaces list.
+func (m *Manager) SaveWorkspaces(list []string) ([]string, error) {
+	ws := normalizeWorkspaces(list)
+	if len(ws) == 0 {
+		ws = slices.Clone(DefaultWorkspaces)
+	}
+	s := m.Settings()
+	s.Workspaces = ws
+	if err := m.SaveSettings(s); err != nil {
+		return nil, err
+	}
+	return ws, nil
+}
+
+// EnsureWorkspace adds name to Settings.Workspaces when not already present.
+func (m *Manager) EnsureWorkspace(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	cur := m.Workspaces()
+	for _, w := range cur {
+		if strings.EqualFold(w, name) {
+			return
+		}
+	}
+	_, _ = m.SaveWorkspaces(append(cur, name))
+}
+
+func normalizeWorkspaces(list []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range list {
+		w := strings.TrimSpace(raw)
+		if w == "" || len(w) > 40 {
+			continue
+		}
+		k := strings.ToLower(w)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, w)
+	}
+	return out
+}
+
+// InferWorkspace picks the matching workspace for a project folder, defaulting to Personal.
+func InferWorkspace(cwd string, workspaces []string) string {
+	if len(workspaces) == 0 {
+		workspaces = DefaultWorkspaces
+	}
+	low := strings.ToLower(filepath.ToSlash(cwd))
+	parts := strings.Split(low, "/")
+	for _, w := range workspaces {
+		wl := strings.ToLower(w)
+		if wl == "personal" {
+			continue
+		}
+		for _, p := range parts {
+			if p == wl || strings.Contains(p, wl) {
+				return w
+			}
+		}
+	}
+	for _, w := range workspaces {
+		if strings.EqualFold(w, "Personal") {
+			return w
+		}
+	}
+	return workspaces[0]
+}
 
 // Settings returns the device's agent-chat settings.
 func (m *Manager) Settings() Settings {
