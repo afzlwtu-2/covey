@@ -1,5 +1,13 @@
 # Implementation status
 
+**2026-12-14T18:31Z · 0.2.40 · Leave New chat agents unselected by default and unify hardware Enter-to-submit / Shift+Enter-newline across Covey's text boxes.**
+
+- Feature commit `b879cf4`, release commit `354e429`. Not pushed or tagged.
+- No default agent in New chat (`app/lib/features/chat/chat_new.dart`): `NewChatSheet._load` now only pre-selects a provider when the caller explicitly passes `widget.provider`; otherwise no agent profile is selected and Start remains disabled until the user selects profile(s).
+- Unified hardware keyboard Enter handling (`app/lib/core/ui_helpers.dart`): added `handleEnterSubmitKey` and `EnterSubmitField` so hardware Enter / Numpad Enter submits (preserving IME composition and Covey's on-screen keyboard) and Shift+Enter inserts a newline. Wired across New chat prompt (`chat_new.dart`), chat composer and question custom-answer box (`chat_thread.dart`), Loop prompt (`chat_controls.dart`), Quick Share (`quick_share.dart`), Terminal voice typing and prompt box (`terminal_voice.dart`), Pair invitation (`pair_dialog.dart`), Process Network blocked CIDRs (`process_network.dart`), WireGuard import (`connections_hub.dart`), Hub Secrets (`hub_secrets.dart`), and Hub MCP arguments (`hub_mcp.dart`).
+- Checks: `flutter analyze` clean; all affected Flutter test suites passed (`agent_chats_test.dart`, `chat_limits_panel_test.dart`, `shared_primitives_test.dart`, `terminal_voice_language_test.dart`, `terminal_prompt_box_test.dart`, `agent_hub_test.dart`), including new widget tests for `EnterSubmitField` and `NewChatSheet` no-default-agent + Shift+Enter/Enter submission. `docs/PROJECT_MAP.md` synced.
+- Local release `0.2.40+2002040`: signed arm64 APK `artifacts/android-arm64/covey-0.2.40-arm64-v8a.apk` (XXH64 `65392de95fea35be`, 99.44 MiB). Laptop bundle installed (rollback `.release-0.2.40.rollback.wmRYA7`, `covey-restart-0240` queued). POCO X6 Pro 5G (`10.97.233.172:5555`) upgraded in place to `0.2.40` over local LAN ADB (battery exemption preserved). Vivo V50 offline (still on `0.2.37`).
+
 **2026-12-14T16:06Z · 0.2.39 · Fix Linux tray icon staying stuck on "Needs you" after answering a chat on this computer.**
 
 - Fix commit `9e55521`, release commit `e97113a`. Not pushed or tagged.
