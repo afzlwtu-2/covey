@@ -561,6 +561,9 @@ func run() error {
 	if a[0] == "local-terminal-detached" {
 		return detachedTerminalCommand(*state, a[1:])
 	}
+	if a[0] == "network-process" {
+		return networkProcessCommand(*state, a[1:])
+	}
 
 	if a[0] == "app-update" {
 		return appUpdateCommand(*state, a)

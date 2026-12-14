@@ -349,58 +349,66 @@ class _PermissionTile extends StatelessWidget {
               : cs.outlineVariant,
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              granted ? Icons.check_circle : icon,
-              size: 20,
-              color: granted ? Colors.green : cs.primary,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  granted ? Icons.check_circle : icon,
+                  size: 20,
+                  color: granted ? Colors.green : cs.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
                     Text(
-                      statusText,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: statusColor,
-                      ),
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(description, style: Theme.of(context).textTheme.bodySmall),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 30),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+                if (!granted)
+                  FilledButton.tonal(
+                    key: ValueKey('permission-grant-$id'),
+                    onPressed: busy ? null : onGrant,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: Text(kind == 'special' ? 'Settings' : 'Grant'),
+                  ),
               ],
             ),
           ),
-          if (!granted) ...[
-            const SizedBox(width: 8),
-            FilledButton.tonal(
-              key: ValueKey('permission-grant-$id'),
-              onPressed: busy ? null : onGrant,
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-              ),
-              child: Text(kind == 'special' ? 'Settings' : 'Grant'),
-            ),
-          ],
         ],
       ),
     );

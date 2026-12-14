@@ -385,6 +385,15 @@ void main() {
       final (cyanBorder, cyanInside) = (await tester.runAsync(sampleKey))!;
       expect(cyanInside, baseInside);
       expect(cyanBorder[2], greaterThan(cyanBorder[0] + 100));
+
+      await show(
+        breathing.copyWith(enabled: false, breathingColor: 0xff00e5ff),
+      );
+      final (steadyBorder, steadyInside) = (await tester.runAsync(sampleKey))!;
+      expect(steadyBorder, [0, 229, 255]);
+      expect(steadyInside, baseInside);
+      await tester.pump(const Duration(seconds: 1));
+      expect((await tester.runAsync(sampleKey))!.$1, steadyBorder);
     },
   );
 

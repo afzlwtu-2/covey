@@ -11,6 +11,7 @@ import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/projects_screen.dart';
 import 'package:covey/features/chat/chat_usage_panel.dart' show UsagePill;
+import 'package:covey/features/local_terminal.dart' show coveyKeyboardKeyInset;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:covey/features/chat/chat_new.dart';
@@ -552,12 +553,24 @@ void main() {
             {'id': 'sonnet', 'name': 'Sonnet'},
           ],
         };
+      (client.items[2]['tool'] as Map)
+        ..remove('diffs')
+        ..['title'] = 'Edit a/very/long/folder/path/for/the/portrait/screen/features/chat/chat_thread.dart';
+      client.items.removeWhere((item) => item['kind'] == 'request');
       await tester.pumpWidget(_app(client));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
       await tester.pumpAndSettle();
 
       final chip = find.byKey(const ValueKey('pill-model'));
+      final box = tester.getRect(find.byKey(const ValueKey('chat-box')));
+      expect(box.left, coveyKeyboardKeyInset);
+      expect(360 - box.right, coveyKeyboardKeyInset);
+      final turn = tester.widget<Padding>(
+        find.byKey(const ValueKey('chat-turn-text-1')),
+      );
+      expect(turn.padding.horizontal, coveyKeyboardKeyInset * 2);
+      expect(find.textContaining('chat_thread.dart'), findsOneWidget);
       expect(
         find.descendant(of: chip, matching: find.text('claude-opus-4-8')),
         findsOneWidget,

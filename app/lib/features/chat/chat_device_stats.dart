@@ -77,7 +77,7 @@ class ChatDeviceStatsHint extends StatefulWidget {
 class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
     with WidgetsBindingObserver {
   Timer? _timer;
-  bool _busy = false;
+  final _inFlight = <String>{};
   TerminalSystemStats? _stats;
 
   String get _key => '${identityHashCode(widget.client)}|${widget.host ?? ''}';
@@ -150,9 +150,9 @@ class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
   }
 
   Future<void> _read() async {
-    if (_busy || !mounted) return;
-    _busy = true;
+    if (!mounted) return;
     final key = _key;
+    if (!_inFlight.add(key)) return;
     try {
       final raw = await widget.client.request(
         'GET',
@@ -175,19 +175,21 @@ class _ChatDeviceStatsHintState extends State<ChatDeviceStatsHint>
     } catch (_) {
       _dropStale(key);
     } finally {
-      _busy = false;
+      _inFlight.remove(key);
     }
   }
 
   void _giveUp(String key) {
     _unsupported.add(key);
+    if (!mounted || key != _key) return;
     _timer?.cancel();
     _timer = null;
   }
 
   void _dropStale(String key) {
+    if (!mounted || key != _key) return;
     final last = _lastStats[key];
-    if (_fresh(last) == null && mounted && _stats != null) {
+    if (_fresh(last) == null && _stats != null) {
       setState(() => _stats = null);
     }
   }

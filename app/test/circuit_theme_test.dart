@@ -56,7 +56,7 @@ void main() {
       final back = CircuitConfig.decode(c.encode());
       expect(back.motion, isFalse);
       expect(back.haptics, isTrue);
-      expect(CircuitConfig.decode('not json').motion, isTrue);
+      expect(CircuitConfig.decode('not json').motion, isFalse);
       expect(CircuitConfig.decode(null).haptics, isTrue);
       expect(isCircuitTheme('circuit'), isTrue);
       expect(isCircuitTheme('matte'), isFalse);
@@ -83,7 +83,7 @@ void main() {
     ) async {
       var s = await pump(tester);
       expect(s.animating, isTrue);
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(s.phase.value, greaterThan(0));
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -96,6 +96,29 @@ void main() {
       s = await pump(tester, reduce: true);
       expect(s.animating, isFalse, reason: 'honours "remove animations"');
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the default backdrop stays still and hidden motion pauses', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const MaterialApp(home: CircuitBackdrop()));
+      final state = tester.state<CircuitBackdropState>(
+        find.byType(CircuitBackdrop),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(state.phase.value, 0);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TickerMode(
+            enabled: false,
+            child: CircuitBackdrop(motion: true),
+          ),
+        ),
+      );
+      final hidden = tester.state<CircuitBackdropState>(
+        find.byType(CircuitBackdrop),
+      );
+      expect(hidden.animating, isFalse);
     });
   });
 

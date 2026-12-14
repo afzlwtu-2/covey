@@ -221,6 +221,7 @@ const chatAlertSource = "chat"
 func chatLauncher(state string) *agentchat.Launcher {
 	if runtime.GOOS == "android" {
 		return &agentchat.Launcher{
+			NetworkState: state,
 			Env: func() []string {
 				_, _, _, env, err := bootstrap.PrepareLocalTerminalEnvironment(state, "sh")
 				if err != nil {
@@ -232,7 +233,7 @@ func chatLauncher(state string) *agentchat.Launcher {
 			Shell: termuxShell(state),
 		}
 	}
-	return &agentchat.Launcher{Env: func() []string {
+	return &agentchat.Launcher{NetworkState: state, Env: func() []string {
 		// Agents never update themselves in the background (Covey's updates do it).
 		return append(loginEnvironment(), toolupdate.HoldEnv()...)
 	}, Shell: "/bin/sh"}

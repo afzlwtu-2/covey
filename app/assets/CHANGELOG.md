@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Android chat cards and the composer line up with the Q and P key borders. Keys keep the chosen breathing color with decorations off.
+- A late or unsupported reply from the previous chat device cannot stop GPU updates for the current device.
+- Circuit starts with a static backdrop. Optional drift and working chat glyphs repaint less often.
+- Process network adds Linux session accounting and scoped firewall rules, an Android app-only TCP and UDP VPN, an opt-in Android Root firewall and a local proxy for compatible tools.
+
 ## 0.2.28
 
 - The chat composer shows the exact model ID when the agent reports it. Claude's Default (Recommended) option stays in the model picker.

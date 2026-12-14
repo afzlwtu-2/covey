@@ -45,6 +45,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newCachedThreadPool()
     private val resourceUsage = ResourceUsage()
+    private var processVpnResult: MethodChannel.Result? = null
     private var saveResult: MethodChannel.Result? = null
     private var saveSource: File? = null
     private var treeResult: MethodChannel.Result? = null
@@ -976,6 +977,51 @@ class MainActivity : FlutterActivity() {
         })
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.covey/core").setMethodCallHandler { call, result ->
             when (call.method) {
+                "processGatewayStatus" -> result.success(mapOf(
+                    "vpn" to ProcessGatewayVpn.active,
+                    "root" to ProcessGatewayRoot.active(this),
+                    "error" to ProcessGatewayVpn.error,
+                ))
+                "processGatewayVpn" -> {
+                    if (call.argument<Boolean>("enabled") != true) {
+                        ProcessGatewayVpn.stop(this)
+                        result.success(true)
+                    } else if (ProcessGatewayRoot.active(this)) {
+                        result.error("network", "Turn off the Root firewall before starting the VPN.", null)
+                    } else if (processVpnResult != null) {
+                        result.error("network", "Android is already asking about the VPN.", null)
+                    } else {
+                        val manager = getSystemService(android.net.ConnectivityManager::class.java)
+                        if (!ProcessGatewayVpn.active &&
+                            manager.getNetworkCapabilities(manager.activeNetwork)
+                                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
+                            result.error("network", "Disconnect the current VPN before starting Covey VPN.", null)
+                        } else {
+                            val consent = android.net.VpnService.prepare(this)
+                            if (consent == null) {
+                                runCatching { ProcessGatewayVpn.start(this) }
+                                    .onSuccess { result.success(true) }
+                                    .onFailure { result.error("network", "Could not start Covey VPN.", null) }
+                            } else {
+                                processVpnResult = result
+                                startActivityForResult(consent, ProcessGatewayVpn.REQUEST)
+                            }
+                        }
+                    }
+                }
+                "processGatewayRoot" -> {
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    if (enabled && ProcessGatewayVpn.active) {
+                        result.error("network", "Stop Covey VPN before turning on the Root firewall.", null)
+                    } else {
+                        ProcessGatewayRoot.apply(this, deviceSettings, enabled) { error ->
+                            runOnUiThread {
+                                if (error == null) result.success(true)
+                                else result.error("network", error, null)
+                            }
+                        }
+                    }
+                }
                 "updateTerminalRefreshNeeded" -> result.success(terminalRefreshNeeded())
                 "hubFingerprint" -> result.success(mapOf(
                     "state" to HubKeystore.fingerprintState(this),
@@ -1895,6 +1941,16 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity result bridge for FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ProcessGatewayVpn.REQUEST) {
+            val reply = processVpnResult
+            processVpnResult = null
+            if (resultCode == Activity.RESULT_OK) {
+                runCatching { ProcessGatewayVpn.start(this) }
+                    .onSuccess { reply?.success(true) }
+                    .onFailure { reply?.error("network", "Could not start Covey VPN.", null) }
+            } else reply?.success(false)
+            return
+        }
         if (appUpdates.handle(requestCode, resultCode)) return
         if (requestCode == 409 && termuxBackup.handle(requestCode, resultCode, data)) return
         if (appBackup.handle(requestCode, resultCode, data)) return

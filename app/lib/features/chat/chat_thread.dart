@@ -11,9 +11,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
-import '../local_terminal.dart' show TerminalKeyboardConfig;
+import '../local_terminal.dart'
+    show TerminalKeyboardConfig, coveyKeyboardKeyInset;
 import '../keyboard_decoration.dart' show KeyboardLitBorder;
 import '../markdown_viewer.dart';
+import '../path_text.dart';
 import '../peer_link_badge.dart';
 import '../read_aloud.dart';
 import '../terminal_voice.dart' show saveVoiceLanguage;
@@ -2483,6 +2485,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   // --- timeline ---
 
+  double _chatInset(double defaultInset) =>
+      Theme.of(context).platform == TargetPlatform.android &&
+          MediaQuery.sizeOf(context).width < 600
+      ? coveyKeyboardKeyInset
+      : defaultInset;
+
   Widget _timeline(AgentsPalette p) {
     if (!t.loaded) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
@@ -2520,7 +2528,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           }
           final turn = turns[turns.length - 1 - i];
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            key: ValueKey('chat-turn-${turn.first.first['id']}'),
+            padding: EdgeInsets.symmetric(
+              horizontal: _chatInset(14),
+              vertical: 5,
+            ),
             child: turn.first.first['kind'] == 'user'
                 ? _item(p, turn.first.first)
                 : _turn(p, turn, last: i == 0),
@@ -3021,6 +3033,20 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     );
   }
 
+  Widget _toolTitle(Map tool, {required TextStyle style, int maxLines = 1}) {
+    final title = '${tool['title'] ?? tool['name'] ?? 'Tool'}';
+    if ((tool['kind'] == 'read' || tool['kind'] == 'edit') &&
+        title.contains('/')) {
+      return PathText(title, style: style);
+    }
+    return Text(
+      title,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+
   IconData _toolIcon(Map tool) => switch (tool['kind']) {
     'exec' => Icons.terminal,
     'edit' => Icons.edit_outlined,
@@ -3093,10 +3119,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     Icon(_toolIcon(tool), size: 16, color: p.muted),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        '${tool['title'] ?? tool['name'] ?? 'Tool'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: _toolTitle(
+                        tool,
                         style: TextStyle(fontSize: 13, color: p.foreground),
                       ),
                     ),
@@ -3294,10 +3318,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                 Icon(_toolIcon(tool), size: 18, color: p.muted),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    '${tool['title'] ?? tool['name'] ?? 'Tool'}',
+                  child: _toolTitle(
+                    tool,
                     maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -3448,7 +3471,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.55,
       ),
-      margin: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      margin: EdgeInsets.fromLTRB(_chatInset(10), 6, _chatInset(10), 4),
       decoration: BoxDecoration(
         color: p.card,
         borderRadius: BorderRadius.circular(kAgentsCardRadius),
@@ -3826,7 +3849,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           p.dark ? 0.42 : 0.18,
         )!;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+          padding: EdgeInsets.fromLTRB(_chatInset(10), 4, _chatInset(10), 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	netprocess "covey/internal/netgw/process"
 	"covey/internal/platform"
 	"covey/internal/pty"
 	"covey/internal/sshserver"
@@ -1608,9 +1609,14 @@ func RunLocalTerminal(ctx context.Context, stateDir string, request LocalTermina
 	}
 	defer master.Close()
 
-	cmd := exec.CommandContext(ctx, shellPath, shellArgs...)
+	command, args, err := netprocess.ProcessCommand(stateDir, shellPath, shellArgs)
+	if err != nil {
+		_ = slave.Close()
+		return err
+	}
+	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Dir = homeDir
-	cmd.Env = env
+	cmd.Env = netprocess.SetProcessProxyEnv(env, netprocess.ProcessProxyAddress(stateDir))
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave

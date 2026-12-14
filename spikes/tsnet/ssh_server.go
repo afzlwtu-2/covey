@@ -608,7 +608,8 @@ func (s *tailscaleSSHServer) HandleSSHConn(nc net.Conn) error {
 		if err != nil {
 			continue
 		}
-		go sshserver.ServeSessionChannel(sshserver.WithPeer(ctx, c.peerName()), ch, requests, shellPath, homeDir, c.acceptEnv, false)
+		session := sshserver.WithNetworkState(sshserver.WithPeer(ctx, c.peerName()), deviceKeyRoot(varRoot))
+		go sshserver.ServeSessionChannel(session, ch, requests, shellPath, homeDir, c.acceptEnv, false)
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	netprocess "covey/internal/netgw/process"
 	"errors"
 	"fmt"
 	"os"
@@ -176,6 +177,26 @@ func OpenExternalTerminal(ctx context.Context, stateDir string, request External
 			return result, err
 		}
 		command = append([]string{"/bin/sh", "-c", script, "covey", "/bin/sh", program}, args...)
+	}
+	policy, err := netprocess.LoadProcessPolicy(stateDir)
+	if err != nil {
+		cleanup()
+		return result, err
+	}
+	if policy.Linux != "off" || policy.Proxy {
+		if len(command) == 0 {
+			shell := "/bin/sh"
+			if out, err := tmux("show-option", "-gv", "default-shell").Output(); err == nil && filepath.IsAbs(strings.TrimSpace(string(out))) {
+				shell = strings.TrimSpace(string(out))
+			}
+			command = []string{shell, "-l"}
+		}
+		core, exeErr := os.Executable()
+		if exeErr != nil {
+			cleanup()
+			return result, exeErr
+		}
+		command = append([]string{core, "--state", stateDir, "network-process", "run", "--"}, command...)
 	}
 
 	place := func(args ...string) []string {

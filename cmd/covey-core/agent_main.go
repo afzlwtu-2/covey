@@ -9,6 +9,7 @@ import (
 	"covey/internal/filesproviders"
 	"covey/internal/linkctl"
 	"covey/internal/migrate"
+	netprocess "covey/internal/netgw/process"
 	"covey/internal/netstats"
 	"covey/internal/opgrant"
 	"covey/internal/platform"
@@ -230,6 +231,11 @@ func runAgent() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	defer linkctl.CloseWifiDirect()
+	go func() {
+		if err := netprocess.ServeProcessProxy(ctx, *state); err != nil {
+			fmt.Fprintln(os.Stderr, "Covey process proxy:", err)
+		}
+	}()
 	var primaryMu sync.Mutex
 	var currentPrimaryP = p
 	var primaryCancel context.CancelFunc

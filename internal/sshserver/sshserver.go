@@ -3,6 +3,7 @@ package sshserver
 
 import (
 	"context"
+	netprocess "covey/internal/netgw/process"
 	gwsocket "covey/internal/netgw/socket"
 	"covey/internal/netstats"
 	"covey/internal/platform"
@@ -244,6 +245,12 @@ func buildCommand(ctx context.Context, shellPath, origCmd string) *exec.Cmd {
 }
 
 type activityPeerKey struct{}
+type networkStateKey struct{}
+
+// WithNetworkState applies the receiving Covey device's policy to commands it launches.
+func WithNetworkState(ctx context.Context, state string) context.Context {
+	return context.WithValue(ctx, networkStateKey{}, state)
+}
 
 // WithPeer names the device behind a session, for Home's activity dots.
 func WithPeer(ctx context.Context, peer string) context.Context {
@@ -330,13 +337,20 @@ func ServeSessionChannel(
 			}
 		}
 		cmd := buildCommand(ctx, shellPath, origCmd)
+		state, _ := ctx.Value(networkStateKey{}).(string)
+		program, args, err := netprocess.ProcessCommand(state, cmd.Path, cmd.Args[1:])
+		if err != nil {
+			_, _ = io.WriteString(ch.Stderr(), err.Error()+"\r\n")
+			return false
+		}
+		cmd = exec.CommandContext(ctx, program, args...)
 		cmd.Dir = homeDir
 		env := append(os.Environ(), "TERM="+termEnv)
 		env = append(env, extraEnv...)
 		if origCmd != "" || filepath.Base(shellPath) == "covey-ssh-shell" {
 			env = append(env, "SSH_ORIGINAL_COMMAND="+origCmd)
 		}
-		cmd.Env = env
+		cmd.Env = netprocess.SetProcessProxyEnv(env, netprocess.ProcessProxyAddress(state))
 		if hasPTY {
 			master, slave, pErr := pty.Open(cols, rows)
 			if pErr != nil {
@@ -539,7 +553,7 @@ func HandleMTLSConn(ctx context.Context, nc net.Conn, varRoot string, peerID str
 		if err != nil {
 			continue
 		}
-		ctx := context.WithValue(sessCtx, workspacePeerKey{}, peerID)
+		ctx := WithNetworkState(context.WithValue(sessCtx, workspacePeerKey{}, peerID), varRoot)
 		go ServeSessionChannel(ctx, ch, requests, shellPath, homeDir, nil, true)
 	}
 	return nil

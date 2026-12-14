@@ -19,6 +19,7 @@ import 'terminal_voice.dart';
 import 'debug_log_screen.dart';
 import 'linux_tray_settings.dart';
 import 'permission_wizard.dart';
+import 'process_network.dart';
 import 'public_shares.dart';
 import 'termux_backup_dialog.dart';
 import 'wiki_screen.dart';
@@ -1054,6 +1055,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                       context,
                       MaterialPageRoute<void>(
                         builder: (_) => WikiScreen(core: widget.core),
+                      ),
+                    ),
+                  ),
+                ]),
+                section('Network', Icons.wifi, [
+                  ListTile(
+                    title: const Text('Process network'),
+                    leading: const Icon(Icons.shield_outlined),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => ProcessNetworkScreen(core: widget.core),
                       ),
                     ),
                   ),

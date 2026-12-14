@@ -3,6 +3,7 @@ package agentchat
 
 import (
 	"context"
+	netprocess "covey/internal/netgw/process"
 	"encoding/json"
 	"errors"
 	"os"
@@ -78,6 +79,8 @@ func CustomProvidersFile(state string) string {
 
 // Launcher builds the environment and PATH agents run with.
 type Launcher struct {
+	// NetworkState enables the device's managed process policy for this launcher.
+	NetworkState string
 	// Env returns the environment for agent processes (PATH included).
 	Env func() []string
 	// Shell is a POSIX shell used to start agents so scripts with `#!/usr/bin/env node` work
@@ -145,18 +148,20 @@ func (l *Launcher) command(ctx context.Context, p Provider, dir string, args ...
 		return nil, &NotInstalledError{Name: p.Name, Program: p.Command[0]}
 	}
 	argv := append(append([]string{path}, p.Command[1:]...), args...)
-	var cmd *exec.Cmd
 	if l.Shell != "" {
-		cmd = exec.CommandContext(ctx, l.Shell, append([]string{"-c", `exec "$@"`, "sh"}, argv...)...)
-	} else {
-		cmd = exec.CommandContext(ctx, argv[0], argv[1:]...)
+		argv = append([]string{l.Shell, "-c", `exec "$@"`, "sh"}, argv...)
 	}
+	program, wrapped, err := netprocess.ProcessCommand(l.NetworkState, argv[0], argv[1:])
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, program, wrapped...)
 	cmd.Dir = dir
 	env := append([]string(nil), l.environ()...)
 	for k, v := range p.Env {
 		env = append(env, k+"="+v)
 	}
-	cmd.Env = env
+	cmd.Env = netprocess.SetProcessProxyEnv(env, netprocess.ProcessProxyAddress(l.NetworkState))
 	setProcAttr(cmd)
 	cmd.Cancel = func() error { return killGroup(cmd, true) }
 	cmd.WaitDelay = 3 * time.Second

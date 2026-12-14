@@ -27,10 +27,25 @@ Existing SSH and desktop streams end through their normal controls. Receiving
 devices still apply their own access grants. `covey doctor PEER` shows the blocks,
 and `covey netstats` can attribute peer bytes to the feature and route.
 
-The socket gateway covers Go-owned system dials and DNS. Discovery datagrams,
-encrypted providers' internal control traffic and external programs retain
-their own network stacks. On Android the peer rules use the same code in
-Standard, Shizuku and Root, with no VPN slot or elevated permission needed.
+Settings → Process network controls traffic from Covey-managed programs. Linux
+opens new agent and terminal commands in their own systemd user scopes when
+monitoring or filtering is selected. `covey network-process status` shows live
+scope counters where systemd provides them. Filtering requires nftables and
+noninteractive sudo. Each filter matches the launching UID and the exact
+scope, then removes its table on exit. Linux applies changes to new scopes.
+
+On Android, opt-in Covey VPN forwards TCP and UDP for Covey’s app UID, including
+Termux, on Standard and Shizuku. It uses Android’s VPN slot and system DNS.
+The VPN can attribute traffic to the app UID. Its processes share that UID.
+Root mode can apply address rules directly in the kernel for the same UID,
+with no userspace forwarding. The app requires a live Root grant when enabling,
+changing or removing those rules. The authenticated loopback proxy works on
+all tiers for new commands that honor HTTP proxy variables.
+
+The peer gateway covers Go-owned system dials and DNS. Discovery datagrams
+and encrypted providers’ internal control traffic retain their protocol stacks.
+Pairing and service grants remain independent of process CIDR rules. The Go
+peer rules have the same behavior in Standard, Shizuku and Root.
 
 - A selection made by the user saves the preferred route independently of the active route. Keep it while it authenticates. If it drops, use verified ordinary LAN, then the Covey relay (when both devices have it), then Tailscale, then WireGuard. Restore a verified preferred route when it returns. A dormant USB, hotspot or Wi-Fi Direct connection needs an explicit Start even if it was preferred earlier.
 - Failover never runs ADB, creates a Wi-Fi Direct group, starts a hotspot, changes system VPN settings or joins a manual link. It uses only existing eligible connections. An existing manual link can stay active once explicitly selected.

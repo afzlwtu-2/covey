@@ -462,7 +462,7 @@ class _WikiScreenState extends State<WikiScreen> {
 
                 if (_showSection(
                   'connections',
-                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh relay covey-relay mobile data cloud local-only outbound rules network-rule gateway',
+                  'connections battery efficient wired usb adb wifi lan direct hotspot 5ghz 6ghz wifi 6 channel 161 5805 80mhz 160mhz iw reg us regulatory wireguard tailscale derp ssh relay covey-relay mobile data cloud local-only outbound rules network-rule process network terminal traffic firewall vpn gateway',
                 )) ...[
                   _sectionHeader(
                     context,
@@ -479,6 +479,10 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Outbound rules for paired devices',
                         'In Termux, use covey network-rule PEER FEATURE deny to block a feature such as chat, files or ssh from reaching that device. Use all for the whole device. Use allow to clear a rule, and covey doctor PEER to see what is blocked. Rules apply to new requests and connections. Standard, Shizuku and Root use the same gateway, with the same transfer engine and battery behavior. Programs you run in Termux use their own connections.',
+                      ),
+                      (
+                        'Termux and agent process traffic',
+                        'Settings → Process network applies address rules to Covey’s own programs. Standard and Shizuku use the same optional app-only VPN for TCP and UDP and share the same speed and battery cost. It uses Android’s VPN slot. Root firewall skips userspace packet forwarding and keeps the VPN slot free, which saves copy work. The local proxy is available in every tier for programs that honor proxy settings. On Linux, new managed sessions can be monitored by systemd and filtered with nftables.',
                       ),
                       (
                         'SSH backends',

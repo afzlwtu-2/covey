@@ -22,9 +22,11 @@ import 'circuit_theme.dart';
 import 'terminal_font.dart';
 import 'system_stats.dart';
 
-/// Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding
-/// plus each key's 2 px gap. The terminal window uses it so their edges line up.
-const double _keyboardKeyInset = 4;
+const double _keyboardSidePadding = 2;
+const double _keyboardKeyGap = 2;
+
+/// Distance from the keyboard edge to the Q and P key borders.
+const double coveyKeyboardKeyInset = _keyboardSidePadding + _keyboardKeyGap;
 
 class _TerminalVisualPalette {
   const _TerminalVisualPalette({
@@ -115,9 +117,9 @@ class _TerminalVisualPalette {
         terminalCardColor: const Color(0xd1f7f3dd),
         terminalCardBorder: Border.all(color: ink, width: 1.6),
         terminalCardMargin: const EdgeInsets.fromLTRB(
-          _keyboardKeyInset,
+          coveyKeyboardKeyInset,
           4,
-          _keyboardKeyInset,
+          coveyKeyboardKeyInset,
           4,
         ),
         terminalCardRadius: BorderRadius.circular(18),
@@ -170,9 +172,9 @@ class _TerminalVisualPalette {
         terminalCardColor: c.void0.withValues(alpha: 0.76),
         terminalCardBorder: Border.all(color: c.border),
         terminalCardMargin: const EdgeInsets.fromLTRB(
-          _keyboardKeyInset,
+          coveyKeyboardKeyInset,
           4,
-          _keyboardKeyInset,
+          coveyKeyboardKeyInset,
           6,
         ),
         terminalCardRadius: BorderRadius.circular(16),
@@ -4432,7 +4434,12 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
     }
     var keyIndex = 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(2, 3, 2, 4),
+      padding: const EdgeInsets.fromLTRB(
+        _keyboardSidePadding,
+        3,
+        _keyboardSidePadding,
+        4,
+      ),
       decoration: BoxDecoration(color: palette.deckColor),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -4456,7 +4463,9 @@ class _UnexpectedKeyboardWidget extends StatelessWidget {
                         Expanded(
                           flex: spec.flex,
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _keyboardKeyGap,
+                            ),
                             child: _UnexpectedKeyCap(
                               key: ValueKey('unexpected-key-${spec.c}'),
                               palette: palette,
@@ -5073,10 +5082,14 @@ class _UnexpectedKeyCapState extends State<_UnexpectedKeyCap>
               ? (1.0 - 0.035 * strength)
               : 1.0;
           final bgColor = Color.lerp(baseBgColor, p.pressedKeyColor, strength)!;
+          final restingBorder = KeyboardDecorFrame.keyBorderColor(
+            context,
+            p.borderColor,
+          );
           final borderColor = widget.active
               ? p.activeBorderColor
               : Color.lerp(
-                  p.borderColor,
+                  restingBorder,
                   p.activeBorderColor.withValues(alpha: 0.72),
                   swiped ? 0.85 : (strength * 0.45),
                 )!;

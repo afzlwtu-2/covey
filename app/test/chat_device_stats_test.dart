@@ -1,4 +1,6 @@
 // Tests the chat device's CPU/RAM/GPU hint in the empty message box: read only while empty, at the chosen interval, and never from a Covey without the endpoint.
+import 'dart:async';
+
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_device_stats.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +30,24 @@ class _FakeClient extends ChatClient {
       'ram_percent': 48,
       'gpu_available': false,
     };
+  }
+}
+
+class _SwitchingClient extends _FakeClient {
+  final oldRequest = Completer<dynamic>();
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
+    hosts.add(host);
+    if (host == 'older-phone') return oldRequest.future;
+    return {'gpu_available': true, 'gpu_percent': 73};
   }
 }
 
@@ -111,4 +131,44 @@ void main() {
     expect(find.byKey(const ValueKey('chat-device-stats')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'switching hosts reads the new GPU while the old request finishes',
+    (tester) async {
+      final client = _SwitchingClient();
+      final input = TextEditingController();
+      addTearDown(input.dispose);
+      Future<void> show(String host) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ChatDeviceStatsHint(
+                client: client,
+                host: host,
+                input: input,
+                hint: 'Message',
+                hintStyle: null,
+                foreground: Colors.white,
+                muted: Colors.grey,
+                accent: Colors.blue,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await show('older-phone');
+      await show('laptop');
+      expect(client.hosts, ['older-phone', 'laptop']);
+      expect(find.textContaining('73%', findRichText: true), findsOneWidget);
+      client.oldRequest.completeError(
+        const FormatException('404 page not found'),
+      );
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(client.hosts, ['older-phone', 'laptop', 'laptop']);
+      expect(find.textContaining('73%', findRichText: true), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

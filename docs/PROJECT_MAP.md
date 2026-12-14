@@ -32,6 +32,12 @@ traffic attribution. Transport providers open OS sockets and resolve DNS through
 `internal/netgw/socket`. `covey network-rule` edits the local per-peer rules and
 `covey doctor` reports them.
 
+`internal/netgw/process` handles the address policy for terminal and agent
+processes. `covey network-process` opens Linux scopes and reads counters.
+On Android, `ProcessGatewayVpn.kt` hands the TUN and exempted sockets to the
+userspace forwarder in `spikes/wireguard/gateway_vpn.go`. Settings → Process network
+configures the policy, the app-UID Root firewall and the loopback proxy.
+
 ## Where things are
 
 | Area | Flutter (app/lib/features) | Go | Android (Kotlin) |
@@ -160,6 +166,7 @@ first comment does not describe it yet; adding one improves this map.
 - `ParakeetSpeech.kt` — On-device speech-to-text with NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0 weights) in Google's int8 LiteRT conversion. · ParakeetModel, ParakeetFeatures, ParakeetTokenizer, ParakeetEngine, ParakeetDictation
 - `PdfDocuments.kt` — Renders PDF pages with the platform PdfRenderer. · PdfDocuments
 - `PermissionManager.kt` — Audits Android runtime/special permissions across Standard, Shizuku, and Root modes. · PermissionManager
+- `ProcessGatewayVpn.kt` — Opt-in userspace gateway for Covey's own Android UID, with protected upstream sockets. · ProcessGatewayVpn, ProcessGatewayRoot
 - `ProxyService.kt` — The screen and proxy service share one node, socket and Tailscale identity. · AndroidTailnet, ProxyService
 - `PushWake.kt` — Wake on demand: gives the agent this phone's push token and turns push wakes into agent wakes. · PushWake, CoveyPushService
 - `ResourceUsage.kt` — Samples only this Android UID, when the visible Home screen requests status. · ResourceUsage
@@ -247,7 +254,7 @@ first comment does not describe it yet; adding one improves this map.
 - `incoming_pair.dart` — (no header) · IncomingPairDialog
 - `keyboard_decoration.dart` — Light effects for Covey's keyboards (RGB borders, breathing, shine), the terminal window border above the terminal keyboard and the agent chat box above the text-box key… · KeyboardLightDirection, KeyboardDecor, KeyboardDecorService, KeyboardDecorFrame, KeyBorderDecoration, TerminalWindowDecoration, KeyboardLitBorder, KeyboardDecorationTile, KeyboardDecorationScreen
 - `linux_tray_settings.dart` — Settings → Tray icon (Linux): the Covey indicator in the COSMIC, KDE Plasma or GNOME (AppIndicator extension) panel, now and at login. · LinuxTraySettings, LinuxWindowSettings, LinuxWindowOpacity, LinuxTerminalSettings
-- `local_terminal.dart` — Distance from the screen edge to the q and p key borders: the keyboard's 2 px side padding plus each key's 2 px gap. · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
+- `local_terminal.dart` — (no header) · TerminalSystemStats, TerminalKeyboardConfig, TerminalWorkspaceScope, LocalTerminalScreen, UnexpectedKeyboardLayer, LocalTerminalScreenState, UnexpectedTextKeyboard
 - `markdown_viewer.dart` — A full-screen Markdown viewer shared by agent chats, the file manager and the Agent Hub: rendered by default, Source on a tap, an outline that jumps to headings, copy an… · MarkdownText, MarkdownViewerScreen
 - `matte_editor.dart` — (no header) · MatteThemeEditor
 - `media_viewer.dart` — (no header) · MediaKind, MediaUrls, MediaItem, PhotoViewer, PdfViewer, MediaGridTile
@@ -259,6 +266,7 @@ first comment does not describe it yet; adding one improves this map.
 - `peer_link_badge.dart` — PeerLinkBadge: a small colour-coded chip (LAN, Tailscale, DERP, Relay…) showing the link a terminal or file manager is using to reach a paired device, read live from the… · PeerLink, PeerLinkReader, PeerLinkBadge
 - `permission_wizard.dart` — Launches the interactive Android permission setup wizard and returns the updated status. · PermissionWizardDialog
 - `phone_files.dart` — (no header) · FileManager
+- `process_network.dart` — Configures Covey's managed shell and agent traffic and shows the active platform backend. · ProcessNetworkScreen
 - `public_shares.dart` — Read-only HTTP/FTP sharing of individual files and folders with devices that are not paired. · PublicShareApi, PublicShareState, PublicSharesScreen
 - `quick_share.dart` — (no header) · QuickShare
 - `read_aloud.dart` — Read aloud: Covey speaks agent chats (progress notes, questions and complete replies) and agents' `speak` requests, in English or Roman Urdu (Android text-to-speech; spd… · ReadAloudConfig, ReadAloud, ChatReader, ReadAloudSettings
@@ -318,7 +326,7 @@ first comment does not describe it yet; adding one improves this map.
 - `markdown.dart` — A small Markdown renderer for agent messages (no package dependency). · MdBlock, MdHeading, MdParagraph, MdCodeBlock, MdListItem, MdList, MdQuote, MdRule, MdTable, MdFrontMatter +3
 - `port_forward.dart` — Opens a paired device's loopback web address (http://localhost:8080 that an agent started there) on this device through `covey-core port-forward PEER PORT`, one forward… · PortForwards
 - `projects_screen.dart` — Lists local projects and checkouts and returns edits to a paired device. · ProjectsScreen
-- `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark
+- `provider_mark.dart` — Provider marks for the Agents tab. · ProviderFamily, ProviderMark, ChatGlyphAnimation
 - `quick_chats.dart` — Home's Quick agent chats: the latest chats on this and followed devices, shown at once from the agent's snapshot and refreshed while Home is visible; a tap opens the cha… · QuickAgentChats
 - `tool_updates.dart` — Agent CLI and Termux updates: the compact "N updates" line under the Agents tab's header and the sheet behind it (each tool installed → newest, update now, automatic on… · ToolUpdates, ToolUpdatesStrip, ToolUpdatesSheet
 - `working_line.dart` — The live line under a working chat, like Claude Code's status: the agent's own animated glyph, a spinner verb, the turn's elapsed time and the output tokens so far, with… · WorkingLine
@@ -387,6 +395,7 @@ first comment does not describe it yet; adding one improves this map.
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, cachedMetered, startTrafficHistory
 - `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
+- `network_process.go` — Provides the local process network policy CLI and starts managed commands with their scope. · networkProcessCommand, parseProperties
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath, browserOptions, browserQuery, debouncer
 - `operator_cmd.go` — `covey operator`: for an agent in a Covey chat, the device the owner operates the chat from, and opening a page in that device's chat browser or ringing it. · operatorCommand
@@ -729,6 +738,14 @@ Package netgw applies local outbound policy before Covey opens a peer stream or 
 - `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, WithFeature, CheckDial, Check, AllowsTransport, Dial
 - tests: `gateway_test.go`
 
+### `internal/netgw/process/`
+
+- `android_root.go` — Applies explicit Android destination denies to Covey's app UID using owned iptables chains. · ApplyAndroidRoot
+- `policy.go` — Defines the shared destination rules for terminal and agent processes. · ProcessPolicy, ProcessPolicyPath, LoadProcessPolicy, SaveProcessPolicy, SetProcessProxyEnv
+- `proxy.go` — Runs a private authenticated loopback proxy for managed tools that honor proxy variables. · ProcessProxyAddress, DialProcess, ServeProcessProxy
+- `scope.go` — Starts managed Linux tools in dedicated systemd scopes and limits filtering to their sockets. · ProcessCommand, EnterProcess
+- tests: `process_test.go`
+
 ### `internal/netgw/socket/`
 
 Package socket centralizes Covey-owned OS sockets and system DNS beneath the peer gateway.
@@ -874,7 +891,7 @@ Package ring lets a paired device ring, notify or vibrate this one (to find it, 
 
 Package sshserver provides shared in-process SSH server session, PTY, exec, and SFTP handling.
 
-- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, DeviceHostKeyPath, LoadOrCreateHostKeys, AllowEnvKey, WithPeer, ServeSessionChannel, HandleMTLSConn
+- `sshserver.go` — ResolveAppFilesDir returns the Android app files directory for a state/var root: the folder holding Termux's usr and home (com.termux layout). · ResolveAppFilesDir, ResolveShell, DeviceHostKeyPath, LoadOrCreateHostKeys, AllowEnvKey, WithNetworkState, WithPeer, ServeSessionChannel, HandleMTLSConn
 - `workspace.go` — The workspace is the host's own tmux: a paired device's terminal joins the session already running there (the most recently used one), and Files follows the same panes. · WorkspaceSupported, WorkspaceDirectories, WorkspaceOpenDirectory, WorkspacePaths, ParseWorkspacePaths
 - tests: `activity_test.go`, `sshserver_test.go`, `workspace_test.go`
 
@@ -1096,9 +1113,11 @@ Package protocol defines the backwards-compatible Covey JSON wire schema.
 - `package_artifacts.py` — Package validated build outputs without building or installing an APK.
 - `phone_build_test.sh` — Laptop-authoritative source -> unique disposable native Termux snapshot.
 - `prepare_bundled_bins.sh` — (no header)
+- `process_gateway_e2e.py` — Exercise Linux systemd session accounting and nftables filtering against a local server.
 - `release_local.sh` — Builds, verifies and installs a signed local Covey release: laptop (with rollback and an agent restart that waits until no chat is working) and every phone on ADB.
 - `verify_release_apks.py` — Validate signed APKs and the files required by each release build.
 - `waydroid_gateway_e2e.py` — Check outbound rules over direct LAN between two disposable Waydroid profiles.
+- `waydroid_process_gateway_e2e.py` — Verify Android process traffic and isolation in a disposable Waydroid instance.
 
 ### `spikes/tsnet/`
 
@@ -1118,11 +1137,12 @@ Package featureknob provides a facility to control whether features can run base
 
 ### `spikes/wireguard/`
 
+- `gateway_vpn.go` — Forwards one Android app's VPN traffic through Covey's process rules and protected sockets. · androidGatewayVPN, vpnControl, vpnTun, vpnProtect, vpnStats, vpnDestination, forwardVPN, bridgeVPN, vpnWriter
 - `main.go` — App-only userspace WireGuard (wireguard-go + netstack) & kernel (rooted wg) coordinator sidecar. · b64ToHex, resolveEndpoint, buildUAPI, wgBroker, startUserspaceNode, run
-- tests: `main_test.go`
+- tests: `gateway_vpn_test.go`, `main_test.go`
 
 ### `test/integration/`
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_878 files indexed, 99 without a descriptive header._
+_890 files indexed, 100 without a descriptive header._

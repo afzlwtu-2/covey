@@ -6,6 +6,7 @@
 // at a list tells which agent is busy: claude orbits, codex bounces bars, antigravity lifts
 // chevrons and every other agent pulses.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -63,7 +64,7 @@ String providerFallbackLabel(String id) => switch (providerFamily(id)) {
     id.isEmpty ? 'Agent' : '${id[0].toUpperCase()}${id.substring(1)}',
 };
 
-class ProviderMark extends StatefulWidget {
+class ProviderMark extends StatelessWidget {
   const ProviderMark({
     super.key,
     required this.providerId,
@@ -76,30 +77,66 @@ class ProviderMark extends StatefulWidget {
   final bool running;
 
   @override
-  State<ProviderMark> createState() => _ProviderMarkState();
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = providerColor(providerId, dark: dark);
+    final family = providerFamily(providerId);
+    final period = switch (family) {
+      ProviderFamily.claude => const Duration(milliseconds: 1400),
+      ProviderFamily.codex => const Duration(milliseconds: 900),
+      ProviderFamily.antigravity => const Duration(milliseconds: 1200),
+      _ => const Duration(milliseconds: 1100),
+    };
+    Widget paint(double? phase) => CustomPaint(
+      size: Size.square(size),
+      painter: _MarkPainter(family, color, phase),
+    );
+    return Semantics(
+      label:
+          '${providerFallbackLabel(providerId)}${running ? ', working' : ''}',
+      child: SizedBox.square(
+        dimension: size,
+        child: running
+            ? ChatGlyphAnimation(
+                period: period,
+                builder: (phase) => paint(phase),
+              )
+            : paint(null),
+      ),
+    );
+  }
 }
 
-class _ProviderMarkState extends State<ProviderMark>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
+/// Advances a small chat glyph at a bounded rate while it is visible.
+class ChatGlyphAnimation extends StatefulWidget {
+  const ChatGlyphAnimation({
+    super.key,
+    required this.period,
+    required this.builder,
+  });
 
-  Duration get _period => switch (providerFamily(widget.providerId)) {
-    ProviderFamily.claude => const Duration(milliseconds: 1400),
-    ProviderFamily.codex => const Duration(milliseconds: 900),
-    ProviderFamily.antigravity => const Duration(milliseconds: 1200),
-    _ => const Duration(milliseconds: 1100),
-  };
+  final Duration period;
+  final Widget Function(double phase) builder;
 
-  void _sync() {
-    final animate =
-        widget.running &&
-        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-    if (animate) {
-      _controller ??= AnimationController(vsync: this, duration: _period);
-      if (!_controller!.isAnimating) _controller!.repeat();
-    } else {
-      _controller?.stop();
-    }
+  @override
+  State<ChatGlyphAnimation> createState() => _ChatGlyphAnimationState();
+}
+
+class _ChatGlyphAnimationState extends State<ChatGlyphAnimation>
+    with WidgetsBindingObserver {
+  static const _interval = Duration(milliseconds: 125);
+  Timer? _timer;
+  double _phase = 0;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final binding = WidgetsBinding.instance;
+    binding.addObserver(this);
+    _foreground =
+        (binding.lifecycleState ?? AppLifecycleState.resumed) ==
+        AppLifecycleState.resumed;
   }
 
   @override
@@ -109,46 +146,38 @@ class _ProviderMarkState extends State<ProviderMark>
   }
 
   @override
-  void didUpdateWidget(ProviderMark oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.providerId != widget.providerId) {
-      _controller?.dispose();
-      _controller = null;
-    }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
     _sync();
+  }
+
+  void _sync() {
+    if (!_foreground ||
+        !TickerMode.valuesOf(context).enabled ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(_interval, (_) {
+      setState(
+        () => _phase =
+            (_phase + _interval.inMilliseconds / widget.period.inMilliseconds) %
+            1,
+      );
+    });
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final color = providerColor(widget.providerId, dark: dark);
-    final family = providerFamily(widget.providerId);
-    final c = _controller;
-    final active = c != null && c.isAnimating;
-    Widget paint(double t) => CustomPaint(
-      size: Size.square(widget.size),
-      painter: _MarkPainter(family, color, active ? t : null),
-    );
-    return Semantics(
-      label:
-          '${providerFallbackLabel(widget.providerId)}${widget.running ? ', working' : ''}',
-      child: SizedBox.square(
-        dimension: widget.size,
-        child: active
-            ? AnimatedBuilder(
-                animation: c,
-                builder: (context, _) => paint(c.value),
-              )
-            : paint(0),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: widget.builder(_phase));
 }
 
 class _MarkPainter extends CustomPainter {

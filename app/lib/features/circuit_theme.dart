@@ -107,7 +107,7 @@ class CircuitPalette extends ThemeExtension<CircuitPalette> {
 /// Circuit options the user can change (stored as `circuit_config`).
 @immutable
 class CircuitConfig {
-  const CircuitConfig({this.motion = true, this.haptics = true});
+  const CircuitConfig({this.motion = false, this.haptics = true});
 
   /// Animate the backdrop (still paused in the background and with "remove animations").
   final bool motion;
@@ -128,7 +128,7 @@ class CircuitConfig {
       final m = jsonDecode(raw);
       if (m is! Map) return const CircuitConfig();
       return CircuitConfig(
-        motion: m['motion'] != false,
+        motion: m['motion'] == true,
         haptics: m['haptics'] != false,
       );
     } catch (_) {
@@ -592,15 +592,15 @@ ThemeData circuitTheme({CircuitPalette p = CircuitPalette.night}) {
 class CircuitBackdrop extends StatefulWidget {
   const CircuitBackdrop({
     super.key,
-    this.motion = true,
+    this.motion = false,
     this.palette = CircuitPalette.night,
-    this.frameInterval = const Duration(milliseconds: 50),
+    this.frameInterval = const Duration(milliseconds: 250),
   });
 
   final bool motion;
   final CircuitPalette palette;
 
-  /// Repaint interval while animating (20 fps by default; slow drift needs no more).
+  /// Repaint interval while animating the slow backdrop drift.
   final Duration frameInterval;
 
   @override
@@ -647,7 +647,11 @@ class CircuitBackdropState extends State<CircuitBackdrop>
 
   void _sync() {
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final run = widget.motion && _resumed && !reduce;
+    final run =
+        widget.motion &&
+        _resumed &&
+        !reduce &&
+        TickerMode.valuesOf(context).enabled;
     if (run && _timer == null) {
       _clock = Stopwatch()..start();
       _timer = Timer.periodic(widget.frameInterval, (_) {
@@ -674,7 +678,7 @@ class CircuitBackdropState extends State<CircuitBackdrop>
     child: CustomPaint(
       painter: _CircuitPainter(widget.palette, phase),
       isComplex: true,
-      willChange: widget.motion,
+      willChange: animating,
       child: const SizedBox.expand(),
     ),
   );

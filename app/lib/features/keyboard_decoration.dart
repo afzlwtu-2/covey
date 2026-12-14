@@ -62,7 +62,7 @@ class KeyboardDecor {
     this.chat = true,
   });
 
-  /// Master switch. Off by default; the effect switches keep their choices while it is off.
+  /// Animated effects switch. Off by default; the selected plain border color stays visible.
   final bool enabled;
 
   /// A rainbow wave across the key borders.
@@ -287,15 +287,20 @@ class _DecorData extends InheritedWidget {
     required this.decor,
     required this.clock,
     required this.accent,
+    this.restingBorder,
     required super.child,
   });
   final KeyboardDecor? decor;
   final _DecorClock clock;
   final Color accent;
+  final Color? restingBorder;
 
   @override
   bool updateShouldNotify(_DecorData old) =>
-      old.decor != decor || old.clock != clock || old.accent != accent;
+      old.decor != decor ||
+      old.clock != clock ||
+      old.accent != accent ||
+      old.restingBorder != restingBorder;
 }
 
 /// Supplies a shared animation clock to a keyboard’s key borders. With [decor]
@@ -328,6 +333,10 @@ class KeyboardDecorFrame extends StatefulWidget {
         ?.decor;
     return decor != null && (decor.breathing || decor.rgbBorders);
   }
+
+  static Color keyBorderColor(BuildContext context, Color fallback) =>
+      context.dependOnInheritedWidgetOfExactType<_DecorData>()?.restingBorder ??
+      fallback;
 
   @override
   State<KeyboardDecorFrame> createState() => _KeyboardDecorFrameState();
@@ -427,6 +436,10 @@ class _KeyboardDecorFrameState extends State<KeyboardDecorFrame>
       decor: _on ? _decor : null,
       clock: _clock,
       accent: accent,
+      restingBorder:
+          widget.enabled && !_decor.enabled && _decor.breathingColor != 0
+          ? Color(_decor.breathingColor)
+          : null,
       child: RepaintBoundary(child: widget.child),
     );
   }
@@ -915,7 +928,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
             'Decorations',
             on
                 ? 'Light effects on the keyboard. They run only while a keyboard is open'
-                : 'Off: keyboards look plain',
+                : 'Steady key borders use the breathing color',
             on,
             (v) => _set(d.copyWith(enabled: v)),
           ),
@@ -962,9 +975,7 @@ class _KeyboardDecorationScreenState extends State<KeyboardDecorationScreen> {
                     child: Text(preset.value),
                   ),
               ],
-              onChanged: on && d.breathing
-                  ? (value) => _set(d.copyWith(breathingColor: value))
-                  : null,
+              onChanged: (value) => _set(d.copyWith(breathingColor: value)),
             ),
           ),
           _switch(

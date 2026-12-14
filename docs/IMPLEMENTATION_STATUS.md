@@ -1,5 +1,11 @@
 # Implementation status
 
+**2026-12-14T04:07Z · Process networking, Android chat alignment and drawing cost.**
+
+- Audited the Covey request threads against the released chat work. Recovered the missed Android keyboard and chat changes. Composer and timeline align to the Q and P key edges at 360 dp, tool paths retain the end, and the chosen breathing color remains steady when effects are off. Portrait Waydroid checked the chat and decoration settings. The GPU hint now isolates requests and cached readings by chat device.
+- The running Linux GUI used 34.6% of the Intel render engine in a live DRM fdinfo sample. Circuit’s full-window drift is opt-in and its repaint rate is reduced. Working chat glyphs repaint their own small regions at a bounded cadence.
+- Linux live test passed for systemd scopes, scoped nftables denial and a separate unaffected process. Process proxy authorization/rule tests and the VPN packet-stack TCP/UDP relay and denial tests passed. Android Waydroid consent and TUN startup worked after the disposable profile was given the missing /dev/tun alias. Waydroid delivered protected TCP replies to the physical interface, but its kernel did not complete the connection. Physical Android acceptance is tracked separately.
+
 **2026-12-13T19:00Z · Agent chat controls and the outbound network gateway.**
 
 - Recovered the desktop usage and profile changes in `441e4d7` and `a7f96a2`. Chat usage reads the current account's windows, tracks active agent time, and uses Claude and Codex CLI token categories. New chats use YOLO and High effort where offered. A chat can switch sign-ins or hand off within a group. Antigravity uses the token data it supplies over ACP.

@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
+import 'provider_mark.dart' show ChatGlyphAnimation;
 
 /// Each agent's spinner frames, after its terminal UI.
 const Map<String, List<String>> workingFrames = {
@@ -207,111 +208,74 @@ String workingText(Map info, DateTime now) {
 }
 
 /// Shows [workingText] with the agent's glyph animating; the time ticks each second.
-class WorkingLine extends StatefulWidget {
+class WorkingLine extends StatelessWidget {
   const WorkingLine({super.key, required this.info});
 
   final Map info;
 
   @override
-  State<WorkingLine> createState() => _WorkingLineState();
-}
-
-class _WorkingLineState extends State<WorkingLine>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _spin.stop();
-    } else if (!_spin.isAnimating) {
-      _spin.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
-    final frames = framesFor('${widget.info['provider'] ?? ''}');
+    final frames = framesFor('${info['provider'] ?? ''}');
+    final activity = workingActivity(info);
+    final stats = workingStats(info, DateTime.now());
+    final style = TextStyle(fontSize: 13, color: p.working);
     return Padding(
       key: const ValueKey('chat-working-line'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-      child: AnimatedBuilder(
-        animation: _spin,
-        builder: (context, _) {
-          final frame =
-              frames[(_spin.value * frames.length).floor() % frames.length];
-          // A soft pulse, like the terminal's shimmer.
-          final glow = 0.55 + 0.45 * (1 - (2 * _spin.value - 1).abs());
-          final activity = workingActivity(widget.info);
-          final stats = workingStats(widget.info, DateTime.now());
-          final style = TextStyle(fontSize: 13, color: p.working);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 18,
-                    child: Text(
-                      frame,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: p.working.withValues(alpha: glow),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    workingVerb(widget.info),
-                    key: const ValueKey('chat-working-text'),
-                    maxLines: 1,
-                    style: style,
-                  ),
-                  if (stats.isNotEmpty) ...[
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        stats,
-                        key: const ValueKey('chat-working-stats'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: style,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              // A long command is cut short on its own line; the verb, time and tokens stay.
-              if (activity.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 24, top: 1),
-                  child: Text(
-                    activity,
-                    key: const ValueKey('chat-working-activity'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontFamily: 'monospace',
-                      color: p.muted,
-                    ),
+              SizedBox(
+                width: 18,
+                child: ChatGlyphAnimation(
+                  period: const Duration(milliseconds: 1200),
+                  builder: (phase) => Text(
+                    frames[(phase * frames.length).floor()],
+                    style: TextStyle(fontSize: 15, color: p.working),
                   ),
                 ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                workingVerb(info),
+                key: const ValueKey('chat-working-text'),
+                maxLines: 1,
+                style: style,
+              ),
+              if (stats.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    stats,
+                    key: const ValueKey('chat-working-stats'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+              ],
             ],
-          );
-        },
+          ),
+          if (activity.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 24, top: 1),
+              child: Text(
+                activity,
+                key: const ValueKey('chat-working-activity'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                  color: p.muted,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
