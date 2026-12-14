@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.39
+
+- Fixed the Linux tray icon staying stuck on "Needs you" after answering or continuing a chat on the same computer.
+
 ## What's new in 0.2.38
 
 - New chat now immediately shows each profile's cached usage limits for the selected device (and refreshes them in parallel) instead of showing "No usage limits reported" across devices or while loading.
