@@ -1,11 +1,11 @@
 /// Panels above a chat's composer: messages sent while the agent works that it has not read yet (edit, send now, delete), and the commands, shells and helpers still running.
 library;
 
-import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
+import 'provider_mark.dart' show AlignedTimer;
 import 'working_line.dart';
 
 /// The chat's messages the agent has not read yet, oldest first.
@@ -154,13 +154,13 @@ class RunningWork extends StatefulWidget {
 }
 
 class _RunningWorkState extends State<RunningWork> {
-  Timer? _clock;
+  AlignedTimer? _clock;
   bool _open = false;
 
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+    _clock = AlignedTimer(const Duration(seconds: 1), () {
       if (mounted) setState(() {});
     });
   }

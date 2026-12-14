@@ -109,6 +109,13 @@ type LoopDefaults struct {
 }
 
 // WarmupsEnabled reports the global warm-up switch (default on, except on Android).
+// warmable reports the agents Covey can send a warm-up ping. The keeper still pings only a
+// 5-hour window the sign-in reports and nobody started, so a Claude plan with only a weekly
+// window is never pinged.
+func warmable(provider string) bool {
+	return provider == "codex" || provider == "claude" || provider == "agy"
+}
+
 func (s Settings) WarmupsEnabled() bool { return boolOr(s.Warmups, runtime.GOOS != "android") }
 
 // SmokeEnabled reports whether protocol checks run after CLI updates.
@@ -360,7 +367,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 		}
 		for _, n := range names {
 			a := Account{Provider: p.ID, Account: n, Name: p.Name, Covey: slices.Contains(covey, n),
-				CanWarmup: (p.ID == "codex" || p.ID == "agy") && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
+				CanWarmup: warmable(p.ID) && borrowedFrom[n] == "", BorrowedFrom: borrowedFrom[n]}
 			a.Active = term[loginFamily(p.ID)] == n && (n != "" || p.ID != "agy")
 			a.CanTerminal = a.Covey || (n == "" && p.ID != "agy")
 			if m.canOfferLoan(p.ID, n) || a.Covey && slices.Contains(signinAgents, p.ID) {
@@ -388,7 +395,7 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 				case b.Ready && fileExists(filepath.Join(dir, b.credential())):
 					a.HoldState = "borrowed"
 					a.CanTerminal = ps.Available && p.ID != "agy"
-					a.CanWarmup = ps.Available && (p.ID == "codex" || p.ID == "claude" || p.ID == "agy")
+					a.CanWarmup = ps.Available && warmable(p.ID)
 					a.tokenExpiry = m.signinExpiry(p.ID, dir, b.credential())
 				default:
 					a.HoldState = "pending"

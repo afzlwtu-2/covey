@@ -32,7 +32,8 @@ covey ai AGENT [options]
   --new             a new session here
   --last            the latest one here
   --resume ID       a saved session
-  --yolo            no approval prompts
+  --ask             approval prompts (the
+                    default is YOLO)
   --unlock          unlock credentials
   --no-unlock       do not ask
 covey ai list [AGENT] [--all]
@@ -91,7 +92,7 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 		case "-h", "--help", "help":
 			fmt.Fprintln(out, aiUsage)
 			return 0, nil
-		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo":
+		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo", "--ask":
 			bools[a[2:]] = true
 		case "--account", "--resume":
 			if i+1 >= len(args) {
@@ -283,17 +284,8 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 		}
 	}
 
-	yolo := bools["yolo"]
-	if !yolo && interactive && nativeID == "" && aiYOLOAgents[agentFamily(p.ID)] {
-		ui.title("Permissions")
-		ui.row("1", "Ask before actions", "")
-		ui.row("2", "YOLO: no approval prompts", "")
-		i, err := ui.pickNumber("Permissions", 2, 1)
-		if err != nil {
-			return 0, err
-		}
-		yolo = i == 2
-	}
+	// YOLO by default, as Covey's own chats start (owner, 2026-12-14); --ask turns it off.
+	yolo := aiYOLOAgents[agentFamily(p.ID)] && !bools["ask"]
 	return ui.launch(p, account, nativeID, dir, yolo, "", bools, interactive)
 }
 

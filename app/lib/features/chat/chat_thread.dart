@@ -122,7 +122,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   final _expanded = <String>{};
   final _selected = <String, Set<String>>{};
   final _other = <String, TextEditingController>{};
-  Timer? _tick;
+  AlignedTimer? _tick;
   bool _sending = false;
   String? _notice;
 
@@ -295,7 +295,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
     _focus.onKeyEvent = _composerKey;
     _input.addListener(_mentionChanged);
     unawaited(_loadSigninLimits());
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    _tick = AlignedTimer(const Duration(seconds: 1), () {
       // Countdowns (a waiting retry or quota check) move while idle too.
       final i = t.info;
       final counting =
@@ -2768,9 +2768,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         .map((l) => l.trim().replaceAll('**', ''))
         .where((l) => l.isNotEmpty)
         .toList();
-    final preview = lines.isEmpty
-        ? ''
-        : (streaming ? lines.last : lines.first);
+    final preview = lines.isEmpty ? '' : (streaming ? lines.last : lines.first);
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       mouseCursor: SystemMouseCursors.click,
@@ -3021,7 +3019,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               }),
               child: SelectionContainer.disabled(child: header),
             )
-          else if ((tools.length > 2 && !allGenericCommands) || edits.isNotEmpty)
+          else if ((tools.length > 2 && !allGenericCommands) ||
+              edits.isNotEmpty)
             header,
           ..._toolRows(p, shown),
           if (!expanded && shown.length < tools.length)
@@ -3081,10 +3080,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   }
 
   /// One "Run a command" heading with every consecutive command wrapped compactly below it.
-  Widget _commandCluster(
-    AgentsPalette p,
-    List<Map<String, dynamic>> commands,
-  ) {
+  Widget _commandCluster(AgentsPalette p, List<Map<String, dynamic>> commands) {
     final mono = TextStyle(
       fontFamily: kAgentsMono,
       fontSize: 12,

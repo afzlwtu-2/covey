@@ -258,77 +258,119 @@ class AccountLimitsPanel extends StatelessWidget {
     final note = '${q['text'] ?? ''}'.trim().isNotEmpty
         ? '${q['text']}'.trim()
         : '${q['error'] ?? ''}'.trim();
+    final title = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ProviderMark(providerId: provider, size: 13),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              text: name,
+              children: [
+                if (q['active'] == true)
+                  TextSpan(
+                    text: ' ●',
+                    style: TextStyle(color: p.success, fontSize: 8),
+                  ),
+                if ('${q['plan'] ?? ''}'.isNotEmpty)
+                  TextSpan(
+                    text: ' ${q['plan']}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w400,
+                      color: p.tertiary,
+                      fontSize: 10,
+                    ),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: p.foreground,
+            ),
+          ),
+        ),
+      ],
+    );
+    Widget? status;
+    if (q['signin'] == true && onSignIn != null) {
+      status = SigninNeeded(
+        key: ValueKey('sidebar-signin-$provider-$account'),
+        dense: true,
+        detail: '${q['error'] ?? ''}',
+        onSignIn: () => onSignIn!(q),
+      );
+    } else if (limits.isEmpty && note.isNotEmpty) {
+      status = Tooltip(
+        message: note,
+        triggerMode: TooltipTriggerMode.tap,
+        child: Text(
+          '${q['error'] ?? ''}'.trim().isNotEmpty
+              ? 'no readout'
+              : note.split('\n').first,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: p.tertiary),
+        ),
+      );
+    }
+    // The windows sit in short cells that wrap, so a sign-in takes one line where the
+    // panel is wide enough instead of a full-width bar per window.
+    final cells = Wrap(
+      spacing: 10,
+      runSpacing: 3,
+      children: [for (final l in limits) _window(p, l, now)],
+    );
     return Container(
       key: ValueKey('sidebar-limit-$provider-$account'),
       color: marked ? p.subtle.withValues(alpha: 0.5) : null,
-      padding: const EdgeInsets.fromLTRB(14, 5, 8, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              ProviderMark(providerId: provider, size: 13),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: name,
-                    children: [
-                      if (q['active'] == true)
-                        TextSpan(
-                          text: ' ●',
-                          style: TextStyle(color: p.success, fontSize: 8),
-                        ),
-                      if ('${q['plan'] ?? ''}'.isNotEmpty)
-                        TextSpan(
-                          text: ' ${q['plan']}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w400,
-                            color: p.tertiary,
-                            fontSize: 10,
-                          ),
-                        ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: p.foreground,
-                  ),
+      padding: const EdgeInsets.fromLTRB(14, 4, 8, 3),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth >= _wideAccount) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: _nameWidth, child: title),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: status == null
+                      ? cells
+                      : Align(alignment: Alignment.centerLeft, child: status),
                 ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: title),
+                  if (status != null)
+                    q['signin'] == true ? status : Flexible(child: status),
+                ],
               ),
-              if (q['signin'] == true && onSignIn != null)
-                SigninNeeded(
-                  key: ValueKey('sidebar-signin-$provider-$account'),
-                  dense: true,
-                  detail: '${q['error'] ?? ''}',
-                  onSignIn: () => onSignIn!(q),
-                )
-              else if (limits.isEmpty && note.isNotEmpty)
-                Flexible(
-                  child: Tooltip(
-                    message: note,
-                    triggerMode: TooltipTriggerMode.tap,
-                    child: Text(
-                      '${q['error'] ?? ''}'.trim().isNotEmpty
-                          ? 'no readout'
-                          : note.split('\n').first,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: p.tertiary),
-                    ),
-                  ),
+              if (limits.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3, left: 19),
+                  child: cells,
                 ),
             ],
-          ),
-          for (final l in limits) _window(p, l, now),
-        ],
+          );
+        },
       ),
     );
   }
 
+  /// Width from which a sign-in's name and its windows share one row.
+  static const double _wideAccount = 360;
+  static const double _nameWidth = 110;
+
+  /// One window as a short cell: name, a small bar, what is left and when it resets.
   Widget _window(AgentsPalette p, Map l, DateTime now) {
     final left = (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
         .clamp(0.0, 100.0)
@@ -339,12 +381,13 @@ class AccountLimitsPanel extends StatelessWidget {
       color: p.muted,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    return Padding(
-      padding: const EdgeInsets.only(top: 3, left: 19),
+    return SizedBox(
+      width: 172,
+      height: 16,
       child: Row(
         children: [
           SizedBox(
-            width: 82,
+            width: 58,
             child: Text(
               limitShortName('${l['window'] ?? ''}'),
               maxLines: 1,
@@ -352,7 +395,8 @@ class AccountLimitsPanel extends StatelessWidget {
               style: TextStyle(fontSize: 11, color: p.foreground),
             ),
           ),
-          Expanded(
+          SizedBox(
+            width: 26,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
@@ -371,8 +415,7 @@ class AccountLimitsPanel extends StatelessWidget {
               style: small,
             ),
           ),
-          SizedBox(
-            width: 62,
+          Expanded(
             child: Text(
               reset,
               textAlign: TextAlign.end,

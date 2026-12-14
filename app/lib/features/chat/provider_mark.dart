@@ -107,6 +107,64 @@ class ProviderMark extends StatelessWidget {
   }
 }
 
+/// A periodic timer aligned to the wall clock: it fires on whole multiples of [every]
+/// (whole seconds for a one-second timer), so the periodic UI updates of several widgets land
+/// in the same frame instead of each forcing its own repaint of the window.
+class AlignedTimer {
+  AlignedTimer(this.every, this.onTick) {
+    _arm();
+  }
+
+  final Duration every;
+  final void Function() onTick;
+  Timer? _timer;
+  bool _cancelled = false;
+
+  void _arm() {
+    if (_cancelled) return;
+    final ms = every.inMilliseconds;
+    final wait = ms - DateTime.now().millisecondsSinceEpoch % ms;
+    _timer = Timer(Duration(milliseconds: wait), () {
+      _arm();
+      onTick();
+    });
+  }
+
+  void cancel() {
+    _cancelled = true;
+    _timer?.cancel();
+  }
+}
+
+/// The one clock every animated chat glyph follows: one timer for all of them, so several
+/// working chats on screen advance together (one frame per tick, not one per glyph).
+class _GlyphClock {
+  static const interval = Duration(milliseconds: 125);
+  static final _listeners = <VoidCallback>{};
+  static AlignedTimer? _timer;
+
+  /// Ticks so far: every glyph derives its phase from it, so they move in step.
+  static int ticks = 0;
+
+  static void add(VoidCallback f) {
+    _listeners.add(f);
+    _timer ??= AlignedTimer(interval, () {
+      ticks++;
+      for (final l in _listeners.toList()) {
+        l();
+      }
+    });
+  }
+
+  static void remove(VoidCallback f) {
+    _listeners.remove(f);
+    if (_listeners.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
 /// Advances a small chat glyph at a bounded rate while it is visible.
 class ChatGlyphAnimation extends StatefulWidget {
   const ChatGlyphAnimation({
@@ -124,10 +182,15 @@ class ChatGlyphAnimation extends StatefulWidget {
 
 class _ChatGlyphAnimationState extends State<ChatGlyphAnimation>
     with WidgetsBindingObserver {
-  static const _interval = Duration(milliseconds: 125);
-  Timer? _timer;
-  double _phase = 0;
+  bool _ticking = false;
   bool _foreground = true;
+
+  /// The phase follows the shared clock, so every glyph with the same period moves in step.
+  double get _phase =>
+      (_GlyphClock.ticks *
+          _GlyphClock.interval.inMilliseconds %
+          widget.period.inMilliseconds) /
+      widget.period.inMilliseconds;
 
   @override
   void initState() {
@@ -151,27 +214,24 @@ class _ChatGlyphAnimationState extends State<ChatGlyphAnimation>
     _sync();
   }
 
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
   void _sync() {
-    if (!_foreground ||
-        !TickerMode.valuesOf(context).enabled ||
-        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
-      _timer?.cancel();
-      _timer = null;
-      return;
-    }
-    _timer ??= Timer.periodic(_interval, (_) {
-      setState(
-        () => _phase =
-            (_phase + _interval.inMilliseconds / widget.period.inMilliseconds) %
-            1,
-      );
-    });
+    final run =
+        _foreground &&
+        TickerMode.valuesOf(context).enabled &&
+        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    if (run == _ticking) return;
+    _ticking = run;
+    run ? _GlyphClock.add(_tick) : _GlyphClock.remove(_tick);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
+    _GlyphClock.remove(_tick);
     super.dispose();
   }
 

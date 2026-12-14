@@ -1029,11 +1029,6 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 				i.QuotaWait, i.QuotaWhy = 0, ""
 			}
 		})
-		if *req.Loop {
-			if info := s.Info(); !info.busy() && info.Status != StatusStarting {
-				go m.loopContinue(s)
-			}
-		}
 	}
 	if req.Workspace != nil {
 		ws := strings.TrimSpace(*req.Workspace)
@@ -1054,6 +1049,13 @@ func (m *Manager) Configure(id string, req ConfigRequest) (Info, error) {
 	if req.Plan != nil {
 		if t, ok := m.planMoveTarget(s); ok {
 			return m.switchTarget(s, t)
+		}
+	}
+	// Loop mode starts only once the chat is known to stay: a move reads quotas first, and a
+	// loop started earlier would send "continue" to the sign-in the owner just unticked.
+	if req.Loop != nil && *req.Loop {
+		if info := s.Info(); info.Next == "" && !info.busy() && info.Status != StatusStarting {
+			go m.loopContinue(s)
 		}
 	}
 	// Turning YOLO on approves what is already waiting.

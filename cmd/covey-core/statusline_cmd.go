@@ -1,4 +1,4 @@
-// `covey statusline`: the status line Claude Code, Qwen Code and Antigravity show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what is left of the limits that apply to the model, interaction mode, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it and still runs their previous status line command.
+// `covey statusline`: the status line Claude Code, Qwen Code, Antigravity and Codex show under their prompt when they run in a terminal, from Covey (sign-in, model, effort, what is left of the limits that apply to the model, interaction mode, project lock), registering the CLI session with Covey as it goes; `install` points those agents at it (Codex through its experimental status line provider) and still runs their previous status line command.
 package main
 
 import (
@@ -21,11 +21,11 @@ import (
 )
 
 const statuslineUsage = `statusline [--agent AGENT]       print the line (the agent runs it with its session JSON on stdin)
-statusline install [AGENT|all]   point claude, qwen and agy at Covey's status line (theirs still runs)
+statusline install [AGENT|all]   point claude, qwen, agy and codex at Covey's status line
 statusline uninstall [AGENT|all] restore the agents' previous status lines
 statusline off | on              stop or resume installing it when Covey starts
 statusline status                where it is installed
-Codex shows only its built-in status line items, so Covey cannot provide its line.`
+statusline codex-mcp             the provider Codex runs (its custom status line, experimental)`
 
 // statuslineAgent is where an agent keeps its status line setting.
 type statuslineAgent struct {
@@ -89,9 +89,9 @@ func statuslineCommand(state string, a []string) error {
 			}
 		}
 		if arg[0] == "codex" {
-			return nil, errors.New("Codex shows only its built-in status line items (tui.status_line), so Covey cannot provide its line")
+			return nil, nil
 		}
-		return nil, fmt.Errorf("no status line for %q (claude, qwen, agy)", arg[0])
+		return nil, fmt.Errorf("no status line for %q (claude, qwen, agy, codex)", arg[0])
 	}
 	switch a[0] {
 	case "install", "uninstall":
@@ -112,6 +112,18 @@ func statuslineCommand(state string, a []string) error {
 			}
 			out[x.ID] = res
 		}
+		if len(a) < 2 || a[1] == "all" || a[1] == "codex" {
+			var res string
+			if a[0] == "install" {
+				res, err = installCodexStatusline(state, home)
+			} else {
+				res, err = uninstallCodexStatusline(state, home)
+			}
+			if err != nil {
+				res = "error: " + err.Error()
+			}
+			out["codex"] = res
+		}
 		return output(out)
 	case "off", "on":
 		st := loadStatuslineState(state)
@@ -123,12 +135,13 @@ func statuslineCommand(state string, a []string) error {
 			for _, x := range statuslineAgents(home) {
 				_, _ = uninstallStatusline(state, x)
 			}
+			_, _ = uninstallCodexStatusline(state, home)
 		} else {
 			ensureStatuslines(state)
 		}
 		return output(map[string]bool{"installing": !st.Off})
 	case "status":
-		out := map[string]any{"installing": !loadStatuslineState(state).Off, "codex": "unsupported (built-in items only)"}
+		out := map[string]any{"installing": !loadStatuslineState(state).Off, "codex": codexStatuslineInstalled(home)}
 		for _, x := range statuslineAgents(home) {
 			b, err := os.ReadFile(x.File)
 			switch {
@@ -146,6 +159,8 @@ func statuslineCommand(state string, a []string) error {
 			}
 		}
 		return output(out)
+	case "codex-mcp":
+		return codexStatuslineMCP(newCodexStatusline(state), os.Stdin, os.Stdout)
 	case "-h", "--help", "help":
 		fmt.Println(statuslineUsage)
 		return nil
@@ -291,6 +306,9 @@ func ensureStatuslinesIn(state, home string) {
 		if _, err := installStatusline(state, x, false); err != nil {
 			fmt.Fprintln(os.Stderr, "covey statusline:", x.ID, err)
 		}
+	}
+	if _, err := installCodexStatusline(state, home); err != nil {
+		fmt.Fprintln(os.Stderr, "covey statusline: codex", err)
 	}
 }
 

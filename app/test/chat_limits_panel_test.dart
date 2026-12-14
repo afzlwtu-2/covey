@@ -182,12 +182,51 @@ void main() {
           .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-idle')))
           .dy;
       final expiredY = tester
-          .getTopLeft(
-            find.byKey(const ValueKey('sidebar-limit-codex-expired')),
-          )
+          .getTopLeft(find.byKey(const ValueKey('sidebar-limit-codex-expired')))
           .dy;
       expect(workY, lessThan(idleY));
       expect(idleY, lessThan(expiredY));
     },
   );
+
+  testWidgets('a wide sidebar puts a sign-in and its windows on one line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 510,
+            child: AccountLimitsPanel(
+              open: true,
+              onToggle: () {},
+              quotas: const [
+                {
+                  'provider': 'claude',
+                  'account': 'hsaan',
+                  'plan': 'pro',
+                  'limits': [
+                    {'window': '5h', 'used_percent': 0},
+                    {'window': 'week', 'used_percent': 9},
+                  ],
+                },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final name = tester.getCenter(
+      find.textContaining('hsaan', findRichText: true),
+    );
+    final five = tester.getCenter(find.text('5h'));
+    final week = tester.getCenter(find.text('Week'));
+    expect((five.dy - name.dy).abs(), lessThan(4));
+    expect((week.dy - five.dy).abs(), lessThan(4));
+    final row = tester.getSize(
+      find.byKey(const ValueKey('sidebar-limit-claude-hsaan')),
+    );
+    expect(row.height, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -567,3 +567,68 @@ func TestPlanWithoutTheRunningSigninMovesTheChat(t *testing.T) {
 	})
 	_ = m.Stop(next.ID)
 }
+
+// Saving the sign-ins sheet sends loop mode with the plan. While the move reads the ticked
+// sign-ins' quotas, loop mode must not send "continue" to the sign-in the owner just unticked.
+func TestPlanMoveDoesNotContinueTheUntickedSignin(t *testing.T) {
+	m, _ := newTestManager(t)
+	info, err := m.Create(CreateRequest{Provider: "claude", Cwd: t.TempDir(), Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, info.ID, "first turn", func(i Info, _ []Item) bool { return i.Status == StatusWaiting && i.NativeID != "" })
+	// The owner stopped the chat to change its sign-ins.
+	if err := m.Stop(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = waitFor(t, m, info.ID, "stopped", func(i Info, _ []Item) bool { return !i.busy() && i.Status != StatusStarting })
+	// Hold the quota read of the ticked sign-in longer than loop mode's idle delay.
+	key := accountKey("codex", "")
+	hold := make(chan struct{})
+	m.quotaMu.Lock()
+	m.quotaFlight[key] = hold
+	m.quotaMu.Unlock()
+	go func() {
+		time.Sleep(3 * time.Second)
+		m.quotaMu.Lock()
+		delete(m.quotaFlight, key)
+		m.quotaMu.Unlock()
+		close(hold)
+	}()
+	loop := true
+	next, err := m.Configure(info.ID, ConfigRequest{Plan: &Plan{Targets: []Target{{Provider: "codex"}}}, Loop: &loop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID == info.ID || next.Provider != "codex" || !next.Loop {
+		t.Fatalf("chat not moved with loop mode: %#v", next)
+	}
+	old, _ := m.Get(info.ID)
+	ev := old.Events(context.Background(), 0, 0)
+	users := 0
+	for _, it := range ev.Items {
+		if it.Kind == KindUser {
+			users++
+		}
+	}
+	if users != 1 || ev.Info.Loop {
+		t.Fatalf("unticked sign-in got loop messages (%d user items, loop %v)", users, ev.Info.Loop)
+	}
+	_ = m.Stop(next.ID)
+}
+
+// A smoke check skipped because the login is out of quota waits for the reset the agent named.
+func TestLimitResetAt(t *testing.T) {
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	qwen := "Quota exhausted: Your token-plan 1-month quota has been exhausted. The quota will reset at 12-20 16:00:00 UTC."
+	if got, want := limitResetAt(qwen, now), time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC).Unix(); got != want {
+		t.Fatalf("qwen reset: %v, want %v", time.Unix(got, 0).UTC(), time.Unix(want, 0).UTC())
+	}
+	// A date without a year that already passed is next year's.
+	if got, want := limitResetAt("quota resets at 01-02 03:04 UTC", now), time.Date(2027, 1, 2, 3, 4, 0, 0, time.UTC).Unix(); got != want {
+		t.Fatalf("next-year reset: %v", time.Unix(got, 0).UTC())
+	}
+	if got := limitResetAt("You've hit your 5-hour limit", now); got != 0 {
+		t.Fatalf("no reset named, got %d", got)
+	}
+}

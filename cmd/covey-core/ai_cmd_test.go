@@ -113,19 +113,22 @@ func TestAICommand(t *testing.T) {
 	if !strings.Contains(ran, "CLAUDE --resume 22222222-bbbb") || !strings.Contains(shown, "~/x/gymfi") || !strings.Contains(shown, "3d") {
 		t.Fatalf("all folders: ran %q\n%s", ran, shown)
 	}
-	// New chat: pick the agent, Enter takes the defaults (asks first).
-	shown, ran, _ = run("n\n1\n\n")
-	if strings.TrimSpace(ran) != "CLAUDE" {
+	// New chat: pick the agent; it starts in YOLO with the agent's own flag, without asking.
+	shown, ran, _ = run("n\n1\n")
+	if strings.TrimSpace(ran) != "CLAUDE --dangerously-skip-permissions" {
 		t.Fatalf("new by default: %q\n%s", ran, shown)
 	}
-	for _, want := range []string{" 1  Claude Code", " 2  Codex", "Permissions", "YOLO"} {
+	for _, want := range []string{" 1  Claude Code", " 2  Codex"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("new chat lacks %q:\n%s", want, shown)
 		}
 	}
-	// YOLO adds the agent's own flag.
-	if _, ran, _ = run("n\n1\n2\n"); strings.TrimSpace(ran) != "CLAUDE --dangerously-skip-permissions" {
-		t.Fatalf("yolo: %q", ran)
+	if strings.Contains(shown, "Permissions") {
+		t.Errorf("new chat still asks for permissions:\n%s", shown)
+	}
+	// --ask keeps the approval prompts.
+	if _, ran, _ = run("", "claude", "--new", "--ask"); strings.TrimSpace(ran) != "CLAUDE" {
+		t.Fatalf("--ask: %q", ran)
 	}
 	// An agent CLI running in another terminal is listed but not opened twice.
 	if _, err := m.RegisterCLI(agentchat.CLIRegister{CLISession: agentchat.CLISession{PID: os.Getpid(), Provider: "codex", Cwd: deep, Title: "Busy elsewhere"}}); err != nil {
@@ -136,7 +139,7 @@ func TestAICommand(t *testing.T) {
 		t.Fatalf("running CLI: ran %q\n%s", ran, shown)
 	}
 	// Without a terminal: flags only.
-	if _, ran, _ = run("", "codex", "--new"); strings.TrimSpace(ran) != "CODEX" {
+	if _, ran, _ = run("", "codex", "--new"); strings.TrimSpace(ran) != "CODEX --dangerously-bypass-approvals-and-sandbox" {
 		t.Fatalf("codex --new: %q", ran)
 	}
 	if _, ran, _ = run("", "cl", "--last"); !strings.Contains(ran, "11111111-aaaa") {

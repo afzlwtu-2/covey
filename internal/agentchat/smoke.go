@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,7 +27,10 @@ type SmokeResult struct {
 	OK       bool   `json:"ok"`
 	// Skipped: no login could run a turn (out of quota or signed out), so the protocol was not
 	// tested. It is not a failure, and the check runs again later.
-	Skipped bool     `json:"skipped,omitempty"`
+	Skipped bool `json:"skipped,omitempty"`
+	// RetryAt: a skip because the login is out of quota runs again only after the reset the
+	// agent named (a month-long quota must not be tried every few hours).
+	RetryAt int64    `json:"retry_at,omitempty"`
 	Error   string   `json:"error,omitempty"`
 	Seconds float64  `json:"seconds,omitempty"`
 	Passed  []string `json:"passed,omitempty"`
@@ -202,7 +206,7 @@ func (m *Manager) smokeTick(ctx context.Context) {
 			continue
 		}
 		last := st.Results[ps.ID]
-		again := last.Skipped && time.Since(time.Unix(last.At, 0)) > smokeSkipWait
+		again := last.Skipped && time.Since(time.Unix(last.At, 0)) > smokeSkipWait && time.Now().Unix() >= last.RetryAt
 		stamp := m.binaryStamp(ps.Provider)
 		if !again && (stamp == "" || stamp == st.Binaries[ps.ID]) {
 			continue
@@ -245,6 +249,7 @@ func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
 	// of quota) is that login's problem, so try up to three.
 	var r, first SmokeResult
 	var others []string
+	retryAt := int64(-1) // the earliest any tried login can run again (0: no known reset)
 	for i, a := range accounts {
 		if i == 3 {
 			break
@@ -252,6 +257,9 @@ func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
 		r = m.smoke(ctx, p, a)
 		if r.OK {
 			break
+		}
+		if retryAt < 0 || r.RetryAt < retryAt {
+			retryAt = r.RetryAt
 		}
 		// A real failure outranks a login that could not run a turn.
 		if first.At == 0 || (first.Skipped && !r.Skipped) {
@@ -261,6 +269,7 @@ func (m *Manager) RunSmoke(ctx context.Context, provider string) SmokeResult {
 	}
 	if !r.OK && first.At > 0 {
 		r = first
+		r.RetryAt = max(retryAt, 0)
 	}
 	if r.OK && len(others) > 0 {
 		r.Passed = append(r.Passed, "other logins failed: "+strings.Join(others, "; "))
@@ -291,6 +300,29 @@ const smokeMarker = "covey-smoke-ok"
 // smokeSkipWait is how long a check that no login could run waits before it runs again.
 var smokeSkipWait = 6 * time.Hour
 
+// resetAtRE finds the reset an agent names in a quota error, such as Qwen's "The quota will
+// reset at 12-20 16:00:00 UTC" (the year is left out).
+var resetAtRE = regexp.MustCompile(`(?i)resets?\s+(?:at|on)\s+(?:(\d{4})-)?(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:UTC|Z)?`)
+
+// limitResetAt is when a quota error says the quota comes back (UTC), or 0 when it names no
+// time. A date without a year is the next such date after now.
+func limitResetAt(text string, now time.Time) int64 {
+	g := resetAtRE.FindStringSubmatch(text)
+	if g == nil {
+		return 0
+	}
+	n := func(s string) int { v, _ := strconv.Atoi(s); return v }
+	year := now.UTC().Year()
+	if g[1] != "" {
+		year = n(g[1])
+	}
+	at := time.Date(year, time.Month(n(g[2])), n(g[3]), n(g[4]), n(g[5]), n(g[6]), 0, time.UTC)
+	if g[1] == "" && at.Before(now.Add(-24*time.Hour)) {
+		at = at.AddDate(1, 0, 0)
+	}
+	return at.Unix()
+}
+
 var signInRE = regexp.MustCompile(`(?i)not logged in|log ?in|sign ?in|unauthori[sz]ed|\b401\b|not eligible|credentials`)
 
 func signInError(msg string) bool { return msg != "" && signInRE.MatchString(msg) }
@@ -301,6 +333,9 @@ func (m *Manager) smoke(ctx context.Context, p Provider, account string) SmokeRe
 	fail := func(format string, a ...any) SmokeResult {
 		r.Error = fmt.Sprintf(format, a...)
 		r.Skipped = isLimitError(r.Error) || signInError(r.Error) || isTransientError(r.Error)
+		if isLimitError(r.Error) {
+			r.RetryAt = limitResetAt(r.Error, start)
+		}
 		r.Seconds = time.Since(start).Seconds()
 		return r
 	}
