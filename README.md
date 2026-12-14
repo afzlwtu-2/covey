@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.32
+
+- Agent CLIs in a terminal (Claude Code, Codex, Qwen Code, Antigravity) join Covey like a chat: session, sign-in, YOLO, project locks and unlocked credentials, and they appear under **In terminals** in the Agents tab.
+- `covey agents` is now a picker: continue any Covey chat or saved session in its own CLI, or start a new one with any agent, sign-in (with limits) and Ask or YOLO.
+- Claude Code, Qwen Code and Antigravity show Covey's status line (sign-in, 5-hour and weekly use, mode, YOLO, project lock); `covey statusline off` turns it off.
+
 ## What's new in 0.2.31
 
 - Agent chats add workspaces (`Personal`, `Teresol`, `Gymfi`, `Faisal` plus custom workspaces and moving chats), group chats by project directory on Android, reclaim the desktop top bar on wide Agents view, align composer `ctx`/limits flush-right under CPU/RAM/GPU, and show Antigravity thought progress previews.

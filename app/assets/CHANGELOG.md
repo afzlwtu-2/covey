@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.32
 
 - Agent CLIs in a terminal now get the same Covey integration as a chat, whether you start them from `covey agents` or by hand. They report their session, mode, sign-in and YOLO, hold project locks while they run, use credentials you unlocked for the terminal, and appear under **In terminals** in the Agents tab.
 - `covey agents` in a terminal lists this folder's Covey chats and agent sessions. Pick one to continue it in its own CLI, or start a new chat with any agent, sign-in (with its limits) and Ask or YOLO. The list comes back when the CLI exits.
