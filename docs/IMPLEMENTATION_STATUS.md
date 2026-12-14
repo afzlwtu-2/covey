@@ -1,5 +1,15 @@
 # Implementation status
 
+**2026-12-14T16:06Z · 0.2.39 · Fix Linux tray icon staying stuck on "Needs you" after answering a chat on this computer.**
+
+- Fix commit `9e55521`, release commit `e97113a`. Not pushed or tagged.
+- Root causes fixed:
+  - `internal/agentchat/manager.go`: `Manager.resolved` only fired `OnResolved` when `s.alertedAway` was true. When the owner was on the laptop (`Here == true`), `chatAlert` wrote `STATE/alerts/attention.json` locally while leaving `s.alertedAway == false`, so answering never cleared the tray badge or desktop notification. Added `OnLocalResolved` (wired to `chatResolvedLocal` in `cmd/covey-core/agentchat.go`), also called on `Cancel`, `Delete`, and `turnEnded`, and forced `here = true` in `chatResolved`.
+  - `cmd/covey-core/alert_desktop_linux.go` & `attention.go`: `KindClear` now removes the chat from `attention.json` before `desktopConn()`, non-waiting alerts (`KindDone`/`KindFailed`) also clear any older waiting entry for the same chat, tray updates are nudged immediately via `com.afzaltahir.covey.Tray.Refresh`, and `attention.go` uses `fileutil.WriteAtomic` while skipping no-op writes.
+  - `internal/linuxtray/tray.go`: serialized the blink goroutine's `showIcon` calls under `t.mu` (`t.blinkStop == stop`) so a stopping blink timer cannot re-badge the icon after `SetAttention(false, 0)`.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including updated `TestAttentionFollowsTheOwner` and new `TestDesktopAlertClearsAttentionWithoutDBus`, build, `docs/PROJECT_MAP.md`).
+- Local release `0.2.39+2002039`: signed arm64 APK `artifacts/android-arm64/covey-0.2.39-arm64-v8a.apk` (XXH64 `6ac69f6c2ea0c96f`, 99.44 MiB). Laptop bundle installed (rollback `.release-0.2.39.rollback.MsbOKo`, `covey-restart-0239` queued for idle restart of agent & tray). POCO X6 Pro 5G (`10.97.233.172:5555`) upgraded in place to `0.2.39` over LAN ADB (battery exemption preserved). Vivo V50 offline (still on `0.2.37`).
+
 **2026-12-14T14:50Z · 0.2.38 · Fix New chat profiles showing "No usage limits reported" across devices and during loading.**
 
 - Fix commit `f894ffa`, release commit `774a9dd`. Not pushed or tagged.
