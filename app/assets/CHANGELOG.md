@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.31
+
+- Antigravity (ACP) chats now surface concise progress headlines from streaming thought chunks while working, and collapsed Thought blocks keep a 2-line preview visible.
+- Desktop wide Agents view removes the redundant top AppBar row and moves the Covey mark, Networks and Settings controls into the left rail so both chat panes gain vertical space.
+- Covey MCP adds `project_recent_chats` (last 3 chat paths for a project) and `flock`-guarded `project_lock` (`status`/`claim`/`takeover`/`release` with live-owner checks and legacy `.agent-session-lock` migration).
+- Agent chats gain workspaces (`Personal`, `Teresol`, `Gymfi`, `Faisal` at start, plus custom workspaces and moving chats between them), Android groups chats by project directory like desktop, and the composer's `ctx`/limits strip aligns flush-right with the CPU/RAM/GPU row above it.
+- The unified network gateway adds centralized link/transport switching (`netgw.LinkSwitcher`) that pauses outbound requests during link recovery and retries idempotent reads once after a transient drop.
+- Termux tool updates automatically repair broken 404 third-party apt mirrors to `packages-cf.termux.dev`, use `--with-new-pkgs`, and retry failed tools; paired devices on direct LAN also auto-sync compatible tools, Termux debs, universal models (STT/TTS/LLMs) and OS/arch-matched Covey core or signed APK releases without extra authorization.
+
 ## 0.2.30
 
 - Home's Covey traffic card now shows the unified gateway status (Android VPN/Root, Linux scopes/proxy, blocked connections and peer rules) and opens Process network directly. Linux counts terminal and agent traffic whenever the process proxy is active.

@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.31
+
+- Agent chats add workspaces (`Personal`, `Teresol`, `Gymfi`, `Faisal` plus custom workspaces and moving chats), group chats by project directory on Android, reclaim the desktop top bar on wide Agents view, align composer `ctx`/limits flush-right under CPU/RAM/GPU, and show Antigravity thought progress previews.
+- Covey MCP provides `project_recent_chats` (last 3 chats per project) and `flock`-guarded `project_lock` ownership management, while the unified network gateway pauses requests cleanly across link/transport switches.
+- Termux updates auto-repair broken 404 mirrors and retry failed upgrades, and paired devices on direct LAN auto-sync compatible tools, Termux packages, universal models (STT/TTS/LLMs) and arch-matched Covey core or signed APK upgrades without extra authorization.
+
 ## What's new in 0.2.30
 
 - Home's Covey traffic card shows the unified gateway status on Android and Linux and opens Process network directly; Linux measures terminal and agent traffic when the process proxy is enabled.
