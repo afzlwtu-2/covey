@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.40
+
+- New chat leaves agent profiles unselected by default, and hardware Enter now submits (with Shift+Enter for a new line) across New chat and every message/prompt box in Covey.
+
 ## What's new in 0.2.39
 
 - Fixed the Linux tray icon staying stuck on "Needs you" after answering or continuing a chat on the same computer.

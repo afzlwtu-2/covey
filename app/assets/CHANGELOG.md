@@ -3,6 +3,11 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.40
+
+- New chat no longer pre-selects an agent profile by default, so you always pick which profile(s) to start with.
+- Unified hardware-keyboard Enter handling across Covey's text boxes (New chat prompt, chat composer, question custom answer, Loop prompt, Quick Share, Terminal voice/prompt boxes, Pair invitation, Process Network, WireGuard import, Hub Secrets, Hub MCP): plain Enter submits and Shift+Enter inserts a newline.
+
 ## 0.2.39
 
 - Fixed the Linux taskbar/tray icon staying stuck on "Needs you" after answering a chat on this computer: answering, continuing, cancelling, deleting, or finishing a chat now always clears local notifications and `attention.json`, refreshes the tray immediately over D-Bus, and avoids a blink-timer race when clearing the icon badge.
