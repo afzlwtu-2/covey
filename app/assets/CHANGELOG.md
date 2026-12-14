@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.41
+
+- Extracted the shared `TargetModelChips` model & effort picker widget into `agent_tiles.dart` and wired it into both New chat and the chat menu's "Switch or manage sign-ins" sheet, so you can select models and efforts for every sign-in in the plan or before tapping Switch / Continue.
+
 ## 0.2.40
 
 - New chat no longer pre-selects an agent profile by default, so you always pick which profile(s) to start with.
