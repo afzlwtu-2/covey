@@ -217,6 +217,9 @@ type Info struct {
 	// AccountLabel names the sign-in for the app (set per reply, never saved): Account, or for
 	// the default one the held sign-in it is the same account as, else "default".
 	AccountLabel string `json:"account_label,omitempty"`
+	// InTerminal is the running CLI session that has this chat open in a terminal (set per
+	// reply, never saved).
+	InTerminal string `json:"in_terminal,omitempty"`
 	// Group ties chats started together (parallel agents).
 	Group string `json:"group,omitempty"`
 	// Workspace organizes chats into owner-defined workspaces (Personal, Teresol, Gymfi, Faisal…).

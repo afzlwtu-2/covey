@@ -151,6 +151,8 @@ type Manager struct {
 	hereAt          time.Time // the last request from a Covey window in front on this device
 
 	hub hubState // the encrypted credential store (secrets.go)
+
+	cli cliRegistry // agent CLIs running in terminals (cli_sessions.go)
 }
 
 // NewManager loads saved chats; Run must be started for saving and idle stops.
@@ -621,6 +623,10 @@ func (m *Manager) Prompt(id, text string) error {
 func (m *Manager) prompt(s *Session, text string, files []Attachment, now bool) error {
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return fmt.Errorf("%w: empty message", ErrBadRequest)
+	}
+	if c := m.cliOpen(s.Info(), m.CLISessions()); c != nil {
+		// Two agent processes would write the same saved session.
+		return fmt.Errorf("%w: this chat is open in a terminal (%s); close it there first", ErrBusy, c.ProviderName)
 	}
 	id := "u-" + newID()
 	s.upsert(Item{ID: id, Kind: KindUser, Text: text, Files: files})

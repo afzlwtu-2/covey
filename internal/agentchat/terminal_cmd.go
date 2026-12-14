@@ -17,7 +17,28 @@ type TerminalRequest struct {
 	Provider string `json:"provider"`
 	Account  string `json:"account,omitempty"`
 	NativeID string `json:"native_id,omitempty"`
+	// YOLO runs the agent without approval prompts (its own flag for that).
+	YOLO bool `json:"yolo,omitempty"`
+	// Chat is the Covey chat this terminal continues, so the chat list shows it open there.
+	Chat string `json:"chat,omitempty"`
 }
+
+// terminalYOLO is each agent CLI's flag for running without approval prompts.
+var terminalYOLO = map[string][]string{
+	"claude": {"--dangerously-skip-permissions"},
+	"codex":  {"--dangerously-bypass-approvals-and-sandbox"},
+	"agy":    {"--dangerously-skip-permissions"},
+	"qwen":   {"--yolo"},
+	"gemini": {"--yolo"},
+}
+
+// Environment a terminal agent gets from Covey, read back by the Covey MCP and statusline
+// running under it to register the CLI session with what Covey chose.
+const (
+	EnvCLIAccount     = "COVEY_CLI_ACCOUNT"
+	EnvCLIPermissions = "COVEY_CLI_PERMISSIONS"
+	EnvCLIChat        = "COVEY_CLI_CHAT"
+)
 
 // TerminalCommand is the program and arguments to run (an `env NAME=VALUE …` prefix carries
 // the sign-in) and extra environment for it.
@@ -56,7 +77,23 @@ func (m *Manager) TerminalCommandFor(ctx context.Context, req TerminalRequest) (
 	if req.NativeID == "" {
 		argv = newTerminalCommand(p.Terminal)
 	}
-	return TerminalCommand{Argv: argv, Env: p.Env}, nil
+	env := map[string]string{}
+	for k, v := range p.Env {
+		env[k] = v
+	}
+	env[EnvCLIAccount] = account
+	if req.YOLO {
+		flags, ok := terminalYOLO[loginFamily(p.ID)]
+		if !ok {
+			return TerminalCommand{}, fmt.Errorf("%w: %s has no YOLO flag for terminals", ErrBadRequest, p.Name)
+		}
+		argv = append(argv, flags...)
+		env[EnvCLIPermissions] = CLIYOLO
+	}
+	if req.Chat != "" {
+		env[EnvCLIChat] = req.Chat
+	}
+	return TerminalCommand{Argv: argv, Env: env}, nil
 }
 
 // newTerminalCommand drops the "continue {id}" part of a terminal template ("--resume {id}",

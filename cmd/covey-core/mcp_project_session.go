@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -74,6 +75,8 @@ func resolveProjectFolder(ctx context.Context, e *mcpEnv, arg string) (string, e
 	if folder == "" {
 		if info, err := e.chatInfo(ctx); err == nil && strings.TrimSpace(info.Cwd) != "" {
 			folder = info.Cwd
+		} else if cli, ok := e.cliSession(ctx); ok && cli.Cwd != "" {
+			folder = cli.Cwd
 		}
 	}
 	if folder == "" {
@@ -353,6 +356,13 @@ func (e *mcpEnv) callerClaim(ctx context.Context, project string, a map[string]a
 			)
 		}
 	}
+	if cli, ok := e.cliSession(ctx); ok {
+		claim.CoveyChatID = cli.ID
+		claim.AgentName = firstNonEmptyString(claim.AgentName, cli.Provider)
+		claim.AgentID = firstNonEmptyString(claim.AgentID, cli.Provider)
+		claim.ChatSessionID = firstNonEmptyString(claim.ChatSessionID, cli.NativeID, cli.ID)
+		claim.ChatPath = firstNonEmptyString(claim.ChatPath, cli.Transcript, nativeTranscriptPath(cli.Provider, cli.NativeID))
+	}
 	if claim.AgentName == "" {
 		claim.AgentName = "agent"
 	}
@@ -388,6 +398,27 @@ func (e *mcpEnv) lockOwnerActive(ctx context.Context, claim *projectLockClaim) (
 	}
 	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix, nil, &ov); err != nil {
 		return false, "unknown"
+	}
+	// An agent CLI in a terminal holds its lock while its process runs.
+	var cli struct {
+		Sessions []agentchat.CLISession `json:"sessions"`
+	}
+	if e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/cli", nil, &cli) == nil {
+		for _, c := range cli.Sessions {
+			if claim.CoveyChatID != "" && c.ID == claim.CoveyChatID ||
+				claim.ChatSessionID != "" && (c.ID == claim.ChatSessionID || c.NativeID == claim.ChatSessionID) {
+				return true, "terminal"
+			}
+		}
+	}
+	if strings.HasPrefix(claim.CoveyChatID, agentchat.CLIPrefix) {
+		return false, "inactive"
+	}
+	// Older claims made outside a chat name the MCP server's process ("pid-N").
+	if n, ok := strings.CutPrefix(claim.ChatSessionID, "pid-"); ok && claim.CoveyChatID == "" {
+		if pid, err := strconv.Atoi(n); err == nil && pid > 1 && syscall.Kill(pid, 0) == nil {
+			return true, "process"
+		}
 	}
 	for _, s := range ov.Sessions {
 		match := (claim.CoveyChatID != "" && s.ID == claim.CoveyChatID) ||

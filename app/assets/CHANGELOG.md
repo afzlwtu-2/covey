@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## Unreleased
+
+- Agent CLIs in a terminal now get the same Covey integration as a chat, whether you start them from `covey agents` or by hand. They report their session, mode, sign-in and YOLO, hold project locks while they run, use credentials you unlocked for the terminal, and appear under **In terminals** in the Agents tab.
+- `covey agents` in a terminal lists this folder's Covey chats and agent sessions. Pick one to continue it in its own CLI, or start a new chat with any agent, sign-in (with its limits) and Ask or YOLO. The list comes back when the CLI exits.
+- Claude Code, Qwen Code and Antigravity in a terminal show Covey's status line: sign-in, 5-hour and weekly use, mode, YOLO and project lock. Your previous status line keeps running beside it. Turn it off with `covey statusline off`.
+- Fixed: agents could not use Covey's `browser_open` and `agent_rules` tools, because their argument types were invalid. Agents whose rules file already loads the shared rules no longer receive them a second time. Antigravity is asked to write a short line before each batch of commands, so its chats no longer look silent.
+
 ## 0.2.31
 
 - Antigravity (ACP) chats now surface concise progress headlines from streaming thought chunks while working, and collapsed Thought blocks keep a 2-line preview visible.

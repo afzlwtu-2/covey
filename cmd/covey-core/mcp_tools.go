@@ -178,7 +178,29 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 	mode := map[string]any{"device_mode": dm.Mode, "device_source": dm.Source}
 	effective := dm.Mode
 	info, err := e.chatInfo(ctx)
-	if err != nil {
+	if cli, ok := e.cliSession(ctx); ok {
+		// An agent CLI in a terminal: a CLI session on this device, operated from that terminal.
+		c := map[string]any{"id": cli.ID, "kind": "terminal", "agent": firstNonEmptyString(cli.ProviderName, cli.Provider),
+			"title": cli.Title, "folder": cli.Cwd, "account": cli.AccountLabel, "pid": cli.PID}
+		if cli.NativeID != "" {
+			c["native_id"] = cli.NativeID
+		}
+		if cli.Chat != "" {
+			c["continues_chat"] = cli.Chat
+		}
+		out["chat"] = c
+		out["permissions"] = map[string]any{"configured": firstNonEmptyString(cli.Permissions, "ask")}
+		o := map[string]any{"here": true, "known": true, "os": runtime.GOOS,
+			"hint": "The owner works in this agent's terminal on this device. Ask with your own question tool when attended; notify_user alerts this device."}
+		if e.id != nil {
+			o["device"], o["name"] = e.id.ID, e.id.Name
+		}
+		if cli.Remote != "" {
+			o["here"], o["ssh_from"] = false, cli.Remote
+			o["hint"] = "The owner reaches this terminal over SSH from " + cli.Remote + ". Ask with your own question tool when attended."
+		}
+		out["operator"] = o
+	} else if err != nil {
 		out["chat"] = map[string]any{"error": err.Error()}
 	} else {
 		out["chat"] = map[string]any{"id": info.ID, "agent": firstNonEmptyString(info.ProviderName, info.Provider), "title": info.Title,
@@ -242,7 +264,10 @@ func toolSessionStatus(ctx context.Context, e *mcpEnv, _ map[string]any) (any, e
 
 func toolAsk(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	if e.chat == "" {
-		return nil, errors.New("ask_user works inside a Covey chat (COVEY_CHAT_ID is not set)")
+		if _, ok := e.cliSession(ctx); ok {
+			return e.cliAsk(ctx, a)
+		}
+		return nil, errors.New("ask_user works inside a Covey chat or an agent CLI on a device running Covey")
 	}
 	req := agentchat.AskRequest{Question: argString(a, "question"), Header: argString(a, "header"), Multi: argBool(a, "multi"), Wait: argInt(a, "wait", 45)}
 	if opts, ok := a["options"].([]any); ok {
@@ -262,7 +287,7 @@ func toolAsk(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 
 func toolAskResult(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	if e.chat == "" {
-		return nil, errors.New("not in a Covey chat")
+		return nil, errors.New("not in a Covey chat: in a terminal, ask_user answers at once (unattended) or hands the question to your own question tool")
 	}
 	id := argString(a, "request")
 	if id == "" {
@@ -283,6 +308,11 @@ func toolNotify(ctx context.Context, e *mcpEnv, a map[string]any) (any, error) {
 	if e.chat != "" && (dev == "" || strings.EqualFold(dev, "operator")) {
 		var out map[string]any
 		err := e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/sessions/"+e.chat+"/operator/ring", map[string]string{"mode": mode, "message": msg}, &out)
+		return out, err
+	}
+	if cli, ok := e.cliSession(ctx); ok && (dev == "" || strings.EqualFold(dev, "operator") || strings.EqualFold(dev, "this")) {
+		var out map[string]any
+		err := e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/cli/"+cli.ID+"/ring", map[string]string{"mode": mode, "message": msg}, &out)
 		return out, err
 	}
 	peer, err := e.device(ctx, dev)

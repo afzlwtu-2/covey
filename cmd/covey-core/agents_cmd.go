@@ -25,7 +25,8 @@ import (
 	"covey/protocol"
 )
 
-const agentsUsage = `agents                         the devices this one gets agent alerts from
+const agentsUsage = `agents                         on a terminal: every chat, opened in its agent's own CLI (covey ai)
+agents --json                  the devices this one gets agent alerts from
 agents status PEER             that device's coding agents (working, waiting, done) and this subscription
 agents subscribe PEER on|paused|off
 agents answer PEER -           read {"agent":KEY,"option":"1"|"text":"…"|"key":"escape"} from stdin`
@@ -105,6 +106,9 @@ func peerJSON(ctx context.Context, dial alertPeerDialer, peerID, method, path st
 }
 
 func agentsCommand(s *storage.Store, state string, a []string, stdin io.Reader, dial alertPeerDialer) error {
+	if len(a) == 2 && a[1] == "--json" {
+		a = a[:1] // on a terminal, plain `covey agents` opens the chat list instead
+	}
 	if len(a) == 1 {
 		following := agentwatch.Following(state)
 		list := []map[string]any{}

@@ -87,7 +87,8 @@ func rulesLinked(hub agentchat.Hub, agent string) bool {
 		return false
 	}
 	for _, l := range hub.Migration.Links {
-		if l.Agent == agent && l.State == "ok" {
+		// Links name the agent for people ("Claude Code", "Codex (aisw osama)").
+		if clientAgent(l.Agent) == agent && l.State == "ok" {
 			return true
 		}
 	}
@@ -106,6 +107,14 @@ func (e *mcpEnv) instructionsFor(client string) string {
 	}
 	rules := hub.Rules[0].Path
 	agent := clientAgent(client)
+	if agent == "" {
+		agent = ancestorAgent(os.Getpid())
+	}
+	if agent == "agy" || agent == "gemini" {
+		// These agents tend to run long chains of tools without a word, so the owner (in a
+		// Covey chat or the terminal) sees only commands.
+		b.WriteString("\n\nKeep the owner informed like other coding agents do: before each batch of tool calls, write one short plain sentence of visible text saying what you are about to do and why, and end each turn with a short summary of what changed. Thoughts are not shown to the owner as messages.")
+	}
 	if rulesLinked(hub, agent) {
 		fmt.Fprintf(&b, "\n\nThe owner's shared agent rules (%s) are already part of your instructions through your own rules file. agent_rules shows them with a project's rules; the hub_* tools and the resources list the memories and guides.", rules)
 		return b.String()

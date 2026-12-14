@@ -35,9 +35,12 @@ func toolCredentialRun(ctx context.Context, e *mcpEnv, a map[string]any) (any, e
 		return nil, errors.New("credential name, argv and a valid environment variable are required")
 	}
 	wait := min(max(argInt(a, "wait", 45), 0), 55)
-	q := url.Values{"name": {name}, "chat": {e.chat}, "wait": {strconv.Itoa(wait)}}
+	q := url.Values{"name": {name}, "chat": {e.secretChat(ctx)}, "wait": {strconv.Itoa(wait)}}
 	var secret agentchat.SecretValue
 	if err := e.chatAPI(ctx, http.MethodGet, agentchat.Prefix+"/hub/secrets/item?"+q.Encode(), nil, &secret); err != nil {
+		if e.chat == "" && errors.Is(err, hubstore.ErrLocked) || e.chat == "" && strings.Contains(err.Error(), "locked") {
+			return nil, errors.New("credentials are locked for this terminal: start the agent with `covey agents` and unlock them there, or unlock the Agent Hub in Covey")
+		}
 		return nil, err
 	}
 	var env []string
@@ -95,6 +98,6 @@ func toolCredentialStoreFile(ctx context.Context, e *mcpEnv, a map[string]any) (
 	entry.Rotating = entry.Rotating || argBool(a, "rotating")
 	var out hubstore.Entry
 	err = e.chatAPI(ctx, http.MethodPost, agentchat.Prefix+"/hub/secrets/item",
-		agentchat.SecretWrite{Entry: entry, Value: data, Chat: e.chat}, &out)
+		agentchat.SecretWrite{Entry: entry, Value: data, Chat: e.secretChat(ctx)}, &out)
 	return out, err
 }

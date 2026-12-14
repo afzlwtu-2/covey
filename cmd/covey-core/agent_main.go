@@ -538,6 +538,12 @@ func runAgent() error {
 		chatHandler = tools.Mount(chatMgr.Handler())
 		onLANChange(func(liveLAN) { tools.TriggerLANSync() })
 		go chatMgr.Run(ctx)
+		go func() {
+			// Agent CLIs started in a terminal show Covey's status line and register with it.
+			env := chatMgr.Launcher.Environ()
+			statuslinePath = envValueOf(env, "PATH")
+			ensureStatuslinesIn(*state, envValueOf(env, "HOME"))
+		}()
 	}
 	grants := opgrant.Open(*state)
 	exposed := newExposer()

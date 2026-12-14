@@ -39,6 +39,48 @@ Antigravity). `covey mcp` closes that gap:
 - **`agent_rules`.** The shared rules, the guide list, optionally the memories, and the
   project's own rules files (AGENTS.md, AGENTS.override.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md,
   QWEN.md, .github/copilot-instructions.md) from a folder up to home, outermost first.
+- **Agent by process.** When the client's name does not say which agent it is, the server
+  looks at its parent processes. The link check matches the hub's display names ("Claude Code",
+  "Codex (aisw osama)") to agent IDs, so an agent whose rules file already imports the shared
+  rules does not get them a second time. Antigravity and Gemini also get one line asking for a
+  short visible sentence before each batch of tool calls; they otherwise tend to work silently.
+
+## Agent CLIs in a terminal (CLI sessions)
+
+An agent CLI started in a terminal, whether from `covey agents` or by hand (`claude`, `codex`,
+`qwen`, `agy`), is not a Covey chat, but it gets the same Covey integration as one:
+
+- **Registration.** Outside a chat (`COVEY_CHAT_ID` unset), `covey mcp` walks up its parent
+  processes to the agent CLI, skipping print-mode helpers such as `claude -p` and `codex exec`.
+  It registers that process with the agent (`POST /v1/chat/cli`) as `cli-<pid>-<start ticks>`,
+  with its folder, Covey sign-in (`COVEY_CLI_ACCOUNT`, or the sign-in folder named by
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `QWEN_HOME`), YOLO
+  (the agent's own flag, or `COVEY_CLI_PERMISSIONS`), the Covey chat it continues
+  (`COVEY_CLI_CHAT`) and any SSH client. The agent drops the record once the process ends.
+- **Tools.** `session_status` reports the session as `kind: terminal` with this device as its
+  operator. `project_lock` claims carry its ID and count as live while the process runs; so do
+  older `pid-N` claims whose process still runs. `notify_user` rings this device. Unattended,
+  `ask_user` answers with the recommended option at once; attended, it returns
+  `ask_in_terminal`, so the agent asks with its own question tool in front of the owner.
+  `credential_run` uses the grant `covey agents` unlocked for that terminal
+  (`COVEY_SECRET_GRANT`).
+- **Status line.** `covey statusline` is the status line of Claude Code (`statusLine`), Qwen Code
+  (`ui.statusLine`) and Antigravity (`statusLine`). The agent installs it at start into every
+  installed agent's settings, changing only that value. It keeps the previous command in
+  `STATE/statusline.json` and runs it beside Covey's part, which shows the sign-in, the most-used
+  5 h and weekly windows, the mode, YOLO and the folder's project lock. The status line also
+  registers the session's native ID, transcript and model. Turn it off with `covey statusline
+  off`, which restores each agent's previous status line. Codex only shows built-in status line
+  items, so it has no Covey line.
+- **Chat list.** `covey agents` on a terminal (or `covey ai`) lists this folder's Covey chats,
+  running CLI sessions and saved CLI sessions. Picking one opens it in its agent's own CLI,
+  with the chat's sign-in and YOLO and credentials unlocked on request. A new chat asks for the
+  agent, the sign-in (with its limits) and Ask or YOLO. The list comes back when the CLI exits.
+  Covey stops its own idle process for that chat first and refuses messages to a chat while a
+  terminal has it open. The Agents tab lists running CLI sessions under **In terminals** and
+  marks a chat a terminal holds **In terminal**. `covey agents --json`, and any run without a
+  terminal, prints the alert subscriptions as before.
+
 ## Tools
 
 | Group | Tools | Notes |

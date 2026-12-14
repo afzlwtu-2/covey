@@ -86,6 +86,11 @@ func TestAICommand(t *testing.T) {
 			t.Fatalf("covey ai %v: %v", args, err)
 		}
 		for _, l := range strings.Split(shown.String(), "\n") {
+			// Piped answers are not echoed, so what follows a prompt shares its line here; a
+			// terminal moves to the next line when the owner presses Enter.
+			if _, after, ok := strings.Cut(l, "]: "); ok {
+				l = after
+			}
 			if n := utf8.RuneCountInString(l); n > 40 {
 				t.Errorf("line wider than 40 columns (%d): %q", n, l)
 			}
@@ -93,24 +98,42 @@ func TestAICommand(t *testing.T) {
 		return shown.String(), ran, code
 	}
 
-	// Pick Claude Code (1), then its session in this folder (1): it continues there.
-	shown, ran, code := run("1\n1\n")
+	// The home list shows this folder's sessions; 1 continues the saved one in its folder.
+	shown, ran, code := run("1\n")
 	if code != 0 || !strings.Contains(ran, "CLAUDE --resume 11111111-aaaa") {
 		t.Fatalf("resume: code %d ran %q\n%s", code, ran, shown)
 	}
-	for _, want := range []string{"Covey agents", " 1  Claude Code", " 2  Codex", "Claude Code", "…/a-rather-long-folder-name/covey", " n  New session here", "Fix the pairing bug", "2h", " a  All folders (2)", "Continuing Claude Code"} {
+	for _, want := range []string{"Covey agents", "…/a-rather-long-folder-name/covey", " n  New chat here", "Fix the pairing bug", "2h", " a  All folders (2)", "Continuing Claude Code"} {
 		if !strings.Contains(shown, want) {
-			t.Errorf("picker lacks %q:\n%s", want, shown)
+			t.Errorf("home lacks %q:\n%s", want, shown)
 		}
 	}
 	// All folders shows each session's folder, keeping its last folder visible.
-	shown, ran, _ = run("1\na\n2\n")
+	shown, ran, _ = run("a\n2\n")
 	if !strings.Contains(ran, "CLAUDE --resume 22222222-bbbb") || !strings.Contains(shown, "~/x/gymfi") || !strings.Contains(shown, "3d") {
 		t.Fatalf("all folders: ran %q\n%s", ran, shown)
 	}
-	// Enter takes the defaults: a new session.
-	if _, ran, _ = run("1\n\n"); strings.TrimSpace(ran) != "CLAUDE" {
-		t.Fatalf("new by default: %q", ran)
+	// New chat: pick the agent, Enter takes the defaults (asks first).
+	shown, ran, _ = run("n\n1\n\n")
+	if strings.TrimSpace(ran) != "CLAUDE" {
+		t.Fatalf("new by default: %q\n%s", ran, shown)
+	}
+	for _, want := range []string{" 1  Claude Code", " 2  Codex", "Permissions", "YOLO"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("new chat lacks %q:\n%s", want, shown)
+		}
+	}
+	// YOLO adds the agent's own flag.
+	if _, ran, _ = run("n\n1\n2\n"); strings.TrimSpace(ran) != "CLAUDE --dangerously-skip-permissions" {
+		t.Fatalf("yolo: %q", ran)
+	}
+	// An agent CLI running in another terminal is listed but not opened twice.
+	if _, err := m.RegisterCLI(agentchat.CLIRegister{CLISession: agentchat.CLISession{PID: os.Getpid(), Provider: "codex", Cwd: deep, Title: "Busy elsewhere"}}); err != nil {
+		t.Fatal(err)
+	}
+	shown, ran, _ = run("1\n")
+	if ran != "" || !strings.Contains(shown, "Busy elsewhere") || !strings.Contains(shown, "terminal") || !strings.Contains(shown, "running in another") {
+		t.Fatalf("running CLI: ran %q\n%s", ran, shown)
 	}
 	// Without a terminal: flags only.
 	if _, ran, _ = run("", "codex", "--new"); strings.TrimSpace(ran) != "CODEX" {

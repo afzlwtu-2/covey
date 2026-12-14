@@ -8,6 +8,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if role := os.Getenv("COVEY_TEST_ROLE"); role != "" {
+		// The test binary stands in for an agent CLI and its helpers (cli_e2e_test.go).
+		os.Exit(cliTestRole(role))
+	}
 	// systemctl --user reaches the user manager through $XDG_RUNTIME_DIR/systemd/private even
 	// without a session bus; an empty runtime folder leaves it nothing to talk to.
 	runtime, err := os.MkdirTemp("", "covey-core-test-runtime-")

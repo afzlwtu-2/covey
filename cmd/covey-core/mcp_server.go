@@ -48,6 +48,11 @@ type mcpEnv struct {
 
 	browsers *mcpBrowsers
 	ports    *mcpPorts
+
+	// Outside a Covey chat: the agent CLI above this server and its CLI session (cli_session.go).
+	cliMu   sync.Mutex
+	cliProc *cliProc
+	cliCur  agentchat.CLISession
 }
 
 type mcpTool struct {
@@ -531,11 +536,15 @@ func withTimeout(ctx context.Context, d time.Duration) (context.Context, context
 
 // schema builds a JSON schema for an object with the given properties (name → description,
 // with a type prefix like "string:", "integer:", "boolean:", "array:") and required names.
+// jsonSchemaTypes are the type prefixes schema accepts ("integer: The count.").
+var jsonSchemaTypes = map[string]bool{"string": true, "integer": true, "number": true, "boolean": true, "array": true, "object": true}
+
 func schema(props map[string]string, required ...string) map[string]any {
 	p := map[string]any{}
 	for name, spec := range props {
+		// "type: description"; a description that merely holds a colon is a string's.
 		typ, desc, ok := strings.Cut(spec, ":")
-		if !ok {
+		if !ok || !jsonSchemaTypes[typ] {
 			typ, desc = "string", spec
 		}
 		prop := map[string]any{"type": typ, "description": strings.TrimSpace(desc)}

@@ -23,13 +23,16 @@ import (
 )
 
 // Kept within 40 columns, like everything this command prints.
-const aiUsage = `covey ai            pick an agent, a
-                    sign-in and a session
+const aiUsage = `covey agents        every chat here: open
+                    one in its own CLI or
+                    start a new one
+covey ai            the same
 covey ai AGENT [options]
   --account NAME    a Covey sign-in
   --new             a new session here
   --last            the latest one here
   --resume ID       a saved session
+  --yolo            no approval prompts
   --unlock          unlock credentials
   --no-unlock       do not ask
 covey ai list [AGENT] [--all]
@@ -37,9 +40,12 @@ AGENT: claude codex agy qwen gemini
 opencode (or the start of a name).`
 
 type aiOverview struct {
-	Home      string                     `json:"home"`
-	Providers []agentchat.ProviderStatus `json:"providers"`
-	Accounts  []struct {
+	Home        string                     `json:"home"`
+	Host        string                     `json:"host"`
+	Sessions    []agentchat.Info           `json:"sessions"`
+	CLISessions []agentchat.CLISession     `json:"cli_sessions"`
+	Providers   []agentchat.ProviderStatus `json:"providers"`
+	Accounts    []struct {
 		Provider string `json:"provider"`
 		Account  string `json:"account"`
 		Name     string `json:"name"`
@@ -85,7 +91,7 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 		case "-h", "--help", "help":
 			fmt.Fprintln(out, aiUsage)
 			return 0, nil
-		case "--new", "--last", "--all", "--unlock", "--no-unlock":
+		case "--new", "--last", "--all", "--unlock", "--no-unlock", "--yolo":
 			bools[a[2:]] = true
 		case "--account", "--resume":
 			if i+1 >= len(args) {
@@ -117,6 +123,14 @@ func aiRun(state string, args []string, in io.Reader, out io.Writer, interactive
 	}
 	if len(pos) > 0 && pos[0] == "list" {
 		return 0, ui.list(agents, pos[1:], bools["all"])
+	}
+	if len(pos) == 0 && len(flags) == 0 && !bools["new"] && !bools["last"] && interactive {
+		// No choice made yet: every chat and session, to open one or start a new one.
+		err := ui.homeLoop(agents)
+		if errors.Is(err, errQuit) {
+			return 0, nil
+		}
+		return 0, err
 	}
 	code, err := ui.start(ov, agents, pos, flags, bools, interactive)
 	if errors.Is(err, errQuit) {
@@ -215,10 +229,15 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 			}
 		}
 		account = list[def-1].id
-		if len(list) > 1 && interactive && flags["resume"] == "" && !bools["new"] && !bools["last"] {
+		if len(list) > 1 && interactive && flags["resume"] == "" && (!bools["new"] || bools["pick"]) && !bools["last"] {
 			ui.title(p.Name + " sign-in")
+			limits := ui.accountLimits()
 			for i, a := range list {
-				ui.row(strconv.Itoa(i+1), a.label, map[bool]string{true: "•"}[a.active])
+				right := limits[p.ID+"/"+a.id]
+				if a.active {
+					right = strings.TrimSpace(right + " •")
+				}
+				ui.row(strconv.Itoa(i+1), a.label, right)
 			}
 			ui.dim("• the one terminals use")
 			i, err := ui.pickNumber("Sign-in", len(list), def)
@@ -264,6 +283,33 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 		}
 	}
 
+	yolo := bools["yolo"]
+	if !yolo && interactive && nativeID == "" && aiYOLOAgents[agentFamily(p.ID)] {
+		ui.title("Permissions")
+		ui.row("1", "Ask before actions", "")
+		ui.row("2", "YOLO: no approval prompts", "")
+		i, err := ui.pickNumber("Permissions", 2, 1)
+		if err != nil {
+			return 0, err
+		}
+		yolo = i == 2
+	}
+	return ui.launch(p, account, nativeID, dir, yolo, "", bools, interactive)
+}
+
+// aiYOLOAgents have a flag for running without approval prompts in a terminal.
+var aiYOLOAgents = map[string]bool{"claude": true, "codex": true, "agy": true, "qwen": true, "gemini": true}
+
+func agentFamily(id string) string {
+	if id == "claude-acp" {
+		return "claude"
+	}
+	return id
+}
+
+// launch runs the agent's CLI here: a new session in dir, or nativeID continued (chat names
+// the Covey chat it continues), with the credentials unlocked for it when the owner wants.
+func (ui *aiUI) launch(p agentchat.ProviderStatus, account, nativeID, dir string, yolo bool, chat string, bools map[string]bool, interactive bool) (int, error) {
 	grant := ""
 	if !bools["no-unlock"] && ui.c.chat == "" {
 		var st struct {
@@ -291,7 +337,7 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 
 	var cmdOut agentchat.TerminalCommand
 	if err := ui.c.call("", http.MethodPost, agentchat.Prefix+"/terminal-command",
-		agentchat.TerminalRequest{Provider: p.ID, Account: account, NativeID: nativeID}, &cmdOut); err != nil {
+		agentchat.TerminalRequest{Provider: p.ID, Account: account, NativeID: nativeID, YOLO: yolo, Chat: chat}, &cmdOut); err != nil {
 		if grant != "" {
 			_ = ui.c.call("", http.MethodPost, agentchat.Prefix+"/hub/store/lock", map[string]string{"chat": grant}, nil)
 		}
@@ -316,6 +362,9 @@ func (ui *aiUI) start(ov aiOverview, agents []agentchat.ProviderStatus, pos []st
 	}
 	ui.dim(ui.clip(what, ui.width-1))
 	ui.dim(ui.shortPath(dir, ui.width-3))
+	if yolo {
+		ui.dim("YOLO: no approval prompts.")
+	}
 	if grant != "" {
 		ui.dim("Credentials unlocked until it exits.")
 	}

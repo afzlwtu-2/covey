@@ -616,6 +616,38 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     ];
   }
 
+  /// Agent CLIs running in a terminal on the listed devices (`covey agents`, or started by
+  /// hand), except those that continue a listed chat: that chat's row says "In terminal".
+  List<_Chat> get _terminalSessions {
+    final out = <_Chat>[];
+    for (final e in _overviews.entries) {
+      if (e.key != null && (_hidden.contains(e.key) || !_listed(e.key))) {
+        continue;
+      }
+      final held = <String>{
+        for (final s in (e.value['sessions'] as List?) ?? const [])
+          if (s is Map && '${s['in_terminal'] ?? ''}'.isNotEmpty)
+            '${s['in_terminal']}',
+      };
+      for (final s in (e.value['cli_sessions'] as List?) ?? const []) {
+        if (s is! Map || held.contains('${s['id']}')) continue;
+        out.add(
+          _Chat(_host(e.key), {
+            ...Map<String, dynamic>.from(s),
+            'updated': s['started'],
+          }),
+        );
+      }
+    }
+    out.sort((a, b) => b.updated.compareTo(a.updated));
+    if (_workspace == null) return out;
+    final target = _workspace!.toLowerCase();
+    return [
+      for (final c in out)
+        if (_chatWorkspace(c).toLowerCase() == target) c,
+    ];
+  }
+
   /// A chat that handed its work to another (its `next` is listed, or another chat names it
   /// in `from`) folds under the last chat of the chain, unless it needs the owner.
   List<_Chat> foldHandoffs(List<_Chat> chats) {
@@ -707,7 +739,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       for (final e in c.earlier) _row(p, e, wide: wide, earlier: true),
   ];
 
-  void _openHandoff(String? host, Map<String, dynamic> info, {required bool wide}) {
+  void _openHandoff(
+    String? host,
+    Map<String, dynamic> info, {
+    required bool wide,
+  }) {
     _open(host, info, wide: wide);
     unawaited(_refresh(force: true));
   }
@@ -922,7 +958,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 focusComposer: _focusOnOpen.remove(thread),
                 onClose: () => Navigator.pop(c),
                 onDeleted: () => Navigator.pop(c),
-                onOpenChat: (info) => _openHandoff(thread.host, info, wide: false),
+                onOpenChat: (info) =>
+                    _openHandoff(thread.host, info, wide: false),
               ),
               Positioned.fill(
                 child: IgnorePointer(
@@ -1495,10 +1532,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   showCheckmark: false,
                   onSelected: (_) => setState(
-                    () =>
-                        _workspace = _workspace?.toLowerCase() == w.toLowerCase()
-                        ? null
-                        : w,
+                    () => _workspace =
+                        _workspace?.toLowerCase() == w.toLowerCase() ? null : w,
                   ),
                 ),
               ),
@@ -1845,7 +1880,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       key: const ValueKey('chats-need-you'),
                       label: 'Needs you · $waiting',
                     ),
-                  for (final k in order) ..._folder(p, k, groups[k]!, wide: true),
+                  for (final k in order)
+                    ..._folder(p, k, groups[k]!, wide: true),
                   if (chats.isEmpty && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
@@ -2001,10 +2037,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         if (folded
             ? c.status == 'waiting'
             : idleShown ||
-                _active(c) ||
-                c.key == current ||
-                c.earlier.any((e) => e.key == current) ||
-                c.key == newest)
+                  _active(c) ||
+                  c.key == current ||
+                  c.earlier.any((e) => e.key == current) ||
+                  c.key == newest)
           c,
     ];
     final hidden = folded ? 0 : chats.length - shown.length;
@@ -2102,18 +2138,18 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               onPressed: _client == null
                   ? null
                   : () => wide
-                      ? _compose(
-                          host: first.host.id,
-                          cwd: cwd.isEmpty ? null : cwd,
-                          pickHost: false,
-                        )
-                      : unawaited(
-                          _newChat(
-                            wide: false,
+                        ? _compose(
                             host: first.host.id,
-                            localProject: cwd.isEmpty ? null : cwd,
+                            cwd: cwd.isEmpty ? null : cwd,
+                            pickHost: false,
+                          )
+                        : unawaited(
+                            _newChat(
+                              wide: false,
+                              host: first.host.id,
+                              localProject: cwd.isEmpty ? null : cwd,
+                            ),
                           ),
-                        ),
             ),
           ],
         ),
@@ -2123,6 +2159,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   Widget _list(AgentsPalette p, {required bool wide}) {
     final chats = _chats;
+    final terminals = _terminalSessions;
     final waiting = chats.where((c) => c.status == 'waiting').toList();
     final groups = <String, List<_Chat>>{};
     for (final c in chats) {
@@ -2262,8 +2299,14 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   AgentsSectionHeader(label: 'Needs you · ${waiting.length}'),
                   for (final c in waiting) ..._rows(p, c, wide: wide),
                 ],
+                if (terminals.isNotEmpty) ...[
+                  AgentsSectionHeader(
+                    label: 'In terminals · ${terminals.length}',
+                  ),
+                  for (final c in terminals) _terminalRow(p, c),
+                ],
                 for (final k in order) ..._folder(p, k, groups[k]!, wide: wide),
-                if (chats.isEmpty && _client != null)
+                if (chats.isEmpty && terminals.isEmpty && _client != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
                     child: Column(
@@ -2590,6 +2633,125 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     );
   }
 
+  /// An agent CLI running in a terminal: read-only here, since its own terminal drives it.
+  Widget _terminalRow(AgentsPalette p, _Chat c) {
+    final info = c.info;
+    // The folder leads, so a narrow screen clips the details after it, not the folder.
+    final account = '${info['account_label'] ?? ''}';
+    final subtitle = [
+      _tail('${info['cwd'] ?? ''}'),
+      '${info['provider_name'] ?? info['provider']}',
+      if (account.isNotEmpty && account != 'default') account,
+      if (info['permissions'] == 'yolo') 'YOLO',
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return InkWell(
+      key: ValueKey('terminal-row-${c.id}'),
+      onTap: () => unawaited(_terminalDetails(p, c)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(kAgentsPagePadding, 10, 16, 10),
+        child: Row(
+          children: [
+            ProviderMark(providerId: '${info['provider']}', size: 26),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${info['title'] ?? ''}'.isEmpty
+                        ? 'Terminal session'
+                        : '${info['title']}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.foreground),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _terminalDetails(AgentsPalette p, _Chat c) async {
+    final info = c.info;
+    final rows = <(String, String)>[
+      ('Agent', '${info['provider_name'] ?? info['provider']}'),
+      ('Sign-in', '${info['account_label'] ?? ''}'),
+      ('Device', c.host.name),
+      ('Folder', '${info['cwd'] ?? ''}'),
+      ('Approvals', info['permissions'] == 'yolo' ? 'YOLO (none)' : 'Asks'),
+      if ('${info['model'] ?? ''}'.isNotEmpty) ('Model', '${info['model']}'),
+      if ('${info['remote'] ?? ''}'.isNotEmpty)
+        ('SSH from', '${info['remote']}'),
+      ('Process', '${info['pid'] ?? ''}'),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${info['title'] ?? 'Terminal session'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: p.foreground,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Running in a terminal with Covey\'s rules, sign-in, mode and '
+                'credentials. Continue it there, or from `covey agents` once it ends.',
+                style: TextStyle(fontSize: 12, color: p.muted),
+              ),
+              const SizedBox(height: 12),
+              for (final (k, v) in rows)
+                if (v.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 88,
+                          child: Text(
+                            k,
+                            style: TextStyle(fontSize: 13, color: p.muted),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            v,
+                            style: TextStyle(fontSize: 13, color: p.foreground),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _row(
     AgentsPalette p,
     _Chat c, {
@@ -2741,6 +2903,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       color: p.working,
                     ),
                     'error' => AgentsPill(label: 'Error', color: p.danger),
+                    _ when '${info['in_terminal'] ?? ''}'.isNotEmpty =>
+                      AgentsPill(
+                        label: 'In terminal',
+                        color: p.working,
+                        icon: Icons.terminal,
+                      ),
                     _ when info['unread'] == true => Container(
                       width: 8,
                       height: 8,

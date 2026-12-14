@@ -112,6 +112,7 @@ func (m *Manager) Handler() http.Handler {
 	m.operatorGrantRoutes(mux)
 	m.hubEditRoutes(mux)
 	m.terminalRoutes(mux)
+	m.cliRoutes(mux)
 	mux.HandleFunc("GET "+Prefix+"/hub/file", func(w http.ResponseWriter, r *http.Request) {
 		f, err := m.HubMarkdown(r.URL.Query().Get("path"))
 		reply(w, f, err)
@@ -528,7 +529,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts, "workspaces": m.Workspaces()})
+		"mode": mode, "accounts": accts, "workspaces": m.Workspaces(), "cli_sessions": m.CLISessions()})
 }
 
 // recentDirs lists folders chats ran in, most recent first.
@@ -691,8 +692,12 @@ func (m *Manager) accountLabel(i Info) string {
 }
 
 func (m *Manager) labelled(list []Info) []Info {
+	cli := m.CLISessions()
 	for i := range list {
 		list[i].AccountLabel = m.accountLabel(list[i])
+		if c := m.cliOpen(list[i], cli); c != nil {
+			list[i].InTerminal = c.ID
+		}
 	}
 	return list
 }

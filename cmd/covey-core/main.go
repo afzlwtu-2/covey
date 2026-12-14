@@ -618,6 +618,14 @@ func run() error {
 		// Run by an agent in a Covey chat: the device operating the chat.
 		return operatorCommand(*state, a[1:], os.Stdin)
 	}
+	if a[0] == "agents" && agentsOpensPicker(a[1:]) {
+		// On a terminal, `covey agents` is the chat list that opens agents' own CLIs.
+		return aiCommand(*state, a[1:])
+	}
+	if a[0] == "statusline" {
+		// Run by Claude Code, Qwen Code and Antigravity in a terminal for their status line.
+		return statuslineCommand(*state, a[1:])
+	}
 	if a[0] == "ai" {
 		// Starts an agent's own CLI on this terminal, through the running agent.
 		return aiCommand(*state, a[1:])

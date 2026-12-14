@@ -74,6 +74,10 @@ class _FakeClient extends ChatClient {
 
   String status = 'waiting';
 
+  /// Agent CLIs running in terminals on this device, and the chat one of them holds.
+  List<Map<String, dynamic>> cliSessions = [];
+  String? c2InTerminal;
+
   /// Answers c2's events too (the tmux keys test opens it).
   bool keysTest = false;
 
@@ -271,6 +275,7 @@ class _FakeClient extends ChatClient {
                     'cwd': '/home/u/other',
                     'status': 'sleeping',
                     'updated': 1000,
+                    'in_terminal': ?c2InTerminal,
                   },
                 ]
               : [
@@ -294,6 +299,7 @@ class _FakeClient extends ChatClient {
                     'mine': true,
                   },
                 ],
+          'cli_sessions': host == null ? cliSessions : const [],
           'recent': ['/home/u/proj', '/home/u'],
           'modes': {
             'claude': [
@@ -579,6 +585,67 @@ void main() {
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(find.text('Default (Recommended)'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'narrow: agent CLIs in terminals list read-only, chats they hold say so',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient()
+        ..status = 'idle'
+        ..c2InTerminal = 'cli-2-2'
+        ..cliSessions = [
+          {
+            'id': 'cli-1-1',
+            'pid': 4242,
+            'provider': 'claude',
+            'provider_name': 'Claude Code',
+            'account_label': 'hsaan',
+            'cwd': '/home/u/@Projects/mine/a-long-project-folder-name',
+            'title': 'Refactor the pairing flow',
+            'permissions': 'yolo',
+            'started': 2000,
+          },
+          // Continues the listed chat c2: shown on that chat's row instead.
+          {
+            'id': 'cli-2-2',
+            'pid': 4343,
+            'provider': 'codex',
+            'provider_name': 'Codex',
+            'cwd': '/home/u/other',
+            'started': 1500,
+          },
+        ];
+      client.items.removeWhere((item) => item['kind'] == 'request');
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+
+      expect(find.text('In terminals · 1'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('terminal-row-cli-1-1')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('terminal-row-cli-2-2')), findsNothing);
+      expect(
+        find.text('a-long-project-folder-name · Claude Code · hsaan · YOLO'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-row-c2')),
+          matching: find.text('In terminal'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('terminal-row-cli-1-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('YOLO (none)'), findsOneWidget);
+      expect(find.text('4242'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -2502,10 +2569,12 @@ void main() {
       );
       expect(find.byKey(const ValueKey('usage-panel-c1')), findsNothing);
       final tipWidget = tester.widget<Tooltip>(
-        find.ancestor(
-          of: find.byKey(const ValueKey('chat-usage')),
-          matching: find.byType(Tooltip),
-        ).first,
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('chat-usage')),
+              matching: find.byType(Tooltip),
+            )
+            .first,
       );
       expect(tipWidget.message, contains('Context: 30% used'));
       expect(tipWidget.message, contains('Tokens:'));
@@ -2534,10 +2603,7 @@ void main() {
       final client = _FakeClient();
       client.status = 'idle';
       client.extra = {
-        'usage': {
-          'context_used': 120000,
-          'context_size': 400000,
-        },
+        'usage': {'context_used': 120000, 'context_size': 400000},
         'limits': [
           {'window': '5h', 'used_percent': 25},
           {'window': 'week', 'used_percent': 40},
@@ -2559,15 +2625,22 @@ void main() {
         expect(find.byKey(ValueKey('workspace-chip-$w')), findsOneWidget);
       }
       // Directory grouping header appears on narrow phone too.
-      expect(find.byKey(const ValueKey('project-null|/home/u/proj')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('project-null|/home/u/proj')),
+        findsOneWidget,
+      );
 
       // Filtering to Gymfi hides the Personal chat; tapping All brings it back.
-      await tester.ensureVisible(find.byKey(const ValueKey('workspace-chip-Gymfi')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace-chip-Gymfi')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-Gymfi')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chat-row-c1')), findsNothing);
-      await tester.ensureVisible(find.byKey(const ValueKey('workspace-chip-all')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace-chip-all')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('workspace-chip-all')));
       await tester.pumpAndSettle();
@@ -2577,17 +2650,25 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
       await tester.pumpAndSettle();
       expect(
-        find.text('Checking Termux apt mirror configuration for 404 responses.'),
+        find.text(
+          'Checking Termux apt mirror configuration for 404 responses.',
+        ),
         findsOneWidget,
       );
-      final boxRight = tester.getTopRight(find.byKey(const ValueKey('chat-box'))).dx;
+      final boxRight = tester
+          .getTopRight(find.byKey(const ValueKey('chat-box')))
+          .dx;
       final usageBox = tester.getRect(
-        find.ancestor(
-          of: find.byKey(const ValueKey('chat-usage')),
-          matching: find.byType(SingleChildScrollView),
-        ).first,
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('chat-usage')),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first,
       );
-      final modelRight = tester.getTopRight(find.byKey(const ValueKey('pill-model'))).dx;
+      final modelRight = tester
+          .getTopRight(find.byKey(const ValueKey('pill-model')))
+          .dx;
       expect(usageBox.left, greaterThanOrEqualTo(modelRight));
       expect((boxRight - usageBox.right).abs(), lessThan(20));
       await tester.pumpWidget(const SizedBox());
