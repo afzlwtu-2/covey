@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 import 'chat/chat_client.dart';
 import 'chat/live_voice.dart' show AndroidEars;
 import 'local_terminal.dart' show TerminalKeyboardConfig;
@@ -544,16 +545,24 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
               const ParakeetModelTile(),
             ],
             const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('voice-typing-text'),
+            EnterSubmitField(
               controller: text,
-              minLines: 2,
-              maxLines: 6,
-              onChanged: (_) => setState(() => edited = true),
-              style: const TextStyle(fontFamily: kTerminalFontFamily),
-              decoration: const InputDecoration(
-                hintText: 'Your words appear here',
-                border: OutlineInputBorder(),
+              onSubmit: () {
+                if (canInsert) _finish(widget.autoRun);
+              },
+              builder: (context, focusNode) => TextField(
+                key: const ValueKey('voice-typing-text'),
+                controller: text,
+                focusNode: focusNode,
+                minLines: 2,
+                maxLines: 6,
+                textInputAction: TextInputAction.newline,
+                onChanged: (_) => setState(() => edited = true),
+                style: const TextStyle(fontFamily: kTerminalFontFamily),
+                decoration: const InputDecoration(
+                  hintText: 'Your words appear here',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
             if (message != null)
@@ -664,18 +673,26 @@ class _VoiceTypingSheetState extends State<VoiceTypingSheet> {
               const ParakeetModelTile(),
             ],
             const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('prompt-box-text'),
+            EnterSubmitField(
               controller: text,
-              autofocus: true,
-              minLines: 3,
-              maxLines: 10,
-              keyboardType: TextInputType.multiline,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() => edited = true),
-              decoration: const InputDecoration(
-                hintText: 'Write to the program in this pane',
-                border: OutlineInputBorder(),
+              onSubmit: () {
+                if (canSend) _finish(true);
+              },
+              builder: (context, focusNode) => TextField(
+                key: const ValueKey('prompt-box-text'),
+                controller: text,
+                focusNode: focusNode,
+                autofocus: true,
+                minLines: 3,
+                maxLines: 10,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() => edited = true),
+                decoration: const InputDecoration(
+                  hintText: 'Write to the program in this pane',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
             if (message != null)

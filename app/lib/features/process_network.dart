@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 
 class ProcessNetworkScreen extends StatefulWidget {
   const ProcessNetworkScreen({super.key, required this.core});
@@ -246,17 +247,25 @@ class _ProcessNetworkScreenState extends State<ProcessNetworkScreen> {
                     : 'New Covey agent and terminal sessions get their own systemd scope. Filtering needs the system firewall to allow Covey to add a scoped rule.',
               ),
             ),
-            TextField(
-              key: const ValueKey('process-network-blocked'),
+            EnterSubmitField(
               controller: _blocked,
-              enabled: !_saving,
-              minLines: 2,
-              maxLines: 4,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Blocked networks',
-                hintText: 'One CIDR per line',
-                border: OutlineInputBorder(),
+              onSubmit: () {
+                if (!_saving) unawaited(_save());
+              },
+              builder: (context, focusNode) => TextField(
+                key: const ValueKey('process-network-blocked'),
+                controller: _blocked,
+                focusNode: focusNode,
+                enabled: !_saving,
+                minLines: 2,
+                maxLines: 4,
+                textInputAction: TextInputAction.newline,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Blocked networks',
+                  hintText: 'One CIDR per line',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
             SwitchListTile.adaptive(

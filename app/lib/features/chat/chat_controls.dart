@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show formatBytesHuman, shortPath;
+import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agents_style.dart';
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
@@ -234,18 +235,29 @@ class _LoopSheetState extends State<LoopSheet> {
       _section(p, 'MESSAGE AFTER EACH TURN'),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: TextField(
-          key: const ValueKey('loop-message'),
+        child: EnterSubmitField(
           controller: message,
-          minLines: 1,
-          maxLines: 4,
-          maxLength: 2000,
-          decoration: const InputDecoration(
-            hintText: 'continue',
-            helperText:
-                'For example: "continue with the next task in PROGRESS.md"',
-            border: OutlineInputBorder(),
-            isDense: true,
+          onSubmit: () => Navigator.pop(context, {
+            'loop': on,
+            'loop_prompt': message.text.trim(),
+            'loop_alert': alert,
+            'remember': remember,
+          }),
+          builder: (context, focusNode) => TextField(
+            key: const ValueKey('loop-message'),
+            controller: message,
+            focusNode: focusNode,
+            minLines: 1,
+            maxLines: 4,
+            maxLength: 2000,
+            textInputAction: TextInputAction.newline,
+            decoration: const InputDecoration(
+              hintText: 'continue',
+              helperText:
+                  'For example: "continue with the next task in PROGRESS.md"',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 import 'network_card.dart';
 import 'network_rules.dart';
 import 'network_setup_settings.dart';
@@ -1492,14 +1493,47 @@ class _WireguardImportDialogState extends State<_WireguardImportDialog> {
               ),
             ],
             const SizedBox(height: 10),
-            TextField(
+            EnterSubmitField(
               controller: confCtrl,
-              maxLines: 8,
-              decoration: const InputDecoration(
-                labelText: 'WireGuard .conf contents',
-                hintText: '[Interface]\nPrivateKey = ...\nAddress = 10.x.x.x/24\n\n[Peer]\nPublicKey = ...\nEndpoint = dubai.example:51820\nAllowedIPs = 10.x.x.0/24',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+              onSubmit: () {
+                if (importing) return;
+                final raw = confCtrl.text.trim();
+                if (raw.isEmpty) {
+                  setState(
+                    () => dialogErr = 'Choose or paste a WireGuard .conf file.',
+                  );
+                  return;
+                }
+                setState(() {
+                  importing = true;
+                  dialogErr = null;
+                });
+                unawaited(
+                  widget.core
+                      .run(['wireguard', 'import-conf', '-'], input: raw)
+                      .then((_) => widget.core.enableWireguard(true))
+                      .then((_) {
+                        if (mounted) Navigator.pop(this.context, true);
+                      })
+                      .catchError((Object e) {
+                        setState(() {
+                          importing = false;
+                          dialogErr = '$e';
+                        });
+                      }),
+                );
+              },
+              builder: (context, focusNode) => TextField(
+                controller: confCtrl,
+                focusNode: focusNode,
+                maxLines: 8,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  labelText: 'WireGuard .conf contents',
+                  hintText: '[Interface]\nPrivateKey = ...\nAddress = 10.x.x.x/24\n\n[Peer]\nPublicKey = ...\nEndpoint = dubai.example:51820\nAllowedIPs = 10.x.x.0/24',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
             if (dialogErr != null) ...[

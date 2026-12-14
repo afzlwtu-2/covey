@@ -1,6 +1,7 @@
 /// Unit and widget tests for Covey's shared formatters, UI dialog/notice helpers, file browser primitives, and shared chat workspace/host/limit widgets.
 library;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -126,6 +127,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(prompted, 'Team Work');
     });
+
+    testWidgets(
+      'EnterSubmitField submits on hardware Enter and inserts newline on Shift+Enter',
+      (tester) async {
+        final ctl = TextEditingController();
+        addTearDown(ctl.dispose);
+        var submits = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: EnterSubmitField(
+                controller: ctl,
+                onSubmit: () => submits++,
+                builder: (context, focusNode) => TextField(
+                  controller: ctl,
+                  focusNode: focusNode,
+                  minLines: 2,
+                  maxLines: 6,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'line one');
+        await tester.pump();
+
+        // Shift+Enter inserts a newline and does NOT submit.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(submits, 0);
+        expect(ctl.text, 'line one\n');
+
+        // Plain Enter submits without adding a newline.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(submits, 1);
+        expect(ctl.text, 'line one\n');
+      },
+    );
   });
 
   group('file_browser_widgets', () {

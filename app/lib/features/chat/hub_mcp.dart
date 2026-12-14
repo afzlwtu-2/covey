@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -648,12 +649,20 @@ class _HubMcpEditSheetState extends State<HubMcpEditSheet> {
                   decoration: deco('Command', hint: '/usr/bin/tool or npx'),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('hub-mcp-args'),
+                EnterSubmitField(
                   controller: _args,
-                  minLines: 1,
-                  maxLines: 5,
-                  decoration: deco('Arguments', hint: 'one per line'),
+                  onSubmit: () {
+                    if (!_saving) unawaited(_save());
+                  },
+                  builder: (context, focusNode) => TextField(
+                    key: const ValueKey('hub-mcp-args'),
+                    controller: _args,
+                    focusNode: focusNode,
+                    minLines: 1,
+                    maxLines: 5,
+                    textInputAction: TextInputAction.newline,
+                    decoration: deco('Arguments', hint: 'one per line'),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(

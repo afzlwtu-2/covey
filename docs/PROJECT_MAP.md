@@ -221,7 +221,7 @@ first comment does not describe it yet; adding one improves this map.
 - `formatters.dart` — Shared byte-size, transfer-rate, path-shortening and relative-time formatters used across Covey's Flutter screens.
 - `linux_shell.dart` — Linux desktop integration: pages requested by the tray indicator (or `--page=`), the tray itself, self-updates and terminal resource use. · LinuxShell, LinuxResourceSampler
 - `screen_cache.dart` — What a screen last loaded, kept per core while the app runs. · ScreenCache
-- `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place. · _CoveyPromptDialog, _CoveyPromptDialogState
+- `ui_helpers.dart` — Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place. · EnterSubmitField
 
 ### `app/lib/features/`
 

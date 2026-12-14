@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
@@ -198,21 +199,28 @@ class _NewChatSheetState extends State<NewChatSheet> {
           quotas = cachedQuotas;
         }
         if (rawGroups.isNotEmpty) profileGroups = rawGroups;
-        if (!available.any((p) => p['id'] == provider)) {
-          provider = available.isEmpty ? null : '${available.first['id']}';
-        }
-        _defaultAccount();
-        if (plan.isEmpty && fallback == null && provider != null) {
-          plan.add(
-            _targets.firstWhere(
-              (t) => t['provider'] == provider && '${t['account']}' == account,
-              orElse: () => _targets.firstWhere(
-                (t) => t['provider'] == provider,
-                orElse: () => _targets.first,
+        // Only pre-select an agent when the caller explicitly requested one; otherwise
+        // leave agent selection empty so the user picks the profile(s) consciously.
+        if (widget.provider != null &&
+            available.any((p) => p['id'] == widget.provider)) {
+          provider = widget.provider;
+          _defaultAccount();
+          if (plan.isEmpty && fallback == null && provider != null) {
+            plan.add(
+              _targets.firstWhere(
+                (t) => t['provider'] == provider && '${t['account']}' == account,
+                orElse: () => _targets.firstWhere(
+                  (t) => t['provider'] == provider,
+                  orElse: () => _targets.first,
+                ),
               ),
-            ),
-          );
-          _sync();
+            );
+            _sync();
+          }
+        } else if (provider != null &&
+            !available.any((p) => p['id'] == provider)) {
+          provider = null;
+          account = '';
         }
         final recent = [
           for (final r in (o['recent'] as List?) ?? const []) '$r',
@@ -746,16 +754,22 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 _credentialsRow(p),
               ],
               const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('new-chat-prompt'),
+              EnterSubmitField(
                 controller: prompt,
-                minLines: 2,
-                maxLines: 8,
-                inputFormatters: const [ChatPairEditing()],
-                decoration: InputDecoration(
-                  hintText: 'What should the agent do? (optional)',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                onSubmit: () => unawaited(_start()),
+                builder: (context, focusNode) => TextField(
+                  key: const ValueKey('new-chat-prompt'),
+                  controller: prompt,
+                  focusNode: focusNode,
+                  minLines: 2,
+                  maxLines: 8,
+                  textInputAction: TextInputAction.newline,
+                  inputFormatters: const [ChatPairEditing()],
+                  decoration: InputDecoration(
+                    hintText: 'What should the agent do? (optional)',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                 ),
               ),

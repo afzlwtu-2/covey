@@ -1,6 +1,7 @@
 /// Shared modal sheet, confirmation dialog, text prompt dialog, and auto-dismissing notice helpers enforcing Covey's UI/UX rules in one place.
 library;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shows a brief, self-dismissing notice (never persistent, never carrying an action).
@@ -165,4 +166,111 @@ class _CoveyPromptDialogState extends State<_CoveyPromptDialog> {
       ),
     ],
   );
+}
+
+/// Shared hardware-keyboard Enter handler for text boxes across Covey:
+/// - Plain Enter / Numpad Enter submits via [onSubmit] (unless IME composition is active).
+/// - Shift+Enter inserts a newline at the current selection (when [allowNewline] is true).
+/// - Ctrl/Alt/Meta combos and Covey's on-screen keyboard text input pass through untouched.
+KeyEventResult handleEnterSubmitKey(
+  KeyEvent event, {
+  required TextEditingController controller,
+  required VoidCallback onSubmit,
+  bool allowNewline = true,
+}) {
+  if (event is KeyUpEvent) return KeyEventResult.ignored;
+  final key = event.logicalKey;
+  if (key != LogicalKeyboardKey.enter &&
+      key != LogicalKeyboardKey.numpadEnter) {
+    return KeyEventResult.ignored;
+  }
+  final keys = HardwareKeyboard.instance;
+  if (keys.isShiftPressed &&
+      !keys.isControlPressed &&
+      !keys.isAltPressed &&
+      !keys.isMetaPressed) {
+    if (!allowNewline) return KeyEventResult.handled;
+    final v = controller.value;
+    final sel = v.selection.isValid
+        ? v.selection
+        : TextSelection.collapsed(offset: v.text.length);
+    controller.value = v.replaced(
+      TextRange(start: sel.start, end: sel.end),
+      '\n',
+    );
+    return KeyEventResult.handled;
+  }
+  if (keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) {
+    return KeyEventResult.ignored;
+  }
+  final composing = controller.value.composing;
+  if (composing.isValid && !composing.isCollapsed) {
+    return KeyEventResult.ignored;
+  }
+  if (event is KeyDownEvent) onSubmit();
+  return KeyEventResult.handled;
+}
+
+/// Owns a [FocusNode] wired with [handleEnterSubmitKey] so any multiline or single-line
+/// [TextField] submits on hardware Enter and inserts a newline on Shift+Enter.
+class EnterSubmitField extends StatefulWidget {
+  const EnterSubmitField({
+    super.key,
+    required this.controller,
+    required this.onSubmit,
+    required this.builder,
+    this.focusNode,
+    this.allowNewline = true,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback onSubmit;
+  final Widget Function(BuildContext context, FocusNode focusNode) builder;
+  final FocusNode? focusNode;
+  final bool allowNewline;
+
+  @override
+  State<EnterSubmitField> createState() => _EnterSubmitFieldState();
+}
+
+class _EnterSubmitFieldState extends State<EnterSubmitField> {
+  FocusNode? _owned;
+
+  FocusNode get _node => widget.focusNode ?? (_owned ??= FocusNode());
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  @override
+  void didUpdateWidget(covariant EnterSubmitField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode?.onKeyEvent = null;
+      _attach();
+    }
+  }
+
+  void _attach() {
+    _node.onKeyEvent = (_, event) => handleEnterSubmitKey(
+      event,
+      controller: widget.controller,
+      onSubmit: widget.onSubmit,
+      allowNewline: widget.allowNewline,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (widget.focusNode != null) {
+      widget.focusNode!.onKeyEvent = null;
+    }
+    _owned?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _node);
 }

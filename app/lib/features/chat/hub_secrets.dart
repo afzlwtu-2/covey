@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart' show formatBytesHuman;
+import '../../core/ui_helpers.dart' show EnterSubmitField;
 import 'agents_style.dart';
 import 'chat_client.dart';
 
@@ -1408,28 +1409,36 @@ class _CredentialEditorState extends State<_CredentialEditor> {
               ],
               if (_kind == 'url' || _kind == 'token')
                 _text(_url, 'URL (optional)'),
-              TextField(
-                key: const ValueKey('hub-edit-value'),
+              EnterSubmitField(
                 controller: _value,
-                obscureText: !_showValue,
-                minLines: 1,
-                maxLines: _showValue ? 8 : 1,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  labelText: ssh ? 'Password or private key' : 'Value',
-                  hintText: _editing
-                      ? 'Leave empty to keep the stored value'
-                      : null,
-                  isDense: true,
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    tooltip: _showValue ? 'Hide' : 'Show',
-                    icon: Icon(
-                      _showValue
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
+                onSubmit: () {
+                  if (!_busy) unawaited(_save());
+                },
+                builder: (context, focusNode) => TextField(
+                  key: const ValueKey('hub-edit-value'),
+                  controller: _value,
+                  focusNode: focusNode,
+                  obscureText: !_showValue,
+                  minLines: 1,
+                  maxLines: _showValue ? 8 : 1,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    labelText: ssh ? 'Password or private key' : 'Value',
+                    hintText: _editing
+                        ? 'Leave empty to keep the stored value'
+                        : null,
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: _showValue ? 'Hide' : 'Show',
+                      icon: Icon(
+                        _showValue
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () => setState(() => _showValue = !_showValue),
                     ),
-                    onPressed: () => setState(() => _showValue = !_showValue),
                   ),
                 ),
               ),

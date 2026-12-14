@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/bridge.dart';
 import '../../core/formatters.dart' show shortPath;
+import '../../core/ui_helpers.dart'
+    show EnterSubmitField, handleEnterSubmitKey;
 import '../covey_keyboard.dart' show CoveyKeySink, CoveyKeyboardService;
 import '../local_terminal.dart'
     show TerminalKeyboardConfig, coveyKeyboardKeyInset;
@@ -892,26 +894,11 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       if (event is KeyDownEvent) unawaited(_send(now: t.working));
       return KeyEventResult.handled;
     }
-    if (keys.isShiftPressed) {
-      final v = _input.value;
-      final sel = v.selection.isValid
-          ? v.selection
-          : TextSelection.collapsed(offset: v.text.length);
-      _input.value = v.replaced(
-        TextRange(start: sel.start, end: sel.end),
-        '\n',
-      );
-      return KeyEventResult.handled;
-    }
-    if (keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    final composing = _input.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent) unawaited(_send());
-    return KeyEventResult.handled;
+    return handleEnterSubmitKey(
+      event,
+      controller: _input,
+      onSubmit: () => unawaited(_send()),
+    );
   }
 
   /// Ctrl+V: files or an image on the clipboard are attached; text is typed.
@@ -3905,36 +3892,57 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         );
       }
       if (q['other'] == true || ((q['options'] as List?)?.isEmpty ?? true)) {
+        void submitQuestion() {
+          if (quick) {
+            final text = other.text.trim();
+            if (text.isEmpty) return;
+            unawaited(
+              _answer({
+                'request': id,
+                'answers': {
+                  qid: [text],
+                },
+              }),
+            );
+            return;
+          }
+          final answers = <String, List<String>>{};
+          for (final item in qs) {
+            final key = '$id|${item['id']}';
+            final v = [...?_selected[key]];
+            final typed = _other[key]?.text.trim() ?? '';
+            if (typed.isNotEmpty) v.add(typed);
+            if (v.isNotEmpty) answers['${item['id']}'] = v;
+          }
+          if (answers.isEmpty) return;
+          unawaited(_answer({'request': id, 'answers': answers}));
+        }
+
         out.add(
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: TextField(
+            child: EnterSubmitField(
               controller: other,
-              minLines: 1,
-              maxLines: 4,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Or type your own answer',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+              onSubmit: submitQuestion,
+              builder: (context, focusNode) => TextField(
+                controller: other,
+                focusNode: focusNode,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.newline,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Or type your own answer',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  suffixIcon: quick
+                      ? IconButton(
+                          icon: const Icon(Icons.send),
+                          onPressed: submitQuestion,
+                        )
+                      : null,
                 ),
-                suffixIcon: quick
-                    ? IconButton(
-                        icon: const Icon(Icons.send),
-                        onPressed: () {
-                          final text = other.text.trim();
-                          if (text.isEmpty) return;
-                          unawaited(
-                            _answer({
-                              'request': id,
-                              'answers': {
-                                qid: [text],
-                              },
-                            }),
-                          );
-                        },
-                      )
-                    : null,
               ),
             ),
           ),

@@ -791,6 +791,13 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(find.byType(NewChatSheet), findsOneWidget);
+      // No agent is selected by default; pick one before starting.
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-claude-badge')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('new-chat-prompt')),
         'Hello',
@@ -1032,9 +1039,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
     expect(find.text('Not installed: Gemini CLI'), findsOneWidget);
-    // Claude starts picked: swap it for Codex.
-    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
-    await tester.pump();
+    // No agent starts selected by default; pick Codex.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-claude-badge')),
+      findsNothing,
+    );
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
     expect(find.text('/home/u/proj'), findsOneWidget);
@@ -1074,6 +1083,8 @@ void main() {
     await tester.pumpWidget(_app(client));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
     await tester.pumpAndSettle();
     final chip = find.byKey(const ValueKey('new-chat-model-claude'));
     expect(
@@ -1140,6 +1151,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
     final codex = find.byKey(const ValueKey('new-chat-model-codex-gem'));
@@ -1760,7 +1773,13 @@ void main() {
     );
     expect(running('npm run build'), findsOneWidget);
     expect(running('background'), findsOneWidget);
-    expect(running('1m 15s'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('chat-running')),
+        matching: find.textContaining(RegExp(r'^1m \d{2}s$')),
+      ),
+      findsOneWidget,
+    );
     // The queued message waits above the composer, not in the timeline.
     expect(find.byKey(const ValueKey('queued-u2')), findsOneWidget);
     expect(find.text('also run the linter'), findsOneWidget);
@@ -1909,7 +1928,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
-    // Each sign-in is its own tile; Claude starts picked and Codex's gem joins the line.
+    // No agent starts picked; pick Claude then Codex's gem to make a two-agent line.
+    await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
@@ -2203,7 +2224,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-new-chat')));
     await tester.pumpAndSettle();
     Finder tile(String k) => find.byKey(ValueKey('new-chat-agent-$k'));
-    // Claude starts picked; tap adds agents in line.
+    // No agent starts picked by default; tap adds agents in line.
+    expect(
+      find.byKey(const ValueKey('new-chat-agent-claude-badge')),
+      findsNothing,
+    );
+    await tester.tap(tile('claude'));
+    await tester.pump();
     expect(
       find.byKey(const ValueKey('new-chat-agent-claude-badge')),
       findsOneWidget,

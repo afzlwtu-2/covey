@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import '../core/screen_cache.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 
 class QuickShare extends StatefulWidget {
   const QuickShare({
@@ -403,16 +404,27 @@ class _QuickShareState extends State<QuickShare> {
               ),
             ],
           ] else ...[
-            TextField(
+            EnterSubmitField(
               controller: _draft,
-              readOnly: _sending,
-              minLines: 3,
-              maxLines: 8,
-              decoration: InputDecoration(
-                labelText: 'Message',
-                errorText: bytes > _textLimit ? 'Limit: 4 KiB of text' : null,
+              onSubmit: () {
+                if (busy || _draft.text.trim().isEmpty || bytes > _textLimit) {
+                  return;
+                }
+                unawaited(_send());
+              },
+              builder: (context, focusNode) => TextField(
+                controller: _draft,
+                focusNode: focusNode,
+                readOnly: _sending,
+                minLines: 3,
+                maxLines: 8,
+                textInputAction: TextInputAction.newline,
+                decoration: InputDecoration(
+                  labelText: 'Message',
+                  errorText: bytes > _textLimit ? 'Limit: 4 KiB of text' : null,
+                ),
+                onChanged: (_) => setState(() => _messageId = null),
               ),
-              onChanged: (_) => setState(() => _messageId = null),
             ),
             const SizedBox(height: 12),
             Wrap(

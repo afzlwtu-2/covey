@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/bridge.dart';
+import '../core/ui_helpers.dart' show EnterSubmitField;
 import 'tailnet_device_picker.dart';
 
 class PairInvitationDetails {
@@ -428,14 +429,22 @@ class _PairInvitationDialogState extends State<PairInvitationDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
-              TextField(
+              EnterSubmitField(
                 controller: controller,
-                maxLines: 5,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: 'Invitation code',
-                  border: OutlineInputBorder(),
+                onSubmit: () {
+                  if (_anyRoute) _review(controller.text);
+                },
+                builder: (context, focusNode) => TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  maxLines: 5,
+                  textInputAction: TextInputAction.newline,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Invitation code',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ),
             ],

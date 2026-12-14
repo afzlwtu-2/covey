@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
 import 'package:covey/features/chat/chat_new.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +17,7 @@ class _FakeNewChatClient extends ChatClient {
   final Map<String, dynamic> overviewBody;
   final Future<Map<String, dynamic>> quotaFuture;
   int quotaCalls = 0;
+  final List<Object?> creates = [];
 
   @override
   Future<dynamic> request(
@@ -30,6 +32,10 @@ class _FakeNewChatClient extends ChatClient {
     if (path == '/quota') {
       quotaCalls++;
       return quotaFuture;
+    }
+    if (method == 'POST' && path == '/sessions') {
+      creates.add(body);
+      return {'id': 'c-new', 'title': 'New chat'};
     }
     if (path == '/hub/store') return {'status': {'exists': false}};
     return const {};
@@ -382,6 +388,93 @@ void main() {
       expect(find.text('Loading limits…'), findsNothing);
       expect(find.text('80%'), findsOneWidget);
       expect(find.text('65%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'NewChatSheet leaves agents unselected by default; Shift+Enter adds newline and Enter starts',
+    (tester) async {
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/home/afzl',
+          'recent': ['/home/afzl/covey'],
+          'providers': [
+            {'id': 'claude', 'name': 'Claude Code', 'available': true},
+            {'id': 'codex', 'name': 'Codex', 'available': true},
+          ],
+          'accounts': [
+            {
+              'provider': 'claude',
+              'account': 'hsaan',
+              'name': 'Claude Code · hsaan',
+              'group': 'Paid Profiles',
+            },
+          ],
+          'quotas': [
+            {
+              'provider': 'claude',
+              'account': 'hsaan',
+              'plan': 'pro',
+              'limits': [
+                {'window': '5h', 'used_percent': 10},
+              ],
+            },
+          ],
+          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        },
+        quotaFuture: Future.value(const {'quotas': []}),
+      );
+
+      OpenChat? opened;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              hosts: const [ChatHost(null, 'Laptop')],
+              host: const ChatHost(null, 'Laptop'),
+              onOpen: (o) => opened = o,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // No agent profile is pre-selected by default.
+      expect(
+        find.byKey(const ValueKey('new-chat-agent-claude-hsaan-badge')),
+        findsNothing,
+      );
+      final startBtn = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('new-chat-start')),
+      );
+      expect(startBtn.onPressed, isNull);
+
+      // Select Claude · hsaan, then test Shift+Enter (newline) and Enter (submit).
+      await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude-hsaan')));
+      await tester.pumpAndSettle();
+
+      final promptFinder = find.byKey(const ValueKey('new-chat-prompt'));
+      await tester.tap(promptFinder);
+      await tester.pump();
+      await tester.enterText(promptFinder, 'First line');
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(client.creates, isEmpty);
+      expect(
+        tester.widget<TextField>(promptFinder).controller!.text,
+        'First line\n',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.creates, hasLength(1));
+      expect(opened?.info['id'], 'c-new');
       expect(tester.takeException(), isNull);
     },
   );
