@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.37
+
+- Unified shared UI primitives, byte/path formatters, dialogs, file browser widgets, Go atomic-write/HTTP/quota helpers, and Android Kotlin settings and live root/Shizuku checks so changes apply everywhere from one place.
+
 ## What's new in 0.2.36
 
 - Sign-in profiles always show all of their limit windows (remaining % and reset times) using the same reusable widget across the laptop sidebar, phone Agents tab, New chat, and "Switch or manage sign-ins".
