@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.30
+
+- Home's Covey traffic card shows the unified gateway status on Android and Linux and opens Process network directly; Linux measures terminal and agent traffic when the process proxy is enabled.
+- Chat context and limit gauges moved into the composer (with full context, token and reset details on hover or long-press), while the sidebar Limits list puts active sign-ins first, signed-out accounts last and removes duplicate open-chat meters.
+- Consecutive "Run a command" steps share one heading, quota errors offer one-tap profile continuation with grouped handoffs, and composers support VS Code-style paired characters, selection wrapping and auto-indentation.
+
 ## What's new in 0.2.29
 
 - Process network adds managed Linux scopes and scoped firewall rules, an optional Android app VPN or Root firewall, and a local proxy fallback.

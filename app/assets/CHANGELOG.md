@@ -3,6 +3,15 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.30
+
+- Home's Covey traffic card now shows the unified gateway status (Android VPN/Root, Linux scopes/proxy, blocked connections and peer rules) and opens Process network directly. Linux counts terminal and agent traffic whenever the process proxy is active.
+- Context, 5-hour and weekly usage moved from the chat header into the composer, with full context, token and reset details on hover or long-press.
+- The sidebar's Limits list places actively used sign-ins on top and signed-out accounts at the end, and omits the open chat's duplicate context and limit bars.
+- Consecutive "Run a command" tool steps now group under one shared heading with all commands wrapped cleanly below it.
+- Adding or switching sign-in profiles on an existing chat is available from the chat header card, quota-wait banner and quota error cards; switching after a quota error continues immediately, and cross-agent handoffs stay grouped in the chat list.
+- Chat composers and the Markdown editor now support VS Code-style paired delimiters (`()`, `[]`, `{}`, `""`, `''`, `` `` ``, triple-backtick fences), selection wrapping, closing-character skip, smart backspace and auto-indentation.
+
 ## 0.2.29
 
 - Android chat cards and the composer line up with the Q and P key borders. Keys keep the chosen breathing color with decorations off.
