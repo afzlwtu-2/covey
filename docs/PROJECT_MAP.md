@@ -304,7 +304,7 @@ first comment does not describe it yet; adding one improves this map.
 
 - `accounts_screen.dart` — Accounts & limits: each agent sign-in (Covey's own, borrowed from another device, or an advanced command/folder login such as `ch run`) with its 5-hour and weekly window… · AccountsScreen, SigninNeeded, SigninDialog
 - `agent_hub.dart` — The Agent Hub (Agents tab): one device's shared agent rules, memories, guides, MCP servers, credential names and temporary sessions, as a section list on phones and rail… · HubSection, AgentHubScreen
-- `agent_tiles.dart` — New chat's agent picker: a compact tile per sign-in with its 5-hour and weekly limits; tap picks agents in order (the first is first in line), long press, right click or… · AgentTarget, AgentTiles
+- `agent_tiles.dart` — New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows a… · AgentTarget, AgentTiles
 - `agents_style.dart` — Visual tokens for the Agents tab. · AgentsPalette, AgentsPill, AgentsSectionHeader, AgentsCard, PaneResizeHandle
 - `chat_attachments.dart` — Agent chat attachments in the app: files waiting in the message box (thumbnails, upload progress, remove), the files a sent message carried (image previews fetched from… · PendingFile, AttachmentStrip, SentFiles, MentionList
 - `chat_client.dart` — Client for the Covey agent's chat API on its private socket (STATE/chat.sock): this device's chats directly and a paired device's through `/peer/<id>/`, kept in sync by… · ChatPresence, ChatError, ChatClient, ChatThread, ChatHost, ChatSnapshot
@@ -312,7 +312,7 @@ first comment does not describe it yet; adding one improves this map.
 - `chat_device_stats.dart` — Shows the CPU, RAM and GPU use of the device an agent chat runs on inside the empty message box, refreshed at the interval chosen in Settings → Agent chats. · ChatDeviceStatsHint, ChatStatsSettings
 - `chat_files.dart` — Files for agent chats: picking one (Android's document picker or the desktop's), reading files and images copied to the clipboard (Android's clipboard, Wayland's wl-past… · LocalFile, ChatFiles
 - `chat_keys.dart` — tmux-style keys for the Agents tab on a hardware keyboard: Ctrl+B prefix commands, Ctrl+D close and the chat picker. · ChatKey, ChatKeyCommand, ChatPrefixKeys, ChatPrefixHint, ChatPickEntry
-- `chat_limits_panel.dart` — Every sign-in's limit windows (5-hour, weekly, monthly, per model) with what is left and when each resets, compact for the bottom of the wide sidebar; a signed-out accou… · AccountLimitsPanel
+- `chat_limits_panel.dart` — Shared profile-limits and profile-workspace widgets used across the laptop sidebar, phone Agents tab, New chat, Switch/manage sign-ins, and Accounts: every profile's lim… · ProfileGroupStrip, ProfileGroupSectionHeader, ProfileLimitWindow, ProfileLimitsWrap, ProfileLimitTile, AccountLimitsPanel
 - `chat_list.dart` — Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of ch… · ChatOpenRequest, AgentChatsTab
 - `chat_new.dart` — Starting a chat: the new-chat sheet (device, agent, folder, permissions, first message), the folder picker and the history of each agent's saved sessions to resume. · OpenChat, NewChatSheet, FolderPicker, HistorySheet
 - `chat_pair_editing.dart` — Adds VS Code-style paired delimiters, selection wrapping, smart backspace, and auto-indentation while typing. · ChatPairEditing
@@ -481,7 +481,7 @@ Package actions implements finite, typed diagnostics for an approved peer.
 
 Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen Code and any ACP agent) inside the Covey agent, in each CLI's own structured protocol, s…
 
-- `accounts.go` — Agent accounts: each agent's default sign-in plus the ones Covey holds (signins.go), extra logins (logins.go) and sign-ins borrowed from paired devices (lend.go), their… · Account, AccountPrefs, Target, Settings, LoopDefaults, InferWorkspace
+- `accounts.go` — Agent accounts: each agent's default sign-in plus the ones Covey holds (signins.go), extra logins (logins.go) and sign-ins borrowed from paired devices (lend.go), their… · Account, AccountPrefs, Target, Settings, LoopDefaults, InferWorkspace, InferProfileGroup
 - `acp.go` — ACP driver: speaks the Agent Client Protocol to agents that implement it natively (agy acp, qwen --acp, gemini --acp, opencode acp and owner-added agents). · acpDriver, acpPending, acpCaps, acpConfigOption, acpPermOption, acpSessionResult, newACPDriver, launchRPC, acpInitParams, addCoveyYOLO +4
 - `agykeyring.go` — A private Secret Service per Antigravity account: a small D-Bus bus that serves one account's keyring item (STATE/agentchat/agy-keyrings/<account>.json, from a Covey sig… · ssSecret, ssStored, ssFile, agyKeyring, discard, matches, ssServiceObj, ssCollectionObj, ssItemObj, ssSessionObj
 - `agylogin.go` — Signing an account in from Covey's screen: `agy login --no-browser` against a new private keyring, `claude auth login` and `codex login --device-auth` against a new sign… · AgyLogin
@@ -531,7 +531,7 @@ Package agentchat runs coding-agent chats (Claude Code, Codex, Antigravity, Qwen
 - `smoke.go` — Protocol checks that keep the agent drivers honest across daily CLI updates: Covey records message types a CLI sends that it does not handle, and when an installed CLI's… · SmokeResult
 - `switch.go` — Changing a running chat's agent sign-in or its work plan: another sign-in of the same agent resumes the chat's own session in place, another agent takes over in a new ch… · planSummary
 - `terminal_cmd.go` — The command that runs an agent's own interactive CLI in a terminal (`covey agents`): a new session or a saved one, under any of its sign-ins, so terminal work keeps Cove… · TerminalRequest, TerminalCommand
-- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
+- tests: `acp_effort_test.go`, `agentchat_test.go`, `agykeyring_live_test.go`, `agylogin_test.go`, `ask_test.go`, `attach_test.go`, `automation_test.go`, `borrow_hold_test.go`, `borrow_providers_test.go`, `cli_sessions_test.go`, `compact_test.go`, `fake_test.go`, `folders_test.go`, `hub_mcp_test.go`, `hub_test.go`, `limits_info_test.go`, `logins_live_test.go`, `loop_settings_test.go`, `operator_test.go`, `permit_test.go`, `profile_groups_test.go`, `queue_test.go`, `quota_share_test.go`, `quotawait_test.go`, `secrets_test.go`, `signin_again_test.go`, `signins_test.go`, `smoke_live_test.go`, `system_test.go`, `terminal_cmd_test.go`, `usage_test.go`, `warmup_test.go`
 
 ### `internal/agentwatch/`
 
@@ -1154,4 +1154,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_909 files indexed, 100 without a descriptive header._
+_910 files indexed, 100 without a descriptive header._

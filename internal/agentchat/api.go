@@ -51,6 +51,36 @@ func (m *Manager) Handler() http.Handler {
 		}
 		send(w, map[string]any{"workspaces": ws})
 	})
+	mux.HandleFunc("PUT "+Prefix+"/profile-groups", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Groups []string `json:"groups"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		gs, err := m.SaveProfileGroups(req.Groups)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"profile_groups": gs})
+	})
+	mux.HandleFunc("POST "+Prefix+"/accounts/group", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Provider string `json:"provider"`
+			Account  string `json:"account"`
+			Group    string `json:"group"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		g, gs, err := m.SetAccountGroup(req.Provider, req.Account, req.Group)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		send(w, map[string]any{"group": g, "profile_groups": gs})
+	})
 	// The app pings while its owner uses it, so chats alert this device alone (NoteHere below).
 	mux.HandleFunc("POST "+Prefix+"/here", func(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]bool{"here": r.Header.Get(PeerHeader) == "" && r.URL.Query().Get("active") == "1"})
@@ -73,7 +103,7 @@ func (m *Manager) Handler() http.Handler {
 		if r.URL.Query().Get("accounts") == "1" {
 			// One entry per sign-in, as the Agents tab shows them.
 			q := m.AccountQuotas(refresh)
-			send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq()})
+			send(w, map[string]any{"quotas": q, "seq": m.QuotaSeq(), "profile_groups": m.ProfileGroups()})
 			return
 		}
 		q := m.Quotas(refresh)
@@ -128,7 +158,8 @@ func (m *Manager) Handler() http.Handler {
 		m.WantQuota()
 		send(w, map[string]any{"accounts": m.Accounts(r.URL.Query().Get("refresh") == "1" && r.Header.Get(PeerHeader) == ""), "settings": set,
 			"mode": mode, "mode_source": source, "smoke": m.SmokeResults(),
-			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled()})
+			"smoke_enabled": set.SmokeEnabled(), "warmups_enabled": set.WarmupsEnabled(),
+			"profile_groups": m.ProfileGroups()})
 	})
 	mux.HandleFunc("POST "+Prefix+"/accounts/warmup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -495,14 +526,17 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	type acct struct {
-		Provider string `json:"provider"`
-		Account  string `json:"account"`
-		Name     string `json:"name"`
-		Active   bool   `json:"active,omitempty"`
+		Provider     string `json:"provider"`
+		Account      string `json:"account"`
+		Name         string `json:"name"`
+		Active       bool   `json:"active,omitempty"`
+		Group        string `json:"group,omitempty"`
+		BorrowedFrom string `json:"borrowed_from,omitempty"`
+		HoldState    string `json:"hold_state,omitempty"`
 	}
 	var accts []acct
 	for _, a := range m.accountList(ctx) {
-		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active})
+		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, a.Group, a.BorrowedFrom, a.HoldState})
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
 	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
@@ -510,6 +544,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 	for _, ps := range m.Providers() {
 		avail[ps.ID] = ps.Available
 	}
+	groups := m.ProfileGroups()
 	for _, ps := range m.Providers() {
 		fam := loginFamily(ps.ID)
 		if !ps.Available || fam == ps.ID || avail[fam] {
@@ -522,14 +557,14 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if first {
-				accts = append(accts, acct{ps.ID, "", ps.Name, false})
+				accts = append(accts, acct{ps.ID, "", ps.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", ""})
 				first = false
 			}
-			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false})
+			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", ""})
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts, "workspaces": m.Workspaces(), "cli_sessions": m.CLISessions()})
+		"mode": mode, "accounts": accts, "workspaces": m.Workspaces(), "profile_groups": groups, "cli_sessions": m.CLISessions()})
 }
 
 // recentDirs lists folders chats ran in, most recent first.

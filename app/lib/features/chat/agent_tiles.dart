@@ -1,19 +1,21 @@
-/// New chat's agent picker: a compact tile per sign-in with its 5-hour and weekly limits; tap picks agents in order (the first is first in line), long press, right click or the menu makes one first or the fallback.
+/// New chat's agent picker: reuses the shared ProfileLimitTile and ProfileGroupStrip widgets to show every sign-in grouped by profile workspace with all its limit windows and reset times; tap picks agents in order (the first is first in line), long press, right click or ⋮ makes one first, fallback, or moves its group.
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'accounts_screen.dart' show SigninNeeded;
 import 'agents_style.dart';
+import 'chat_limits_panel.dart';
 import 'provider_mark.dart';
 
-/// One sign-in a chat can run on: {provider, account, name}.
+/// One sign-in a chat can run on: {provider, account, name, group?, borrowed_from?, hold_state?}.
 typedef AgentTarget = Map<String, dynamic>;
 
 bool sameTarget(Map a, Map b) =>
     a['provider'] == b['provider'] && '${a['account']}' == '${b['account']}';
 
-class AgentTiles extends StatelessWidget {
+class AgentTiles extends StatefulWidget {
   const AgentTiles({
     super.key,
     required this.targets,
@@ -24,6 +26,9 @@ class AgentTiles extends StatelessWidget {
     this.active = const [],
     this.unavailable = const [],
     this.onSignIn,
+    this.profileGroups = kDefaultProfileGroups,
+    this.onAddGroup,
+    this.onMoveGroup,
   });
 
   /// Signs a signed-out sign-in in again (its readout failed with an expired sign-in).
@@ -40,50 +45,31 @@ class AgentTiles extends StatelessWidget {
   /// Usage limits per sign-in ({provider, account, limits}).
   final List<Map<String, dynamic>> quotas;
 
-  /// Sign-ins aisw has active.
+  /// Sign-ins active in terminals.
   final List<AgentTarget> active;
 
   /// Names of agents that are not installed.
   final List<String> unavailable;
 
-  List<Map> _limits(AgentTarget t) {
-    for (final q in quotas) {
-      if (q['provider'] == t['provider'] &&
-          '${q['account'] ?? ''}' == '${t['account']}') {
-        return [
-          for (final l in (q['limits'] as List?) ?? const [])
-            if (l is Map) l,
-        ];
-      }
-    }
-    return const [];
-  }
+  /// Named profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, custom).
+  final List<String> profileGroups;
 
-  Map<String, dynamic>? _signedOut(AgentTarget t) {
-    for (final q in quotas) {
-      if (q['provider'] == t['provider'] &&
-          '${q['account'] ?? ''}' == '${t['account']}' &&
-          q['signin'] == true) {
-        return q;
-      }
-    }
-    return null;
-  }
+  /// Creates a new profile workspace and returns its name.
+  final Future<String?> Function()? onAddGroup;
 
-  String? _quotaNote(AgentTarget t) {
-    for (final q in quotas) {
-      if (q['provider'] == t['provider'] &&
-          '${q['account'] ?? ''}' == '${t['account']}') {
-        final e = '${q['error'] ?? q['text'] ?? ''}'.trim();
-        return e.isEmpty ? null : e.split('\n').first;
-      }
-    }
-    return null;
-  }
+  /// Moves a profile target into [group].
+  final Future<void> Function(AgentTarget target, String group)? onMoveGroup;
+
+  @override
+  State<AgentTiles> createState() => _AgentTilesState();
+}
+
+class _AgentTilesState extends State<AgentTiles> {
+  String? _selectedGroup;
 
   void _tap(AgentTarget t) {
-    final o = [...order];
-    var f = fallback;
+    final o = [...widget.order];
+    var f = widget.fallback;
     if (f != null && sameTarget(f, t)) {
       f = null;
     } else if (o.any((x) => sameTarget(x, t))) {
@@ -91,12 +77,12 @@ class AgentTiles extends StatelessWidget {
     } else {
       o.add(t);
     }
-    onChanged(o, f);
+    widget.onChanged(o, f);
   }
 
   void _apply(AgentTarget t, String action) {
-    final o = [...order]..removeWhere((x) => sameTarget(x, t));
-    var f = fallback;
+    final o = [...widget.order]..removeWhere((x) => sameTarget(x, t));
+    var f = widget.fallback;
     if (f != null && sameTarget(f, t)) f = null;
     switch (action) {
       case 'first':
@@ -106,12 +92,38 @@ class AgentTiles extends StatelessWidget {
       case 'remove':
         break;
     }
-    onChanged(o, f);
+    widget.onChanged(o, f);
   }
 
-  Future<void> _menu(BuildContext context, AgentTarget t, Offset at) async {
-    final picked = order.any((x) => sameTarget(x, t));
-    final isFallback = fallback != null && sameTarget(fallback!, t);
+  Future<void> _moveGroup(
+    BuildContext context,
+    AgentTarget t,
+    List<String> groups,
+  ) async {
+    final onMove = widget.onMoveGroup;
+    if (onMove == null) return;
+    final q = findProfileQuota(widget.quotas, t);
+    final current = resolveProfileGroup(t, quota: q, groups: groups);
+    final chosen = await showMoveProfileGroupSheet(
+      context,
+      profileName: '${t['name'] ?? t['provider']}',
+      currentGroup: current,
+      groups: groups,
+      onAddGroup: widget.onAddGroup,
+    );
+    if (chosen == null) return;
+    await onMove(t, chosen);
+  }
+
+  Future<void> _menu(
+    BuildContext context,
+    AgentTarget t,
+    Offset at,
+    List<String> groups,
+  ) async {
+    final picked = widget.order.any((x) => sameTarget(x, t));
+    final isFallback =
+        widget.fallback != null && sameTarget(widget.fallback!, t);
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final v = await showMenu<String>(
       context: context,
@@ -120,7 +132,7 @@ class AgentTiles extends StatelessWidget {
         Offset.zero & overlay.size,
       ),
       items: [
-        if (order.isEmpty || !sameTarget(order.first, t))
+        if (widget.order.isEmpty || !sameTarget(widget.order.first, t))
           const PopupMenuItem(
             key: ValueKey('agent-menu-first'),
             value: 'first',
@@ -150,44 +162,115 @@ class AgentTiles extends StatelessWidget {
               title: Text('Remove'),
             ),
           ),
+        if (widget.onMoveGroup != null)
+          const PopupMenuItem(
+            key: ValueKey('agent-menu-group'),
+            value: 'group',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.workspaces_outlined),
+              title: Text('Move to group…'),
+            ),
+          ),
       ],
     );
-    if (v != null) _apply(t, v);
+    if (v == null || !context.mounted) return;
+    if (v == 'group') {
+      await _moveGroup(context, t, groups);
+      return;
+    }
+    _apply(t, v);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    final now = DateTime.now();
+    final groups = normalizeProfileGroups(
+      widget.profileGroups,
+      [...widget.targets, ...widget.quotas],
+    );
+    final grouped = groupProfiles<AgentTarget>(
+      items: widget.targets,
+      groupOf: (t) => resolveProfileGroup(
+        t,
+        quota: findProfileQuota(widget.quotas, t),
+        groups: groups,
+      ),
+      groups: groups,
+      selectedGroup: _selectedGroup,
+    );
+    final showHeaders =
+        _selectedGroup == null &&
+        (grouped.length > 1 ||
+            (grouped.length == 1 && widget.onMoveGroup != null));
     return LayoutBuilder(
       builder: (context, c) {
-        final columns = c.maxWidth >= 620 ? 3 : 2;
-        const gap = 6.0;
+        final columns = c.maxWidth >= 620 ? 2 : 1;
+        const gap = 8.0;
         final width = (c.maxWidth - gap * (columns - 1)) / columns;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final t in targets)
-                  SizedBox(
-                    width: width,
-                    // The tile's own context places its menu next to it.
-                    child: Builder(builder: (tc) => _tile(tc, p, t)),
-                  ),
-              ],
-            ),
-            if (unavailable.isNotEmpty)
+            if (widget.targets.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: ProfileGroupStrip(
+                  groups: groups,
+                  selected: _selectedGroup,
+                  onSelect: (g) => setState(() => _selectedGroup = g),
+                  onAddGroup: widget.onAddGroup == null
+                      ? null
+                      : () async {
+                          final added = await widget.onAddGroup!();
+                          if (added != null && mounted) {
+                            setState(() => _selectedGroup = added);
+                          }
+                        },
+                  horizontalPadding: 0,
+                  keyPrefix: 'new-chat-profile',
+                ),
+              ),
+            if (grouped.isEmpty && _selectedGroup != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  'No profiles in $_selectedGroup.',
+                  style: TextStyle(fontSize: 12, color: p.tertiary),
+                ),
+              ),
+            for (final bucket in grouped) ...[
+              if (showHeaders)
+                ProfileGroupSectionHeader(
+                  group: bucket.group,
+                  count: bucket.items.length,
+                  padding: const EdgeInsets.fromLTRB(2, 6, 2, 4),
+                ),
+              Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final t in bucket.items)
+                    SizedBox(
+                      width: width,
+                      // The tile's own context places its menu next to it.
+                      child: Builder(
+                        builder: (tc) => _tile(tc, p, t, groups, now),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (widget.unavailable.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'Not installed: ${unavailable.join(', ')}',
+                  'Not installed: ${widget.unavailable.join(', ')}',
                   style: TextStyle(fontSize: 11, color: p.tertiary),
                 ),
               ),
             // With nothing installed there is nothing to tap yet.
-            if (targets.isNotEmpty)
+            if (widget.targets.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -204,27 +287,35 @@ class AgentTiles extends StatelessWidget {
 
   String _summary() {
     String name(AgentTarget t) => '${t['name']}';
-    if (order.isEmpty && fallback == null) {
+    if (widget.order.isEmpty && widget.fallback == null) {
       return 'Tap the agents to use, in order. Long press, right click or ⋮ for first in line or fallback.';
     }
-    if (order.length == 1 && fallback == null) {
-      return '${name(order.first)}. Tap more agents to take over at its limits.';
+    if (widget.order.length == 1 && widget.fallback == null) {
+      return '${name(widget.order.first)}. Tap more agents to take over at its limits.';
     }
     return [
-      if (order.isNotEmpty)
-        'In line: ${[for (final (i, t) in order.indexed) '${i + 1}. ${name(t)}'].join(' → ')}',
-      if (fallback != null) 'fallback: ${name(fallback!)}',
+      if (widget.order.isNotEmpty)
+        'In line: ${[for (final (i, t) in widget.order.indexed) '${i + 1}. ${name(t)}'].join(' → ')}',
+      if (widget.fallback != null) 'fallback: ${name(widget.fallback!)}',
     ].join(' · ');
   }
 
-  Widget _tile(BuildContext context, AgentsPalette p, AgentTarget t) {
+  Widget _tile(
+    BuildContext context,
+    AgentsPalette p,
+    AgentTarget t,
+    List<String> groups,
+    DateTime now,
+  ) {
     final id = '${t['provider']}';
     final acct = '${t['account']}';
-    final position = order.indexWhere((x) => sameTarget(x, t));
-    final isFallback = fallback != null && sameTarget(fallback!, t);
+    final position = widget.order.indexWhere((x) => sameTarget(x, t));
+    final isFallback =
+        widget.fallback != null && sameTarget(widget.fallback!, t);
     final selected = position >= 0 || isFallback;
-    final isActive = active.any((a) => sameTarget(a, t));
-    final limits = _limits(t);
+    final isActive =
+        t['active'] == true || widget.active.any((a) => sameTarget(a, t));
+    final quota = findProfileQuota(widget.quotas, t);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final accent = providerColor(id, dark: dark);
     final key = acct.isEmpty
@@ -234,216 +325,71 @@ class AgentTiles extends StatelessWidget {
     final dot = name.indexOf(' · ');
     final title = dot < 0 ? name : name.substring(dot + 3);
     final subtitle = dot < 0 ? '' : name.substring(0, dot);
-    final note = limits.isEmpty ? _quotaNote(t) : null;
-    return Material(
-      color: selected
-          ? accent.withValues(alpha: 0.14)
-          : p.subtle.withValues(alpha: 0.45),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: selected ? accent.withValues(alpha: 0.8) : p.border,
-          width: selected ? 1.4 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: GestureDetector(
-        // Right click (mouse) opens the same menu as a long press (touch).
-        onSecondaryTapUp: (d) => _menu(context, t, d.globalPosition),
-        child: InkWell(
-          key: ValueKey(key),
-          mouseCursor: SystemMouseCursors.click,
-          onTap: () => _tap(t),
-          onLongPress: () {
-            final box = context.findRenderObject() as RenderBox?;
-            final at = box == null
-                ? Offset.zero
-                : box.localToGlobal(box.size.center(Offset.zero));
-            _menu(context, t, at);
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 7, 2, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    ProviderMark(providerId: id, size: 16),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text.rich(
-                            TextSpan(
-                              text: title,
-                              children: [
-                                if (isActive)
-                                  TextSpan(
-                                    text: ' ●',
-                                    style: TextStyle(
-                                      color: p.success,
-                                      fontSize: 9,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: p.foreground,
-                            ),
-                          ),
-                          if (subtitle.isNotEmpty)
-                            Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10, color: p.muted),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (selected)
-                      Container(
-                        key: ValueKey('$key-badge'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          isFallback ? 'fallback' : '${position + 1}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: dark ? Colors.black : Colors.white,
-                          ),
-                        ),
-                      ),
-                    SizedBox.square(
-                      dimension: 28,
-                      child: IconButton(
-                        key: ValueKey('$key-menu'),
-                        padding: EdgeInsets.zero,
-                        iconSize: 16,
-                        tooltip: 'First in line, fallback…',
-                        icon: Icon(Icons.more_vert, color: p.muted),
-                        onPressed: () {
-                          final box = context.findRenderObject() as RenderBox?;
-                          final at = box == null
-                              ? Offset.zero
-                              : box.localToGlobal(
-                                  box.size.topRight(Offset.zero),
-                                );
-                          _menu(context, t, at);
-                        },
-                      ),
-                    ),
-                  ],
+    return ProfileLimitTile(
+      card: true,
+      selected: selected,
+      inkWellKey: ValueKey(key),
+      provider: id,
+      account: acct,
+      title: title,
+      subtitle: subtitle,
+      plan: '${quota?['plan'] ?? t['plan'] ?? ''}',
+      active: isActive,
+      borrowedFrom: '${t['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}',
+      holdState: '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
+      quota: quota,
+      now: now,
+      onSignIn: widget.onSignIn,
+      signinButtonKey: ValueKey('tile-signin-$id-$acct'),
+      tooltipMessage: profileQuotaTooltip(t, quota, now),
+      onTap: () => _tap(t),
+      onLongPress: () {
+        final box = context.findRenderObject() as RenderBox?;
+        final at = box == null
+            ? Offset.zero
+            : box.localToGlobal(box.size.center(Offset.zero));
+        unawaited(_menu(context, t, at, groups));
+      },
+      onSecondaryTapUp: (d) => unawaited(_menu(context, t, d.globalPosition, groups)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (selected)
+            Container(
+              key: ValueKey('$key-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: accent,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                isFallback ? 'fallback' : '${position + 1}',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: dark ? Colors.black : Colors.white,
                 ),
-                const SizedBox(height: 5),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _signedOut(t) != null && onSignIn != null
-                      ? Align(
-                          alignment: Alignment.centerLeft,
-                          child: SigninNeeded(
-                            key: ValueKey(
-                              'tile-signin-${t['provider']}-${t['account']}',
-                            ),
-                            dense: true,
-                            detail: '${_signedOut(t)!['error'] ?? ''}',
-                            onSignIn: () => onSignIn!(_signedOut(t)!),
-                          ),
-                        )
-                      : limits.isEmpty
-                      ? Text(
-                          note ?? 'No usage limits reported',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10, color: p.tertiary),
-                        )
-                      : Row(
-                          children: [
-                            for (final (i, l) in _two(limits).indexed) ...[
-                              if (i > 0) const SizedBox(width: 8),
-                              Expanded(child: _bar(p, l)),
-                            ],
-                          ],
-                        ),
-                ),
-              ],
+              ),
+            ),
+          SizedBox.square(
+            dimension: 28,
+            child: IconButton(
+              key: ValueKey('$key-menu'),
+              padding: EdgeInsets.zero,
+              iconSize: 16,
+              tooltip: 'First in line, fallback…',
+              icon: Icon(Icons.more_vert, color: p.muted),
+              onPressed: () {
+                final box = context.findRenderObject() as RenderBox?;
+                final at = box == null
+                    ? Offset.zero
+                    : box.localToGlobal(box.size.topRight(Offset.zero));
+                unawaited(_menu(context, t, at, groups));
+              },
             ),
           ),
-        ),
+        ],
       ),
-    );
-  }
-
-  /// The 5-hour and weekly windows, else the two tightest.
-  static List<Map> _two(List<Map> limits) {
-    final five = limits.where((l) => '${l['window']}'.startsWith('5h'));
-    final week = limits.where((l) => '${l['window']}'.startsWith('week'));
-    Map? tightest(Iterable<Map> ls) => ls.isEmpty
-        ? null
-        : ls.reduce(
-            (a, b) =>
-                ((a['used_percent'] as num?) ?? 0) >=
-                    ((b['used_percent'] as num?) ?? 0)
-                ? a
-                : b,
-          );
-    final out = [?tightest(five), ?tightest(week)];
-    if (out.length < 2) {
-      for (final l
-          in [...limits]..sort(
-            (a, b) => ((b['used_percent'] as num?) ?? 0).compareTo(
-              (a['used_percent'] as num?) ?? 0,
-            ),
-          )) {
-        if (out.length >= 2) break;
-        if (!out.contains(l)) out.add(l);
-      }
-    }
-    return out;
-  }
-
-  Widget _bar(AgentsPalette p, Map l) {
-    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0)
-        .clamp(0, 100)
-        .toDouble();
-    final color = used >= 90 ? p.danger : (used >= 70 ? p.warning : p.success);
-    return Row(
-      children: [
-        Text(
-          agentsWindowLabel('${l['window']}'),
-          style: TextStyle(fontSize: 10, color: p.muted),
-        ),
-        const SizedBox(width: 3),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: ((100 - used) / 100).clamp(0.0, 1.0),
-              minHeight: 4,
-              color: color,
-              backgroundColor: p.subtle,
-            ),
-          ),
-        ),
-        const SizedBox(width: 3),
-        Text(
-          '${(100 - used).round()}%',
-          style: TextStyle(fontSize: 10, color: p.muted),
-        ),
-      ],
     );
   }
 }

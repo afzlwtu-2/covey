@@ -219,8 +219,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
   /// report them as they go.
   List<Map> _signinLimits = const [];
 
-  /// Every sign-in's readout on the chat's device (the usage card lists them).
+  /// Every sign-in's readout on the chat's device (the usage card and sign-ins sheet list them).
   List<Map<String, dynamic>> _quotas = const [];
+  List<String> _profileGroups = const [];
 
   /// Whether the device's readout lists this chat's sign-in with its windows.
   bool get _quotasShowSignin => _quotas.any(
@@ -240,8 +241,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   Future<void> _loadSigninLimits({bool refresh = false}) async {
     try {
-      final quotas = await client.quota(t.host, refresh: refresh);
-      if (mounted) setState(() => _quotas = quotas);
+      final read = await client.quotaRead(t.host, refresh: refresh);
+      final quotas = read.quotas;
+      if (mounted) {
+        setState(() {
+          _quotas = quotas;
+          if (read.profileGroups.isNotEmpty) {
+            _profileGroups = read.profileGroups;
+          }
+        });
+      }
       final provider = '${t.info['provider'] ?? ''}';
       final account = '${t.info['account'] ?? ''}';
       for (final q in quotas) {
@@ -256,6 +265,49 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         }
       }
     } catch (_) {}
+  }
+
+  Future<String?> _addProfileGroup(BuildContext sheetContext) async {
+    final name = await showAddProfileGroupDialog(sheetContext);
+    if (name == null || name.isEmpty) return null;
+    final next = normalizeProfileGroups(_profileGroups, _quotas);
+    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        final saved = await client.saveProfileGroups(t.host, next);
+        if (mounted) setState(() => _profileGroups = saved);
+      } catch (_) {
+        if (mounted) setState(() => _profileGroups = next);
+      }
+    }
+    return name;
+  }
+
+  Future<List<String>?> _moveProfileGroup(
+    Map<String, dynamic> target,
+    String group,
+  ) async {
+    final providerId = '${target['provider'] ?? ''}';
+    final acct = '${target['account'] ?? ''}';
+    try {
+      final res = await client.setAccountGroup(t.host, providerId, acct, group);
+      if (!mounted) return res.profileGroups;
+      setState(() {
+        if (res.profileGroups.isNotEmpty) _profileGroups = res.profileGroups;
+        _quotas = [
+          for (final x in _quotas)
+            if ('${x['provider'] ?? ''}' == providerId &&
+                '${x['account'] ?? ''}' == acct)
+              {...x, 'group': res.group}
+            else
+              x,
+        ];
+      });
+      return res.profileGroups;
+    } catch (e) {
+      if (mounted) setState(() => _notice = agentsErrorText(e));
+      return null;
+    }
   }
 
   void _focusModeChanged() {
@@ -1860,21 +1912,50 @@ class _ChatThreadViewState extends State<ChatThreadView> {
 
   /// The chat's sign-ins: switch now, or the ones that take turns at usage limits.
   Future<void> _pickSignins() async {
-    final List<Map<String, dynamic>> targets;
+    final Map<String, dynamic> ov;
     try {
-      targets = signinTargets(await client.overview(t.host));
+      ov = await client.overview(t.host);
     } catch (e) {
       if (mounted) setState(() => _notice = agentsErrorText(e));
       return;
+    }
+    if (_quotas.isEmpty) {
+      await _loadSigninLimits();
+    }
+    final targets = signinTargets(ov);
+    final groups = [
+      for (final g in (ov['profile_groups'] as List?) ?? const [])
+        if ('$g'.trim().isNotEmpty) '$g'.trim(),
+    ];
+    if (groups.isNotEmpty && mounted) {
+      setState(() => _profileGroups = groups);
     }
     if (!mounted) return;
     final change = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => SigninsSheet(
+      builder: (sheet) => SigninsSheet(
         info: Map<String, dynamic>.from(t.info),
         targets: targets,
+        quotas: _quotas,
+        profileGroups: _profileGroups.isNotEmpty
+            ? _profileGroups
+            : kDefaultProfileGroups,
+        onSignIn: (q) async {
+          final added = await showSigninDialog(
+            sheet,
+            client: client,
+            host: t.host,
+            provider: '${q['provider']}',
+            again: '${q['account'] ?? ''}',
+          );
+          if (added == null) return null;
+          await _loadSigninLimits(refresh: true);
+          return _quotas;
+        },
+        onAddGroup: () => _addProfileGroup(sheet),
+        onMoveGroup: _moveProfileGroup,
       ),
     );
     if (change == null || !mounted) return;
@@ -2262,8 +2343,21 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                             quotas: _quotas,
                             open: true,
                             foldable: false,
+                            topBorder: false,
                             onToggle: () {},
                             title: 'Limits · ${widget.hostName(t.host)}',
+                            profileGroups: _profileGroups.isNotEmpty
+                                ? _profileGroups
+                                : kDefaultProfileGroups,
+                            onAddGroup: () async {
+                              final added = await _addProfileGroup(sheet);
+                              setSheet(() {});
+                              return added;
+                            },
+                            onMoveGroup: (q, g) async {
+                              await _moveProfileGroup(q, g);
+                              setSheet(() {});
+                            },
                             onRefresh: () async {
                               await _loadSigninLimits(refresh: true);
                               setSheet(() {});

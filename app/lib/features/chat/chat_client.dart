@@ -565,9 +565,17 @@ class ChatClient {
   }) async => (await quotaRead(host, refresh: refresh)).quotas;
 
   /// The limits [host] keeps for its agents, with the number of that readout ([seq]; null
-  /// from an older Covey). With [since], the device answers once it has a readout newer than
-  /// [since] or [wait] passes, so a shown device's limits update as soon as it reads them again.
-  Future<({List<Map<String, dynamic>> quotas, int? seq})> quotaRead(
+  /// from an older Covey) and the device's configured profile workspaces. With [since], the
+  /// device answers once it has a readout newer than [since] or [wait] passes, so a shown
+  /// device's limits update as soon as it reads them again.
+  Future<
+    ({
+      List<Map<String, dynamic>> quotas,
+      int? seq,
+      List<String> profileGroups,
+    })
+  >
+  quotaRead(
     String? host, {
     bool refresh = false,
     int? since,
@@ -591,6 +599,11 @@ class ChatClient {
           if (q is Map) Map<String, dynamic>.from(q),
       ],
       seq: r is Map ? (r['seq'] as num?)?.toInt() : null,
+      profileGroups: [
+        for (final g
+            in (r is Map ? r['profile_groups'] as List? : null) ?? const [])
+          if ('$g'.trim().isNotEmpty) '$g'.trim(),
+      ],
     );
   }
 
@@ -1023,6 +1036,48 @@ class ChatClient {
           in (res is Map ? res['workspaces'] as List? : null) ?? workspaces)
         '$w',
     ];
+  }
+
+  /// Saves the owner's named profile workspaces on [host].
+  Future<List<String>> saveProfileGroups(
+    String? host,
+    List<String> groups,
+  ) async {
+    final res = await request(
+      'PUT',
+      host,
+      '/profile-groups',
+      body: {'groups': groups},
+    );
+    return [
+      for (final g
+          in (res is Map ? res['profile_groups'] as List? : null) ?? groups)
+        '$g',
+    ];
+  }
+
+  /// Moves one sign-in (`provider`/`account`) into a profile workspace on [host], returning
+  /// the resolved group and the device's updated list of profile workspaces.
+  Future<({String group, List<String> profileGroups})> setAccountGroup(
+    String? host,
+    String provider,
+    String account,
+    String group,
+  ) async {
+    final res = await request(
+      'POST',
+      host,
+      '/accounts/group',
+      body: {'provider': provider, 'account': account, 'group': group},
+    );
+    return (
+      group: res is Map ? '${res['group'] ?? group}' : group,
+      profileGroups: [
+        for (final g
+            in (res is Map ? res['profile_groups'] as List? : null) ?? const [])
+          if ('$g'.trim().isNotEmpty) '$g'.trim(),
+      ],
+    );
   }
 
   /// Sets the device's interaction mode (agents read it through `covey mcp` or `covey mode`).

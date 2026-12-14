@@ -119,30 +119,32 @@ void main() {
   );
 
   testWidgets(
-    'puts currently using limits on top, signed out at the end, and hides open chat limits when requested',
+    'always shows open chat limits by default, groups profiles into workspaces, and filters by group',
     (tester) async {
+      final now = DateTime.now();
+      int at(Duration d) => now.add(d).millisecondsSinceEpoch ~/ 1000;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: SizedBox(
-              width: 290,
+              width: 300,
               child: AccountLimitsPanel(
                 open: true,
                 onToggle: () {},
                 highlight: 'codex/osama',
                 inUse: const {'claude/work'},
-                hideHighlightedLimits: true,
                 onSignIn: (_) {},
-                quotas: const [
-                  {
+                quotas: [
+                  const {
                     'provider': 'codex',
                     'account': 'expired',
                     'signin': true,
                     'error': '401',
                   },
-                  {
+                  const {
                     'provider': 'claude',
                     'account': 'idle',
+                    'plan': 'pro',
                     'limits': [
                       {'window': '5h', 'used_percent': 0},
                     ],
@@ -150,17 +152,32 @@ void main() {
                   {
                     'provider': 'codex',
                     'account': 'osama',
+                    'plan': 'plus',
                     'active': true,
                     'limits': [
-                      {'window': '5h', 'used_percent': 35},
+                      {
+                        'window': '5h',
+                        'used_percent': 35,
+                        'resets_at': at(const Duration(hours: 2)),
+                      },
                       {'window': 'week', 'used_percent': 40},
                     ],
                   },
-                  {
+                  const {
                     'provider': 'claude',
                     'account': 'work',
+                    'plan': 'pro',
                     'limits': [
                       {'window': '5h', 'used_percent': 20},
+                    ],
+                  },
+                  const {
+                    'provider': 'codex',
+                    'account': 'poco-share',
+                    'borrowed_from': 'POCO',
+                    'hold_state': 'borrowed',
+                    'limits': [
+                      {'window': '5h', 'used_percent': 10},
                     ],
                   },
                 ],
@@ -169,23 +186,40 @@ void main() {
           ),
         ),
       );
-      // Open chat's redundant 5h/week limits are omitted from the left pane.
+      // Open chat's limits ALWAYS stay visible (highlighted, never hidden).
       expect(
         find.byKey(const ValueKey('sidebar-limit-codex-osama')),
-        findsNothing,
+        findsOneWidget,
       );
-      // Currently using (claude/work) sits above untouched (claude/idle), and signed out is last.
+      // Profiles are grouped into Paid Profiles, Free Profiles, and Borrowed Profiles.
+      expect(find.text('Paid Profiles · 3'), findsOneWidget);
+      expect(find.text('Free Profiles · 1'), findsOneWidget);
+      expect(find.text('Borrowed Profiles · 1'), findsOneWidget);
+      // Inside Paid Profiles, active/in-use (osama/work) sit above untouched (idle).
       final workY = tester
           .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-work')))
           .dy;
       final idleY = tester
           .getTopLeft(find.byKey(const ValueKey('sidebar-limit-claude-idle')))
           .dy;
-      final expiredY = tester
-          .getTopLeft(find.byKey(const ValueKey('sidebar-limit-codex-expired')))
-          .dy;
       expect(workY, lessThan(idleY));
-      expect(idleY, lessThan(expiredY));
+      // Filtering by Borrowed Profiles shows only borrowed profiles.
+      final borrowedChip = find.byKey(
+        const ValueKey('limits-group-Borrowed Profiles'),
+      );
+      await tester.ensureVisible(borrowedChip);
+      await tester.pumpAndSettle();
+      await tester.tap(borrowedChip);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('sidebar-limit-codex-poco-share')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('sidebar-limit-codex-osama')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -855,10 +855,10 @@ void main() {
     expect(find.text('25%'), findsOneWidget);
     expect(find.byKey(const ValueKey('quota-codex-gem')), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
-    await tester.tap(find.text('Usage limits'));
+    await tester.tap(find.byKey(const ValueKey('sidebar-limits-toggle')));
     await tester.pumpAndSettle();
     expect(
-      find.text('Usage limits · 2 sign-ins · lowest 25% left'),
+      find.textContaining('Usage limits · lowest 25% left', findRichText: true),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('quota-codex-gem')), findsNothing);
@@ -1987,6 +1987,8 @@ void main() {
     expect(find.text('Codex · gem'), findsOneWidget);
     expect(find.text('terminal'), findsOneWidget);
     expect(find.textContaining('not started'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('warmup-codex/gem')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('warmup-codex/gem')));
     await tester.pumpAndSettle();
     expect(client.bodies['POST /settings'], {
@@ -2002,6 +2004,13 @@ void main() {
         'codex/gem': {'warmup': false},
       },
     });
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('warmups-all')),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('warmups-all')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('warmups-all')));
     await tester.pumpAndSettle();
     expect((client.bodies['POST /settings'] as Map)['warmups'], false);
@@ -2686,6 +2695,8 @@ void _signinsSheetMain() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       Map<String, dynamic>? result;
+      final now = DateTime.now();
+      int at(Duration d) => now.add(d).millisecondsSinceEpoch ~/ 1000;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -2716,6 +2727,39 @@ void _signinsSheetMain() {
                           'provider': 'agy',
                           'account': 'gemsharing',
                           'name': 'Antigravity · gemsharing',
+                          'borrowed_from': 'POCO',
+                          'hold_state': 'borrowed',
+                        },
+                      ],
+                      quotas: [
+                        {
+                          'provider': 'claude',
+                          'account': 'hsaan',
+                          'plan': 'pro',
+                          'limits': [
+                            {
+                              'window': '5h',
+                              'used_percent': 25,
+                              'resets_at': at(const Duration(hours: 2)),
+                            },
+                            {'window': 'week', 'used_percent': 10},
+                          ],
+                        },
+                        const {
+                          'provider': 'agy',
+                          'account': 'gymfi',
+                          'limits': [
+                            {'window': '5h · Gemini', 'used_percent': 5},
+                          ],
+                        },
+                        const {
+                          'provider': 'agy',
+                          'account': 'gemsharing',
+                          'borrowed_from': 'POCO',
+                          'hold_state': 'borrowed',
+                          'limits': [
+                            {'window': '5h · Gemini', 'used_percent': 40},
+                          ],
                         },
                       ],
                     ),
@@ -2735,6 +2779,28 @@ void _signinsSheetMain() {
         ),
         findsOneWidget,
       );
+      // Uses the shared ProfileLimitTile and ProfileGroupStrip widgets with live limits.
+      expect(find.byType(ProfileLimitTile), findsNWidgets(3));
+      expect(find.text('75%'), findsOneWidget);
+      expect(find.text('95%'), findsOneWidget);
+      expect(find.text('60%'), findsOneWidget);
+      expect(find.text('Paid Profiles · 1'), findsOneWidget);
+      expect(find.text('Free Profiles · 1'), findsOneWidget);
+      expect(find.text('Borrowed Profiles · 1'), findsOneWidget);
+      // Filtering by Borrowed Profiles shows only the borrowed profile, then All restores all.
+      final borrowedChip = find.byKey(
+        const ValueKey('signins-profile-group-Borrowed Profiles'),
+      );
+      await tester.ensureVisible(borrowedChip);
+      await tester.pumpAndSettle();
+      await tester.tap(borrowedChip);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileLimitTile), findsOneWidget);
+      final allChip = find.byKey(const ValueKey('signins-profile-group-all'));
+      await tester.ensureVisible(allChip);
+      await tester.pumpAndSettle();
+      await tester.tap(allChip);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('signin-claude/hsaan')));
       await tester.tap(find.byKey(const ValueKey('signin-agy/gymfi')));
       await tester.tap(find.byKey(const ValueKey('signin-agy/gemsharing')));
@@ -2747,6 +2813,47 @@ void _signinsSheetMain() {
         'agy/gymfi',
         'agy/gemsharing',
       ]);
+    },
+  );
+
+  testWidgets(
+    'wide sidebar always shows open chat profile limits and New chat uses shared ProfileLimitTile with groups',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = _FakeClient();
+      await tester.pumpWidget(_app(client));
+      await tester.pumpAndSettle();
+      // Overview shows New chat using shared ProfileLimitTile + ProfileGroupStrip.
+      expect(
+        find.byKey(const ValueKey('new-chat-profile-groups')),
+        findsOneWidget,
+      );
+      expect(find.byType(ProfileLimitTile), findsWidgets);
+      // Open a chat: sidebar limits panel MUST keep hideHighlightedLimits false and show all limits.
+      await tester.tap(find.byKey(const ValueKey('chat-row-c1')));
+      await tester.pumpAndSettle();
+      final panel = tester.widget<AccountLimitsPanel>(
+        find.byType(AccountLimitsPanel),
+      );
+      expect(panel.hideHighlightedLimits, isFalse);
+      expect(
+        find.descendant(
+          of: find.byType(AccountLimitsPanel),
+          matching: find.byKey(const ValueKey('sidebar-limit-codex-')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AccountLimitsPanel),
+          matching: find.byKey(const ValueKey('sidebar-limit-codex-gem')),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

@@ -409,6 +409,11 @@ type Quota struct {
 	// SignIn: the read failed because the sign-in expired or was revoked, and Covey can sign
 	// it in again (POST /accounts/agy-login with again).
 	SignIn bool `json:"signin,omitempty"`
+	// Group is the profile workspace this sign-in belongs to (Paid Profiles, Free Profiles,
+	// Borrowed Profiles, or a custom name).
+	Group        string `json:"group,omitempty"`
+	BorrowedFrom string `json:"borrowed_from,omitempty"`
+	HoldState    string `json:"hold_state,omitempty"`
 }
 
 // MCPServer is one MCP server an agent has configured.

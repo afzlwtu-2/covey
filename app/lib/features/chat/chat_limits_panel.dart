@@ -1,4 +1,4 @@
-/// Every sign-in's limit windows (5-hour, weekly, monthly, per model) with what is left and when each resets, compact for the bottom of the wide sidebar; a signed-out account shows a Sign in button.
+/// Shared profile-limits and profile-workspace widgets used across the laptop sidebar, phone Agents tab, New chat, Switch/manage sign-ins, and Accounts: every profile's limit windows (5-hour, weekly, monthly, per model) with remaining % and reset countdown, grouped into profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, and custom groups).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +8,17 @@ import 'agents_style.dart';
 import 'chat_controls.dart' show chatLeftColor;
 import 'provider_mark.dart';
 
-/// A short window name for a narrow column: 5h, Week, Month, 5h Gemini, Week other.
+/// Default profile workspaces mirroring the Go backend's DefaultProfileGroups.
+const kDefaultProfileGroups = [
+  'Paid Profiles',
+  'Free Profiles',
+  'Borrowed Profiles',
+];
+
+/// Canonical key for a profile/sign-in map (`provider/account`).
+String profileTargetKey(Map p) => '${p['provider'] ?? ''}/${p['account'] ?? ''}';
+
+/// A short window name for a compact cell: 5h, Week, Month, 5h Gemini, Week other.
 String limitShortName(String window) {
   final parts = window.split('·');
   final base = parts.first.trim().toLowerCase();
@@ -46,8 +56,825 @@ String limitResetShort(Map l, DateTime now) {
   ).replaceFirst('resets in ', '↻ ').replaceFirst('resets now', '↻ now');
 }
 
-/// Every sign-in's limits on one device, for the wide sidebar.
-class AccountLimitsPanel extends StatelessWidget {
+/// Extracts and sorts all limit windows of a quota readout in 5h → Day → Week → Month order.
+List<Map> sortedProfileLimits(Map? quota) {
+  final limits = [
+    for (final l in (quota?['limits'] as List?) ?? const [])
+      if (l is Map) l,
+  ];
+  limits.sort((a, b) {
+    final r = _windowRank('${a['window']}').compareTo(_windowRank('${b['window']}'));
+    return r != 0 ? r : '${a['window']}'.compareTo('${b['window']}');
+  });
+  return limits;
+}
+
+/// Finds the quota entry matching [target] (`provider` + `account`).
+Map<String, dynamic>? findProfileQuota(
+  List<Map<String, dynamic>> quotas,
+  Map target,
+) {
+  final provider = '${target['provider'] ?? ''}';
+  final account = '${target['account'] ?? ''}';
+  for (final q in quotas) {
+    if ('${q['provider'] ?? ''}' == provider &&
+        '${q['account'] ?? ''}' == account) {
+      return q;
+    }
+  }
+  return null;
+}
+
+/// Merges configured profile workspaces with defaults and any custom groups found on profiles.
+List<String> normalizeProfileGroups(
+  List<String> configured, [
+  Iterable<Map> profiles = const [],
+]) {
+  final seen = <String>{};
+  final out = <String>[];
+  void add(String raw) {
+    final g = raw.trim();
+    if (g.isEmpty) return;
+    if (seen.add(g.toLowerCase())) out.add(g);
+  }
+
+  final base = configured.isNotEmpty ? configured : kDefaultProfileGroups;
+  for (final g in base) {
+    add(g);
+  }
+  for (final p in profiles) {
+    add('${p['group'] ?? ''}');
+  }
+  return out;
+}
+
+/// Resolves which profile workspace a profile belongs to: explicit group first, else inferred
+/// from borrowed status, subscription plan, or provider.
+String resolveProfileGroup(
+  Map profile, {
+  Map? quota,
+  List<String> groups = kDefaultProfileGroups,
+}) {
+  final list = groups.isEmpty ? kDefaultProfileGroups : groups;
+  String canonical(String want) {
+    for (final g in list) {
+      if (g.toLowerCase() == want.toLowerCase()) return g;
+    }
+    return want;
+  }
+
+  final explicit = '${profile['group'] ?? ''}'.trim();
+  if (explicit.isNotEmpty) return canonical(explicit);
+  final quotaGroup = '${quota?['group'] ?? ''}'.trim();
+  if (quotaGroup.isNotEmpty) return canonical(quotaGroup);
+
+  final borrowedFrom =
+      '${profile['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}'.trim();
+  final holdState =
+      '${profile['hold_state'] ?? quota?['hold_state'] ?? ''}'.trim();
+  if (borrowedFrom.isNotEmpty ||
+      const {'borrowed', 'pending', 'returning'}.contains(holdState)) {
+    return canonical('Borrowed Profiles');
+  }
+
+  final plan = '${profile['plan'] ?? quota?['plan'] ?? ''}'
+      .trim()
+      .toLowerCase();
+  if (plan == 'free') return canonical('Free Profiles');
+  if (plan.isNotEmpty) return canonical('Paid Profiles');
+
+  final provider = '${profile['provider'] ?? quota?['provider'] ?? ''}'
+      .trim()
+      .toLowerCase();
+  if (provider == 'claude' || provider == 'claude-acp') {
+    return canonical('Paid Profiles');
+  }
+  return canonical('Free Profiles');
+}
+
+/// Groups items by their resolved profile workspace, optionally filtered to [selectedGroup].
+List<({String group, List<T> items})> groupProfiles<T>({
+  required List<T> items,
+  required String Function(T) groupOf,
+  required List<String> groups,
+  String? selectedGroup,
+}) {
+  final order = normalizeProfileGroups(groups);
+  final buckets = <String, List<T>>{};
+  final names = <String, String>{};
+  for (final g in order) {
+    names[g.toLowerCase()] = g;
+  }
+  for (final item in items) {
+    final g = groupOf(item).trim();
+    final key = (g.isEmpty ? 'Free Profiles' : g).toLowerCase();
+    final label = names.putIfAbsent(key, () => g.isEmpty ? 'Free Profiles' : g);
+    buckets.putIfAbsent(label, () => []).add(item);
+  }
+  if (selectedGroup != null && selectedGroup.trim().isNotEmpty) {
+    final want = selectedGroup.trim().toLowerCase();
+    for (final e in buckets.entries) {
+      if (e.key.toLowerCase() == want) {
+        return [(group: e.key, items: e.value)];
+      }
+    }
+    return const [];
+  }
+  final out = <({String group, List<T> items})>[];
+  for (final g in order) {
+    final list = buckets.remove(g);
+    if (list != null && list.isNotEmpty) {
+      out.add((group: g, items: list));
+    }
+  }
+  for (final e in buckets.entries) {
+    if (e.value.isNotEmpty) {
+      out.add((group: e.key, items: e.value));
+    }
+  }
+  return out;
+}
+
+/// Human-readable multi-line tooltip summarizing a profile's limits, reset times and status.
+String profileQuotaTooltip(Map profile, Map? quota, DateTime now) {
+  final limits = sortedProfileLimits(quota);
+  final plan = '${quota?['plan'] ?? profile['plan'] ?? ''}'.trim();
+  final name = '${profile['name'] ?? quota?['name'] ?? profile['provider'] ?? ''}';
+  final text = '${quota?['text'] ?? ''}'.trim();
+  final error = '${quota?['error'] ?? ''}'.trim();
+  final active = profile['active'] == true || quota?['active'] == true;
+  final borrowed =
+      '${profile['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}'.trim();
+  return [
+    '$name${plan.isEmpty ? '' : ' ($plan)'}',
+    if (borrowed.isNotEmpty) 'Borrowed from $borrowed',
+    for (final l in limits) _limitTooltipLine(l, now),
+    if (limits.isEmpty && text.isNotEmpty) text,
+    if (error.isNotEmpty) error,
+    if (active) '● the active sign-in: the one terminal agents use now',
+    if (limits.isNotEmpty)
+      'Bars show what is left: green, yellow under 30%, red under 10%',
+  ].join('\n');
+}
+
+String _limitTooltipLine(Map l, DateTime now) {
+  final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
+  final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
+  return '${l['window']}: ${(100 - used).round()}% left'
+      '${resets > 0 ? ', ${agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now)}' : ''}';
+}
+
+/// Horizontal workspace filter chips for profiles (All, Paid Profiles, Free Profiles,
+/// Borrowed Profiles, custom groups, and optional + Add), matching chat workspaces.
+class ProfileGroupStrip extends StatelessWidget {
+  const ProfileGroupStrip({
+    super.key,
+    required this.groups,
+    required this.selected,
+    required this.onSelect,
+    this.onAddGroup,
+    this.horizontalPadding = 12,
+    this.keyPrefix = 'profile',
+    this.wrap = false,
+  });
+
+  final List<String> groups;
+  final String? selected;
+  final ValueChanged<String?> onSelect;
+  final VoidCallback? onAddGroup;
+  final double horizontalPadding;
+  final String keyPrefix;
+
+  /// Wraps chips onto multiple lines instead of using a horizontal scrollable strip.
+  final bool wrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = normalizeProfileGroups(groups);
+    final chips = <Widget>[
+      ChoiceChip(
+        key: ValueKey('$keyPrefix-group-all'),
+        label: const Text('All'),
+        selected: selected == null,
+        visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        showCheckmark: false,
+        onSelected: (_) => onSelect(null),
+      ),
+      for (final g in list)
+        ChoiceChip(
+          key: ValueKey('$keyPrefix-group-$g'),
+          label: Text(g),
+          selected: selected?.toLowerCase() == g.toLowerCase(),
+          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          showCheckmark: false,
+          onSelected: (_) =>
+              onSelect(selected?.toLowerCase() == g.toLowerCase() ? null : g),
+        ),
+      if (onAddGroup != null)
+        ActionChip(
+          key: ValueKey('$keyPrefix-group-add'),
+          avatar: const Icon(Icons.add, size: 14),
+          label: const Text('Add'),
+          visualDensity: const VisualDensity(horizontal: -3, vertical: -4),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onPressed: onAddGroup,
+        ),
+    ];
+    if (wrap) {
+      return Padding(
+        key: ValueKey('$keyPrefix-groups'),
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 4,
+        ),
+        child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+      );
+    }
+    return SizedBox(
+      height: 36,
+      child: SingleChildScrollView(
+        key: ValueKey('$keyPrefix-groups'),
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 2,
+        ),
+        child: Row(
+          children: [
+            for (final (i, c) in chips.indexed)
+              Padding(
+                padding: EdgeInsets.only(right: i == chips.length - 1 ? 0 : 6),
+                child: c,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact section header for one profile workspace bucket (e.g. "Paid Profiles · 3").
+class ProfileGroupSectionHeader extends StatelessWidget {
+  const ProfileGroupSectionHeader({
+    super.key,
+    required this.group,
+    required this.count,
+    this.padding = const EdgeInsets.fromLTRB(14, 8, 12, 2),
+  });
+
+  final String group;
+  final int count;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          Icon(Icons.workspaces_outlined, size: 12, color: p.tertiary),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              '$group · $count',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+                color: p.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks for a new profile workspace name (e.g. "Work Profiles", "Backup").
+Future<String?> showAddProfileGroupDialog(BuildContext context) async {
+  final ctl = TextEditingController();
+  final name = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('New profile group'),
+      content: TextField(
+        key: const ValueKey('profile-group-new-input'),
+        controller: ctl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'e.g. Paid Profiles, Backup',
+        ),
+        onSubmitted: (v) => Navigator.pop(d, v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(d),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('profile-group-new-save'),
+          onPressed: () => Navigator.pop(d, ctl.text.trim()),
+          child: const Text('Add'),
+        ),
+      ],
+    ),
+  );
+  ctl.dispose();
+  if (name == null || name.isEmpty) return null;
+  return name;
+}
+
+/// Bottom sheet to move a profile into another profile workspace (or create a new one).
+Future<String?> showMoveProfileGroupSheet(
+  BuildContext context, {
+  required String profileName,
+  required String currentGroup,
+  required List<String> groups,
+  Future<String?> Function()? onAddGroup,
+}) async {
+  final list = normalizeProfileGroups(groups);
+  final chosen = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (s) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: Text(
+              'Move $profileName to group',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          for (final g in list)
+            ListTile(
+              key: ValueKey('profile-group-pick-$g'),
+              leading: Icon(
+                g.toLowerCase() == currentGroup.toLowerCase()
+                    ? Icons.check
+                    : Icons.workspaces_outlined,
+              ),
+              title: Text(g),
+              onTap: () => Navigator.pop(s, g),
+            ),
+          ListTile(
+            key: const ValueKey('profile-group-pick-new'),
+            leading: const Icon(Icons.add),
+            title: const Text('New profile group…'),
+            onTap: () => Navigator.pop(s, '__new__'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (chosen == null || !context.mounted) return null;
+  if (chosen == '__new__') {
+    final created = onAddGroup != null
+        ? await onAddGroup()
+        : await showAddProfileGroupDialog(context);
+    if (created == null || created.trim().isEmpty) return null;
+    return created.trim();
+  }
+  return chosen;
+}
+
+/// One limit window cell: short label, color bar, remaining %, and reset countdown.
+class ProfileLimitWindow extends StatelessWidget {
+  const ProfileLimitWindow({
+    super.key,
+    required this.limit,
+    required this.now,
+    this.width = 178,
+  });
+
+  final Map limit;
+  final DateTime now;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final left = (100 - ((limit['used_percent'] as num?)?.toDouble() ?? 0))
+        .clamp(0.0, 100.0)
+        .toDouble();
+    final reset = limitResetShort(limit, now);
+    final small = TextStyle(
+      fontSize: 10.5,
+      color: p.muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return SizedBox(
+      width: width,
+      height: 16,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 66,
+            child: Text(
+              limitShortName('${limit['window'] ?? ''}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: p.foreground),
+            ),
+          ),
+          SizedBox(
+            width: 24,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: left / 100,
+                minHeight: 4,
+                color: chatLeftColor(p, left),
+                backgroundColor: p.subtle,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 30,
+            child: Text(
+              '${left.round()}%',
+              textAlign: TextAlign.end,
+              style: small,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              reset,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small.copyWith(fontSize: 10, color: p.tertiary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Reusable limits wrap for a single profile: all limit windows sorted in 5h → Day → Week → Month
+/// order, or a Sign in button when signed out, or a concise status note when no windows exist.
+class ProfileLimitsWrap extends StatelessWidget {
+  const ProfileLimitsWrap({
+    super.key,
+    required this.quota,
+    required this.now,
+    this.onSignIn,
+    this.signinButtonKey,
+    this.emptyText = 'No usage limits reported',
+    this.windowWidth = 178,
+  });
+
+  final Map<String, dynamic>? quota;
+  final DateTime now;
+  final void Function(Map<String, dynamic> quota)? onSignIn;
+  final Key? signinButtonKey;
+  final String emptyText;
+  final double windowWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final q = quota;
+    if (q != null && q['signin'] == true && onSignIn != null) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: SigninNeeded(
+          key: signinButtonKey,
+          dense: true,
+          detail: '${q['error'] ?? ''}',
+          onSignIn: () => onSignIn!(q),
+        ),
+      );
+    }
+    final limits = sortedProfileLimits(q);
+    if (limits.isNotEmpty) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 3,
+        children: [
+          for (final l in limits)
+            ProfileLimitWindow(limit: l, now: now, width: windowWidth),
+        ],
+      );
+    }
+    final text = '${q?['text'] ?? ''}'.trim();
+    final err = '${q?['error'] ?? ''}'.trim();
+    final note = text.isNotEmpty ? text : err;
+    if (note.isNotEmpty) {
+      return Tooltip(
+        message: note,
+        triggerMode: TooltipTriggerMode.tap,
+        child: Text(
+          err.isNotEmpty ? 'no readout' : note.split('\n').first,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: p.tertiary),
+        ),
+      );
+    }
+    return Text(
+      emptyText,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 11, color: p.tertiary),
+    );
+  }
+}
+
+/// Reusable profile + limits widget shared across the laptop sidebar, phone Agents tab,
+/// New chat agent picker, and chat screen's "Switch or manage sign-ins" sheet.
+class ProfileLimitTile extends StatelessWidget {
+  const ProfileLimitTile({
+    super.key,
+    required this.provider,
+    required this.account,
+    required this.title,
+    this.subtitle = '',
+    this.subtitleColor,
+    this.plan = '',
+    this.active = false,
+    this.borrowedFrom = '',
+    this.holdState = '',
+    this.quota,
+    this.now,
+    this.card = false,
+    this.selected = false,
+    this.highlighted = false,
+    this.wideInline = false,
+    this.leading,
+    this.trailing,
+    this.onTap,
+    this.onLongPress,
+    this.onSecondaryTapUp,
+    this.onSignIn,
+    this.signinButtonKey,
+    this.inkWellKey,
+    this.containerKey,
+    this.tooltipMessage,
+    this.emptyText = 'No usage limits reported',
+  });
+
+  final String provider;
+  final String account;
+  final String title;
+  final String subtitle;
+  final Color? subtitleColor;
+  final String plan;
+  final bool active;
+  final String borrowedFrom;
+  final String holdState;
+  final Map<String, dynamic>? quota;
+  final DateTime? now;
+
+  /// Renders as a bordered selectable card (New chat, Switch/manage sign-ins);
+  /// false renders as a compact list row (sidebar, phone limits card, usage sheet).
+  final bool card;
+  final bool selected;
+  final bool highlighted;
+
+  /// When true and width >= 360, places the profile title on the left and its limit windows
+  /// on the same horizontal row.
+  final bool wideInline;
+  final Widget? leading;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final void Function(Map<String, dynamic> quota)? onSignIn;
+  final Key? signinButtonKey;
+  final Key? inkWellKey;
+  final Key? containerKey;
+  final String? tooltipMessage;
+  final String emptyText;
+
+  static const double _wideAccount = 360;
+  static const double _nameWidth = 110;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AgentsPalette.of(context);
+    final clock = now ?? DateTime.now();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = providerColor(provider, dark: dark);
+    final effectivePlan =
+        plan.isNotEmpty ? plan : '${quota?['plan'] ?? ''}'.trim();
+    final effectiveBorrowed = borrowedFrom.isNotEmpty
+        ? borrowedFrom
+        : '${quota?['borrowed_from'] ?? ''}'.trim();
+    final effectiveHold = holdState.isNotEmpty
+        ? holdState
+        : '${quota?['hold_state'] ?? ''}'.trim();
+    final limits = sortedProfileLimits(quota);
+    final signedOut = quota?['signin'] == true && onSignIn != null;
+    final textNote = '${quota?['text'] ?? ''}'.trim();
+    final errNote = '${quota?['error'] ?? ''}'.trim();
+    final hasInlineStatus = !card && limits.isEmpty && (signedOut || textNote.isNotEmpty || errNote.isNotEmpty);
+
+    final titleWidget = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (leading != null) ...[leading!, const SizedBox(width: 4)],
+        ProviderMark(providerId: provider, size: card ? 16 : 13),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text.rich(
+                TextSpan(
+                  text: title,
+                  children: [
+                    if (active)
+                      TextSpan(
+                        text: ' ●',
+                        style: TextStyle(
+                          color: p.success,
+                          fontSize: card ? 9 : 8,
+                        ),
+                      ),
+                    if (effectivePlan.isNotEmpty)
+                      TextSpan(
+                        text: ' $effectivePlan',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w400,
+                          color: p.tertiary,
+                          fontSize: 10,
+                        ),
+                      ),
+                    if ((effectiveBorrowed.isNotEmpty ||
+                            effectiveHold == 'borrowed') &&
+                        !title.toLowerCase().contains('borrow'))
+                      TextSpan(
+                        text: ' borrowed',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: p.primary,
+                          fontSize: 10,
+                        ),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: card ? 13 : 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.foreground,
+                ),
+              ),
+              if (subtitle.isNotEmpty)
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: subtitleColor ?? p.muted,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final limitsWidget = ProfileLimitsWrap(
+      quota: quota,
+      now: clock,
+      onSignIn: onSignIn,
+      signinButtonKey: signinButtonKey,
+      emptyText: emptyText,
+    );
+
+    Widget body = LayoutBuilder(
+      builder: (context, box) {
+        if (wideInline && !card && box.maxWidth >= _wideAccount) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(width: _nameWidth, child: titleWidget),
+              const SizedBox(width: 8),
+              Expanded(child: limitsWidget),
+              if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(child: titleWidget),
+                if (hasInlineStatus && trailing == null) ...[
+                  const SizedBox(width: 6),
+                  signedOut ? limitsWidget : Flexible(child: limitsWidget),
+                ],
+                if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+              ],
+            ),
+            if (!hasInlineStatus || trailing != null)
+              Padding(
+                padding: EdgeInsets.only(
+                  top: card ? 6 : 3,
+                  left: card ? 0 : 19,
+                ),
+                child: limitsWidget,
+              ),
+          ],
+        );
+      },
+    );
+
+    if (card) {
+      body = Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+        child: body,
+      );
+      if (onTap != null || onLongPress != null || onSecondaryTapUp != null) {
+        body = GestureDetector(
+          onSecondaryTapUp: onSecondaryTapUp,
+          child: InkWell(
+            key: inkWellKey,
+            mouseCursor: onTap != null
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: body,
+          ),
+        );
+      }
+      Widget cardWidget = Material(
+        key: containerKey,
+        color: selected
+            ? accent.withValues(alpha: 0.14)
+            : p.subtle.withValues(alpha: 0.45),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? accent.withValues(alpha: 0.8) : p.border,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: body,
+      );
+      if (tooltipMessage != null && tooltipMessage!.isNotEmpty) {
+        cardWidget = Tooltip(
+          message: tooltipMessage!,
+          waitDuration: const Duration(milliseconds: 500),
+          child: cardWidget,
+        );
+      }
+      return cardWidget;
+    }
+
+    body = Container(
+      key: containerKey,
+      color: highlighted ? p.subtle.withValues(alpha: 0.5) : null,
+      padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+      child: body,
+    );
+    if (onTap != null || onLongPress != null || onSecondaryTapUp != null) {
+      body = GestureDetector(
+        onSecondaryTapUp: onSecondaryTapUp,
+        child: InkWell(
+          key: inkWellKey,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: body,
+        ),
+      );
+    }
+    if (tooltipMessage != null && tooltipMessage!.isNotEmpty) {
+      body = Tooltip(
+        message: tooltipMessage!,
+        triggerMode: onTap == null && onLongPress == null
+            ? TooltipTriggerMode.tap
+            : TooltipTriggerMode.longPress,
+        showDuration: const Duration(seconds: 6),
+        waitDuration: const Duration(milliseconds: 400),
+        child: body,
+      );
+    }
+    return body;
+  }
+}
+
+/// Every sign-in's limits on one device, grouped into profile workspaces, used in the wide
+/// sidebar, phone Agents tab, and chat usage sheet.
+class AccountLimitsPanel extends StatefulWidget {
   const AccountLimitsPanel({
     super.key,
     required this.quotas,
@@ -64,6 +891,14 @@ class AccountLimitsPanel extends StatelessWidget {
     this.maxHeight = 320,
     this.fill = false,
     this.foldable = true,
+    this.topBorder = true,
+    this.itemKeyPrefix = 'sidebar-limit',
+    this.profileGroups = kDefaultProfileGroups,
+    this.selectedGroup,
+    this.onSelectGroup,
+    this.onAddGroup,
+    this.onMoveGroup,
+    this.showGroupStrip = true,
   });
 
   /// The list takes [maxHeight] even when its rows need less (a height the owner dragged).
@@ -71,6 +906,12 @@ class AccountLimitsPanel extends StatelessWidget {
 
   /// Whether the header folds the list (off in the usage card, which is the list).
   final bool foldable;
+
+  /// Whether to draw the divider above the panel (true in the sidebar, false inside a card).
+  final bool topBorder;
+
+  /// Prefix for each profile row's ValueKey (`sidebar-limit` or `quota`).
+  final String itemKeyPrefix;
 
   /// The device's readouts (`GET /quota?accounts=1`).
   final List<Map<String, dynamic>> quotas;
@@ -90,24 +931,78 @@ class AccountLimitsPanel extends StatelessWidget {
   /// Sign-ins (`provider/account`) currently used by running chats on this device.
   final Set<String> inUse;
 
-  /// Hides the open chat's redundant limit windows when they are already shown in the composer.
+  /// Optional override to hide the highlighted account (false everywhere so limits always show).
   final bool hideHighlightedLimits;
 
   /// The list scrolls inside this height, so the chats keep their room.
   final double maxHeight;
+
+  /// Named profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, custom).
+  final List<String> profileGroups;
+
+  /// Controlled selected group filter (`null` = all groups); when [onSelectGroup] is null,
+  /// the panel manages its own selected group state locally.
+  final String? selectedGroup;
+  final ValueChanged<String?>? onSelectGroup;
+
+  /// Adds a new profile workspace; returns the created name (or null if cancelled).
+  final Future<String?> Function()? onAddGroup;
+
+  /// Moves a profile into [group].
+  final Future<void> Function(Map<String, dynamic> quota, String group)?
+  onMoveGroup;
+
+  /// Shows the profile workspace filter chips when open.
+  final bool showGroupStrip;
+
+  @override
+  State<AccountLimitsPanel> createState() => _AccountLimitsPanelState();
+}
+
+class _AccountLimitsPanelState extends State<AccountLimitsPanel> {
+  String? _localGroup;
+
+  String? get _selectedGroup =>
+      widget.onSelectGroup != null ? widget.selectedGroup : _localGroup;
+
+  void _selectGroup(String? group) {
+    if (widget.onSelectGroup != null) {
+      widget.onSelectGroup!(group);
+    } else {
+      setState(() => _localGroup = group);
+    }
+  }
+
+  Future<void> _moveProfile(
+    BuildContext context,
+    Map<String, dynamic> q,
+    List<String> groups,
+  ) async {
+    final onMove = widget.onMoveGroup;
+    if (onMove == null) return;
+    final account = '${q['account'] ?? ''}';
+    final name = account.isEmpty ? '${q['name'] ?? q['provider']}' : account;
+    final current = resolveProfileGroup(q, quota: q, groups: groups);
+    final chosen = await showMoveProfileGroupSheet(
+      context,
+      profileName: name,
+      currentGroup: current,
+      groups: groups,
+      onAddGroup: widget.onAddGroup,
+    );
+    if (chosen == null) return;
+    await onMove(q, chosen);
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
     final now = DateTime.now();
     final available = [
-      for (final q in quotas)
-        if (((q['limits'] as List?)?.isNotEmpty == true ||
-                q['signin'] == true ||
-                '${q['text'] ?? ''}'.isNotEmpty ||
-                '${q['error'] ?? ''}'.isNotEmpty) &&
-            !(hideHighlightedLimits &&
-                highlight == '${q['provider']}/${q['account'] ?? ''}' &&
+      for (final q in widget.quotas)
+        if ('${q['provider'] ?? ''}'.isNotEmpty &&
+            !(widget.hideHighlightedLimits &&
+                widget.highlight == '${q['provider']}/${q['account'] ?? ''}' &&
                 q['signin'] != true &&
                 '${q['error'] ?? ''}'.trim().isEmpty))
           q,
@@ -124,7 +1019,7 @@ class AccountLimitsPanel extends StatelessWidget {
     int rank(Map q) {
       if (q['signin'] == true) return 3;
       final key = '${q['provider']}/${q['account'] ?? ''}';
-      if (highlight == key || inUse.contains(key)) return 0;
+      if (widget.highlight == key || widget.inUse.contains(key)) return 0;
       if (q['active'] == true || hasUsedQuota(q)) return 1;
       return 2;
     }
@@ -133,7 +1028,17 @@ class AccountLimitsPanel extends StatelessWidget {
       for (final priority in [0, 1, 2, 3])
         ...available.where((q) => rank(q) == priority),
     ];
-    if (shown.isEmpty && !loading) return const SizedBox.shrink();
+    if (shown.isEmpty && !widget.loading) return const SizedBox.shrink();
+
+    final groups = normalizeProfileGroups(widget.profileGroups, shown);
+    final selected = _selectedGroup;
+    final grouped = groupProfiles<Map<String, dynamic>>(
+      items: shown,
+      groupOf: (q) => resolveProfileGroup(q, quota: q, groups: groups),
+      groups: groups,
+      selectedGroup: selected,
+    );
+
     final signedOut = shown.where((q) => q['signin'] == true).length;
     int? least;
     for (final q in shown) {
@@ -147,18 +1052,24 @@ class AccountLimitsPanel extends StatelessWidget {
       if (least != null) 'lowest ${least.clamp(0, 100)}% left',
       if (signedOut > 0) '$signedOut signed out',
     ].join(' · ');
+
+    final showHeaders =
+        selected == null &&
+        (grouped.length > 1 ||
+            (grouped.length == 1 && widget.onMoveGroup != null));
+
     return Container(
       key: const ValueKey('sidebar-limits'),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: p.border)),
-      ),
+      decoration: widget.topBorder
+          ? BoxDecoration(border: Border(top: BorderSide(color: p.border)))
+          : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
             key: const ValueKey('sidebar-limits-toggle'),
-            onTap: foldable ? onToggle : null,
+            onTap: widget.foldable ? widget.onToggle : null,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 2, 2, 2),
               child: Row(
@@ -168,9 +1079,9 @@ class AccountLimitsPanel extends StatelessWidget {
                   Expanded(
                     child: Text.rich(
                       TextSpan(
-                        text: title,
+                        text: widget.title,
                         children: [
-                          if (!open && summary.isNotEmpty)
+                          if (!widget.open && summary.isNotEmpty)
                             TextSpan(
                               text: ' · $summary',
                               style: TextStyle(
@@ -189,9 +1100,9 @@ class AccountLimitsPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (checkedAt != null)
+                  if (widget.checkedAt != null)
                     Text(
-                      agentsRelativeTime(checkedAt, now),
+                      agentsRelativeTime(widget.checkedAt, now),
                       style: TextStyle(fontSize: 10, color: p.tertiary),
                     ),
                   IconButton(
@@ -199,17 +1110,17 @@ class AccountLimitsPanel extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     iconSize: 16,
                     tooltip: 'Check again',
-                    onPressed: loading ? null : onRefresh,
-                    icon: loading
+                    onPressed: widget.loading ? null : widget.onRefresh,
+                    icon: widget.loading
                         ? const SizedBox.square(
                             dimension: 12,
                             child: CircularProgressIndicator(strokeWidth: 1.5),
                           )
                         : const Icon(Icons.refresh),
                   ),
-                  if (foldable)
+                  if (widget.foldable)
                     Icon(
-                      open ? Icons.expand_more : Icons.expand_less,
+                      widget.open ? Icons.expand_more : Icons.expand_less,
                       size: 16,
                       color: p.muted,
                     ),
@@ -218,17 +1129,49 @@ class AccountLimitsPanel extends StatelessWidget {
               ),
             ),
           ),
-          if (open)
+          if (widget.open && widget.showGroupStrip && shown.isNotEmpty)
+            ProfileGroupStrip(
+              groups: groups,
+              selected: selected,
+              onSelect: _selectGroup,
+              onAddGroup: widget.onAddGroup == null
+                  ? null
+                  : () async {
+                      final added = await widget.onAddGroup!();
+                      if (added != null && mounted) _selectGroup(added);
+                    },
+              horizontalPadding: 12,
+              keyPrefix: 'limits',
+            ),
+          if (widget.open)
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: maxHeight,
-                minHeight: fill ? maxHeight : 0,
+                maxHeight: widget.maxHeight,
+                minHeight: widget.fill ? widget.maxHeight : 0,
               ),
               child: ListView(
                 key: const ValueKey('sidebar-limits-list'),
                 shrinkWrap: true,
                 padding: const EdgeInsets.only(bottom: 6),
-                children: [for (final q in shown) _account(context, p, q, now)],
+                children: [
+                  if (grouped.isEmpty && selected != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Text(
+                        'No profiles in $selected.',
+                        style: TextStyle(fontSize: 12, color: p.tertiary),
+                      ),
+                    ),
+                  for (final bucket in grouped) ...[
+                    if (showHeaders)
+                      ProfileGroupSectionHeader(
+                        group: bucket.group,
+                        count: bucket.items.length,
+                      ),
+                    for (final q in bucket.items)
+                      _row(context, q, groups, now),
+                  ],
+                ],
               ),
             ),
         ],
@@ -236,196 +1179,39 @@ class AccountLimitsPanel extends StatelessWidget {
     );
   }
 
-  Widget _account(
+  Widget _row(
     BuildContext context,
-    AgentsPalette p,
     Map<String, dynamic> q,
+    List<String> groups,
     DateTime now,
   ) {
     final provider = '${q['provider']}';
     final account = '${q['account'] ?? ''}';
-    final marked = highlight == '$provider/$account';
-    final limits =
-        [
-          for (final l in (q['limits'] as List?) ?? const [])
-            if (l is Map && !(marked && hideHighlightedLimits)) l,
-        ]..sort((a, b) {
-          final r = _windowRank('${a['window']}')
-              .compareTo(_windowRank('${b['window']}'));
-          return r != 0 ? r : '${a['window']}'.compareTo('${b['window']}');
-        });
+    final marked = widget.highlight == '$provider/$account';
     final name = account.isEmpty ? '${q['name'] ?? provider}' : account;
-    final note = '${q['text'] ?? ''}'.trim().isNotEmpty
-        ? '${q['text']}'.trim()
-        : '${q['error'] ?? ''}'.trim();
-    final title = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ProviderMark(providerId: provider, size: 13),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text.rich(
-            TextSpan(
-              text: name,
-              children: [
-                if (q['active'] == true)
-                  TextSpan(
-                    text: ' ●',
-                    style: TextStyle(color: p.success, fontSize: 8),
-                  ),
-                if ('${q['plan'] ?? ''}'.isNotEmpty)
-                  TextSpan(
-                    text: ' ${q['plan']}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w400,
-                      color: p.tertiary,
-                      fontSize: 10,
-                    ),
-                  ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: p.foreground,
-            ),
-          ),
-        ),
-      ],
-    );
-    Widget? status;
-    if (q['signin'] == true && onSignIn != null) {
-      status = SigninNeeded(
-        key: ValueKey('sidebar-signin-$provider-$account'),
-        dense: true,
-        detail: '${q['error'] ?? ''}',
-        onSignIn: () => onSignIn!(q),
-      );
-    } else if (limits.isEmpty && note.isNotEmpty) {
-      status = Tooltip(
-        message: note,
-        triggerMode: TooltipTriggerMode.tap,
-        child: Text(
-          '${q['error'] ?? ''}'.trim().isNotEmpty
-              ? 'no readout'
-              : note.split('\n').first,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 11, color: p.tertiary),
-        ),
-      );
-    }
-    // The windows sit in short cells that wrap, so a sign-in takes one line where the
-    // panel is wide enough instead of a full-width bar per window.
-    final cells = Wrap(
-      spacing: 10,
-      runSpacing: 3,
-      children: [for (final l in limits) _window(p, l, now)],
-    );
-    return Container(
-      key: ValueKey('sidebar-limit-$provider-$account'),
-      color: marked ? p.subtle.withValues(alpha: 0.5) : null,
-      padding: const EdgeInsets.fromLTRB(14, 4, 8, 3),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          if (box.maxWidth >= _wideAccount) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: _nameWidth, child: title),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: status == null
-                      ? cells
-                      : Align(alignment: Alignment.centerLeft, child: status),
-                ),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: title),
-                  if (status != null)
-                    q['signin'] == true ? status : Flexible(child: status),
-                ],
-              ),
-              if (limits.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3, left: 19),
-                  child: cells,
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  /// Width from which a sign-in's name and its windows share one row.
-  static const double _wideAccount = 360;
-  static const double _nameWidth = 110;
-
-  /// One window as a short cell: name, a small bar, what is left and when it resets.
-  Widget _window(AgentsPalette p, Map l, DateTime now) {
-    final left = (100 - ((l['used_percent'] as num?)?.toDouble() ?? 0))
-        .clamp(0.0, 100.0)
-        .toDouble();
-    final reset = limitResetShort(l, now);
-    final small = TextStyle(
-      fontSize: 11,
-      color: p.muted,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    return SizedBox(
-      width: 172,
-      height: 16,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 58,
-            child: Text(
-              limitShortName('${l['window'] ?? ''}'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: p.foreground),
-            ),
-          ),
-          SizedBox(
-            width: 26,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: left / 100,
-                minHeight: 4,
-                color: chatLeftColor(p, left),
-                backgroundColor: p.subtle,
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 36,
-            child: Text(
-              '${left.round()}%',
-              textAlign: TextAlign.end,
-              style: small,
-            ),
-          ),
-          Expanded(
-            child: Text(
-              reset,
-              textAlign: TextAlign.end,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: small.copyWith(color: p.tertiary),
-            ),
-          ),
-        ],
-      ),
+    return ProfileLimitTile(
+      containerKey: ValueKey('${widget.itemKeyPrefix}-$provider-$account'),
+      provider: provider,
+      account: account,
+      title: name,
+      plan: '${q['plan'] ?? ''}',
+      active: q['active'] == true,
+      borrowedFrom: '${q['borrowed_from'] ?? ''}',
+      holdState: '${q['hold_state'] ?? ''}',
+      quota: q,
+      now: now,
+      highlighted: marked,
+      wideInline: true,
+      onSignIn: widget.onSignIn,
+      signinButtonKey: ValueKey('sidebar-signin-$provider-$account'),
+      tooltipMessage: profileQuotaTooltip(q, q, now),
+      emptyText: 'No usage limits',
+      onLongPress: widget.onMoveGroup == null
+          ? null
+          : () => _moveProfile(context, q, groups),
+      onSecondaryTapUp: widget.onMoveGroup == null
+          ? null
+          : (_) => _moveProfile(context, q, groups),
     );
   }
 }

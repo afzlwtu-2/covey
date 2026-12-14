@@ -8,6 +8,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_limits_panel.dart'
+    show
+        ProfileGroupSectionHeader,
+        ProfileGroupStrip,
+        ProfileLimitTile,
+        findProfileQuota,
+        groupProfiles,
+        kDefaultProfileGroups,
+        normalizeProfileGroups,
+        profileQuotaTooltip,
+        resolveProfileGroup,
+        showMoveProfileGroupSheet;
 import 'chat_thread.dart' show McpSheet;
 import 'chat_usage_panel.dart'
     show chatContextLimit, chatContextUsed, chatDuration, chatTokens;
@@ -835,14 +847,47 @@ String _shortPath(String path) {
 /// Which sign-ins a chat runs on: Switch moves it to another one now (another sign-in of the
 /// same agent continues this session; another agent continues in a new chat of the same
 /// group), and ticked sign-ins take turns, in the order ticked, when one stops at its usage
-/// limit, with loop mode keeping the work going. Returns the change for `/config`, or null.
+/// limit, with loop mode keeping the work going. Reuses the shared ProfileLimitTile and
+/// ProfileGroupStrip widgets so every profile's limits and profile workspace show here too.
+/// Returns the change for `/config`, or null.
 class SigninsSheet extends StatefulWidget {
-  const SigninsSheet({super.key, required this.info, required this.targets});
+  const SigninsSheet({
+    super.key,
+    required this.info,
+    required this.targets,
+    this.quotas = const [],
+    this.profileGroups = kDefaultProfileGroups,
+    this.onSignIn,
+    this.onAddGroup,
+    this.onMoveGroup,
+  });
 
   final Map<String, dynamic> info;
 
   /// Every sign-in on the chat's device ([signinTargets]).
   final List<Map<String, dynamic>> targets;
+
+  /// Usage limits per sign-in on the chat's device (`GET /quota?accounts=1`).
+  final List<Map<String, dynamic>> quotas;
+
+  /// Named profile workspaces (Paid Profiles, Free Profiles, Borrowed Profiles, custom).
+  final List<String> profileGroups;
+
+  /// Signs a signed-out account in again and returns refreshed quotas (or null).
+  final Future<List<Map<String, dynamic>>?> Function(
+    Map<String, dynamic> quota,
+  )?
+  onSignIn;
+
+  /// Adds a new profile workspace and returns its name (or null).
+  final Future<String?> Function()? onAddGroup;
+
+  /// Moves a profile target into [group], returning updated profile groups (or null).
+  final Future<List<String>?> Function(
+    Map<String, dynamic> target,
+    String group,
+  )?
+  onMoveGroup;
 
   @override
   State<SigninsSheet> createState() => _SigninsSheetState();
@@ -852,6 +897,14 @@ String _targetKey(Map t) => '${t['provider']}/${t['account'] ?? ''}';
 
 class _SigninsSheetState extends State<SigninsSheet> {
   late final Map? fallback = (widget.info['plan'] as Map?)?['fallback'] as Map?;
+  late List<Map<String, dynamic>> _targets = [
+    for (final t in widget.targets) Map<String, dynamic>.from(t),
+  ];
+  late List<Map<String, dynamic>> _quotas = [
+    for (final q in widget.quotas) Map<String, dynamic>.from(q),
+  ];
+  late List<String> _profileGroups = [...widget.profileGroups];
+  String? _selectedGroup;
   late final List<String> order = () {
     final existing = [
       for (final t
@@ -874,7 +927,7 @@ class _SigninsSheetState extends State<SigninsSheet> {
       '${widget.info['provider']}/${widget.info['account'] ?? ''}';
 
   Map<String, dynamic> _plan() {
-    final byKey = {for (final t in widget.targets) _targetKey(t): t};
+    final byKey = {for (final t in _targets) _targetKey(t): t};
     return {
       'targets': [
         for (final k in order)
@@ -889,14 +942,91 @@ class _SigninsSheetState extends State<SigninsSheet> {
     };
   }
 
+  void _toggle(String k) {
+    setState(() {
+      if (order.contains(k)) {
+        order.remove(k);
+      } else {
+        order.add(k);
+      }
+    });
+  }
+
+  Future<void> _moveGroup(
+    BuildContext context,
+    Map<String, dynamic> t,
+    List<String> groups,
+  ) async {
+    final onMove = widget.onMoveGroup;
+    if (onMove == null) return;
+    final q = findProfileQuota(_quotas, t);
+    final current = resolveProfileGroup(t, quota: q, groups: groups);
+    final chosen = await showMoveProfileGroupSheet(
+      context,
+      profileName: '${t['name'] ?? t['provider']}',
+      currentGroup: current,
+      groups: groups,
+      onAddGroup: widget.onAddGroup,
+    );
+    if (chosen == null || !mounted) return;
+    final updated = await onMove(t, chosen);
+    if (!mounted) return;
+    final providerId = '${t['provider'] ?? ''}';
+    final acct = '${t['account'] ?? ''}';
+    setState(() {
+      if (updated != null && updated.isNotEmpty) {
+        _profileGroups = updated;
+      } else if (!_profileGroups.any(
+        (g) => g.toLowerCase() == chosen.toLowerCase(),
+      )) {
+        _profileGroups = [..._profileGroups, chosen];
+      }
+      _targets = [
+        for (final x in _targets)
+          if ('${x['provider'] ?? ''}' == providerId &&
+              '${x['account'] ?? ''}' == acct)
+            {...x, 'group': chosen}
+          else
+            x,
+      ];
+      _quotas = [
+        for (final x in _quotas)
+          if ('${x['provider'] ?? ''}' == providerId &&
+              '${x['account'] ?? ''}' == acct)
+            {...x, 'group': chosen}
+          else
+            x,
+      ];
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AgentsPalette.of(context);
+    final nowTime = DateTime.now();
     final moved = '${widget.info['next'] ?? ''}'.isNotEmpty;
+    final groups = normalizeProfileGroups(
+      _profileGroups,
+      [..._targets, ..._quotas],
+    );
+    final grouped = groupProfiles<Map<String, dynamic>>(
+      items: _targets,
+      groupOf: (t) => resolveProfileGroup(
+        t,
+        quota: findProfileQuota(_quotas, t),
+        groups: groups,
+      ),
+      groups: groups,
+      selectedGroup: _selectedGroup,
+    );
+    final showHeaders =
+        _selectedGroup == null &&
+        (grouped.length > 1 ||
+            (grouped.length == 1 && widget.onMoveGroup != null));
     return _sheetBody(context, [
       _sheetTitle(context, Icons.manage_accounts_outlined, 'Sign-ins'),
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
         child: Text(
           'Tick the sign-ins that take turns when one reaches its usage limit; '
           'unticking the one running now moves the chat on Save. '
@@ -904,58 +1034,152 @@ class _SigninsSheetState extends State<SigninsSheet> {
           style: TextStyle(fontSize: 13, color: p.muted),
         ),
       ),
-      for (final t in widget.targets)
-        Builder(
-          builder: (context) {
-            final k = _targetKey(t);
-            final i = order.indexOf(k);
-            final now = k == _current;
-            return CheckboxListTile(
-              key: ValueKey('signin-$k'),
-              dense: true,
-              value: i >= 0,
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (v) => setState(() {
-                if (v == true) {
-                  order.add(k);
-                } else {
-                  order.remove(k);
-                }
-              }),
-              title: Text(
-                '${t['name']}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: i >= 0 || now
-                  ? Text(
-                      [
-                        if (i >= 0) 'turn ${i + 1}',
-                        if (now) 'running now',
-                      ].join(' · '),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: now ? p.primary : p.muted,
-                      ),
-                    )
-                  : null,
-              secondary: now || moved
-                  ? null
-                  : TextButton(
-                      key: ValueKey('signin-switch-$k'),
-                      onPressed: () => Navigator.pop(context, {
-                        'switch': {
-                          'provider': t['provider'],
-                          if ('${t['account']}'.isNotEmpty)
-                            'account': t['account'],
-                          if (_needsContinue) 'continue': true,
-                        },
-                      }),
-                      child: Text(_needsContinue ? 'Continue' : 'Switch'),
-                    ),
-            );
-          },
+      if (_targets.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: ProfileGroupStrip(
+            groups: groups,
+            selected: _selectedGroup,
+            onSelect: (g) => setState(() => _selectedGroup = g),
+            onAddGroup: widget.onAddGroup == null
+                ? null
+                : () async {
+                    final added = await widget.onAddGroup!();
+                    if (added != null && mounted) {
+                      setState(() {
+                        if (!_profileGroups.any(
+                          (g) => g.toLowerCase() == added.toLowerCase(),
+                        )) {
+                          _profileGroups = [..._profileGroups, added];
+                        }
+                        _selectedGroup = added;
+                      });
+                    }
+                  },
+            horizontalPadding: 16,
+            keyPrefix: 'signins-profile',
+          ),
         ),
+      if (grouped.isEmpty && _selectedGroup != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Text(
+            'No profiles in $_selectedGroup.',
+            style: TextStyle(fontSize: 12, color: p.tertiary),
+          ),
+        ),
+      for (final bucket in grouped) ...[
+        if (showHeaders)
+          ProfileGroupSectionHeader(
+            group: bucket.group,
+            count: bucket.items.length,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          ),
+        for (final t in bucket.items)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Builder(
+              builder: (context) {
+                final k = _targetKey(t);
+                final i = order.indexOf(k);
+                final isCurrent = k == _current;
+                final quota = findProfileQuota(_quotas, t);
+                final id = '${t['provider']}';
+                final acct = '${t['account'] ?? ''}';
+                final rawName = '${t['name'] ?? id}';
+                final dot = rawName.indexOf(' · ');
+                final title = dot < 0 ? rawName : rawName.substring(dot + 3);
+                final providerLabel = dot < 0 ? '' : rawName.substring(0, dot);
+                final statusParts = [
+                  if (providerLabel.isNotEmpty) providerLabel,
+                  if (i >= 0) 'turn ${i + 1}',
+                  if (isCurrent) 'running now',
+                ];
+                return ProfileLimitTile(
+                  card: true,
+                  selected: i >= 0 || isCurrent,
+                  inkWellKey: ValueKey('signin-$k'),
+                  provider: id,
+                  account: acct,
+                  title: title,
+                  subtitle: statusParts.join(' · '),
+                  subtitleColor: isCurrent ? p.primary : p.muted,
+                  plan: '${quota?['plan'] ?? t['plan'] ?? ''}',
+                  active: t['active'] == true || quota?['active'] == true,
+                  borrowedFrom:
+                      '${t['borrowed_from'] ?? quota?['borrowed_from'] ?? ''}',
+                  holdState:
+                      '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
+                  quota: quota,
+                  now: nowTime,
+                  onSignIn: widget.onSignIn == null
+                      ? null
+                      : (q) => unawaited(() async {
+                          final fresh = await widget.onSignIn!(q);
+                          if (fresh != null && mounted) {
+                            setState(() => _quotas = fresh);
+                          }
+                        }()),
+                  signinButtonKey: ValueKey('signin-reauth-$id-$acct'),
+                  tooltipMessage: profileQuotaTooltip(t, quota, nowTime),
+                  onTap: () => _toggle(k),
+                  onLongPress: widget.onMoveGroup == null
+                      ? null
+                      : () => unawaited(_moveGroup(context, t, groups)),
+                  onSecondaryTapUp: widget.onMoveGroup == null
+                      ? null
+                      : (_) => unawaited(_moveGroup(context, t, groups)),
+                  leading: SizedBox.square(
+                    dimension: 22,
+                    child: Checkbox(
+                      value: i >= 0,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (_) => _toggle(k),
+                    ),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isCurrent && !moved)
+                        TextButton(
+                          key: ValueKey('signin-switch-$k'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => Navigator.pop(context, {
+                            'switch': {
+                              'provider': t['provider'],
+                              if ('${t['account']}'.isNotEmpty)
+                                'account': t['account'],
+                              if (_needsContinue) 'continue': true,
+                            },
+                          }),
+                          child: Text(_needsContinue ? 'Continue' : 'Switch'),
+                        ),
+                      if (widget.onMoveGroup != null)
+                        SizedBox.square(
+                          dimension: 28,
+                          child: IconButton(
+                            key: ValueKey('signin-group-$k'),
+                            padding: EdgeInsets.zero,
+                            iconSize: 16,
+                            tooltip: 'Move to group…',
+                            icon: Icon(Icons.workspaces_outlined, color: p.muted),
+                            onPressed: () =>
+                                unawaited(_moveGroup(context, t, groups)),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
       SwitchListTile(
         key: const ValueKey('signins-loop'),
         value: loop,

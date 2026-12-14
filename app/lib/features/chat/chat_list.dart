@@ -88,6 +88,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   bool _limitsOpen = true; // the wide sidebar's limits list
   bool _quotaLoading = false;
   DateTime? _quotaAt;
+  String? _profileGroup;
+  final _profileGroupsByHost = <String?, List<String>>{};
 
   /// The shown device's latest readout number, for waiting on its next one (null: the
   /// device is older and is asked again every two minutes instead).
@@ -551,7 +553,12 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   void _showQuota(
     String? host,
-    ({List<Map<String, dynamic>> quotas, int? seq}) r,
+    ({
+      List<Map<String, dynamic>> quotas,
+      int? seq,
+      List<String> profileGroups,
+    })
+    r,
   ) {
     // When the device read them, not when this one asked.
     var read = 0;
@@ -563,10 +570,95 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       _quotas = r.quotas;
       _quotaHost = host;
       _quotaSeq = r.seq;
+      if (r.profileGroups.isNotEmpty) {
+        _profileGroupsByHost[host] = r.profileGroups;
+      }
       _quotaAt = read > 0
           ? DateTime.fromMillisecondsSinceEpoch(read * 1000)
           : DateTime.now();
     });
+  }
+
+  List<String> get _profileGroups {
+    final host = _quotaTarget;
+    final fromOverview = [
+      for (final g in (_overviews[host]?['profile_groups'] as List?) ?? const [])
+        if ('$g'.trim().isNotEmpty) '$g'.trim(),
+    ];
+    final base = _profileGroupsByHost[host]?.isNotEmpty == true
+        ? _profileGroupsByHost[host]!
+        : fromOverview;
+    return normalizeProfileGroups(
+      base,
+      _quotaHost == host ? _quotas : const [],
+    );
+  }
+
+  Future<String?> _addProfileGroup() async {
+    final client = _client;
+    if (client == null) return null;
+    final name = await showAddProfileGroupDialog(context);
+    if (name == null || name.isEmpty || !mounted) return null;
+    final host = _quotaTarget;
+    final next = [..._profileGroups];
+    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        final saved = await client.saveProfileGroups(host, next);
+        if (mounted) {
+          setState(() {
+            _profileGroupsByHost[host] = saved;
+            final ov = _overviews[host];
+            if (ov != null) ov['profile_groups'] = saved;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _profileGroupsByHost[host] = next);
+      }
+    }
+    return name;
+  }
+
+  Future<void> _moveProfileGroup(Map<String, dynamic> q, String group) async {
+    final client = _client;
+    if (client == null) return;
+    final host = _quotaHost ?? _quotaTarget;
+    final providerId = '${q['provider'] ?? ''}';
+    final acct = '${q['account'] ?? ''}';
+    try {
+      final res = await client.setAccountGroup(host, providerId, acct, group);
+      if (!mounted) return;
+      setState(() {
+        if (res.profileGroups.isNotEmpty) {
+          _profileGroupsByHost[host] = res.profileGroups;
+          final ov = _overviews[host];
+          if (ov != null) ov['profile_groups'] = res.profileGroups;
+        }
+        _quotas = [
+          for (final x in _quotas)
+            if ('${x['provider'] ?? ''}' == providerId &&
+                '${x['account'] ?? ''}' == acct)
+              {...x, 'group': res.group}
+            else
+              x,
+        ];
+        final accts = _overviews[host]?['accounts'];
+        if (accts is List) {
+          for (final a in accts) {
+            if (a is Map &&
+                '${a['provider'] ?? ''}' == providerId &&
+                '${a['account'] ?? ''}' == acct) {
+              a['group'] = res.group;
+            }
+          }
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(agentsErrorText(e))));
+      }
+    }
   }
 
   /// Waits on [host] for its next readout of its limits and shows it, until another device is
@@ -1214,6 +1306,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         host: _host(host ?? (localProject == null ? _filter : null)),
         cwd: localProject,
         quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+        profileGroups: _profileGroups,
+        onProfileGroupsChanged: () {
+          unawaited(_refresh(force: true));
+          unawaited(_loadQuota());
+        },
       ),
     );
     if (open == null || !mounted) return;
@@ -1659,6 +1756,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 host: _host(c.host),
                 cwd: c.cwd,
                 quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+                profileGroups: _profileGroups,
+                onProfileGroupsChanged: () {
+                  unawaited(_refresh(force: true));
+                  unawaited(_loadQuota());
+                },
                 onOpen: (open) {
                   _noteStarted(open.host);
                   setState(() => _composing = null);
@@ -1729,6 +1831,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       hosts: _hosts,
                       host: _host(_filter),
                       quotas: _quotaHost == _quotaTarget ? _quotas : const [],
+                      profileGroups: _profileGroups,
+                      onProfileGroupsChanged: () {
+                        unawaited(_refresh(force: true));
+                        unawaited(_loadQuota());
+                      },
                       onOpen: (open) {
                         _noteStarted(open.host);
                         unawaited(_refresh(force: true));
@@ -1931,7 +2038,11 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                         c.status == 'waiting'))
                   '${c.info['provider'] ?? ''}/${c.info['account'] ?? ''}',
             },
-            hideHighlightedLimits: _thread != null && _composing == null,
+            profileGroups: _profileGroups,
+            selectedGroup: _profileGroup,
+            onSelectGroup: (g) => setState(() => _profileGroup = g),
+            onAddGroup: _client == null ? null : _addProfileGroup,
+            onMoveGroup: _client == null ? null : _moveProfileGroup,
             maxHeight:
                 (_limitsHeight ?? MediaQuery.sizeOf(context).height * 0.38)
                     .clamp(
@@ -2412,222 +2523,30 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
   }
 
   Widget _quotaStrip(AgentsPalette p) {
-    final quotas = [
-      for (final q in _quotas)
-        if ((q['limits'] as List?)?.isNotEmpty == true ||
-            '${q['text'] ?? ''}'.isNotEmpty ||
-            '${q['error'] ?? ''}'.isNotEmpty)
-          q,
-    ];
+    final quotas = _quotaHost == _quotaTarget ? _quotas : const <Map<String, dynamic>>[];
     if (quotas.isEmpty && !_quotaLoading) return const SizedBox.shrink();
-    final now = DateTime.now();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: AgentsCard(
-        padding: const EdgeInsets.fromLTRB(14, 4, 6, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: () => setState(() => _quotaOpen = !_quotaOpen),
-              child: Row(
-                children: [
-                  Icon(Icons.speed, size: 16, color: p.muted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      [
-                        'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
-                        if (!_quotaOpen && quotas.isNotEmpty)
-                          '${quotas.length} sign-ins${_leastLeft(quotas) == null ? '' : ' · lowest ${_leastLeft(quotas)}% left'}',
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.foreground,
-                      ),
-                    ),
-                  ),
-                  if (_quotaAt != null)
-                    Text(
-                      agentsRelativeTime(_quotaAt, now),
-                      style: TextStyle(fontSize: 11, color: p.tertiary),
-                    ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Check again',
-                    icon: _quotaLoading
-                        ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 1.6),
-                          )
-                        : const Icon(Icons.refresh, size: 18),
-                    onPressed: _quotaLoading
-                        ? null
-                        : () => unawaited(_loadQuota(refresh: true)),
-                  ),
-                  Icon(
-                    _quotaOpen ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                    color: p.muted,
-                  ),
-                ],
-              ),
-            ),
-            if (_quotaOpen)
-              for (final q in quotas) _quotaRow(p, q, now),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// One line per sign-in: its mark, account and a small bar per limit window; the details
-  /// (reset times, the agent's own text or error) are in the tooltip.
-  Widget _quotaRow(AgentsPalette p, Map<String, dynamic> q, DateTime now) {
-    final limits = [
-      for (final l in (q['limits'] as List?) ?? const [])
-        if (l is Map) l,
-    ];
-    final text = '${q['text'] ?? ''}'.trim();
-    final error = '${q['error'] ?? ''}'.trim();
-    final account = '${q['account'] ?? ''}';
-    final name = account.isEmpty ? '${q['name'] ?? q['provider']}' : account;
-    final details = [
-      '${q['name'] ?? q['provider']}${'${q['plan'] ?? ''}'.isEmpty ? '' : ' (${q['plan']})'}',
-      for (final l in limits) _limitText(l, now),
-      if (limits.isEmpty && text.isNotEmpty) text,
-      if (error.isNotEmpty) error,
-      if (q['active'] == true)
-        '● the active sign-in: the one terminal agents use now',
-      if (limits.isNotEmpty)
-        'Bars show what is left: green, yellow under 30%, red under 10%',
-    ].join('\n');
-    return Tooltip(
-      message: details,
-      triggerMode: TooltipTriggerMode.tap,
-      showDuration: const Duration(seconds: 6),
-      waitDuration: const Duration(milliseconds: 400),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, right: 8),
-        child: Row(
-          key: ValueKey('quota-${q['provider']}-$account'),
-          children: [
-            ProviderMark(providerId: '${q['provider']}', size: 14),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: name,
-                  children: [
-                    if (q['active'] == true)
-                      TextSpan(
-                        text: ' ●',
-                        style: TextStyle(color: p.success, fontSize: 9),
-                      ),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: p.foreground,
-                ),
-              ),
-            ),
-            if (q['signin'] == true)
-              SigninNeeded(
-                key: ValueKey('quota-signin-${q['provider']}-$account'),
-                dense: true,
-                detail: error,
-                onSignIn: () => unawaited(_signIn(q)),
-              )
-            else if (limits.isNotEmpty)
-              // The tightest windows first; a phone has room for two.
-              for (final l
-                  in (limits.toList()..sort(
-                        (a, b) => ((b['used_percent'] as num?) ?? 0).compareTo(
-                          (a['used_percent'] as num?) ?? 0,
-                        ),
-                      ))
-                      .take(MediaQuery.sizeOf(context).width >= 600 ? 4 : 2))
-                _miniLimit(p, l)
-            else
-              Flexible(
-                flex: 2,
-                child: Text(
-                  (text.isNotEmpty ? text : error).split('\n').first,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(fontSize: 11, color: p.tertiary),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static int? _leastLeft(List<Map<String, dynamic>> quotas) {
-    int? least;
-    for (final q in quotas) {
-      for (final l in (q['limits'] as List?) ?? const []) {
-        if (l is! Map) continue;
-        final left = 100 - ((l['used_percent'] as num?)?.round() ?? 0);
-        if (least == null || left < least) least = left;
-      }
-    }
-    return least?.clamp(0, 100);
-  }
-
-  String _limitText(Map l, DateTime now) {
-    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0).clamp(0, 100);
-    final resets = (l['resets_at'] as num?)?.toInt() ?? 0;
-    return '${l['window']}: ${(100 - used).round()}% left'
-        '${resets > 0 ? ', ${agentsResetLabel(DateTime.fromMillisecondsSinceEpoch(resets * 1000), now)}' : ''}';
-  }
-
-  Widget _miniLimit(AgentsPalette p, Map l) {
-    final used = ((l['used_percent'] as num?)?.toDouble() ?? 0)
-        .clamp(0, 100)
-        .toDouble();
-    final color = used >= 90 ? p.danger : (used >= 70 ? p.warning : p.success);
-    return Padding(
-      padding: const EdgeInsets.only(left: 10),
-      child: SizedBox(
-        width: 96,
-        child: Row(
-          children: [
-            Text(
-              agentsWindowLabel('${l['window']}'),
-              style: TextStyle(fontSize: 10, color: p.muted),
-            ),
-            const SizedBox(width: 3),
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(
-                  value: ((100 - used) / 100).clamp(0.0, 1.0),
-                  minHeight: 4,
-                  color: color,
-                  backgroundColor: p.subtle,
-                ),
-              ),
-            ),
-            const SizedBox(width: 3),
-            SizedBox(
-              width: 28,
-              child: Text(
-                '${(100 - used).round()}%',
-                textAlign: TextAlign.end,
-                style: TextStyle(fontSize: 10, color: p.muted),
-              ),
-            ),
-          ],
+        padding: EdgeInsets.zero,
+        child: AccountLimitsPanel(
+          quotas: quotas,
+          open: _quotaOpen,
+          onToggle: () => setState(() => _quotaOpen = !_quotaOpen),
+          title:
+              'Usage limits${_quotaHost == null ? '' : ' · ${_hostName(_quotaHost)}'}',
+          checkedAt: _quotaAt,
+          loading: _quotaLoading,
+          onRefresh: () => unawaited(_loadQuota(refresh: true)),
+          onSignIn: (q) => unawaited(_signIn(q)),
+          topBorder: false,
+          itemKeyPrefix: 'quota',
+          profileGroups: _profileGroups,
+          selectedGroup: _profileGroup,
+          onSelectGroup: (g) => setState(() => _profileGroup = g),
+          onAddGroup: _client == null ? null : _addProfileGroup,
+          onMoveGroup: _client == null ? null : _moveProfileGroup,
+          maxHeight: 340,
         ),
       ),
     );

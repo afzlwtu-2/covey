@@ -43,13 +43,15 @@ type Account struct {
 	HoldState     string `json:"hold_state,omitempty"`    // pending, borrowed, returning or lent
 	Peer          string `json:"peer,omitempty"`          // lender, for retrying a checkout
 	SourceAccount string `json:"source_account,omitempty"`
+	Group         string `json:"group,omitempty"` // profile workspace (Paid Profiles, Free Profiles, Borrowed Profiles…)
 	tokenExpiry
 }
 
 // AccountPrefs are the owner's choices for one account.
 type AccountPrefs struct {
-	Warmup *bool `json:"warmup,omitempty"`
-	Alerts *bool `json:"alerts,omitempty"`
+	Warmup *bool  `json:"warmup,omitempty"`
+	Alerts *bool  `json:"alerts,omitempty"`
+	Group  string `json:"group,omitempty"` // explicit profile workspace override
 }
 
 // Target is one step of the failover order.
@@ -64,11 +66,16 @@ type Target struct {
 // DefaultWorkspaces are the initial workspaces that keep chats organized.
 var DefaultWorkspaces = []string{"Personal", "Teresol", "Gymfi", "Faisal"}
 
+// DefaultProfileGroups are the initial profile workspaces that keep agent sign-ins organized.
+var DefaultProfileGroups = []string{"Paid Profiles", "Free Profiles", "Borrowed Profiles"}
+
 // Settings are this device's agent-chat settings.
 type Settings struct {
 	Accounts map[string]AccountPrefs `json:"accounts,omitempty"` // key provider/account
 	// Workspaces are the owner's named chat workspaces (default: Personal, Teresol, Gymfi, Faisal).
 	Workspaces []string `json:"workspaces,omitempty"`
+	// ProfileGroups are the owner's named profile workspaces (default: Paid Profiles, Free Profiles, Borrowed Profiles).
+	ProfileGroups []string `json:"profile_groups,omitempty"`
 	// Failover is the order work moves through when a chat's account hits a usage limit.
 	// Empty means: the same agent's other accounts, then the other agents.
 	Failover []Target `json:"failover,omitempty"`
@@ -207,6 +214,117 @@ func InferWorkspace(cwd string, workspaces []string) string {
 	return workspaces[0]
 }
 
+// ProfileGroups returns the device's configured profile workspaces (defaulting to DefaultProfileGroups).
+func (m *Manager) ProfileGroups() []string {
+	gs := normalizeWorkspaces(m.Settings().ProfileGroups)
+	if len(gs) == 0 {
+		return slices.Clone(DefaultProfileGroups)
+	}
+	return gs
+}
+
+// SaveProfileGroups persists the device's profile workspaces list.
+func (m *Manager) SaveProfileGroups(list []string) ([]string, error) {
+	gs := normalizeWorkspaces(list)
+	if len(gs) == 0 {
+		gs = slices.Clone(DefaultProfileGroups)
+	}
+	s := m.Settings()
+	s.ProfileGroups = gs
+	if err := m.SaveSettings(s); err != nil {
+		return nil, err
+	}
+	return gs, nil
+}
+
+// SetAccountGroup assigns a profile workspace to provider/account (empty clears the override so
+// automatic grouping applies) and adds custom group names to ProfileGroups.
+func (m *Manager) SetAccountGroup(provider, account, group string) (string, []string, error) {
+	provider = strings.TrimSpace(provider)
+	if provider == "" {
+		return "", nil, fmt.Errorf("%w: provider is required", ErrBadRequest)
+	}
+	group = strings.TrimSpace(group)
+	if len(group) > 40 {
+		return "", nil, fmt.Errorf("%w: group name is too long", ErrBadRequest)
+	}
+	s := m.Settings()
+	if s.Accounts == nil {
+		s.Accounts = map[string]AccountPrefs{}
+	}
+	key := accountKey(provider, account)
+	pref := s.Accounts[key]
+	pref.Group = group
+	s.Accounts[key] = pref
+	gs := normalizeWorkspaces(s.ProfileGroups)
+	if len(gs) == 0 {
+		gs = slices.Clone(DefaultProfileGroups)
+	}
+	if group != "" {
+		found := false
+		for _, g := range gs {
+			if strings.EqualFold(g, group) {
+				group = g
+				pref.Group = g
+				s.Accounts[key] = pref
+				found = true
+				break
+			}
+		}
+		if !found {
+			gs = append(gs, group)
+		}
+		s.ProfileGroups = gs
+	}
+	if err := m.SaveSettings(s); err != nil {
+		return "", nil, err
+	}
+	return group, m.ProfileGroups(), nil
+}
+
+// InferProfileGroup picks the default profile workspace for an account with no explicit group.
+func InferProfileGroup(provider, plan, borrowedFrom, holdState string, groups []string) string {
+	if len(groups) == 0 {
+		groups = DefaultProfileGroups
+	}
+	pick := func(want string) string {
+		for _, g := range groups {
+			if strings.EqualFold(g, want) {
+				return g
+			}
+		}
+		return want
+	}
+	if borrowedFrom != "" || holdState == "borrowed" || holdState == "pending" || holdState == "returning" {
+		return pick("Borrowed Profiles")
+	}
+	p := strings.ToLower(strings.TrimSpace(plan))
+	if p == "free" {
+		return pick("Free Profiles")
+	}
+	if p != "" {
+		return pick("Paid Profiles")
+	}
+	if loginFamily(provider) == "claude" {
+		return pick("Paid Profiles")
+	}
+	return pick("Free Profiles")
+}
+
+func (m *Manager) cachedQuotaPlan(provider, account string) string {
+	m.quotaMu.Lock()
+	defer m.quotaMu.Unlock()
+	if q, ok := m.quotas[accountKey(provider, account)]; ok && q.Plan != "" {
+		return q.Plan
+	}
+	if account == "" {
+		if q, ok := m.quotas[provider]; ok && q.Plan != "" {
+			return q.Plan
+		}
+	}
+	return ""
+}
+
 // Settings returns the device's agent-chat settings.
 func (m *Manager) Settings() Settings {
 	m.setMu.Lock()
@@ -283,6 +401,8 @@ func (m *Manager) Accounts(refresh bool) []Account { return m.accounts(quotaAge(
 func (m *Manager) accounts(maxAge time.Duration) []Account {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	set := m.Settings()
+	groups := m.ProfileGroups()
 	out := m.accountList(ctx)
 	var wg sync.WaitGroup
 	for i := range out {
@@ -291,6 +411,15 @@ func (m *Manager) accounts(maxAge time.Duration) []Account {
 			defer wg.Done()
 			q := m.accountQuotaAge(ctx, out[i].Provider, out[i].Account, maxAge)
 			q.SignIn = signInError(q.Error) && m.canSignInAgain(out[i])
+			explicit := strings.TrimSpace(set.Accounts[accountKey(out[i].Provider, out[i].Account)].Group)
+			if explicit != "" {
+				out[i].Group = explicit
+			} else {
+				out[i].Group = InferProfileGroup(out[i].Provider, q.Plan, out[i].BorrowedFrom, out[i].HoldState, groups)
+			}
+			q.Group = out[i].Group
+			q.BorrowedFrom = out[i].BorrowedFrom
+			q.HoldState = out[i].HoldState
 			out[i].Quota = &q
 		}()
 	}
@@ -313,6 +442,7 @@ func (m *Manager) canSignInAgain(a Account) bool {
 // accountList lists the accounts with the owner's settings, without reading limits.
 func (m *Manager) accountList(ctx context.Context) []Account {
 	set := m.Settings()
+	groups := m.ProfileGroups()
 	st := m.keeperState()
 	term := m.terminalChoice()
 	var out []Account
@@ -407,6 +537,11 @@ func (m *Manager) accountList(ctx context.Context) []Account {
 			a.Warmup = a.CanWarmup && boolOr(pref.Warmup, runtime.GOOS != "android")
 			// Refill notices are opt-in (owner, 2026-12-13): warm-ups restart windows silently.
 			a.Alerts = boolOr(pref.Alerts, false)
+			if g := strings.TrimSpace(pref.Group); g != "" {
+				a.Group = g
+			} else {
+				a.Group = InferProfileGroup(p.ID, m.cachedQuotaPlan(p.ID, n), a.BorrowedFrom, a.HoldState, groups)
+			}
 			if ks := st[accountKey(p.ID, n)]; ks != nil {
 				a.LastWarmup, a.WarmupError, a.NextCheck = ks.Warmed, ks.WarmupError, ks.NextCheck
 				for _, until := range ks.Receipts {

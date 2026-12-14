@@ -10,6 +10,8 @@ import 'agent_tiles.dart';
 import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
+import 'chat_limits_panel.dart'
+    show normalizeProfileGroups, showAddProfileGroupDialog;
 import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
@@ -32,6 +34,8 @@ class NewChatSheet extends StatefulWidget {
     this.cwd,
     this.provider,
     this.quotas = const [],
+    this.profileGroups = const [],
+    this.onProfileGroupsChanged,
     this.onOpen,
     this.onClose,
   });
@@ -50,6 +54,12 @@ class NewChatSheet extends StatefulWidget {
 
   /// Usage limits per sign-in on [host] (from the Agents tab), shown on the agent chips.
   final List<Map<String, dynamic>> quotas;
+
+  /// Profile workspaces on [host] (Paid Profiles, Free Profiles, Borrowed Profiles…).
+  final List<String> profileGroups;
+
+  /// Notifies the host tab when a profile group is added or an account is moved.
+  final VoidCallback? onProfileGroupsChanged;
 
   @override
   State<NewChatSheet> createState() => _NewChatSheetState();
@@ -74,6 +84,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   /// only with /permissions in the chat.
   String mode = '';
   late List<Map<String, dynamic>> quotas = widget.quotas;
+  late List<String> profileGroups = widget.profileGroups;
   bool busy = false;
   String? error;
   final prompt = TextEditingController();
@@ -89,6 +100,20 @@ class _NewChatSheetState extends State<NewChatSheet> {
     provider = widget.provider;
     cwd = widget.cwd;
     unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant NewChatSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (host == widget.host) {
+      if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
+        quotas = widget.quotas;
+      }
+      if (widget.profileGroups.isNotEmpty &&
+          widget.profileGroups != oldWidget.profileGroups) {
+        profileGroups = widget.profileGroups;
+      }
+    }
   }
 
   @override
@@ -123,8 +148,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
       final o = await widget.client.overview(host.id);
       if (!mounted) return;
       final available = _providers(o).where((p) => p['available'] == true);
+      final rawGroups = [
+        for (final g in (o['profile_groups'] as List?) ?? const [])
+          if ('$g'.trim().isNotEmpty) '$g'.trim(),
+      ];
       setState(() {
         overview = o;
+        if (rawGroups.isNotEmpty) profileGroups = rawGroups;
         if (!available.any((p) => p['id'] == provider)) {
           provider = available.isEmpty ? null : '${available.first['id']}';
         }
@@ -151,9 +181,72 @@ class _NewChatSheetState extends State<NewChatSheet> {
     }
     if (host != widget.host || quotas.isEmpty) {
       try {
-        final q = await widget.client.quota(host.id);
-        if (mounted) setState(() => quotas = q);
+        final q = await widget.client.quotaRead(host.id);
+        if (mounted) {
+          setState(() {
+            quotas = q.quotas;
+            if (q.profileGroups.isNotEmpty) profileGroups = q.profileGroups;
+          });
+        }
       } catch (_) {}
+    }
+  }
+
+  List<String> get _effectiveProfileGroups =>
+      normalizeProfileGroups(profileGroups, [..._targets, ...quotas]);
+
+  Future<String?> _addProfileGroup() async {
+    final name = await showAddProfileGroupDialog(context);
+    if (name == null || name.isEmpty || !mounted) return null;
+    final next = [..._effectiveProfileGroups];
+    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        final saved = await widget.client.saveProfileGroups(host.id, next);
+        if (mounted) setState(() => profileGroups = saved);
+      } catch (_) {
+        if (mounted) setState(() => profileGroups = next);
+      }
+      widget.onProfileGroupsChanged?.call();
+    }
+    return name;
+  }
+
+  Future<void> _moveProfileGroup(AgentTarget target, String group) async {
+    final providerId = '${target['provider'] ?? ''}';
+    final acct = '${target['account'] ?? ''}';
+    try {
+      final res = await widget.client.setAccountGroup(
+        host.id,
+        providerId,
+        acct,
+        group,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (res.profileGroups.isNotEmpty) profileGroups = res.profileGroups;
+        final accts = overview?['accounts'];
+        if (accts is List) {
+          for (final a in accts) {
+            if (a is Map &&
+                '${a['provider'] ?? ''}' == providerId &&
+                '${a['account'] ?? ''}' == acct) {
+              a['group'] = res.group;
+            }
+          }
+        }
+        quotas = [
+          for (final q in quotas)
+            if ('${q['provider'] ?? ''}' == providerId &&
+                '${q['account'] ?? ''}' == acct)
+              {...q, 'group': res.group}
+            else
+              q,
+        ];
+      });
+      widget.onProfileGroupsChanged?.call();
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
     }
   }
 
@@ -512,7 +605,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -581,6 +674,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   order: [for (final t in plan) t],
                   fallback: fallback,
                   quotas: quotas,
+                  profileGroups: _effectiveProfileGroups,
+                  onAddGroup: _addProfileGroup,
+                  onMoveGroup: _moveProfileGroup,
                   onSignIn: (q) => unawaited(_signIn(q)),
                   active: [
                     for (final a in (o?['accounts'] as List?) ?? const [])
@@ -1362,6 +1458,12 @@ List<Map<String, dynamic>> signinTargets(Map? overview) {
         'provider': '${pr['id']}',
         'account': '${a['account']}',
         'name': '${a['name'] ?? pr['name']}',
+        if (a['active'] == true) 'active': true,
+        if ('${a['group'] ?? ''}'.isNotEmpty) 'group': '${a['group']}',
+        if ('${a['borrowed_from'] ?? ''}'.isNotEmpty)
+          'borrowed_from': '${a['borrowed_from']}',
+        if ('${a['hold_state'] ?? ''}'.isNotEmpty)
+          'hold_state': '${a['hold_state']}',
       });
     }
   }

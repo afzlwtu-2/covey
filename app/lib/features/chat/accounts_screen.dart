@@ -8,6 +8,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agents_style.dart';
 import 'chat_client.dart';
+import 'chat_limits_panel.dart'
+    show
+        ProfileGroupSectionHeader,
+        ProfileGroupStrip,
+        groupProfiles,
+        normalizeProfileGroups,
+        resolveProfileGroup,
+        showAddProfileGroupDialog,
+        showMoveProfileGroupSheet;
 import 'provider_mark.dart';
 import 'projects_screen.dart';
 
@@ -39,6 +48,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   String? error;
   bool loading = false;
   final warming = <String>{};
+  String? _selectedGroup;
   Timer? _poll;
 
   @override
@@ -82,6 +92,59 @@ class _AccountsScreenState extends State<AccountsScreen> {
     for (final a in (data?['accounts'] as List?) ?? const [])
       if (a is Map) a,
   ];
+
+  List<String> get _profileGroups => normalizeProfileGroups(
+    [
+      for (final g in (data?['profile_groups'] as List?) ?? const [])
+        if ('$g'.trim().isNotEmpty) '$g'.trim(),
+    ],
+    _accounts,
+  );
+
+  Future<String?> _addProfileGroup() async {
+    final name = await showAddProfileGroupDialog(context);
+    if (name == null || name.isEmpty || !mounted) return null;
+    final next = [..._profileGroups];
+    if (!next.any((g) => g.toLowerCase() == name.toLowerCase())) {
+      next.add(name);
+      try {
+        final saved = await widget.client.saveProfileGroups(widget.host, next);
+        if (mounted) {
+          setState(() {
+            if (data != null) data!['profile_groups'] = saved;
+          });
+        }
+      } catch (e) {
+        if (mounted) setState(() => error = agentsErrorText(e));
+      }
+    }
+    return name;
+  }
+
+  Future<void> _moveAccountGroup(Map a) async {
+    final groups = _profileGroups;
+    final q = a['quota'] is Map ? a['quota'] as Map : null;
+    final current = resolveProfileGroup(a, quota: q, groups: groups);
+    final chosen = await showMoveProfileGroupSheet(
+      context,
+      profileName: '${a['name'] ?? a['provider']}',
+      currentGroup: current,
+      groups: groups,
+      onAddGroup: _addProfileGroup,
+    );
+    if (chosen == null || !mounted) return;
+    try {
+      await widget.client.setAccountGroup(
+        widget.host,
+        '${a['provider']}',
+        '${a['account'] ?? ''}',
+        chosen,
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => error = agentsErrorText(e));
+    }
+  }
 
   Future<void> _save(Map<String, dynamic> settings) async {
     try {
@@ -324,7 +387,61 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     'Off stops every account\'s pings; each account below has its own switch too.',
                   ),
                 ),
-                for (final a in _accounts) _account(p, a, now),
+                if (_accounts.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: ProfileGroupStrip(
+                      groups: _profileGroups,
+                      selected: _selectedGroup,
+                      onSelect: (g) => setState(() => _selectedGroup = g),
+                      onAddGroup: () async {
+                        final added = await _addProfileGroup();
+                        if (added != null && mounted) {
+                          setState(() => _selectedGroup = added);
+                        }
+                      },
+                      horizontalPadding: 16,
+                      keyPrefix: 'accounts-profile',
+                      wrap: true,
+                    ),
+                  ),
+                ...() {
+                  final groups = _profileGroups;
+                  final grouped = groupProfiles<Map>(
+                    items: _accounts,
+                    groupOf: (a) => resolveProfileGroup(
+                      a,
+                      quota: a['quota'] is Map ? a['quota'] as Map : null,
+                      groups: groups,
+                    ),
+                    groups: groups,
+                    selectedGroup: _selectedGroup,
+                  );
+                  if (_accounts.isNotEmpty &&
+                      grouped.isEmpty &&
+                      _selectedGroup != null) {
+                    return [
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'No profiles in $_selectedGroup.',
+                          style: TextStyle(color: p.muted),
+                        ),
+                      ),
+                    ];
+                  }
+                  return [
+                    for (final bucket in grouped) ...[
+                      if (_selectedGroup == null)
+                        ProfileGroupSectionHeader(
+                          group: bucket.group,
+                          count: bucket.items.length,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        ),
+                      for (final a in bucket.items) _account(p, a, now),
+                    ],
+                  ];
+                }(),
                 if (_accounts.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -675,6 +792,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
         case 'signout':
           await _removeSignin(a);
           return;
+        case 'group':
+          await _moveAccountGroup(a);
+          return;
         case 'again':
           await _agyLogin(provider: provider, again: name);
           return;
@@ -904,6 +1024,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Widget _accountMenu(Map a) {
     final items = <PopupMenuEntry<String>>[
+      const PopupMenuItem(value: 'group', child: Text('Move to group…')),
       if (a['can_terminal'] == true && a['active'] != true)
         const PopupMenuItem(
           value: 'terminal',
