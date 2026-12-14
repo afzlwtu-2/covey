@@ -10,7 +10,11 @@ import 'agents_style.dart';
 import 'chat_attachments.dart' show tailPath;
 import 'chat_client.dart';
 import 'chat_limits_panel.dart'
-    show ChatProfileActions, HostChipStrip, normalizeProfileGroups;
+    show
+        ChatProfileActions,
+        HostChipStrip,
+        findProfileQuota,
+        normalizeProfileGroups;
 import 'chat_pair_editing.dart';
 import 'chat_thread.dart' show ModeSheet, ModelSheet, isYoloMode;
 import 'hub_secrets.dart' show showHubPinSheet;
@@ -84,6 +88,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   String mode = '';
   late List<Map<String, dynamic>> quotas = widget.quotas;
   late List<String> profileGroups = widget.profileGroups;
+  bool quotasLoading = false;
   bool busy = false;
   String? error;
   final prompt = TextEditingController();
@@ -107,6 +112,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
     if (host == widget.host) {
       if (widget.quotas.isNotEmpty && widget.quotas != oldWidget.quotas) {
         quotas = widget.quotas;
+        quotasLoading = false;
       }
       if (widget.profileGroups.isNotEmpty &&
           widget.profileGroups != oldWidget.profileGroups) {
@@ -122,16 +128,18 @@ class _NewChatSheetState extends State<NewChatSheet> {
   }
 
   Future<void> _load() async {
+    final forHost = host;
+    final fetchQuotasUpfront = host != widget.host || quotas.isEmpty;
     setState(() {
       overview = null;
       error = null;
       hubStore = null;
       hubTicket = null;
+      if (fetchQuotasUpfront) quotasLoading = true;
     });
-    final forHost = host;
     unawaited(
       widget.client
-          .hubStore(host.id)
+          .hubStore(forHost.id)
           .then((r) {
             final st = r['status'];
             if (mounted &&
@@ -143,16 +151,52 @@ class _NewChatSheetState extends State<NewChatSheet> {
           })
           .catchError((_) {}),
     );
+
+    var quotaStarted = false;
+    void fetchQuotas() {
+      if (quotaStarted) return;
+      quotaStarted = true;
+      if (mounted && host == forHost && !quotasLoading) {
+        setState(() => quotasLoading = true);
+      }
+      unawaited(
+        widget.client
+            .quotaRead(forHost.id)
+            .then((q) {
+              if (!mounted || host != forHost) return;
+              setState(() {
+                if (q.quotas.isNotEmpty || quotas.isEmpty) quotas = q.quotas;
+                if (q.profileGroups.isNotEmpty) profileGroups = q.profileGroups;
+                quotasLoading = false;
+              });
+            })
+            .catchError((_) {
+              if (mounted && host == forHost) {
+                setState(() => quotasLoading = false);
+              }
+            }),
+      );
+    }
+
+    if (fetchQuotasUpfront) fetchQuotas();
+
     try {
-      final o = await widget.client.overview(host.id);
-      if (!mounted) return;
+      final o = await widget.client.overview(forHost.id);
+      if (!mounted || host != forHost) return;
       final available = _providers(o).where((p) => p['available'] == true);
       final rawGroups = [
         for (final g in (o['profile_groups'] as List?) ?? const [])
           if ('$g'.trim().isNotEmpty) '$g'.trim(),
       ];
+      final cachedQuotas = [
+        for (final q in (o['quotas'] as List?) ?? const [])
+          if (q is Map) Map<String, dynamic>.from(q),
+      ];
       setState(() {
         overview = o;
+        if (quotas.isEmpty && cachedQuotas.isNotEmpty) {
+          quotas = cachedQuotas;
+        }
         if (rawGroups.isNotEmpty) profileGroups = rawGroups;
         if (!available.any((p) => p['id'] == provider)) {
           provider = available.isEmpty ? null : '${available.first['id']}';
@@ -175,19 +219,19 @@ class _NewChatSheetState extends State<NewChatSheet> {
         ];
         cwd ??= recent.isNotEmpty ? recent.first : '${o['home'] ?? ''}';
       });
+      // If any installed profile on this host still lacks a quota readout (e.g. initial
+      // prop quotas were stale or partial), fetch fresh quotas for this host.
+      final missingQuota = _targets.any(
+        (t) => findProfileQuota(quotas, t) == null,
+      );
+      if (missingQuota) fetchQuotas();
     } catch (e) {
-      if (mounted) setState(() => error = agentsErrorText(e));
-    }
-    if (host != widget.host || quotas.isEmpty) {
-      try {
-        final q = await widget.client.quotaRead(host.id);
-        if (mounted) {
-          setState(() {
-            quotas = q.quotas;
-            if (q.profileGroups.isNotEmpty) profileGroups = q.profileGroups;
-          });
-        }
-      } catch (_) {}
+      if (mounted && host == forHost) {
+        setState(() {
+          error = agentsErrorText(e);
+          quotasLoading = false;
+        });
+      }
     }
   }
 
@@ -653,6 +697,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   order: [for (final t in plan) t],
                   fallback: fallback,
                   quotas: quotas,
+                  quotasLoading: quotasLoading,
                   profileGroups: _effectiveProfileGroups,
                   onAddGroup: _addProfileGroup,
                   onMoveGroup: _moveProfileGroup,

@@ -512,6 +512,19 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
 
   String? get _quotaTarget => _filter;
 
+  /// Returns the cached quotas belonging specifically to [hostId] (never another device's).
+  List<Map<String, dynamic>> _quotasForHost(String? hostId) {
+    if (_quotaHost == hostId && _quotas.isNotEmpty) return _quotas;
+    final ov = _overviews[hostId];
+    if (ov != null && ov['quotas'] is List) {
+      return [
+        for (final q in ov['quotas'] as List)
+          if (q is Map) Map<String, dynamic>.from(q),
+      ];
+    }
+    return const [];
+  }
+
   /// Whether [host]'s chats are listed: this device, and paired devices this one follows
   /// (Covey reaches only those that gave it Terminal and commands).
   bool _listed(String? host) {
@@ -1284,6 +1297,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       );
       return;
     }
+    final targetHost = _host(host ?? (localProject == null ? _filter : null));
     final open = await showModalBottomSheet<OpenChat>(
       context: context,
       isScrollControlled: true,
@@ -1291,10 +1305,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       builder: (_) => NewChatSheet(
         client: client,
         hosts: _hosts,
-        host: _host(host ?? (localProject == null ? _filter : null)),
+        host: targetHost,
         cwd: localProject,
-        quotas: _quotaHost == _quotaTarget ? _quotas : const [],
-        profileGroups: _profileGroups,
+        quotas: _quotasForHost(targetHost.id),
+        profileGroups: _quotaHost == targetHost.id ? _profileGroups : const [],
         onProfileGroupsChanged: () {
           unawaited(_refresh(force: true));
           unawaited(_loadQuota());
@@ -1646,8 +1660,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                 hosts: _hosts,
                 host: _host(c.host),
                 cwd: c.cwd,
-                quotas: _quotaHost == _quotaTarget ? _quotas : const [],
-                profileGroups: _profileGroups,
+                quotas: _quotasForHost(_host(c.host).id),
+                profileGroups:
+                    _quotaHost == _host(c.host).id ? _profileGroups : const [],
                 onProfileGroupsChanged: () {
                   unawaited(_refresh(force: true));
                   unawaited(_loadQuota());
@@ -1721,8 +1736,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       client: _client!,
                       hosts: _hosts,
                       host: _host(_filter),
-                      quotas: _quotaHost == _quotaTarget ? _quotas : const [],
-                      profileGroups: _profileGroups,
+                      quotas: _quotasForHost(_host(_filter).id),
+                      profileGroups: _quotaHost == _host(_filter).id
+                          ? _profileGroups
+                          : const [],
                       onProfileGroupsChanged: () {
                         unawaited(_refresh(force: true));
                         unawaited(_loadQuota());

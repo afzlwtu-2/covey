@@ -23,6 +23,7 @@ class AgentTiles extends StatefulWidget {
     required this.fallback,
     required this.onChanged,
     this.quotas = const [],
+    this.quotasLoading = false,
     this.active = const [],
     this.unavailable = const [],
     this.onSignIn,
@@ -44,6 +45,9 @@ class AgentTiles extends StatefulWidget {
 
   /// Usage limits per sign-in ({provider, account, limits}).
   final List<Map<String, dynamic>> quotas;
+
+  /// True while the host's usage limits are still loading (avoids showing "No usage limits reported").
+  final bool quotasLoading;
 
   /// Sign-ins active in terminals.
   final List<AgentTarget> active;
@@ -339,6 +343,9 @@ class _AgentTilesState extends State<AgentTiles> {
       holdState: '${t['hold_state'] ?? quota?['hold_state'] ?? ''}',
       quota: quota,
       now: now,
+      emptyText: quota == null && widget.quotasLoading
+          ? 'Loading limits…'
+          : 'No usage limits reported',
       onSignIn: widget.onSignIn,
       signinButtonKey: ValueKey('tile-signin-$id-$acct'),
       tooltipMessage: profileQuotaTooltip(t, quota, now),

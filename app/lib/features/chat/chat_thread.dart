@@ -1917,7 +1917,16 @@ class _ChatThreadViewState extends State<ChatThreadView> {
       return;
     }
     if (_quotas.isEmpty) {
-      await _loadSigninLimits();
+      final cached = [
+        for (final q in (ov['quotas'] as List?) ?? const [])
+          if (q is Map) Map<String, dynamic>.from(q),
+      ];
+      if (cached.isNotEmpty && mounted) {
+        setState(() => _quotas = cached);
+        unawaited(_loadSigninLimits());
+      } else {
+        await _loadSigninLimits();
+      }
     }
     final targets = signinTargets(ov);
     final groups = [

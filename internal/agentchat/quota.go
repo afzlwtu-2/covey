@@ -246,6 +246,45 @@ func (m *Manager) AccountQuotas(refresh bool) []Quota {
 	return out
 }
 
+// CachedAccountQuotas returns the latest in-memory quota readouts for accts without
+// blocking on any agent or network probe, so GET /v1/chat can display limits at once.
+func (m *Manager) CachedAccountQuotas(accts []Account) []Quota {
+	m.quotaMu.Lock()
+	snap := make(map[string]Quota, len(m.quotas))
+	for k, v := range m.quotas {
+		if v.Updated > 0 {
+			snap[k] = v
+		}
+	}
+	m.quotaMu.Unlock()
+	if len(snap) == 0 {
+		return nil
+	}
+	set := m.Settings()
+	groups := m.ProfileGroups()
+	var out []Quota
+	for _, a := range accts {
+		q, ok := snap[accountKey(a.Provider, a.Account)]
+		if !ok {
+			continue
+		}
+		q.Provider, q.Account, q.Active = a.Provider, a.Account, a.Active
+		q.SignIn = signInError(q.Error) && m.canSignInAgain(a)
+		explicit := strings.TrimSpace(set.Accounts[accountKey(a.Provider, a.Account)].Group)
+		if explicit != "" {
+			q.Group = explicit
+		} else {
+			q.Group = InferProfileGroup(a.Provider, q.Plan, a.BorrowedFrom, a.HoldState, groups)
+		}
+		q.BorrowedFrom, q.HoldState = a.BorrowedFrom, a.HoldState
+		if q.Name == "" || (a.Account != "" && !strings.Contains(q.Name, a.Account)) {
+			q.Name = a.Name
+		}
+		out = append(out, q)
+	}
+	return out
+}
+
 // noteLimits stores limits an agent reported during a chat under the sign-in the chat runs
 // on (not the agent's default one), and gives them to every chat on that sign-in, so the
 // chat screens and the Limits list show the same figures.

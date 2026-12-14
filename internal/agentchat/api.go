@@ -536,8 +536,20 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		HoldState    string `json:"hold_state,omitempty"`
 	}
 	var accts []acct
-	for _, a := range m.accountList(ctx) {
-		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, a.Group, a.BorrowedFrom, a.HoldState})
+	fullAccts := m.accountList(ctx)
+	cachedQuotas := m.CachedAccountQuotas(fullAccts)
+	cachedGroup := map[string]string{}
+	for _, q := range cachedQuotas {
+		if q.Group != "" {
+			cachedGroup[accountKey(q.Provider, q.Account)] = q.Group
+		}
+	}
+	for _, a := range fullAccts {
+		grp := a.Group
+		if g := cachedGroup[accountKey(a.Provider, a.Account)]; g != "" {
+			grp = g
+		}
+		accts = append(accts, acct{a.Provider, a.Account, a.Name, a.Active, grp, a.BorrowedFrom, a.HoldState})
 	}
 	// Agents that share another agent's sign-ins (the Claude ACP adapter runs Claude Code) can
 	// start on its logins too; they are listed here only, so limits and alerts are not doubled.
@@ -565,7 +577,7 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts, "workspaces": m.Workspaces(), "profile_groups": groups, "cli_sessions": m.CLISessions()})
+		"mode": mode, "accounts": accts, "quotas": cachedQuotas, "workspaces": m.Workspaces(), "profile_groups": groups, "cli_sessions": m.CLISessions()})
 }
 
 // recentDirs lists folders chats ran in, most recent first.

@@ -99,6 +99,21 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 		t.Fatalf("persisted AccountPrefs.Group = %q, want Shared Pool", pref.Group)
 	}
 
+	// Seed an in-memory cached quota readout and verify GET /v1/chat returns it immediately.
+	m.quotaMu.Lock()
+	m.quotas[accountKey("claude", "")] = Quota{
+		Provider: "claude",
+		Name:     "Claude Code",
+		Plan:     "pro",
+		Limits:   []Limit{{Window: "5h", UsedPercent: 25}},
+		Updated:  1_700_000_000,
+	}
+	m.quotaMu.Unlock()
+	cached := m.CachedAccountQuotas([]Account{{Provider: "claude", Account: "", Name: "Claude Code"}})
+	if len(cached) != 1 || cached[0].Plan != "pro" || len(cached[0].Limits) != 1 || cached[0].Group != "Paid Profiles" {
+		t.Fatalf("CachedAccountQuotas = %+v", cached)
+	}
+
 	// GET /v1/chat overview exposes profile_groups.
 	req = httptest.NewRequest(http.MethodGet, Prefix, nil)
 	rec = httptest.NewRecorder()
@@ -108,6 +123,7 @@ func TestProfileGroupsAndAccountGroupAPI(t *testing.T) {
 	}
 	var ov struct {
 		ProfileGroups []string `json:"profile_groups"`
+		Quotas        []Quota  `json:"quotas"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &ov); err != nil {
 		t.Fatal(err)

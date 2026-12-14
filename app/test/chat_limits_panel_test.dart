@@ -1,7 +1,40 @@
 // The wide sidebar's limits list shows every sign-in's windows with what is left and when each resets, in 5-hour, weekly, monthly order, and a Sign in button for a signed-out account instead of its error.
+import 'dart:async';
+
+import 'package:covey/features/chat/chat_client.dart';
 import 'package:covey/features/chat/chat_limits_panel.dart';
+import 'package:covey/features/chat/chat_new.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _FakeNewChatClient extends ChatClient {
+  _FakeNewChatClient({
+    required this.overviewBody,
+    required this.quotaFuture,
+  }) : super('/nonexistent.sock');
+
+  final Map<String, dynamic> overviewBody;
+  final Future<Map<String, dynamic>> quotaFuture;
+  int quotaCalls = 0;
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    if (path == '') return overviewBody;
+    if (path == '/quota') {
+      quotaCalls++;
+      return quotaFuture;
+    }
+    if (path == '/hub/store') return {'status': {'exists': false}};
+    return const {};
+  }
+}
 
 void main() {
   test('short window names', () {
@@ -263,4 +296,93 @@ void main() {
     expect(row.height, lessThan(30));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'NewChatSheet fetches host quotas when initial quotas lack targets and avoids false "No usage limits reported" while loading',
+    (tester) async {
+      final quotaCompleter = Completer<Map<String, dynamic>>();
+      final client = _FakeNewChatClient(
+        overviewBody: {
+          'home': '/home/afzl',
+          'recent': ['/home/afzl/covey'],
+          'providers': [
+            {'id': 'claude', 'name': 'Claude Code', 'available': true},
+            {'id': 'codex', 'name': 'Codex', 'available': true},
+          ],
+          'accounts': [
+            {
+              'provider': 'claude',
+              'account': 'hsaan',
+              'name': 'Claude Code · hsaan',
+              'group': 'Paid Profiles',
+            },
+            {
+              'provider': 'codex',
+              'account': 'osama',
+              'name': 'Codex · osama',
+              'group': 'Paid Profiles',
+            },
+          ],
+          'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        },
+        quotaFuture: quotaCompleter.future,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NewChatSheet(
+              client: client,
+              hosts: const [
+                ChatHost(null, 'POCO'),
+                ChatHost('laptop', 'probook-450-g9'),
+              ],
+              host: const ChatHost('laptop', 'probook-450-g9'),
+              // Simulate stale/wrong-host quotas passed in: lacks laptop's named accounts!
+              quotas: const [
+                {'provider': 'claude', 'account': '', 'name': 'Claude Code'},
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Should have detected missing quotas for laptop's accounts and kicked off quotaRead.
+      expect(client.quotaCalls, 1);
+      // While quotaRead is in flight, tiles must show "Loading limits…" rather than "No usage limits reported".
+      expect(find.text('Loading limits…'), findsNWidgets(2));
+      expect(find.text('No usage limits reported'), findsNothing);
+
+      // Once quotaRead resolves, real limits replace the loading text.
+      quotaCompleter.complete({
+        'profile_groups': ['Paid Profiles', 'Free Profiles', 'Borrowed Profiles'],
+        'quotas': [
+          {
+            'provider': 'claude',
+            'account': 'hsaan',
+            'plan': 'pro',
+            'limits': [
+              {'window': '5h', 'used_percent': 20},
+            ],
+          },
+          {
+            'provider': 'codex',
+            'account': 'osama',
+            'plan': 'plus',
+            'limits': [
+              {'window': 'week', 'used_percent': 35},
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('Loading limits…'), findsNothing);
+      expect(find.text('80%'), findsOneWidget);
+      expect(find.text('65%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
