@@ -167,3 +167,16 @@ func TestCodexStatuslineInstallUninstall(t *testing.T) {
 		t.Fatalf("after uninstall:\n%s", b)
 	}
 }
+
+func TestCodexSigninFromEnv(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if a := codexSigninFromEnv(env(map[string]string{"COVEY_CLI_ACCOUNT": "osama"})); a != "osama" {
+		t.Fatalf("account env: %q", a)
+	}
+	if a := codexSigninFromEnv(env(map[string]string{"CODEX_HOME": "/s/agentchat/signins/codex/gem"})); a != "gem" {
+		t.Fatalf("sign-in folder: %q", a)
+	}
+	if a := codexSigninFromEnv(env(map[string]string{"CODEX_HOME": "/home/u/.codex"})); a != "" {
+		t.Fatalf("default home: %q", a)
+	}
+}

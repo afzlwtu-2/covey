@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -113,7 +114,13 @@ type codexStatusline struct {
 
 func newCodexStatusline(state string) *codexStatusline {
 	e := &mcpEnv{state: state}
-	return &codexStatusline{state: state, account: codexSigninFromEnv(os.Getenv),
+	account := codexSigninFromEnv(os.Getenv)
+	if account == "" {
+		// Codex starts MCP servers with a filtered environment; the app server above has it.
+		env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", parentPID(os.Getpid())))
+		account = codexSigninFromEnv(cliProc{environ: string(env)}.env)
+	}
+	return &codexStatusline{state: state, account: account,
 		api: func(ctx context.Context, method, path string, out any) error {
 			return e.chatAPI(ctx, method, path, nil, out)
 		}}
