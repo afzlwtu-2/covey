@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.34
+
+- Codex shows Covey's status line, like Claude Code, Qwen Code and Antigravity (through Codex's experimental status line provider, set up by Covey).
+- Unticking the running sign-in always moves the chat to a new one; Claude sign-ins with a 5-hour window get the warm-up; an agent out of quota is not checked again before its reset.
+- CLI chats start in YOLO (`--ask` for prompts), the Limits panel is one line per sign-in, and working chats redraw the laptop window far less often.
+
 ## What's new in 0.2.33
 
 - The terminal status line now shows remaining quota percentages with reset times, filters limit windows to the active model, displays model and effort, and omits redundant YOLO indicators; new terminal chats show as **New chat** instead of their folder name.

@@ -3,6 +3,17 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.34
+
+- Codex shows Covey's status line too (sign-in, model, effort, limits left with resets, context, attended or unattended, project lock). Covey registers its status line provider for every Codex config and selects it; it uses Codex's experimental custom status line, and new Codex sessions show it.
+- Unticking the running sign-in in "Switch or manage sign-ins" now always stops that chat and continues in a new one. Before, loop mode could send "continue" to the unticked sign-in while Covey was still checking the other sign-ins' limits.
+- Claude sign-ins that report a 5-hour window (such as a Pro plan) now get the 5-hour warm-up. A plan with only a weekly window is still never pinged.
+- Covey's daily agent check no longer retries an agent that is out of quota until the reset it named (Qwen's monthly quota was retried every six hours).
+- Agent CLIs started from `covey agents` or `covey ai` start in YOLO, as Covey's own chats do; `--ask` keeps approval prompts.
+- The Limits panel puts each sign-in and its windows on one line with short bars, instead of a full-width bar per window.
+- Working chats animate on one shared clock, and the once-a-second updates fall on the same frames, so the laptop window redraws far less often while agents work.
+- Removed the deprecated Appwrite docs MCP server (`mcp-for-docs.appwrite.io`); the Appwrite docs server at `mcp.appwrite.io` stays.
+
 ## 0.2.33
 
 - Saving a chat's sign-ins without the one it runs on now moves the chat to the first ticked sign-in that has quota (another agent continues in a new chat of the group). Before, the chat kept running on the unticked sign-in.
