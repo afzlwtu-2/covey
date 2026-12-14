@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.38
+
+- Fixed New chat profiles showing "No usage limits reported" when opening New chat for another device or switching hosts: `GET /v1/chat` now includes cached per-profile limits immediately, `NewChatSheet` only reuses quotas matching the selected host and fetches missing quotas in parallel with a "Loading limits…" state.
+
 ## 0.2.37
 
 - Unified shared UI widgets, formatters, dialogs and business logic across Agents, New chat, History, Accounts & limits, Agent Hub, Files, Vaults, Remote Files and SFTP (one `WorkspaceChipStrip`, `HostChipStrip`, `LimitDetailBar`, `ChatProfileActions`, byte/rate/path formatters, `showCoveyNotice`/`showCoveyConfirm`/`showCoveyPrompt`, and shared file browser toggles/grids/breadcrumbs/empty states).
