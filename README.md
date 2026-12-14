@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.33
+
+- The terminal status line now shows remaining quota percentages with reset times, filters limit windows to the active model, displays model and effort, and omits redundant YOLO indicators; new terminal chats show as **New chat** instead of their folder name.
+- `covey tmux-tabs` integrates with Covey's terminal sessions (showing session titles or `<agent>·new chat`), supports background command (`bg`) status, configurable tab widths, and Catppuccin Mocha colours for desktop tmux alongside Termux.
+- Saving a chat's sign-in plan without the currently running sign-in now moves the chat immediately to the first ticked sign-in with quota, and `covey agents` adds a `u` shortcut to switch agents between attended and unattended mode.
+
 ## What's new in 0.2.32
 
 - Agent CLIs in a terminal (Claude Code, Codex, Qwen Code, Antigravity) join Covey like a chat: session, sign-in, YOLO, project locks and unlocked credentials, and they appear under **In terminals** in the Agents tab.

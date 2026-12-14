@@ -3,7 +3,7 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
-## Unreleased
+## 0.2.33
 
 - Saving a chat's sign-ins without the one it runs on now moves the chat to the first ticked sign-in that has quota (another agent continues in a new chat of the group). Before, the chat kept running on the unticked sign-in.
 - The terminal status line shows what is left of each limit (with its reset), only the limits that apply to the model in use, and the model and effort. It no longer repeats YOLO, which the agent already shows. A terminal chat with nothing typed yet is called New chat instead of its folder name.
