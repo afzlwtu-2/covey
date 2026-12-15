@@ -1281,7 +1281,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   bool get _wideLayout => MediaQuery.sizeOf(context).width >= 840;
 
   void _selectTab(int v) {
-    const names = ['Home', 'Devices', 'Share', 'Agents'];
+    const names = ['Home', 'Devices', 'Share', 'Projects'];
     DebugTrace.logScreen('Tab', names[v.clamp(0, names.length - 1)]);
     setState(() => tab = v);
     if (v == 1) unawaited(_refreshLanCandidates());
@@ -1376,7 +1376,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         (Icons.home_outlined, Icons.home, 'Home'),
         (Icons.devices_outlined, Icons.devices, 'Devices'),
         (Icons.send_outlined, Icons.send, 'Share'),
-        (Icons.smart_toy_outlined, Icons.smart_toy, 'Agents'),
+        (Icons.workspaces_outlined, Icons.workspaces, 'Projects'),
       ])
         NavigationRailDestination(
           icon: Icon(icon),
@@ -1718,7 +1718,7 @@ class _BridgeHomeState extends State<BridgeHome> {
                     const SizedBox(width: 12),
                     Flexible(
                       child: Text(
-                        ['Covey', 'Devices', 'Share', 'Agents'][tab.clamp(
+                        ['Covey', 'Devices', 'Share', 'Projects'][tab.clamp(
                           0,
                           3,
                         )],
@@ -1960,14 +1960,14 @@ class _BridgeHomeState extends State<BridgeHome> {
                 ),
                 NavigationDestination(
                   key: const ValueKey('nav-agents'),
-                  icon: const Icon(Icons.smart_toy_outlined),
+                  icon: const Icon(Icons.workspaces_outlined),
                   selectedIcon: amoledNavIcon(
                     context,
-                    Icons.smart_toy,
+                    Icons.workspaces,
                     widget.appearance,
                     config: widget.amoledConfig,
                   ),
-                  label: 'Agents',
+                  label: 'Projects',
                 ),
               ],
             ),
@@ -2246,6 +2246,7 @@ class _BridgeHomeState extends State<BridgeHome> {
         setState(() => _terminalOpen = false);
         _selectTab(2);
       case 'agents':
+      case 'projects':
         setState(() => _terminalOpen = false);
         _selectTab(3);
       case 'chat':

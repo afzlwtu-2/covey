@@ -621,8 +621,9 @@ func (m *Manager) apiOverview(w http.ResponseWriter, r *http.Request) {
 			accts = append(accts, acct{ps.ID, l.Name, ps.Name + " · " + l.Name, false, InferProfileGroup(ps.ID, "", "", "", groups), "", "", ""})
 		}
 	}
+	projects, projectWorkspaces := m.projectCatalog(r.Header.Get(PeerHeader) == "")
 	send(w, map[string]any{"host": host, "home": home, "providers": m.Providers(), "known_models": m.Known(), "modes": m.providerModes(), "sessions": m.labelled(mine(m.List(), r.Header.Get(PeerHeader))), "recent": m.recentDirs(home),
-		"mode": mode, "accounts": accts, "quotas": cachedQuotas, "workspaces": m.Workspaces(), "profile_groups": groups, "pinned_folders": m.PinnedFolders(), "cli_sessions": m.CLISessions(), "project_loans": m.projectLoansSummary()})
+		"mode": mode, "accounts": accts, "quotas": cachedQuotas, "workspaces": m.Workspaces(), "profile_groups": groups, "pinned_folders": m.PinnedFolders(), "cli_sessions": m.CLISessions(), "project_loans": m.projectLoansSummary(), "projects": projects, "project_workspaces": projectWorkspaces})
 }
 
 // recentDirs lists real project folders chats ran in, most recent first, excluding the home

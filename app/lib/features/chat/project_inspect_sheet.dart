@@ -78,10 +78,6 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
   final Set<String> _includePaths = {};
   final Set<String> _includeExternalRefs = {};
   final Set<String> _selectedHubSecrets = {};
-  String? _borrowTargetPeerId; // used when inspecting a local folder to push-borrow to a peer
-
-  List<ChatHost> get _remotePeers =>
-      widget.peers.where((p) => p.id != null && p.id!.isNotEmpty).toList();
 
   @override
   void initState() {
@@ -91,9 +87,6 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 2),
     );
-    if (_remotePeers.isNotEmpty) {
-      _borrowTargetPeerId = _remotePeers.first.id;
-    }
     unawaited(_load());
   }
 
@@ -173,32 +166,15 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
 
   Future<void> _borrowFolder() async {
     final info = _info;
-    if (info == null || _busy) return;
+    final lenderPeerId = widget.hostId;
+    if (info == null || _busy || lenderPeerId == null || lenderPeerId.isEmpty) {
+      return;
+    }
     final projectsRel = '${info['projects_relative'] ?? ''}';
     final homeRel = '${info['home_relative'] ?? ''}';
     if (projectsRel.isEmpty && homeRel.isEmpty) {
       setState(() => _error = 'This folder cannot be borrowed.');
       return;
-    }
-
-    // If inspecting a remote peer's folder: THIS device borrows from widget.hostId.
-    // If inspecting a local folder: the selected remote peer borrows from localHostId.
-    final String lenderPeerId;
-    final String? borrowerHost;
-    if (widget.hostId != null) {
-      lenderPeerId = widget.hostId!;
-      borrowerHost = null;
-    } else {
-      final target = _borrowTargetPeerId;
-      final selfId = widget.localHostId ?? '';
-      if (target == null || target.isEmpty || selfId.isEmpty) {
-        setState(
-          () => _error = 'Choose a paired device to borrow this folder to.',
-        );
-        return;
-      }
-      lenderPeerId = selfId;
-      borrowerHost = target;
     }
 
     setState(() {
@@ -218,13 +194,12 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
           if (_includeExternalRefs.isNotEmpty)
             'include_external_refs': _includeExternalRefs.toList()..sort(),
         },
-        targetHost: borrowerHost,
       );
       widget.onChanged?.call();
       if (!mounted) return;
       await _load();
       if (mounted) {
-        showCoveyNotice(context, 'Folder borrowed and locked on source device.');
+        showCoveyNotice(context, 'Project borrowed and locked on ${widget.hostName}.');
       }
     } catch (e) {
       if (mounted) setState(() => _error = agentsErrorText(e));
@@ -719,34 +694,46 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
             '${info['borrow_reason'] ?? 'This folder cannot be borrowed.'}',
             style: TextStyle(color: p.muted, fontSize: 13),
           )
+        else if (canBorrow && widget.hostId == null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.devices_outlined, size: 20, color: p.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Ready to be borrowed from another device',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Open Projects → Borrow on the device where you want to work to browse this device’s .gitignore projects and pull a locked copy over LAN.',
+                          style: TextStyle(fontSize: 12, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
         else if (canBorrow) ...[
           const AgentsSectionHeader(label: 'Borrow options'),
           const SizedBox(height: 4),
           Text(
-            'Project files and .env configs are always included. Choose optional history, packages, external signing stores, or generated outputs below. The source folder stays locked until returned.',
+            'Project files and .env configs are always included. Files matched by .gitignore are excluded by default. Choose optional history, packages, external signing stores, or generated outputs below. The source folder stays locked on ${widget.hostName} until returned.',
             style: TextStyle(fontSize: 12, color: p.muted),
           ),
           const SizedBox(height: 8),
-          if (widget.hostId == null && _remotePeers.isNotEmpty) ...[
-            DropdownButtonFormField<String>(
-              initialValue: _borrowTargetPeerId,
-              decoration: const InputDecoration(
-                labelText: 'Borrow to device',
-                isDense: true,
-              ),
-              items: [
-                for (final peer in _remotePeers)
-                  DropdownMenuItem(
-                    value: peer.id!,
-                    child: Text(peer.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (v) => setState(() => _borrowTargetPeerId = v),
-            ),
-            const SizedBox(height: 8),
-          ],
           for (final o in gitOpts)
             CheckboxListTile(
               dense: true,
@@ -837,17 +824,9 @@ class _ProjectInspectSheetState extends State<ProjectInspectSheet>
           const SizedBox(height: 14),
           FilledButton.icon(
             key: const ValueKey('project-borrow-submit'),
-            onPressed: _busy || (widget.hostId == null && _remotePeers.isEmpty)
-                ? null
-                : () => unawaited(_borrowFolder()),
+            onPressed: _busy ? null : () => unawaited(_borrowFolder()),
             icon: const Icon(Icons.folder_copy_outlined, size: 18),
-            label: Text(
-              widget.hostId != null
-                  ? 'Borrow to this device'
-                  : _remotePeers.isEmpty
-                  ? 'No paired device available'
-                  : 'Borrow to ${_remotePeers.firstWhere((e) => e.id == _borrowTargetPeerId, orElse: () => _remotePeers.first).name}',
-            ),
+            label: Text('Borrow from ${widget.hostName} to this device'),
           ),
         ],
       ],

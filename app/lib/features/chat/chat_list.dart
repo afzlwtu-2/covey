@@ -1,4 +1,4 @@
-/// Agents tab: chats with coding agents on this device and paired devices (needs-you, working, recent), usage limits, new chats and resumes; on wide screens a sidebar of chats grouped by project beside the open chat (or New chat, or an overview), on phones a list with pushed chats.
+/// Projects tab: all ~/@Projects and @ workspaces across this device and paired devices, agent chats (needs-you, working, recent), pull-based project borrowing, usage limits, new chats and resumes; on wide screens a sidebar beside the open chat, on phones a list with pushed chats.
 library;
 
 import 'dart:async';
@@ -24,6 +24,7 @@ import 'chat_new.dart';
 import 'chat_thread.dart';
 import 'folder_chat_tile.dart';
 import 'project_inspect_sheet.dart';
+import 'projects_screen.dart';
 import 'provider_mark.dart';
 import 'tool_updates.dart';
 
@@ -191,6 +192,25 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       if (seen.add(w.toLowerCase())) out.add(w);
     }
 
+    // Surface @-prefixed workspaces from ~/@Projects first so monorepo/workspace groups
+    // like @Firmawares or gymfi/@BE are immediately reachable in the strip.
+    final nonAtProjectWorkspaces = <String>[];
+    for (final entry in _overviews.entries) {
+      if (_filter != null && entry.key != _filter) continue;
+      final raw = entry.value['project_workspaces'];
+      if (raw is! List) continue;
+      for (final item in raw) {
+        final w = '$item'.trim();
+        if (w.isEmpty) continue;
+        final base = w.split('/').last;
+        if (base.startsWith('@')) {
+          add(w);
+        } else {
+          nonAtProjectWorkspaces.add(w);
+        }
+      }
+    }
+
     final local = _overviews[null]?['workspaces'];
     if (local is List && local.isNotEmpty) {
       for (final w in local) {
@@ -201,6 +221,9 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         add(w);
       }
     }
+    for (final w in nonAtProjectWorkspaces) {
+      add(w);
+    }
     for (final e in _overviews.values) {
       for (final s in (e['sessions'] as List?) ?? const []) {
         if (s is Map) add('${s['workspace'] ?? ''}');
@@ -209,9 +232,48 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return out;
   }
 
+  List<Map<String, dynamic>> _catalogProjectsFor(String? hostId) {
+    final raw = _overviews[hostId]?['projects'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Map<String, dynamic>? _catalogItemFor(String? hostId, String cwd) {
+    final norm = normalizeFolderPath(cwd);
+    if (norm.isEmpty) return null;
+    for (final item in _catalogProjectsFor(hostId)) {
+      final p = normalizeFolderPath('${item['path'] ?? ''}');
+      if (p.isNotEmpty && p == norm) return item;
+    }
+    return null;
+  }
+
+  bool _projectMatchesWorkspace(Map<String, dynamic> item, String targetLower) {
+    final ws = '${item['workspace'] ?? ''}'.trim().toLowerCase();
+    if (ws == targetLower) return true;
+    final rel = '${item['relative'] ?? ''}'.trim().toLowerCase();
+    if (rel == targetLower || rel.startsWith('$targetLower/')) return true;
+    final path = '${item['path'] ?? ''}'.toLowerCase().replaceAll('\\', '/');
+    final parts = path.split('/');
+    if (targetLower != 'personal' && parts.any((p) => p == targetLower)) {
+      return true;
+    }
+    if (targetLower == 'personal' && ws.isEmpty) return true;
+    return false;
+  }
+
   String _chatWorkspace(_Chat c) {
     final explicit = '${c.info['workspace'] ?? ''}'.trim();
     if (explicit.isNotEmpty) return explicit;
+    final normCwd = normalizeFolderPath('${c.info['cwd'] ?? ''}');
+    if (normCwd.isNotEmpty) {
+      final cat = _catalogItemFor(c.host.id, normCwd);
+      final catWs = '${cat?['workspace'] ?? ''}'.trim();
+      if (catWs.isNotEmpty) return catWs;
+    }
     final ws = _workspaces;
     final cwd = '${c.info['cwd'] ?? ''}'.toLowerCase().replaceAll('\\', '/');
     final parts = cwd.split('/');
@@ -1179,6 +1241,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           : '${c.host.id}|$cwd';
       groups.putIfAbsent(key, () => []).add(c);
     }
+    final activeWorkspace = _workspace?.toLowerCase();
     // Include active borrowed/lent project folders even before any chat is started in them.
     for (final h in _hosts) {
       if (_filter != null && _filter != h.id) continue;
@@ -1187,15 +1250,66 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
         if (st != 'borrowed' && st != 'lent') continue;
         final lp = normalizeFolderPath('${loan['path'] ?? ''}');
         if (lp.isEmpty) continue;
+        if (activeWorkspace != null &&
+            !_projectMatchesWorkspace(loan, activeWorkspace)) {
+          continue;
+        }
         groups.putIfAbsent('${h.id}|$lp', () => []);
       }
     }
+    // Include ~/@Projects folders and @ workspaces from each device's catalog (without
+    // duplicating folders that already have chats or loans).
+    final catalogOnlyKeys = <String>[];
+    final catalogSortKey = <String, String>{};
+    for (final h in _hosts) {
+      if (_filter != null && _filter != h.id) continue;
+      final catalog = _catalogProjectsFor(h.id);
+      if (catalog.isEmpty) continue;
+      final wsWithChildren = <String>{};
+      for (final item in catalog) {
+        if (item['is_workspace'] == true || item['is_subproject'] == true) {
+          continue;
+        }
+        final ws = '${item['workspace'] ?? ''}'.trim();
+        if (ws.isNotEmpty) wsWithChildren.add(ws);
+      }
+      for (final item in catalog) {
+        if (item['is_subproject'] == true) continue;
+        final rel = '${item['relative'] ?? ''}'.trim();
+        if (item['is_workspace'] == true && wsWithChildren.contains(rel)) {
+          continue;
+        }
+        if (activeWorkspace != null &&
+            !_projectMatchesWorkspace(item, activeWorkspace)) {
+          continue;
+        }
+        final p = normalizeFolderPath('${item['path'] ?? ''}');
+        if (p.isEmpty || isHomeDirectory(p, _hostHome(h.id))) continue;
+        final key = '${h.id}|$p';
+        if (!groups.containsKey(key)) {
+          groups[key] = [];
+          catalogOnlyKeys.add(key);
+          catalogSortKey[key] =
+              '${rel.isNotEmpty ? rel : _tail(p).toLowerCase()}|${h.name.toLowerCase()}';
+        }
+      }
+    }
+    catalogOnlyKeys.sort(
+      (a, b) => (catalogSortKey[a] ?? a).toLowerCase().compareTo(
+        (catalogSortKey[b] ?? b).toLowerCase(),
+      ),
+    );
+    final catalogSet = catalogOnlyKeys.toSet();
+    final primaryKeys = [
+      for (final k in groups.keys)
+        if (!catalogSet.contains(k)) k,
+    ];
     final pinnedKeys = <String>[
       for (final h in _hosts)
         for (final dir in _pinnedFoldersFor(h.id)) '${h.id}|$dir',
     ];
     final order = orderFolderKeys(
-      allKeys: groups.keys,
+      allKeys: [...primaryKeys, ...catalogOnlyKeys],
       primaryQuickKey: primaryQuickKey,
       pinnedKeys: pinnedKeys,
       isWorking: (k) => (groups[k] ?? const []).any((c) => isChatActive(c.info)),
@@ -2079,13 +2193,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
               children: [
                 Expanded(
                   child: Text(
-                    'Agents',
+                    'Projects',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: p.foreground,
                     ),
                   ),
+                ),
+                IconButton(
+                  key: const ValueKey('project-borrow-button'),
+                  tooltip: 'Borrow project from a device',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.folder_copy_outlined, size: 19),
+                  onPressed: _client == null
+                      ? null
+                      : () => unawaited(_openBorrowProjects()),
                 ),
                 Tooltip(
                   message: 'New chat (Ctrl+N)',
@@ -2151,7 +2274,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                     for (final k in order)
                       _folderTile(p, k, groups[k]!, wide: true),
                   ],
-                  if (chats.isEmpty && _client != null)
+                  if (chats.isEmpty && order.length <= 1 && _client != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
                       child: Text(
@@ -2320,6 +2443,22 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     return null;
   }
 
+  Future<void> _openBorrowProjects() async {
+    final client = _client;
+    if (client == null) return;
+    await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ProjectsScreen(
+          client: client,
+          peers: _hosts,
+          borrowMode: true,
+          initialHost: _filter,
+        ),
+      ),
+    );
+    if (mounted) unawaited(_refresh(force: true));
+  }
+
   Future<void> _openProjectInspect(
     String? hostId,
     String cwd, {
@@ -2382,11 +2521,23 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
     final name = isQuick ? 'Quick Chat' : (cwd.isEmpty ? 'No folder' : _tail(cwd));
     final hostLabel = hostId == null ? null : _hostName(hostId);
     final pinned = !isQuick && _isFolderPinned(hostId, cwd);
+    final catalog = isQuick ? null : _catalogItemFor(hostId, cwd);
     final loan = isQuick ? null : _loanForFolder(hostId, cwd);
-    final loanStatus = loan == null ? null : '${loan['status'] ?? ''}';
-    final loanPeer = loan == null
-        ? null
-        : '${loan['peer_name'] ?? loan['peer'] ?? ''}';
+    final loanStatus = loan != null
+        ? '${loan['status'] ?? ''}'
+        : (catalog != null && '${catalog['status'] ?? ''}' == 'lent'
+              ? 'lent'
+              : null);
+    final loanPeer = loan != null
+        ? '${loan['peer_name'] ?? loan['peer'] ?? ''}'
+        : (catalog != null && '${catalog['lent_to'] ?? ''}'.isNotEmpty
+              ? '${catalog['lent_to']}'
+              : null);
+    final rawWs = '${catalog?['workspace'] ?? ''}'.trim();
+    final showWs =
+        rawWs.isNotEmpty &&
+        (_workspace == null ||
+            rawWs.toLowerCase() != _workspace!.toLowerCase());
     final now = DateTime.now();
     final summary = FolderChatSummary.fromChats(
       [for (final c in chats) c.info],
@@ -2407,6 +2558,8 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       folderName: name,
       fullPath: cwd,
       hostName: hostLabel,
+      workspaceLabel: showWs ? rawWs : null,
+      isWorkspace: catalog?['is_workspace'] == true,
       summary: summary,
       now: now,
       isCurrentFolder: key == _currentFolderKey,
@@ -2426,7 +2579,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
       onInspect: (_client == null || isQuick || cwd.isEmpty)
           ? null
           : () => unawaited(_openProjectInspect(hostId, cwd)),
-      onBorrow: (_client == null || isQuick || cwd.isEmpty)
+      onBorrow: (_client == null || isQuick || cwd.isEmpty || hostId == null)
           ? null
           : () => unawaited(_openProjectInspect(hostId, cwd, initialTab: 2)),
       onReturnProject: (_client == null || loan == null || loanStatus != 'borrowed')
@@ -2613,7 +2766,7 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Agents',
+                            'Projects',
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.fade,
@@ -2719,7 +2872,10 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
                   for (final k in order)
                     _folderTile(p, k, groups[k]!, wide: wide),
                 ],
-                if (chats.isEmpty && terminals.isEmpty && _client != null)
+                if (chats.isEmpty &&
+                    terminals.isEmpty &&
+                    order.length <= 1 &&
+                    _client != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
                     child: Column(
@@ -2753,14 +2909,35 @@ class _AgentChatsTabState extends State<AgentChatsTab> {
           Positioned(
             right: 16,
             bottom: 16,
-            child: FloatingActionButton.extended(
-              key: const ValueKey('agent-new-chat'),
-              heroTag: 'agent-new-chat',
-              onPressed: _client == null
-                  ? null
-                  : () => unawaited(_newChat(wide: wide)),
-              icon: const Icon(Icons.add),
-              label: const Text('New chat'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.extended(
+                  key: const ValueKey('project-borrow-button'),
+                  heroTag: 'project-borrow',
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.secondaryContainer,
+                  foregroundColor: Theme.of(
+                    context,
+                  ).colorScheme.onSecondaryContainer,
+                  onPressed: _client == null
+                      ? null
+                      : () => unawaited(_openBorrowProjects()),
+                  icon: const Icon(Icons.folder_copy_outlined),
+                  label: const Text('Borrow'),
+                ),
+                const SizedBox(width: 10),
+                FloatingActionButton.extended(
+                  key: const ValueKey('agent-new-chat'),
+                  heroTag: 'agent-new-chat',
+                  onPressed: _client == null
+                      ? null
+                      : () => unawaited(_newChat(wide: wide)),
+                  icon: const Icon(Icons.add),
+                  label: const Text('New chat'),
+                ),
+              ],
             ),
           ),
         ],

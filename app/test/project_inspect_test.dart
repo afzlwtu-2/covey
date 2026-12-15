@@ -1,8 +1,17 @@
+import 'package:covey/core/bridge.dart';
 import 'package:covey/features/chat/chat_client.dart';
+import 'package:covey/features/chat/chat_list.dart';
 import 'package:covey/features/chat/folder_chat_tile.dart';
 import 'package:covey/features/chat/project_inspect_sheet.dart';
+import 'package:covey/features/chat/projects_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _NoopCore extends LocalCore {
+  @override
+  Future<dynamic> run(List<String> args, {String? input}) async =>
+      const <String, dynamic>{};
+}
 
 class _FakeInspectClient extends ChatClient {
   _FakeInspectClient() : super('/nonexistent/chat.sock');
@@ -137,6 +146,136 @@ class _FakeInspectClient extends ChatClient {
     };
     return {'id': 'loan1', 'status': 'borrowed'};
   }
+
+  @override
+  Future<List<Map>> projects([String? host]) async {
+    if (host == 'laptop-id') {
+      return [
+        {
+          'name': '@Firmawares',
+          'relative': '@Firmawares',
+          'path': '/home/afzl/@Projects/@Firmawares',
+          'workspace': '@Firmawares',
+          'is_workspace': true,
+          'has_gitignore': false,
+        },
+        {
+          'name': 'vivo-rom',
+          'relative': '@Firmawares/vivo-rom',
+          'path': '/home/afzl/@Projects/@Firmawares/vivo-rom',
+          'workspace': '@Firmawares',
+          'has_gitignore': true,
+        },
+        {
+          'name': 'plain-notes',
+          'relative': '@Firmawares/plain-notes',
+          'path': '/home/afzl/@Projects/@Firmawares/plain-notes',
+          'workspace': '@Firmawares',
+          'has_gitignore': false,
+        },
+        {
+          'name': 'covey',
+          'relative': 'mine/covey',
+          'path': '/home/afzl/@Projects/mine/covey',
+          'workspace': 'mine',
+          'has_gitignore': true,
+        },
+        {
+          'name': 'app',
+          'relative': 'mine/covey/app',
+          'path': '/home/afzl/@Projects/mine/covey/app',
+          'workspace': 'mine',
+          'has_gitignore': true,
+          'is_subproject': true,
+          'parent_relative': 'mine/covey',
+        },
+        {
+          'name': 'locked-repo',
+          'relative': 'mine/locked-repo',
+          'path': '/home/afzl/@Projects/mine/locked-repo',
+          'workspace': 'mine',
+          'has_gitignore': true,
+          'status': 'lent',
+          'lent_to': 'Vivo V50',
+        },
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> overview([String? host]) async => {
+    'home': '/home/afzl',
+    'mode': 'unattended',
+    'sessions': [
+      {
+        'id': 'c1',
+        'title': 'Fix status',
+        'provider': 'agy',
+        'status': 'idle',
+        'cwd': '/home/afzl/@Projects/mine/covey',
+        'created': 1700000000000,
+        'updated': 1700000001000,
+      },
+    ],
+    'projects': [
+      {
+        'name': '@Firmawares',
+        'relative': '@Firmawares',
+        'path': '/home/afzl/@Projects/@Firmawares',
+        'workspace': '@Firmawares',
+        'is_workspace': true,
+      },
+      {
+        'name': 'vivo-rom',
+        'relative': '@Firmawares/vivo-rom',
+        'path': '/home/afzl/@Projects/@Firmawares/vivo-rom',
+        'workspace': '@Firmawares',
+        'has_gitignore': true,
+      },
+      {
+        'name': 'covey',
+        'relative': 'mine/covey',
+        'path': '/home/afzl/@Projects/mine/covey',
+        'workspace': 'mine',
+        'has_gitignore': true,
+      },
+      {
+        'name': 'app',
+        'relative': 'mine/covey/app',
+        'path': '/home/afzl/@Projects/mine/covey/app',
+        'workspace': 'mine',
+        'has_gitignore': true,
+        'is_subproject': true,
+        'parent_relative': 'mine/covey',
+      },
+    ],
+    'project_workspaces': ['@Firmawares', 'mine'],
+  };
+
+  @override
+  Future<dynamic> request(
+    String method,
+    String? host,
+    String path, {
+    Object? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    if (method == 'GET' && path == '') {
+      return await overview(host);
+    }
+    if (method == 'GET' && path == '/quota') {
+      return {'accounts': const <Object>[]};
+    }
+    if (method == 'GET' && path == '/snapshot') {
+      return null;
+    }
+    return const <String, dynamic>{};
+  }
+
+  @override
+  Future<ChatSnapshot?> snapshot() async => null;
 }
 
 void main() {
@@ -156,13 +295,13 @@ void main() {
           home: Scaffold(
             body: ProjectInspectSheet(
               client: client,
-              hostId: null,
+              hostId: 'laptop-id',
               hostName: 'probook-450-g9',
               folderPath: '/home/afzl/@Projects/mine/covey',
-              localHostId: 'laptop-id',
+              localHostId: 'poco-id',
               peers: const [
                 ChatHost(null, 'This device'),
-                ChatHost('poco', 'POCO X6 Pro 5G'),
+                ChatHost('laptop-id', 'probook-450-g9'),
               ],
             ),
           ),
@@ -204,7 +343,7 @@ void main() {
 
       expect(client.lastCheckout, isNotNull);
       expect(client.lastCheckout!['peer'], 'laptop-id');
-      expect(client.lastCheckout!['target_host'], 'poco');
+      expect(client.lastCheckout!['target_host'], isNull);
       expect(client.lastCheckout!['relative'], 'mine/covey');
       final opts = client.lastCheckout!['options'] as Map<String, dynamic>;
       expect(opts['include_git'], isTrue);
@@ -261,4 +400,162 @@ void main() {
     expect(tappedChat, isFalse);
     expect(tappedInspect, isTrue);
   });
+
+  testWidgets(
+    'Local ProjectInspectSheet does not default to pushing to a peer device',
+    (tester) async {
+      final client = _FakeInspectClient();
+      addTearDown(client.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProjectInspectSheet(
+              client: client,
+              hostId: null,
+              hostName: 'This device',
+              folderPath: '/home/afzl/@Projects/mine/covey',
+              peers: const [
+                ChatHost(null, 'This device'),
+                ChatHost('poco-id', 'POCO X6 Pro 5G'),
+              ],
+              initialTab: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Ready to be borrowed from another device'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('project-borrow-submit')), findsNothing);
+      expect(find.textContaining('POCO X6 Pro 5G'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ProjectsScreen borrowMode browses lending device .gitignore projects and @ workspaces',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final client = _FakeInspectClient();
+      addTearDown(client.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProjectsScreen(
+            client: client,
+            borrowMode: true,
+            peers: const [
+              ChatHost(null, 'This device'),
+              ChatHost('laptop-id', 'probook-450-g9'),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Borrow project'), findsOneWidget);
+      // .gitignore filter is ON by default; sub-projects are OFF by default.
+      expect(find.text('vivo-rom'), findsOneWidget);
+      expect(find.text('covey'), findsOneWidget);
+      expect(find.text('plain-notes'), findsNothing);
+      expect(find.text('app'), findsNothing);
+      // Lent project shows locked state instead of Borrow button.
+      expect(find.text('locked-repo'), findsOneWidget);
+      expect(find.text('Lent'), findsOneWidget);
+
+      // Filter by @Firmawares workspace chip.
+      await tester.ensureVisible(find.text('@Firmawares'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('@Firmawares'));
+      await tester.pumpAndSettle();
+      expect(find.text('vivo-rom'), findsOneWidget);
+      expect(find.text('covey'), findsNothing);
+
+      // Clear workspace filter and enable Sub-projects chip.
+      await tester.ensureVisible(find.text('@Firmawares'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('@Firmawares'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sub-projects'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sub-projects'));
+      await tester.pumpAndSettle();
+      expect(find.text('app'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Projects tab merges ~/@Projects catalog with @ workspaces without duplicating chat folders',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final client = _FakeInspectClient();
+      addTearDown(client.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AgentChatsTab(
+              core: _NoopCore(),
+              client: client,
+              peers: const [
+                {'id': 'laptop-id', 'name': 'probook-450-g9'},
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Projects'), findsOneWidget);
+      expect(find.byKey(const ValueKey('project-borrow-button')), findsOneWidget);
+      // @Firmawares appears in the workspace filter strip.
+      expect(
+        find.byKey(const ValueKey('workspace-chip-@Firmawares')),
+        findsOneWidget,
+      );
+      // covey (which has a chat AND is in ~/@Projects) appears once, not duplicated.
+      expect(
+        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        findsOneWidget,
+      );
+      // vivo-rom inside @Firmawares appears even with 0 chats; subproject app stays collapsed.
+      expect(
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/mine/covey/app'),
+        ),
+        findsNothing,
+      );
+
+      // Tapping @Firmawares filters to projects inside @Firmawares.
+      await tester.tap(find.byKey(const ValueKey('workspace-chip-@Firmawares')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('project-null|/home/afzl/@Projects/@Firmawares/vivo-rom'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-null|/home/afzl/@Projects/mine/covey')),
+        findsNothing,
+      );
+    },
+  );
 }

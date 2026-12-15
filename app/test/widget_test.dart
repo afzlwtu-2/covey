@@ -1117,7 +1117,7 @@ void main() {
     expect(find.byTooltip('Networks'), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Sync'), findsNothing);
-    for (final label in ['Home', 'Devices', 'Share', 'Agents']) {
+    for (final label in ['Home', 'Devices', 'Share', 'Projects']) {
       expect(find.text(label), findsWidgets);
     }
     expect(find.byKey(const ValueKey('home-open-terminal')), findsOneWidget);

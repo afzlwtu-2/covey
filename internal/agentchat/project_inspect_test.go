@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -293,5 +294,76 @@ func TestRecursiveGitignoreFiltersBorrowWhileProtectingEnvAndAllowingOptIn(t *te
 		if _, err := os.Stat(filepath.Join(item.Path, filepath.FromSlash(omit))); !os.IsNotExist(err) {
 			t.Fatalf("expected %s to be omitted by .gitignore", omit)
 		}
+	}
+}
+
+func TestProjectCatalogDiscoversAtWorkspacesAndGitignoreProjects(t *testing.T) {
+	home := t.TempDir()
+	mustWrite := func(p, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Top-level @ workspace with two subdirectories (including a nested src/ folder that must NOT be emitted)
+	mustWrite(filepath.Join(home, "@Projects", "@Firmawares", "poco", "README.md"), "poco")
+	mustWrite(filepath.Join(home, "@Projects", "@Firmawares", "poco", "src", "main.c"), "int main(){}")
+	mustWrite(filepath.Join(home, "@Projects", "@Firmawares", "vivo", ".gitignore"), "*.img\n")
+
+	// Plain top-level folder without .gitignore must still appear in ~/@Projects
+	mustWrite(filepath.Join(home, "@Projects", "scratch-notes", "index.html"), "<h1>hi</h1>")
+
+	// Nested @ workspace that itself has .gitignore + child dirs
+	mustWrite(filepath.Join(home, "@Projects", "gymfi", "@BE", ".gitignore"), "*.log\n")
+	mustWrite(filepath.Join(home, "@Projects", "gymfi", "@BE", "Endpoints", ".gitignore"), "dist/\n")
+	mustWrite(filepath.Join(home, "@Projects", "gymfi", "@BE", "prod", "README.md"), "prod")
+
+	// Monorepo with nested .gitignore + .ruff_cache/.gitignore trap
+	mustWrite(filepath.Join(home, "@Projects", "mine", "covey", ".gitignore"), "artifacts/\n")
+	mustWrite(filepath.Join(home, "@Projects", "mine", "covey", "app", ".gitignore"), "build/\n")
+	mustWrite(filepath.Join(home, "@Projects", "mine", "covey", ".ruff_cache", ".gitignore"), "*\n")
+
+	m := newInspectTestManager(t, home)
+	items, workspaces := m.projectCatalog(true)
+	byRel := map[string]projectItem{}
+	for _, it := range items {
+		byRel[it.Relative] = it
+	}
+	if !slices.Contains(workspaces, "@Firmawares") || !slices.Contains(workspaces, "gymfi/@BE") || !slices.Contains(workspaces, "mine") {
+		t.Fatalf("missing expected workspaces: %v", workspaces)
+	}
+	if len(workspaces) < 2 || (!strings.HasPrefix(path.Base(workspaces[0]), "@") || !strings.HasPrefix(path.Base(workspaces[1]), "@")) {
+		t.Fatalf("expected @ workspaces sorted first, got %v", workspaces)
+	}
+	if !byRel["@Firmawares"].IsWorkspace || !byRel["gymfi/@BE"].IsWorkspace {
+		t.Fatalf("expected @ dirs marked as workspaces: %+v %+v", byRel["@Firmawares"], byRel["gymfi/@BE"])
+	}
+	if _, ok := byRel["@Firmawares/poco"]; !ok {
+		t.Fatalf("expected child dir inside @Firmawares workspace")
+	}
+	if _, bad := byRel["@Firmawares/poco/src"]; bad {
+		t.Fatalf("plain src/ subdir inside @ workspace child must not be emitted as a project")
+	}
+	if _, ok := byRel["scratch-notes"]; !ok || byRel["scratch-notes"].HasGitignore {
+		t.Fatalf("expected plain top-level ~/@Projects folder without .gitignore: %+v", byRel["scratch-notes"])
+	}
+	if !byRel["@Firmawares/vivo"].HasGitignore || byRel["@Firmawares/vivo"].Workspace != "@Firmawares" {
+		t.Fatalf("expected @Firmawares/vivo gitignore project in @Firmawares: %+v", byRel["@Firmawares/vivo"])
+	}
+	if !byRel["gymfi/@BE/Endpoints"].HasGitignore || byRel["gymfi/@BE/Endpoints"].IsSubproject {
+		t.Fatalf("children of @ workspace must be top-level workspace projects, not collapsed subprojects: %+v", byRel["gymfi/@BE/Endpoints"])
+	}
+	if !byRel["mine/covey"].HasGitignore || byRel["mine/covey"].IsSubproject {
+		t.Fatalf("mine/covey must be primary project: %+v", byRel["mine/covey"])
+	}
+	if !byRel["mine/covey/app"].IsSubproject || byRel["mine/covey/app"].ParentRelative != "mine/covey" {
+		t.Fatalf("mine/covey/app must be tagged as subproject of mine/covey: %+v", byRel["mine/covey/app"])
+	}
+	if _, bad := byRel["mine/covey/.ruff_cache"]; bad {
+		t.Fatalf(".ruff_cache/.gitignore trap must never appear in project catalog")
 	}
 }

@@ -1,4 +1,4 @@
-/// Shared project-folder tile and drill-in header for the Agents screen on both Android and laptop: shows each folder with its last chat title as subtitle, last running time, last-chat and all-chats total working time, and last worked time.
+/// Shared project-folder tile and drill-in header for the Projects screen on both Android and laptop: shows each folder with its workspace badge, last chat title as subtitle, last running time, last-chat and all-chats total working time, and last worked time.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -275,7 +275,7 @@ class FolderChatSummary {
   }
 }
 
-/// Shared Folder Tile used on both Android and laptop Agents screens.
+/// Shared Folder Tile used on both Android and laptop Projects screens.
 class FolderChatTile extends StatelessWidget {
   const FolderChatTile({
     super.key,
@@ -285,6 +285,8 @@ class FolderChatTile extends StatelessWidget {
     required this.folderName,
     required this.fullPath,
     this.hostName,
+    this.workspaceLabel,
+    this.isWorkspace = false,
     required this.summary,
     required this.now,
     this.isCurrentFolder = false,
@@ -308,6 +310,8 @@ class FolderChatTile extends StatelessWidget {
   final String folderName;
   final String fullPath;
   final String? hostName;
+  final String? workspaceLabel;
+  final bool isWorkspace;
   final FolderChatSummary summary;
   final DateTime now;
   final bool isCurrentFolder;
@@ -366,6 +370,10 @@ class FolderChatTile extends StatelessWidget {
         ? 'Borrowed from ${loanPeerName ?? 'paired device'} · tap + to start a chat'
         : summary.chatCount == 0 && isQuickChat
         ? 'Temporary isolated chats (/tmp/chat-id-…)'
+        : summary.chatCount == 0 && isWorkspace
+        ? 'Workspace · tap + to start a chat'
+        : summary.chatCount == 0
+        ? 'No chats yet · tap + to start'
         : summary.lastChatTitle;
     final hasMenu = onTogglePin != null ||
         onInspect != null ||
@@ -409,6 +417,15 @@ class FolderChatTile extends StatelessWidget {
           label: formatLastWorkedAgo(summary.lastWorkedMs, now),
           tooltip: 'Last worked time',
           color: p.tertiary,
+        ),
+      if (workspaceLabel != null && workspaceLabel!.isNotEmpty && !isQuickChat)
+        _StatItem(
+          icon: Icons.workspaces_outlined,
+          label: workspaceLabel!,
+          tooltip: 'Workspace',
+          color: (workspaceLabel!.startsWith('@') || workspaceLabel!.contains('/@'))
+              ? p.primary
+              : p.muted,
         ),
       if (onInspect != null && !isQuickChat)
         InkWell(
@@ -474,6 +491,8 @@ class FolderChatTile extends StatelessWidget {
                             ? Icons.lock_outline
                             : isBorrowed
                             ? Icons.folder_copy_outlined
+                            : isWorkspace
+                            ? Icons.workspaces_outlined
                             : isQuickChat
                             ? Icons.bolt_rounded
                             : isCurrentFolder

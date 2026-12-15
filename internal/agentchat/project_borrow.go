@@ -30,15 +30,23 @@ const projectAPI = Prefix + "/projects"
 const projectFrameLimit = 4 << 20
 
 type projectItem struct {
-	Relative     string `json:"relative"`
-	HomeRelative string `json:"home_relative,omitempty"`
-	Path         string `json:"path,omitempty"`
-	Peer         string `json:"peer,omitempty"`
-	PeerName     string `json:"peer_name,omitempty"`
-	ID           string `json:"id,omitempty"`
-	Status       string `json:"status,omitempty"`
-	Secrets      string `json:"secrets_dir,omitempty"`
-	BorrowedAt   int64  `json:"borrowed_at,omitempty"`
+	Name           string `json:"name,omitempty"`
+	Relative       string `json:"relative"`
+	HomeRelative   string `json:"home_relative,omitempty"`
+	Path           string `json:"path,omitempty"`
+	Workspace      string `json:"workspace,omitempty"`
+	IsWorkspace    bool   `json:"is_workspace,omitempty"`
+	HasGitignore   bool   `json:"has_gitignore,omitempty"`
+	HasGit         bool   `json:"has_git,omitempty"`
+	IsSubproject   bool   `json:"is_subproject,omitempty"`
+	ParentRelative string `json:"parent_relative,omitempty"`
+	Peer           string `json:"peer,omitempty"`
+	PeerName       string `json:"peer_name,omitempty"`
+	LentTo         string `json:"lent_to,omitempty"`
+	ID             string `json:"id,omitempty"`
+	Status         string `json:"status,omitempty"`
+	Secrets        string `json:"secrets_dir,omitempty"`
+	BorrowedAt     int64  `json:"borrowed_at,omitempty"`
 }
 
 type projectCheckout struct {
@@ -68,48 +76,179 @@ func (m *Manager) projectWorkRoot() string {
 }
 
 func (m *Manager) projectList(local bool) []projectItem {
-	var result = []projectItem{}
+	items, _ := m.projectCatalog(local)
+	return items
+}
+
+// projectCatalog walks ~/@Projects discovering:
+//   - @-prefixed directories as Workspaces (which may contain many monorepos and directories)
+//   - directories with .gitignore as borrowable Projects (nested .gitignore dirs under a
+//     project root are tagged is_subproject so monorepos stay uncluttered)
+//   - directories with .git or common language manifests (even without .gitignore yet)
+//   - active lent locks and (when local is true) locally borrowed checkouts.
+func (m *Manager) projectCatalog(local bool) ([]projectItem, []string) {
+	result := []projectItem{}
+	wsSeen := map[string]bool{}
+	workspaces := []string{}
+	addWS := func(name string) {
+		if name != "" && !wsSeen[name] {
+			wsSeen[name] = true
+			workspaces = append(workspaces, name)
+		}
+	}
+
+	lentByPath := map[string]projectLoan{}
+	for _, loan := range m.ownerProjectLoans() {
+		if loan.Status == "lent" {
+			if p := m.loanOwnerPath(loan); p != "" {
+				lentByPath[filepath.Clean(p)] = loan
+			}
+		}
+	}
+
 	base := filepath.Join(m.home(), "@Projects")
-	var walk func(string, int)
+	var walk func(relative string, depth int, activeWS string, wsDepth int, parentProj string)
 	visited := 0
-	walk = func(relative string, depth int) {
-		if depth > 5 || len(result) >= 250 || visited >= 4000 {
+	walk = func(relative string, depth int, activeWS string, wsDepth int, parentProj string) {
+		if depth > 4 || len(result) >= 400 || visited >= 3500 {
 			return
 		}
 		visited++
-		dir := filepath.Join(base, relative)
-		entries, _ := os.ReadDir(dir)
+		dir := base
 		if relative != "" {
+			dir = filepath.Join(base, filepath.FromSlash(relative))
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		nextWS := activeWS
+		nextWSDepth := wsDepth
+		nextParent := parentProj
+		emittedSelf := false
+		beforeChildren := len(result)
+		var baseName string
+		if relative != "" {
+			baseName = path.Base(relative)
+			isWs := strings.HasPrefix(baseName, "@")
+			hasGitignore := false
+			hasGit := false
+			hasManifest := false
 			for _, e := range entries {
-				switch e.Name() {
-				case ".git", "go.mod", "package.json", "Cargo.toml", "pubspec.yaml", "pom.xml",
-					"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
-					"pyproject.toml", "PROGRESS.md":
-					item := projectItem{Relative: relative}
-					if local {
-						item.Path = dir
+				name := e.Name()
+				switch name {
+				case ".gitignore":
+					if !e.IsDir() {
+						hasGitignore = true
 					}
-					result = append(result, item)
-					goto children
+				case ".git":
+					hasGit = true
+				case "go.mod", "package.json", "Cargo.toml", "pubspec.yaml", "pom.xml",
+					"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
+					"pyproject.toml", "PROGRESS.md", "AGENTS.md":
+					hasManifest = true
 				}
 			}
-		}
-	children:
-		for _, e := range entries {
-			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !omitProjectEntry(e.Name(), true) {
-				walk(path.Join(relative, e.Name()), depth+1)
+
+			ws := activeWS
+			if isWs {
+				ws = relative
+				addWS(relative)
+				nextWS = relative
+				nextWSDepth = depth
+				nextParent = ""
+			} else if ws == "" && strings.Contains(relative, "/") {
+				ws = strings.SplitN(relative, "/", 2)[0]
 			}
+
+			isProject := hasGitignore || hasGit || hasManifest
+			directAtChild := wsDepth > 0 && depth == wsDepth+1
+			if isWs || isProject || directAtChild {
+				if ws != "" {
+					addWS(ws)
+				}
+				item := projectItem{
+					Name:           baseName,
+					Relative:       relative,
+					Path:           dir,
+					Workspace:      ws,
+					IsWorkspace:    isWs,
+					HasGitignore:   hasGitignore,
+					HasGit:         hasGit,
+					IsSubproject:   !isWs && parentProj != "",
+					ParentRelative: parentProj,
+				}
+				if loan, ok := lentByPath[filepath.Clean(dir)]; ok {
+					item.Status = "lent"
+					item.ID = loan.ID
+					item.Peer = loan.Peer
+					item.LentTo = firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer), loan.Peer)
+				}
+				result = append(result, item)
+				emittedSelf = true
+			}
+			if !isWs && hasGitignore && parentProj == "" {
+				nextParent = relative
+			}
+		}
+		for _, e := range entries {
+			if e.Type()&os.ModeSymlink != 0 || !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") || omitProjectEntry(name, true) {
+				continue
+			}
+			childRel := name
+			if relative != "" {
+				childRel = relative + "/" + name
+			}
+			walk(childRel, depth+1, nextWS, nextWSDepth, nextParent)
+		}
+		// Top-level plain folders inside ~/@Projects with no nested projects/workspaces are
+		// still surfaced as directories so nothing in ~/@Projects disappears silently.
+		if relative != "" && depth == 1 && !emittedSelf && len(result) == beforeChildren {
+			item := projectItem{
+				Name:     baseName,
+				Relative: relative,
+				Path:     dir,
+			}
+			if loan, ok := lentByPath[filepath.Clean(dir)]; ok {
+				item.Status = "lent"
+				item.ID = loan.ID
+				item.Peer = loan.Peer
+				item.LentTo = firstNonEmpty(loan.PeerName, m.deviceName(loan.Peer), loan.Peer)
+			}
+			result = append(result, item)
 		}
 	}
 	if info, err := os.Lstat(base); err == nil && info.IsDir() {
-		walk("", 0)
+		walk("", 0, "", -1, "")
 	}
+	slices.SortFunc(workspaces, func(a, b string) int {
+		aAt := strings.HasPrefix(path.Base(a), "@")
+		bAt := strings.HasPrefix(path.Base(b), "@")
+		if aAt != bAt {
+			if aAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+	})
 	if local {
 		for _, l := range m.localProjectLoans() {
-			result = append(result, l.projectItem)
+			it := l.projectItem
+			if it.Name == "" {
+				it.Name = path.Base(firstNonEmpty(it.Relative, it.Path))
+			}
+			if it.PeerName == "" && it.Peer != "" {
+				it.PeerName = m.deviceName(it.Peer)
+			}
+			result = append(result, it)
 		}
 	}
-	return result
+	return result, workspaces
 }
 
 func (m *Manager) localProjectLoans() []projectLoan {
@@ -781,7 +920,8 @@ func (m *Manager) projectRoutes(mux *http.ServeMux) {
 		reply(w, preview, err)
 	})
 	mux.HandleFunc("GET "+projectAPI, func(w http.ResponseWriter, r *http.Request) {
-		send(w, map[string]any{"projects": m.projectList(r.Header.Get(PeerHeader) == ""), "loans": m.projectLoansSummary()})
+		projects, workspaces := m.projectCatalog(r.Header.Get(PeerHeader) == "")
+		send(w, map[string]any{"projects": projects, "workspaces": workspaces, "loans": m.projectLoansSummary()})
 	})
 	mux.HandleFunc("POST "+projectAPI+"/checkout", func(w http.ResponseWriter, r *http.Request) {
 		var req projectCheckout
