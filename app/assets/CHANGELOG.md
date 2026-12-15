@@ -3,6 +3,10 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.45
+
+- Fixed the laptop keeping paired phones awake on LAN or waking sleeping phones via `covey-relay` FCM in the background: removed `toolupdate`'s periodic 15-minute peer scan and `learnLANViaRelay` fallback on desktop, made Home/Devices status probing strictly on demand (pull-to-refresh or opening a device), stopped Home Quick Chats from polling idle remote phones, stopped `ChatList` from long-polling remote device limits or polling uncached/idle phones on startup, and paused remote chat event streams, `/system` stats polling, and `DeviceDetail` route checks once the owner steps away or unfocuses Covey.
+
 ## 0.2.44
 
 - Fixed Android keeping the `"Covey is online"` persistent notification up while open or being repeatedly woken every ~30 s by paired devices' background chat polling: `MainActivity` now runs the agent directly while open (no persistent notification when FCM push wake is ready), `BackgroundService` clears promptly after brief FCM wakes (`8 s` after relay connect) or when `"Stay reachable offline"` is off, and background `ChatList` ticks no longer poll idle sleeping remote devices over `covey-relay`.

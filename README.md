@@ -84,6 +84,10 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.45
+
+- Paired phones are now woken strictly **on demand**: stopped desktop `toolupdate` background LAN/relay peer scans, Home/Devices automatic 45-second LAN+relay probes, Home Quick Chats polling of idle phones, remote limits long-polls, and unfocused/idle remote chat streams and stats polls so phones stay in Android deep Doze until you actively interact with them.
+
 ## What's new in 0.2.44
 
 - Fixed Android's persistent notification staying up (and being re-woken by remote background polling) when idle with FCM push wake ready, and replaced the Agents screen's flat chat list with shared **Folder Tiles** on both Android and laptop showing each folder's last chat title, last running time, last-chat and all-chats total working time, and last worked time.
