@@ -3,6 +3,13 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.52
+
+- Added a per-device Wake button on Home Quick terminals and the Devices tab to send a manual Firebase wake handshake, detect whether the device is on the local LAN or Covey relay, refresh live battery and route, and save its OS/contact state so sleeping phones never get stuck showing "Not reachable".
+- Fixed first-refresh discovery for paired devices whose OS was not yet saved: Refresh Home runs one initial handshake to learn the device OS and LAN endpoint, then keeps Android phones sleeping on subsequent passive checks.
+- Added a Project button on every Agents Folder Tile opening a 3-tab Project Inspector (Docs & Env, Deps, Borrow) that displays AGENTS.md, INDEX.md, PROGRESS.md, HANDOFF.md, PROJECT_MAP.md, redacted .env and signing configs, full dependencies across polyglot frameworks (Go, Flutter/Dart, Android/Gradle/NDK, Node/Next/Vite, Rust, Python, Firebase, Appwrite), and an offline-readiness checklist.
+- Enabled borrowing any project folder directly from the Chat List screen with opt-in controls for .git history, package folders (such as node_modules or vendor), detected generated build folders (excluded by default), external release keystores referenced by key.properties, and Agent Hub credentials; lent folders stay locked and disabled on the source device until returned.
+
 ## 0.2.51
 
 - Fixed connected Android phones showing "Sleeping or offline" even while Covey is open in the foreground: passive status checks now probe LAN directly and refresh checks verify live relay presence without sending an FCM push wake, so awake foreground phones immediately report their live route and battery while closed idle phones show Sleeping or offline.

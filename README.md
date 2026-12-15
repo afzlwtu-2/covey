@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.52
+
+- Added a per-device **Wake** button on Home Quick terminals and the Devices tab to manually wake a sleeping phone via Firebase, detect whether it is on the local LAN or Covey relay, refresh its battery and route, and save its state; first-time Home refresh also learns unknown peer OS/LAN state once so sleeping phones stay **Sleeping or offline** instead of **Not reachable**.
+- Added a **Project** inspector button on every Agents Folder Tile showing `AGENTS.md`, `INDEX.md`, `PROGRESS.md`, `HANDOFF.md`, redacted `.env` and signing files, full multi-framework dependencies (Go, Flutter/Dart, Android/Gradle/NDK, Node/Next/Vite, Rust, Python), and an offline-readiness checklist before borrowing.
+- Added locked multi-framework folder borrowing directly from the Chat List screen with opt-in controls for `.git`, package folders (`node_modules`, `vendor`, etc.), detected generated build dirs (excluded by default), external release keystores, and Agent Hub credentials; lent folders stay locked on the source device until returned.
+
 ## What's new in 0.2.51
 
 - Fixed Android peers showing **Sleeping or offline** while Covey is open in the foreground: passive status checks probe LAN and refresh checks verify already-online relay presence without sending an FCM wake, reporting live route and battery when running and sleeping status when closed/idle.
