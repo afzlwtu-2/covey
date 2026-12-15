@@ -1428,6 +1428,7 @@ class LocalCore implements CoreBridge {
                   'peers',
                   'finish',
                   'resolve',
+                  'peer-status',
                   'roots',
                   'peer-caps',
                   'terminal-usage',

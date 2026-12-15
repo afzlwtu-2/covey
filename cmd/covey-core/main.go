@@ -764,6 +764,36 @@ func run() error {
 			return ringCommand(s, *state, a, dial)
 		}
 		return agentsCommand(s, *state, a, os.Stdin, dial)
+	case "peer-status":
+		if len(a) != 3 || (a[2] != "local" && a[2] != "refresh") {
+			return errors.New("peer-status PEER local|refresh")
+		}
+		peer, err := (&command{state: s}).peer(a[1])
+		if err != nil || peer.Status != "paired" {
+			return storage.ErrDenied
+		}
+		demand := a[2] == "refresh"
+		budget := 3 * time.Second
+		if demand {
+			budget = 25 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), budget)
+		defer cancel()
+		peerEndpoint = agentEndpoint(*state)
+		if *cidr == "" {
+			if lanIface, lanCIDR := agentLANContext(*state); lanCIDR != "" {
+				*iface, *cidr = lanIface, lanCIDR
+			} else if runtime.GOOS != "android" {
+				if lanIface, lanCIDR, err := resolveInterfaceCIDR(*iface); err == nil {
+					*iface, *cidr = lanIface, lanCIDR
+				}
+			}
+		}
+		reading, err := readPeerStatus(ctx, s, id, peer.ID, *state, *iface, *cidr, demand)
+		if err != nil {
+			return err
+		}
+		return output(reading)
 	case "peer-maintain":
 		if len(a) != 3 || a[2] != "-" {
 			return errors.New("peer-maintain PEER - (reads a JSON request from stdin)")

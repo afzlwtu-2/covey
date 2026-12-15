@@ -1982,19 +1982,15 @@ void main() {
     expect(find.text('owner@laptop.local:2222'), findsNothing);
   });
 
-  testWidgets('Home checks the relay on pull-to-refresh when the saved Direct route is gone', (
+  testWidgets('Home refreshes relay status on demand and recovers LAN automatically', (
     tester,
   ) async {
     final core = _MobileDataCore();
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     // Opening Home never wakes sleeping paired devices automatically.
-    expect(core.calls.where((args) => args.contains('resolve')), isEmpty);
-    await tester.fling(
-      find.byKey(const ValueKey('home-dashboard')),
-      const Offset(0, 300),
-      1000,
-    );
+    expect(core.calls.where((a) => a.last == 'refresh'), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('home-refresh')));
     await tester.pumpAndSettle();
     final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
     await tester.scrollUntilVisible(
@@ -2015,12 +2011,20 @@ void main() {
       find.descendant(of: phone, matching: find.text('58%')),
       findsOneWidget,
     );
-    expect(
-      core.calls.where(
-        (args) => args.last == 'phone' && args.contains('relay'),
-      ),
-      isNotEmpty,
-    );
+    final demands = core.calls.where(
+      (args) => args.join(' ') == 'peer-status phone refresh',
+    ).length;
+    expect(demands, 1);
+
+    core.phoneBackOnLan = true;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: phone, matching: find.text('Direct TCP')),
+        findsOneWidget);
+    expect(find.descendant(of: phone, matching: find.text('63%')), findsOneWidget);
+    expect(core.calls.where(
+      (args) => args.join(' ') == 'peer-status phone refresh',
+    ), hasLength(demands));
   });
 
   testWidgets('Home names a USB tether route and an unreachable device on refresh', (
@@ -2215,19 +2219,8 @@ void main() {
       find.descendant(of: laptop, matching: find.text('Direct TCP')),
       findsOneWidget,
     );
-    expect(
-      core.calls.lastWhere(
-        (args) => args.last == 'laptop' && args.contains('--endpoint'),
-      ),
-      [
-        '--transport',
-        'lan',
-        '--endpoint',
-        '192.168.50.3:8731',
-        'resolve',
-        'laptop',
-      ],
-    );
+    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop local'), isTrue);
+    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop refresh'), isTrue);
 
     await tester.tap(find.text('All devices'));
     await tester.pumpAndSettle();
@@ -2658,16 +2651,15 @@ class _UsbTetherCore extends _QuickTerminalCore {
     if (cmd == 'connection' && arguments.last == 'laptop') {
       return {'transport': 'lan', 'preferred_transport': 'lan'};
     }
-    if (cmd == 'resolve' && arguments.last == 'phone') {
+    if (cmd == 'peer-status' && arguments[1] == 'phone') {
       calls.add(arguments);
-      final lan = _flagVal(arguments, '--transport') == 'lan';
       return {
-        'transport': lan ? 'lan' : 'relay',
-        'endpoint': lan ? '172.22.215.104:8731' : 'relay.covey:443',
+        'transport': 'lan',
+        'endpoint': '172.22.215.104:8731',
         'capabilities': {'os': 'linux'},
       };
     }
-    if (cmd == 'resolve' && arguments.last == 'laptop') {
+    if (cmd == 'peer-status' && arguments[1] == 'laptop') {
       calls.add(arguments);
       throw StateError('peer is not reachable');
     }
@@ -2676,8 +2668,10 @@ class _UsbTetherCore extends _QuickTerminalCore {
 }
 
 class _MobileDataCore extends _QuickTerminalCore {
+  bool phoneBackOnLan = false;
+
   @override
-  Map<String, dynamic>? get network => null;
+  Map<String, dynamic>? get network => phoneBackOnLan ? super.network : null;
 
   @override
   Future<dynamic> run(List<String> arguments, {String? input}) async {
@@ -2685,9 +2679,19 @@ class _MobileDataCore extends _QuickTerminalCore {
     if (cmd == 'connection' && arguments.last == 'phone') {
       return {'transport': 'lan', 'preferred_transport': 'lan'};
     }
-    if (cmd == 'resolve' && arguments.last == 'phone') {
+    if (cmd == 'peer-status' && arguments[1] == 'phone') {
+      if (phoneBackOnLan) {
+        calls.add(arguments);
+        return {
+          'transport': 'lan',
+          'endpoint': '192.168.50.3:8731',
+          'capabilities': {
+            'battery': {'percent': 63, 'charging': false},
+          },
+        };
+      }
       calls.add(arguments);
-      if (_flagVal(arguments, '--transport') != 'relay') {
+      if (arguments.last != 'refresh') {
         throw StateError(
           'an explicit IPv4 LAN interface/address CIDR is required',
         );
@@ -2734,21 +2738,9 @@ class _QuickTerminalCore extends FakeCore {
       calls.add(['peer-ssh-method', arguments.last]);
       return {'method': 'auto'};
     }
-    if (cmd == 'resolve' || cmd == 'peer-caps') {
+    if (cmd == 'peer-status' || cmd == 'peer-caps') {
       calls.add(arguments);
-      final peer = arguments.last;
-      if (peer == 'laptop' && _flagVal(arguments, '--endpoint') == null) {
-        if (_flagVal(arguments, '--transport') == 'lan') {
-          throw StateError('LAN discovery unavailable');
-        }
-        return {
-          'transport': 'relay',
-          'endpoint': 'relay.covey:443',
-          'capabilities': {
-            'lan_endpoints': ['192.168.50.3:8731'],
-          },
-        };
-      }
+      final peer = cmd == 'peer-status' ? arguments[1] : arguments.last;
       return {
         'transport': 'direct-lan-v1',
         'last_handshake_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -3891,7 +3883,7 @@ void mainAdditionalTests() {
   });
 
   testWidgets(
-    'A device lists its relay and Tailscale routes, relay before Tailscale',
+    'The transport picker offers a configured relay without dialing it',
     (tester) async {
       tester.view.physicalSize = const Size(900, 1100);
       tester.view.devicePixelRatio = 1;
@@ -3917,14 +3909,14 @@ void mainAdditionalTests() {
       expect(find.text('Covey relay'), findsOneWidget);
       expect(find.text('Tailscale'), findsOneWidget);
       expect(
-        tester.getTopLeft(find.text('Covey relay')).dy,
-        lessThan(tester.getTopLeft(find.text('Tailscale')).dy),
+        tester.getTopLeft(find.text('Tailscale')).dy,
+        lessThan(tester.getTopLeft(find.text('Covey relay')).dy),
       );
     },
   );
 
   testWidgets(
-    'Automatic prefers the relay over Tailscale when no direct route works',
+    'Automatic uses reachable Tailscale before attempting a relay wake',
     (tester) async {
       tester.view.physicalSize = const Size(900, 1100);
       tester.view.devicePixelRatio = 1;
@@ -3946,8 +3938,9 @@ void mainAdditionalTests() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Covey relay'), findsWidgets);
-      expect(find.textContaining('via Tailscale'), findsNothing);
+      expect(find.textContaining('Covey relay'), findsNothing);
+      expect(find.textContaining('via Tailscale'), findsWidgets);
+      expect(core.relayDials, 0);
     },
   );
 
@@ -4221,6 +4214,7 @@ class _UninstallCore extends FakeCore {
 }
 
 class _RelayAndTailnetCore extends FakeCore {
+  int relayDials = 0;
   bool relayOn = true;
   bool lanDown = false;
 
@@ -4245,6 +4239,7 @@ class _RelayAndTailnetCore extends FakeCore {
       throw StateError('direct route unreachable');
     }
     if (arguments.contains('relay') && arguments.contains('resolve')) {
+      relayDials++;
       return {
         'transport': 'relay',
         'endpoint': 'relay.covey:443',

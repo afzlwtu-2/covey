@@ -91,8 +91,17 @@ class _NewChatSheetState extends State<NewChatSheet> {
   Map<String, dynamic>? fallback;
   bool get planOn => plan.length > 1 || fallback != null;
 
-  /// Model and effort per picked sign-in (key provider/account); missing is the agent's default.
+  /// Explicit model and optional effort per sign-in (key provider/account).
   final choices = <String, Map<String, String>>{};
+  bool get _canStart =>
+      provider != null &&
+      (plan.isNotEmpty || fallback != null) &&
+      (isQuick || (cwd ?? '').isNotEmpty) &&
+      !busy &&
+      [
+        ...plan,
+        ?fallback,
+      ].every((t) => (choices[targetChoiceKey(t)]?['model'] ?? '').isNotEmpty);
 
   /// The permission mode for a single-agent chat; empty is the agent's default. Changed later
   /// only with /permissions in the chat.
@@ -371,18 +380,12 @@ class _NewChatSheetState extends State<NewChatSheet> {
       t: t,
       knownModels: _knownModels,
       choices: choices,
+      requireModel: true,
     );
     if (r == null || !mounted) return;
     final k = targetChoiceKey(t);
     setState(() {
-      if ((r['model'] ?? '').isEmpty && (r['effort'] ?? '').isEmpty) {
-        choices.remove(k);
-      } else {
-        choices[k] = {
-          'model': r['model'] ?? '',
-          'effort': r['effort'] ?? '',
-        };
-      }
+      choices[k] = r;
     });
   }
 
@@ -446,13 +449,13 @@ class _NewChatSheetState extends State<NewChatSheet> {
       knownModels: _knownModels,
       choices: choices,
       onPick: (t) => unawaited(_pickModel(t)),
+      requireModel: true,
       extraChips: [?modeChip],
     );
   }
 
   Future<void> _start() async {
-    if (plan.isEmpty && fallback == null) return;
-    if (provider == null || (!isQuick && (cwd ?? '').isEmpty) || busy) return;
+    if (!_canStart) return;
     setState(() {
       busy = true;
       error = null;
@@ -631,6 +634,8 @@ class _NewChatSheetState extends State<NewChatSheet> {
                       // A plan names that device's sign-ins.
                       plan.clear();
                       fallback = null;
+                      choices.clear();
+                      _sync();
                       quotas = const [];
                     });
                     unawaited(_load());
@@ -747,12 +752,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
               const SizedBox(height: 14),
               FilledButton.icon(
                 key: const ValueKey('new-chat-start'),
-                onPressed:
-                    (plan.isEmpty && fallback == null) ||
-                        (!isQuick && (cwd ?? '').isEmpty) ||
-                        busy
-                    ? null
-                    : _start,
+                onPressed: _canStart ? _start : null,
                 icon: busy
                     ? const SizedBox.square(
                         dimension: 16,

@@ -41,10 +41,6 @@ var directProbeSchedule = []time.Duration{8 * time.Second, 12 * time.Second, 20 
 // directHintFresh is how long a verified direct route gets the longer head start.
 const directHintFresh = 2 * time.Minute
 
-// directHeadStart is the relay's head start after a direct route was just verified, so a
-// slow handshake on the reconnect does not land on the relay again.
-const directHeadStart = 6 * time.Second
-
 func directHintPath(state, peer string) string {
 	return filepath.Join(state, "links", "direct-ok-"+peer)
 }
@@ -80,6 +76,9 @@ func directRecentlyWorked(state, peer string, now time.Time) bool {
 // current LAN. It reports whether that worked.
 var probeDirect = func(ctx context.Context, s *storage.Store, id *auth.Identity, peer, state, iface, cidr string) bool {
 	if iface == "" || cidr == "" {
+		return false
+	}
+	if c, err := s.Connection(peer, nil); err == nil && normalizeAgentSSHTransport(c.PreferredTransport) != "" {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

@@ -137,7 +137,15 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 		t.Fatalf("LAN endpoints not reported: %+v", device.Capabilities)
 	}
 
-	learnLANViaRelay(ps, peer, rp, owner.ID, "lo", "127.0.0.1/8")
+	// Even when a relay answers, passive status must not dial it. A demand
+	// check can use the relay and must try the authenticated LAN hint.
+	if _, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "", false); err == nil {
+		t.Fatal("passive status fell back to relay")
+	}
+	status, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "127.0.0.1/8", true)
+	if err != nil || !status.Direct || status.Endpoint != lan.Addr().String() {
+		t.Fatalf("gateway did not use the advertised LAN endpoint: %+v, %v", status, err)
+	}
 	recs, err := ps.EndpointRecords(owner.ID)
 	if err != nil {
 		t.Fatal(err)

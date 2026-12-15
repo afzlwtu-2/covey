@@ -47,6 +47,13 @@ func Feature(path string) string {
 }
 
 type featureKey struct{}
+type localOnlyKey struct{}
+
+// LocalOnly limits passive peer status checks to LAN. In particular, they
+// cannot open a relay stream and request an Android push wake.
+func LocalOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localOnlyKey{}, true)
+}
 
 func WithFeature(ctx context.Context, feature string) context.Context {
 	return context.WithValue(ctx, featureKey{}, feature)
@@ -92,6 +99,9 @@ func AllowsTransport(policy map[string]bool, route string) bool {
 // Dial opens the candidate through its provider after checking both the feature and route.
 // The provider still binds the appropriate interface and accounts for its physical bytes.
 func Dial(ctx context.Context, s *storage.Store, c transport.Candidate, open func(context.Context, transport.Candidate) (net.Conn, error)) (net.Conn, error) {
+	if ctx.Value(localOnlyKey{}) == true && peerlink.NormalizeTransport(c.Transport) != "lan" {
+		return nil, fmt.Errorf("%w (local status check)", ErrBlocked)
+	}
 	feature := dialFeature(ctx)
 	if err := CheckDial(ctx, s, c.DeviceID); err != nil {
 		return nil, err

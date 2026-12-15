@@ -102,6 +102,8 @@ class _HomeDashboardState extends State<HomeDashboard>
   Map<String, dynamic> _runtime = {};
   static DateTime? _runtimeSavedAt;
   bool _refreshing = false;
+  bool _manualRefresh = false;
+  bool _showRefreshProgress = false;
   int _shareInboxCount = 0;
   List<Map> _updateOffers = const [];
 
@@ -453,6 +455,28 @@ class _HomeDashboardState extends State<HomeDashboard>
     if (mounted) unawaited(_refresh());
   }
 
+  Future<void> _refreshHome() async {
+    if (_manualRefresh) return;
+    _manualRefresh = true;
+    final delay = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && Platform.isLinux) {
+        setState(() => _showRefreshProgress = true);
+      }
+    });
+    try {
+      await Future.wait([
+        ?widget.refreshDevices?.call(force: true),
+        _refresh(),
+      ]);
+    } finally {
+      delay.cancel();
+      _manualRefresh = false;
+      if (mounted && _showRefreshProgress) {
+        setState(() => _showRefreshProgress = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -552,25 +576,37 @@ class _HomeDashboardState extends State<HomeDashboard>
     ];
 
     return RefreshIndicator(
-      onRefresh: () async {
-        await Future.wait([
-          _refresh(),
-          ?widget.refreshDevices?.call(force: true),
-        ]);
-      },
+      onRefresh: _refreshHome,
       child: ListView(
         key: const ValueKey('home-dashboard'),
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            // This device's battery is in the system status bar; Home shows
-            // the batteries of the other devices.
-            child: Text(
-              widget.identity?['name'] as String? ?? 'Starting Covey…',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.identity?['name'] as String? ?? 'Starting Covey…',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (Platform.isLinux)
+                  IconButton(
+                    key: const ValueKey('home-refresh'),
+                    tooltip: 'Refresh Home',
+                    onPressed: _showRefreshProgress ? null : _refreshHome,
+                    icon: _showRefreshProgress
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh),
+                  ),
+              ],
             ),
           ),
           // Home shows a transfer only while one runs; Networks → Live

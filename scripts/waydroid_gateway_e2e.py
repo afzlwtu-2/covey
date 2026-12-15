@@ -84,6 +84,12 @@ with ExitStack() as cleanup:
 
     local_route(first, second, "resolve", peer_b)
     local_route(second, first, "resolve", peer_a)
+    for serial, peer in ((first, peer_b), (second, peer_a)):
+        for mode in ("local", "refresh"):
+            status = json.loads(core(serial, "--interface", "eth0", "--lan-cidr", lans[serial],
+                                     "peer-status", peer, mode).stdout)
+            if status["transport"] != "lan" or status["interface"] != "eth0":
+                raise RuntimeError(f"peer-status {mode} did not use the verified LAN")
     core(first, "network-rule", peer_b, "files", "deny")
     if not if_blocked(local_route(first, second, "speedtest", peer_b, "1", check=False)):
         raise RuntimeError("the file stream was not blocked")
@@ -93,6 +99,9 @@ with ExitStack() as cleanup:
     if transfer["bytes"] <= 0:
         raise RuntimeError("the restored direct stream sent no bytes")
     core(first, "network-rule", peer_b, "all", "deny")
+    if not if_blocked(core(first, "--interface", "eth0", "--lan-cidr", lans[first],
+                           "peer-status", peer_b, "local", check=False)):
+        raise RuntimeError("a whole-device block did not stop the automatic status check")
     if not if_blocked(local_route(first, second, "roots", peer_b, check=False)):
         raise RuntimeError("a whole-device block did not stop the request")
     local_route(second, first, "resolve", peer_a)

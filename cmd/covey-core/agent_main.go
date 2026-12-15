@@ -676,7 +676,7 @@ func runAgent() error {
 		}
 		go runChatSocket(ctx, *state, chatHandler, s, newRoutedPeerDialer(s, id, *state, agentRoute, "", ""), chatUpgrade,
 			operatorGrantFor(grants, chatMgr))
-		// LAN-only peer source for tool/artifact sharing: never fall back to learnLANViaRelay,
+		// LAN-only peer source for tool/artifact sharing: never fall back to relay,
 		// which would dial covey-relay and wake sleeping phones via FCM in the background.
 		tools.Peers = lanPeers{store: s, dial: newPeerDialer(s, id, *state, agentRoute, "lan", "")}
 		go tools.Run(ctx)

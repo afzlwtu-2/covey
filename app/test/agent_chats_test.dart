@@ -19,6 +19,21 @@ import 'package:covey/features/chat/chat_new.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+Future<void> _chooseModel(
+  WidgetTester tester,
+  String signin,
+  String name,
+) async {
+  final chip = find.byKey(ValueKey('new-chat-model-$signin'));
+  await tester.ensureVisible(chip);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(name).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('model-use')));
+  await tester.pumpAndSettle();
+}
+
 class _FakeClient extends ChatClient {
   _FakeClient() : super('/nonexistent/chat.sock');
 
@@ -858,6 +873,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude')));
       await tester.pumpAndSettle();
+      await _chooseModel(tester, 'claude', 'Sonnet');
       await tester.enterText(
         find.byKey(const ValueKey('new-chat-prompt')),
         'Hello',
@@ -1106,6 +1122,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex')));
     await tester.pumpAndSettle();
+    await _chooseModel(tester, 'codex', 'GPT-6');
     expect(find.text('/home/u/proj'), findsOneWidget);
     // YOLO, loop, failover, answers and parallel agents are set in the chat itself.
     for (final gone in [
@@ -1128,6 +1145,7 @@ void main() {
       'provider': 'codex',
       'cwd': '/home/u/proj',
       'prompt': 'Fix the tests',
+      'model': 'gpt-6',
       'effort': 'high',
     });
     // The new chat opens.
@@ -1148,7 +1166,7 @@ void main() {
     await tester.pumpAndSettle();
     final chip = find.byKey(const ValueKey('new-chat-model-claude'));
     expect(
-      find.descendant(of: chip, matching: find.text('default model · high')),
+      find.descendant(of: chip, matching: find.text('Choose model')),
       findsOneWidget,
     );
     // New chats start in YOLO.
@@ -1161,9 +1179,13 @@ void main() {
     );
     await tester.tap(chip);
     await tester.pumpAndSettle();
-    // The sign-in's models from its last chat; the default is what it used then.
-    expect(find.text('Last time: Sonnet'), findsOneWidget);
-    expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
+    expect(find.byKey(const ValueKey('model-default')), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('model-use')))
+          .onPressed,
+      isNull,
+    );
     await tester.tap(find.text('Sonnet'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('effort-high')));
@@ -1217,10 +1239,7 @@ void main() {
     await tester.pumpAndSettle();
     final codex = find.byKey(const ValueKey('new-chat-model-codex-gem'));
     expect(
-      find.descendant(
-        of: codex,
-        matching: find.text('2 · default model · high'),
-      ),
+      find.descendant(of: codex, matching: find.text('2 · Choose model')),
       findsOneWidget,
     );
     await tester.tap(codex);
@@ -1235,12 +1254,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('model-use')));
     await tester.pumpAndSettle();
     expect(find.text('2 · gpt-6-mini'), findsOneWidget);
-    // Default again for Claude: nothing is sent for it.
+    // A selected fallback or later sign-in needs its model too.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('new-chat-start')))
+          .onPressed,
+      isNull,
+    );
+    await _chooseModel(tester, 'claude', 'Sonnet');
+    await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
     final body = client.bodies['POST /sessions']! as Map;
     expect((body['plan'] as Map)['targets'], [
-      {'provider': 'claude', 'effort': 'high'},
+      {'provider': 'claude', 'model': 'sonnet', 'effort': 'high'},
       {'provider': 'codex', 'account': 'gem', 'model': 'gpt-6-mini'},
     ]);
     expect(body.containsKey('model'), isFalse);
@@ -2003,6 +2030,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('new-chat-agent-codex-gem')));
     await tester.pumpAndSettle();
+    await _chooseModel(tester, 'claude', 'Sonnet');
+    await _chooseModel(tester, 'codex-gem', 'GPT-6');
     await tester.tap(find.byKey(const ValueKey('new-chat-mode')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('YOLO').last);
@@ -2340,6 +2369,8 @@ void main() {
       find.descendant(of: tile('codex-gem'), matching: find.text('60%')),
       findsOneWidget,
     );
+    await _chooseModel(tester, 'claude', 'Sonnet');
+    await _chooseModel(tester, 'codex-gem', 'GPT-6');
     await tester.ensureVisible(find.byKey(const ValueKey('new-chat-start')));
     await tester.tap(find.byKey(const ValueKey('new-chat-start')));
     await tester.pumpAndSettle();
@@ -2347,9 +2378,14 @@ void main() {
     expect(body.containsKey('provider'), false);
     expect(body['plan'], {
       'targets': [
-        {'provider': 'codex', 'account': 'gem', 'effort': 'high'},
+        {
+          'provider': 'codex',
+          'account': 'gem',
+          'model': 'gpt-6',
+          'effort': 'high',
+        },
       ],
-      'fallback': {'provider': 'claude', 'effort': 'high'},
+      'fallback': {'provider': 'claude', 'model': 'sonnet', 'effort': 'high'},
     });
     await tester.pumpWidget(const SizedBox());
   });

@@ -45,6 +45,21 @@ class _FakeNewChatClient extends ChatClient {
   }
 }
 
+Future<void> _chooseCustomModel(
+  WidgetTester tester,
+  String signin,
+  String id,
+) async {
+  final chip = find.byKey(ValueKey('new-chat-model-$signin'));
+  await tester.ensureVisible(chip);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const ValueKey('model-custom')), id);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('model-use')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('short window names', () {
     expect(limitShortName('5h'), '5h');
@@ -458,7 +473,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-claude-hsaan')));
       await tester.pumpAndSettle();
 
+      await _chooseCustomModel(tester, 'claude-hsaan', 'sonnet');
       final promptFinder = find.byKey(const ValueKey('new-chat-prompt'));
+      await tester.ensureVisible(promptFinder);
       await tester.tap(promptFinder);
       await tester.pump();
       await tester.enterText(promptFinder, 'First line');
@@ -614,18 +631,15 @@ void main() {
       await tester.tap(modelChip);
       await tester.pumpAndSettle();
 
-      // Even while "Agent's default" is selected (with empty defaultModel from peer fallback),
-      // the full model list and Effort chips must be visible.
-      expect(find.byKey(const ValueKey('model-default')), findsOneWidget);
+      // The borrowed sign-in's known model list is offered without a default selection.
+      expect(find.byKey(const ValueKey('model-default')), findsNothing);
       expect(find.text('gpt-5.4'), findsOneWidget);
       expect(find.text('gpt-5.4-mini'), findsOneWidget);
-      expect(find.byKey(const ValueKey('effort-default')), findsOneWidget);
-      expect(find.byKey(const ValueKey('effort-low')), findsOneWidget);
-      expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
-      expect(find.byKey(const ValueKey('effort-xhigh')), findsOneWidget);
-
+      expect(find.byKey(const ValueKey('effort-high')), findsNothing);
       await tester.tap(find.text('gpt-5.4'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('effort-low')), findsOneWidget);
+      expect(find.byKey(const ValueKey('effort-high')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('effort-xhigh')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('model-use')));
@@ -943,6 +957,7 @@ void main() {
       expect(find.text('/home/afzl'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('new-chat-agent-agy')));
       await tester.pumpAndSettle();
+      await _chooseCustomModel(tester, 'agy', 'gemini-3-pro');
       await tester.tap(find.byKey(const ValueKey('new-chat-start')));
       await tester.pumpAndSettle();
       final created = client.creates.last as Map;

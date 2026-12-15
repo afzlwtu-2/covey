@@ -4701,6 +4701,7 @@ class ModelSheet extends StatefulWidget {
     this.offerDefault = false,
     this.defaultModel = '',
     this.offerCustom = false,
+    this.requireModel = false,
   });
 
   final List<Map> models;
@@ -4715,6 +4716,7 @@ class ModelSheet extends StatefulWidget {
 
   /// New chat: any model ID the agent accepts, for an agent that has not listed its models yet.
   final bool offerCustom;
+  final bool requireModel;
 
   @override
   State<ModelSheet> createState() => _ModelSheetState();
@@ -4740,9 +4742,11 @@ class _ModelSheetState extends State<ModelSheet> {
     final current = widget.models.firstWhere(
       (m) => m['id'] == shown,
       orElse: () =>
-          (shown.isEmpty || shown == 'default') && widget.models.isNotEmpty
-              ? widget.models.first
-              : const {},
+          !widget.requireModel &&
+              (shown.isEmpty || shown == 'default') &&
+              widget.models.isNotEmpty
+          ? widget.models.first
+          : const {},
     );
     final efforts = [
       for (final e in (current['efforts'] as List?) ?? const [])
@@ -4754,6 +4758,7 @@ class _ModelSheetState extends State<ModelSheet> {
       orElse: () => const {},
     )['name'];
     return SafeArea(
+      minimum: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.8,
@@ -4797,27 +4802,31 @@ class _ModelSheetState extends State<ModelSheet> {
                       }),
                     ),
                   for (final m in widget.models)
-                    ListTile(
-                      dense: true,
-                      selected: m['id'] == model,
-                      leading: Icon(
-                        m['id'] == model
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
+                    if (!widget.requireModel ||
+                        (m['id'] is String &&
+                            (m['id'] as String).trim().isNotEmpty &&
+                            m['id'] != 'default'))
+                      ListTile(
+                        dense: true,
+                        selected: m['id'] == model,
+                        leading: Icon(
+                          m['id'] == model
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                        ),
+                        title: Text('${m['name'] ?? m['id']}'),
+                        subtitle: '${m['description'] ?? ''}'.isEmpty
+                            ? null
+                            : Text(
+                                '${m['description']}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                        onTap: () => setState(() {
+                          model = '${m['id']}';
+                          custom.clear();
+                        }),
                       ),
-                      title: Text('${m['name'] ?? m['id']}'),
-                      subtitle: '${m['description'] ?? ''}'.isEmpty
-                          ? null
-                          : Text(
-                              '${m['description']}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                      onTap: () => setState(() {
-                        model = '${m['id']}';
-                        custom.clear();
-                      }),
-                    ),
                   if (widget.offerCustom)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -4874,11 +4883,15 @@ class _ModelSheetState extends State<ModelSheet> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: FilledButton(
                 key: const ValueKey('model-use'),
-                onPressed: () => Navigator.pop(context, {
-                  'model': model,
-                  // An effort the chosen model does not offer is dropped.
-                  'effort': efforts.contains(effort) ? effort : '',
-                }),
+                onPressed:
+                    widget.requireModel &&
+                        (model.isEmpty || model.toLowerCase() == 'default')
+                    ? null
+                    : () => Navigator.pop(context, {
+                        'model': model,
+                        // An effort the chosen model does not offer is dropped.
+                        'effort': efforts.contains(effort) ? effort : '',
+                      }),
                 child: const Text('Use'),
               ),
             ),

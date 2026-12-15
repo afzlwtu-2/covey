@@ -162,6 +162,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   bool _recoveringPath = false;
   bool _checkingRoute = false;
   bool _lanRefreshPending = false;
+  bool _relayConfigured = false;
   bool wgRunning = false;
   Map<String, dynamic>? route;
   Map<String, dynamic>? connectionCfg;
@@ -342,8 +343,8 @@ class _DeviceDetailState extends State<DeviceDetail>
   }
 
   int _automaticRank(String kind) {
-    // Direct links first, then the owner's relay, then Tailscale, then WireGuard.
-    final order = const ['lan', 'relay', 'tailnet', 'wireguard'];
+    // Match the gateway: LAN first and Covey relay after the other transports.
+    final order = const ['lan', 'wireguard', 'tailnet', 'relay'];
     final rank = order.indexOf(kind);
     if (rank < 0) return 4;
     return kind == _preferredTransport ? -1 : rank;
@@ -415,7 +416,34 @@ class _DeviceDetailState extends State<DeviceDetail>
     try {
       final active = _activeReachablePath();
       if (previous == null || active == null) {
-        await load(background: true, checkStored: false);
+        if (_preferredTransport == 'auto' || _preferredTransport == 'lan') {
+          final id = widget.peer['id'] as String;
+          final local = await _probeOne(['peer-status', id, 'local']);
+          if (local != null && mounted && revision == _loadRevision) {
+            setState(() => _seedRoute(local));
+            if (_activeReachablePath() case final path?) {
+              unawaited(_fetchRoots(id, path));
+            }
+          }
+        }
+        return;
+      }
+      if (active.transport == 'relay') {
+        // A health check must not wake a sleeping peer. It can still promote
+        // the route if a direct link becomes available.
+        if (_preferredTransport == 'auto') {
+          final id = widget.peer['id'] as String;
+          final local = await _probeOne(['peer-status', id, 'local']);
+          if (local != null &&
+              mounted &&
+              revision == _loadRevision &&
+              identical(route, previous)) {
+            setState(() => _seedRoute(local));
+            if (_activeReachablePath() case final path?) {
+              unawaited(_recoverPath(path, revision));
+            }
+          }
+        }
         return;
       }
       final result = await _probeOne([
@@ -436,23 +464,23 @@ class _DeviceDetailState extends State<DeviceDetail>
               .where((path) => path.id != active.id)
               .toList();
         });
-        await load(background: true, checkStored: false);
+        await load(background: true, checkStored: false, allowRelay: false);
       } else if (result['capabilities'] case final Map caps) {
         final changed =
             caps['tailnet_endpoint'] != peerCaps?['tailnet_endpoint'] ||
             jsonEncode(caps['wireguard_endpoints']) !=
                 jsonEncode(peerCaps?['wireguard_endpoints']) ||
             caps['usb_adb'] != peerCaps?['usb_adb'];
+        setState(
+          () => peerCaps = _mergePeerCaps(
+            caps,
+            features: result['features'],
+            software: result['software'],
+            desktopUnavailable: result['desktop_unavailable'],
+          ),
+        );
         if (changed) {
-          setState(
-            () => peerCaps = _mergePeerCaps(
-              caps,
-              features: result['features'],
-              software: result['software'],
-              desktopUnavailable: result['desktop_unavailable'],
-            ),
-          );
-          await load(background: true);
+          await load(background: true, checkStored: false, allowRelay: false);
         }
       }
       if (result != null &&
@@ -901,6 +929,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     bool background = false,
     bool checkStored = true,
     bool refreshPaths = true,
+    bool allowRelay = true,
   }) async {
     final revision = ++_loadRevision;
     probingPaths = refreshPaths && testingPathId == null;
@@ -1083,9 +1112,10 @@ class _DeviceDetailState extends State<DeviceDetail>
             route = resolved;
             roots = [];
             offlineNote = null;
-            final activeTr =
-                '${connectionCfg?['transport'] ?? resolved['transport'] ?? 'lan'}';
-            final normTr = activeTr == 'direct-lan-v1' ? 'lan' : activeTr;
+            final normTr =
+                routeTransport(resolved['transport']) ??
+                routeTransport(connectionCfg?['transport']) ??
+                'lan';
             final activeIface =
                 resolved['interface'] as String? ??
                 widget.core.network?['interface'] as String?;
@@ -1136,6 +1166,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     ]);
     if (!mounted || revision != _loadRevision) return;
     final probed = await _probeReachablePaths(
+      allowRelay: allowRelay,
       onPartial: (partial) {
         if (!mounted || revision != _loadRevision || partial.isEmpty || busy) {
           return;
@@ -1276,6 +1307,9 @@ class _DeviceDetailState extends State<DeviceDetail>
   Future<Map> _resolveSelectedRoute(String peerId) async {
     final cidr = widget.core.network?['cidr'] as String?;
     final transport = connectionCfg?['transport'] as String? ?? 'lan';
+    if (transport == 'relay' && _preferredTransport == 'auto') {
+      return await widget.core.run(['peer-status', peerId, 'refresh']) as Map;
+    }
     final endpoints = _knownLanEndpoints(peerId)
         .where((endpoint) => _inSameSubnet(endpoint, cidr));
     if (transport != 'lan' || endpoints.isEmpty) {
@@ -1312,6 +1346,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   }
 
   Future<List<_ReachablePath>> _probeReachablePaths({
+    bool allowRelay = true,
     void Function(List<_ReachablePath> current)? onPartial,
     bool lanOnly = false,
   }) async {
@@ -1489,23 +1524,24 @@ class _DeviceDetailState extends State<DeviceDetail>
       if (path != null) tailnetPaths.add(path);
     }
 
+    Future<bool> relayConfigured() async {
+      try {
+        final cfg = await widget.core.run(['relay', 'settings']);
+        final saved = cfg is Map ? cfg['settings'] : null;
+        return saved is Map &&
+            saved['enabled'] == true &&
+            (saved['relays'] as List? ?? const []).isNotEmpty;
+      } catch (_) {
+        return false;
+      }
+    }
+
     Future<void> probeRelay() async {
       if (_connectedTransport == 'relay') {
         relayPaths.add(_pathFromResolve('relay', route!));
         return;
       }
-      // Both devices need the relay: this one has it on, and the peer answers through it.
-      try {
-        final cfg = await widget.core.run(['relay', 'settings']);
-        final saved = cfg is Map ? cfg['settings'] : null;
-        if (saved is! Map ||
-            saved['enabled'] != true ||
-            (saved['relays'] as List? ?? const []).isEmpty) {
-          return;
-        }
-      } catch (_) {
-        return;
-      }
+      if (!_relayConfigured) return;
       final result = await _probeOne([
         '--transport',
         'relay',
@@ -1685,13 +1721,25 @@ class _DeviceDetailState extends State<DeviceDetail>
     await Future.wait([
       if (_rules.allows('direct')) emitAfter(probeLan()),
       if (!lanOnly) ...[
-        if (_rules.allows('relay')) emitAfter(probeRelay()),
+        () async {
+          _relayConfigured = _rules.allows('relay') && await relayConfigured();
+        }(),
         if (_rules.allows('tailnet')) emitAfter(probeTailnet()),
         if (_rules.allows('wireguard')) emitAfter(probeWireguard()),
         if (_rules.allows('adb') && _rules.allows('usb')) emitAfter(probeAdb()),
         emitAfter(probeSsh()),
       ],
     ]);
+    // Searching for paths must not race an FCM wake against a working direct
+    // path. A previously connected relay can still be listed without dialing it.
+    if (!lanOnly &&
+        _rules.allows('relay') &&
+        (_connectedTransport == 'relay' ||
+            (allowRelay &&
+                const {'auto', 'relay'}.contains(_preferredTransport) &&
+                snapshotPaths().isEmpty))) {
+      await emitAfter(probeRelay());
+    }
 
     for (final p in snapshotPaths()) {
       addPath(p);
@@ -4722,7 +4770,9 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
             ListTile(
               title: Text(linkOnly ? 'Choose link' : 'Choose transport'),
               subtitle: Text(
-                linkOnly ? 'Verified links for the selected transport.' : 'Choosing a transport also selects one of its verified links.',
+                linkOnly
+                    ? 'Verified links for the selected transport.'
+                    : 'Choose how to connect to this device.',
               ),
             ),
             ListTile(
@@ -4757,12 +4807,25 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                     : null,
                 onTap: () => Navigator.pop(context, path),
               ),
+            if (!linkOnly &&
+                _rules.allows('relay') &&
+                _relayConfigured &&
+                !byTransport.containsKey('relay'))
+              ListTile(
+                title: const Text('Covey relay'),
+                subtitle: const Text('Connect using the relay'),
+                onTap: () => Navigator.pop(context, 'relay'),
+              ),
           ],
         ),
       ),
     );
     if (!mounted || selected == null) return;
     try {
+      if (selected == 'relay') {
+        await selectConnection('relay');
+        return;
+      }
       if (selected == 'auto') {
         final id = widget.peer['id'] as String;
         final current = await widget.core.run(['connection', id]) as Map;

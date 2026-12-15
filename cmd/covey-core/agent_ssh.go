@@ -172,13 +172,7 @@ func dialAgentSSHStream(
 		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
 }
 
-// relayHeadStart gives direct routes a moment before covey-relay joins the race.
-const relayHeadStart = 1200 * time.Millisecond
-
-// dialAgentStream races the direct routes (LAN, WireGuard, Tailscale, ADB) against
-// covey-relay, which starts after a short head start, and keeps the first stream.
-// After a relay connection it learns the peer's LAN address over the authenticated
-// stream so the next connection can go direct.
+// dialAgentStream opens a stream through the peer gateway and records the route it used.
 func dialAgentStream(
 	ctx context.Context,
 	dial agentStreamDialer,
@@ -189,153 +183,75 @@ func dialAgentStream(
 	wgTunnelOnly bool,
 	preferredTransport, preferredEndpoint string,
 ) (net.Conn, string, error) {
-	if err := netgw.CheckDial(ctx, store, peerID); err != nil {
+	if preferredTransport == "" {
+		if saved, err := store.Connection(peerID, nil); err == nil {
+			preferredTransport = saved.PreferredTransport
+		}
+	}
+	conn, use, err := dialPeerRoute(ctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+		tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
+	if err != nil {
 		return nil, "", err
 	}
-	preferred := normalizeAgentSSHTransport(preferredTransport)
-	// The winning route is recorded for the app's link badge (terminal, desktop).
-	var directLink linkUse
-	direct := func(ctx context.Context) (net.Conn, string, error) {
-		conn, ep, use, err := dialAgentStreamDirect(ctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
-			tailnetModeVal, wgBackendVal, wgTunnelOnly, preferredTransport, preferredEndpoint)
-		directLink = use
-		return conn, ep, err
-	}
-	directOnly := func(ctx context.Context) (net.Conn, string, error) {
-		conn, ep, err := direct(ctx)
-		if err == nil {
-			directLink.record(ctx, peerID)
-		}
-		return conn, ep, err
-	}
-	if preferred != "" && preferred != relay.ID {
-		return directOnly(ctx)
-	}
-	rp, ok := relayProvider(store, id)
-	if ok {
-		if policy, err := store.NetworkPolicy(ctx, nil); err != nil || !networkAllowsTransport(policy, relay.ID) {
-			ok = false
-		}
-	}
-	if !ok {
-		if preferred == relay.ID {
-			return nil, "", errors.New("covey-relay is not set up or is disabled in Network settings")
-		}
-		return directOnly(ctx)
-	}
-	relayLink := linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID, PathKind: "relay"}}
-	viaRelay := func(ctx context.Context) (net.Conn, string, error) {
-		start := time.Now()
-		conn, err := dial(ctx, id, store, rp, transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID})
-		if err == nil {
-			relayLink.cand.RTT = time.Since(start)
-			go learnLANViaRelay(store, id, rp, peerID, ifaceName, cidrVal)
-		}
-		return conn, relay.EndpointHost, err
-	}
-	if preferred == relay.ID {
-		conn, ep, err := viaRelay(ctx)
-		if err == nil {
-			relayLink.record(ctx, peerID)
-		}
-		return conn, ep, err
-	}
-
-	type result struct {
-		conn    net.Conn
-		ep      string
-		err     error
-		isRelay bool
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	results := make(chan result, 2)
-	go func() {
-		conn, ep, err := direct(ctx)
-		results <- result{conn, ep, err, false}
-	}()
-	headStart := relayHeadStart
-	if directRecentlyWorked(stateDir, peerID, time.Now()) {
-		// A direct route answered moments ago (a relay stream just moved off the relay): give
-		// it time to finish its handshake instead of landing on the relay again.
-		headStart = directHeadStart
-	}
-	go func() {
-		select {
-		case <-time.After(headStart):
-		case <-ctx.Done():
-			results <- result{err: ctx.Err(), isRelay: true}
-			return
-		}
-		conn, ep, err := viaRelay(ctx)
-		results <- result{conn, ep, err, true}
-	}()
-	var directErr, relayErr error
-	for i := range 2 {
-		r := <-results
-		if r.err == nil {
-			cancel()
-			if i == 0 {
-				go func() { // close a slower second stream
-					if late := <-results; late.conn != nil {
-						_ = late.conn.Close()
-					}
-				}()
-			}
-			if r.isRelay {
-				relayLink.record(ctx, peerID)
-			} else {
-				directLink.record(ctx, peerID)
-			}
-			return r.conn, r.ep, nil
-		}
-		if r.isRelay {
-			relayErr = r.err
-		} else {
-			directErr = r.err
-			// The agent itself refused the service; the relay would reach the same agent.
-			var rejection *client.AgentSSHError
-			if errors.As(r.err, &rejection) {
-				return nil, "", r.err
-			}
-		}
-	}
-	if directErr != nil && relayErr != nil {
-		return nil, "", fmt.Errorf("%w; covey-relay: %v", directErr, relayErr)
-	}
-	return nil, "", errors.Join(directErr, relayErr)
+	use.record(ctx, peerID)
+	return conn, use.cand.Endpoint, nil
 }
 
-// learnLANViaRelay asks the peer for its LAN listener over the relay (inside mTLS), then
-// verifies it directly. Only addresses inside this device's approved subnet are tried.
-func learnLANViaRelay(store *storage.Store, id *auth.Identity, rp transport.Provider, peerID, ifaceName, cidrVal string) {
-	lanProv, err := direct.NewCIDR(ifaceName, cidrVal)
+// In automatic mode give LAN discovery and the allowed overlays time to finish
+// before asking the relay to connect (which can send FCM to a sleeping phone).
+func dialPeerRoute(
+	ctx context.Context,
+	dial agentStreamDialer,
+	store *storage.Store,
+	id *auth.Identity,
+	peerID string,
+	stateDir, ifaceName, cidrVal, controlSock, tailnetModeVal, wgBackendVal string,
+	wgTunnelOnly bool,
+	preferredTransport, preferredEndpoint string,
+) (net.Conn, linkUse, error) {
+	if err := netgw.CheckDial(ctx, store, peerID); err != nil {
+		return nil, linkUse{}, err
+	}
+	preferred := normalizeAgentSSHTransport(preferredTransport)
+	var directErr error
+	if preferred != relay.ID {
+		dctx := ctx
+		if preferred == "" {
+			var cancel context.CancelFunc
+			dctx, cancel = context.WithTimeout(ctx, 6*time.Second)
+			defer cancel()
+		}
+		conn, _, use, err := dialAgentStreamDirect(dctx, dial, store, id, peerID, stateDir, ifaceName, cidrVal, controlSock,
+			tailnetModeVal, wgBackendVal, wgTunnelOnly, preferred, preferredEndpoint)
+		var rejection *client.AgentSSHError
+		if err == nil || preferred != "" || errors.As(err, &rejection) {
+			return conn, use, err
+		}
+		directErr = err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, linkUse{}, err
+	}
+	policy, err := store.NetworkPolicy(ctx, nil)
 	if err != nil {
-		return
+		return nil, linkUse{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	rc := client.New(id, store, rp, transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID})
-	defer rc.Close()
-	var device protocol.Device
-	if err := rc.JSON(ctx, "/v1/device", nil, &device); err != nil || device.ID != peerID || device.Capabilities == nil {
-		return
-	}
-	network := lanProv.Interface + ":" + lanProv.Address.String() + ":" + lanProv.Prefix.String()
-	for _, ep := range device.Capabilities.LANEndpoints {
-		if lanProv.Check(ep) != nil {
-			continue
+	rp, ok := relayProvider(store, id)
+	if !ok || !netgw.AllowsTransport(policy, relay.ID) {
+		if directErr != nil {
+			return nil, linkUse{}, directErr
 		}
-		cand := transport.Candidate{DeviceID: peerID, Endpoint: ep, Interface: lanProv.Interface, Transport: lanProv.ID(), Direct: true}
-		lc := client.New(id, store, lanProv, cand)
-		var verified protocol.Device
-		err := lc.JSON(ctx, "/v1/device", nil, &verified)
-		lc.Close()
-		if err == nil && verified.ID == peerID {
-			_ = store.CacheEndpoint(peerID, network, ep)
-			return
-		}
+		return nil, linkUse{}, errors.New("covey-relay is not set up or is disabled in Network settings")
 	}
+	cand := transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID,
+		PathKind: "relay", Cost: rp.NetworkCost(transport.Candidate{})}
+	start := time.Now()
+	conn, err := dial(ctx, id, store, rp, cand)
+	if err != nil {
+		return nil, linkUse{}, errors.Join(directErr, err)
+	}
+	cand.RTT = time.Since(start)
+	return conn, linkUse{cand: cand}, nil
 }
 
 // dialAgentStreamDirect races the peer's LAN candidates (saved endpoints on this subnet, the
@@ -361,7 +277,7 @@ func dialAgentStreamDirect(
 	add := func(tr, ep string) {
 		ep = strings.TrimSpace(ep)
 		tr = normalizeAgentSSHTransport(tr)
-		if tr == "" || ep == "" || tr == "lan" {
+		if ep == "" || (tr != "adb" && tr != "ssh" && tr != "tailnet" && tr != "wireguard") {
 			return
 		}
 		a := attempt{tr: tr, ep: ep}
@@ -402,6 +318,9 @@ func dialAgentStreamDirect(
 		}
 		if preferredTransport == "" || preferredTransport == "adb" {
 			add("adb", conn.AdbEndpoint)
+		}
+		if preferredTransport == "" || preferredTransport == "ssh" {
+			add("ssh", conn.SshEndpoint)
 		}
 	}
 
@@ -462,11 +381,21 @@ func dialAgentStreamDirect(
 			lanErr = err
 		} else {
 			start := time.Now()
-			conn, ep, err := raceLAN(ctx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
+			lanCtx := ctx
+			cancelLAN := func() {}
+			if preferredTransport == "" {
+				budget := 2500 * time.Millisecond
+				if directRecentlyWorked(stateDir, peerID, time.Now()) {
+					budget = 4 * time.Second
+				}
+				lanCtx, cancelLAN = context.WithTimeout(ctx, budget)
+			}
+			conn, ep, err := raceLAN(lanCtx, store, peerID, stateDir, lanProv, lanExplicit, func(ctx context.Context, cand transport.Candidate) (net.Conn, error) {
 				return dial(ctx, id, store, lanProv, cand)
 			})
+			cancelLAN()
 			if err == nil {
-				won = linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true}}
+				won = linkUse{cand: transport.Candidate{DeviceID: peerID, Endpoint: ep, Transport: "lan", Interface: lanProv.Interface, Direct: true, Cost: lanProv.NetworkCost(transport.Candidate{})}}
 				won.cand.RTT = time.Since(start)
 				return conn, ep, won, nil
 			}
@@ -491,7 +420,11 @@ func dialAgentStreamDirect(
 			Transport: a.tr,
 			Direct:    a.tr == "adb",
 		}
-		dctx, dcancel := context.WithTimeout(ctx, 6*time.Second)
+		timeout := 6 * time.Second
+		if preferredTransport == "" {
+			timeout = 1200 * time.Millisecond
+		}
+		dctx, dcancel := context.WithTimeout(ctx, timeout)
 		start := time.Now()
 		conn, err := dial(dctx, id, store, prov, cand)
 		dcancel()

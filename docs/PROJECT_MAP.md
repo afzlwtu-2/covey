@@ -28,7 +28,11 @@ Android-only behaviour (services, WebView, privilege tiers, Termux) lives in Kot
 through the allowlist in `DeviceSettings.kt`.
 
 Go peer requests and upgraded streams share `internal/netgw` for outbound rules and
-traffic attribution. Transport providers open OS sockets and resolve DNS through
+traffic attribution. The peer gateway in `cmd/covey-core/agent_ssh.go` selects routes
+for chat, SSH and peer status. `peer-status PEER local` reads the route and battery
+over authenticated LAN. `peer-status PEER refresh` can use remote routes and request
+a push wake through the relay after the other routes fail in automatic mode.
+Transport providers open OS sockets and resolve DNS through
 `internal/netgw/socket`. `covey network-rule` edits the local per-peer rules and
 `covey doctor` reports them.
 
@@ -411,6 +415,7 @@ first comment does not describe it yet; adding one improves this map.
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `peer_os.go` — Remembers each paired device's operating system (from its /v1/device) for a while, so a chat can say which kind of device operates it. · peerOSCache
+- `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, readPeerStatus, verifyAdvertisedLAN
 - `port_forward.go` — `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a l… · portForwardDial, portForwarder, portForwardCommand
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -762,7 +767,7 @@ Package migrate carries a device's Covey state forward across releases.
 
 Package netgw applies local outbound policy before Covey opens a peer stream or sends a request.
 
-- `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, WithFeature, CheckDial, Check, AllowsTransport, Dial
+- `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, LocalOnly, WithFeature, CheckDial, Check, AllowsTransport, Dial
 - `switch.go` — Coordinates unified peer link/transport switching and pauses concurrent requests while a dropped route recovers. · LinkSwitcher, NewLinkSwitcher, IsTransientLinkError
 - tests: `gateway_test.go`, `switch_test.go`
 
@@ -1174,4 +1179,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_925 files indexed, 100 without a descriptive header._
+_926 files indexed, 100 without a descriptive header._

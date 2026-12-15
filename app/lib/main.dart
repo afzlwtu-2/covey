@@ -653,53 +653,29 @@ class _BridgeHomeState extends State<BridgeHome> {
   Set<String> _lastProbedDevices = {};
   DateTime? _lastDeviceProbe;
   String? _lastDeviceNetwork;
-  bool _probingDevices = false;
+  Future<void>? _deviceProbe;
+  bool _deviceProbeForced = false;
 
   String get _deviceNetwork => deviceNetworkKey(widget.core.network);
 
-  Future<Map?> _probeDeviceReading(String id) async {
-    final core = widget.core;
-    final connection = await core.run(['connection', id]) as Map;
-    final tryDirectFirst =
-        core.network?['cidr'] is String &&
-        connection['preferred_transport'] == 'auto' &&
-        connection['transport'] != 'lan';
-    Future<Map?> direct([String? endpoint]) async {
-      try {
-        return await core.run([
-          '--transport',
-          'lan',
-          if (endpoint != null) ...['--endpoint', endpoint],
-          'resolve',
-          id,
-        ]) as Map;
-      } catch (_) {
-        return null;
-      }
-    }
+  Future<Map> _probeDeviceReading(String id, {required bool force}) async {
+    final reading = await widget.core.run([
+      'peer-status',
+      id,
+      force ? 'refresh' : 'local',
+    ]) as Map;
+    return {...reading, 'received_at': DateTime.now().millisecondsSinceEpoch};
+  }
 
-    if (tryDirectFirst) {
-      if (await direct() case final reading?) return reading;
-    }
-    final Map saved;
-    try {
-      saved = await core.run(['resolve', id]) as Map;
-    } catch (_) {
-      // The saved route is gone (for example Direct LAN after switching to mobile
-      // data): check the relay too.
-      if (connection['transport'] == 'relay') rethrow;
-      return await core.run(['--transport', 'relay', 'resolve', id]) as Map;
-    }
-    final caps = saved['capabilities'];
-    if (tryDirectFirst && caps is Map && caps['lan_endpoints'] is List) {
-      // Overlay discovery can supply the peer's current LAN listener. The
-      // core checks the subnet and authenticates the same peer.
-      for (final endpoint
-          in (caps['lan_endpoints'] as List).whereType<String>().take(2)) {
-        if (await direct(endpoint) case final reading?) return reading;
-      }
-    }
-    return saved;
+  Map? _currentDeviceReading(Object? id) {
+    if (_lastDeviceNetwork != _deviceNetwork) return null;
+    final reading = _deviceReadings[id];
+    final at = reading?['received_at'];
+    if (at is! int) return null;
+    final age = DateTime.now().millisecondsSinceEpoch - at;
+    return age >= 0 && age < const Duration(minutes: 2).inMilliseconds
+        ? reading
+        : null;
   }
 
   bool get _canProbeDevices {
@@ -712,7 +688,13 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   Future<void> _refreshDeviceReadings({bool force = false}) async {
-    if (!_canProbeDevices || _probingDevices) return;
+    if (!_canProbeDevices) return;
+    if (_deviceProbe case final pending?) {
+      if (!force || _deviceProbeForced) return pending;
+      await pending;
+      if (!_canProbeDevices) return;
+      if (_deviceProbe case final refresh?) return refresh;
+    }
     final ids = {
       for (final peer in peers)
         if (peer['status'] == 'paired' && peer['id'] != identity?['id'])
@@ -728,9 +710,24 @@ class _BridgeHomeState extends State<BridgeHome> {
         setEquals(ids, _lastProbedDevices)) {
       return;
     }
-    _probingDevices = true;
     _lastDeviceProbe = now;
     _lastProbedDevices = ids;
+    _deviceProbeForced = force;
+    final probe = _readDevices(ids, network, force: force);
+    _deviceProbe = probe;
+    try {
+      await probe;
+    } finally {
+      _deviceProbe = null;
+      _deviceProbeForced = false;
+    }
+  }
+
+  Future<void> _readDevices(
+    Set<String> ids,
+    String network, {
+    required bool force,
+  }) async {
     final core = widget.core;
     final usage = core
         .run(['terminal-usage'])
@@ -738,57 +735,51 @@ class _BridgeHomeState extends State<BridgeHome> {
           (value) => value is Map ? value : null,
           onError: (Object _) => null,
         );
-    try {
-      // Never dial paired devices over LAN or relay from background Home/Devices refreshes:
-      // probing sleeping phones wakes them via covey-relay FCM or resets their LAN doze timer.
-      // Read local terminal-usage for Quick Terminal ordering; probe peers strictly on demand
-      // (pull-to-refresh or opening a device).
-      if (!force) {
-        final history = await usage;
-        if (mounted && history != null) {
-          setState(() {
-            _lastDeviceNetwork = network;
-            _terminalUsage = history;
-          });
-        }
-        return;
-      }
-      final readings = <String, Map>{};
-      final unreachable = <String>{};
-      final ordered = ids.toList();
-      for (var i = 0; i < ordered.length && _canProbeDevices; i += 3) {
-        await Future.wait(
-          ordered.skip(i).take(3).map((id) async {
-            try {
-              final result = await _probeDeviceReading(id);
-              if (result != null) readings[id] = result;
-            } catch (_) {
-              // A sleeping or older peer does not prevent the other cards from updating.
+    final sameNetwork = _lastDeviceNetwork == network;
+    final readings = <String, Map>{
+      if (sameNetwork)
+        for (final id in ids) id: ?_currentDeviceReading(id),
+    };
+    final unreachable = <String>{
+      if (sameNetwork) ..._unreachableDevices.intersection(ids),
+    };
+    final ordered = ids.toList();
+    for (var i = 0; i < ordered.length && _canProbeDevices; i += 3) {
+      await Future.wait(
+        ordered.skip(i).take(3).map((id) async {
+          try {
+            readings[id] = await _probeDeviceReading(id, force: force);
+            unreachable.remove(id);
+          } catch (_) {
+            if (force) {
+              readings.remove(id);
               unreachable.add(id);
+            } else if (routeTransport(readings[id]?['transport']) == 'lan') {
+              // The old LAN path stopped answering. A short-lived relay reading
+              // can still be shown when a passive LAN check finds no better path.
+              readings.remove(id);
             }
-          }),
-        );
-      }
-      final history = await usage;
-      if (!_canProbeDevices || network != _deviceNetwork) {
-        _lastDeviceProbe = null;
-        return;
-      }
-      setState(() {
-        _lastDeviceNetwork = network;
-        _deviceReadings = readings;
-        _unreachableDevices = unreachable;
-        if (history != null) _terminalUsage = history;
-      });
-      AppCache.of(core).put('devices', {
-        'network': network,
-        'readings': readings,
-        'unreachable': unreachable.toList(),
-        'usage': _terminalUsage,
-      });
-    } finally {
-      _probingDevices = false;
+          }
+        }),
+      );
     }
+    final history = await usage;
+    if (!_canProbeDevices || network != _deviceNetwork) {
+      _lastDeviceProbe = null;
+      return;
+    }
+    setState(() {
+      _lastDeviceNetwork = network;
+      _deviceReadings = readings;
+      _unreachableDevices = unreachable;
+      if (history != null) _terminalUsage = history;
+    });
+    AppCache.of(core).put('devices', {
+      'network': network,
+      'readings': readings,
+      'unreachable': unreachable.toList(),
+      'usage': _terminalUsage,
+    });
   }
 
   DeviceGroups? groups;
@@ -2256,9 +2247,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           registry: registry,
           candidates: candidates,
           initialAction: initialAction,
-          initialRoute: _lastDeviceNetwork == _deviceNetwork
-              ? _deviceReadings[peer['id']]
-              : null,
+          initialRoute: _currentDeviceReading(peer['id']),
         ),
       ),
     );
@@ -2340,7 +2329,7 @@ class _BridgeHomeState extends State<BridgeHome> {
             final recent = (usage['last'] as num?)?.toInt() ?? 0;
             if (recent > last) last = recent;
           }
-          final reading = _deviceReadings[id];
+          final reading = _currentDeviceReading(id);
           final open = openTabs.where((tab) {
             if (LocalTerminalScreenState.sameDevice(
               tab,
@@ -2500,34 +2489,18 @@ class _BridgeHomeState extends State<BridgeHome> {
       final host = hosts.where((h) => 'ssh:${h['id']}' == method).firstOrNull;
       if (host != null) return openHost(host);
     }
-    var reading = _lastDeviceNetwork == _deviceNetwork
-        ? _deviceReadings[id]
-        : null;
+    var reading = _currentDeviceReading(id);
     if (reading == null) {
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      messenger?.showSnackBar(
-        SnackBar(content: Text('Connecting to ${target['name']}…')),
-      );
       try {
-        reading = await _probeDeviceReading(id);
+        reading = await _probeDeviceReading(id, force: false);
       } catch (_) {}
-      messenger?.hideCurrentSnackBar();
     }
     if (!mounted) return;
     final features = reading?['features'];
     if (reading != null &&
         features is List &&
         features.contains('agent-ssh-v1')) {
-      final network = widget.core.network;
-      _openRemoteTerminal({
-        'peer': id,
-        'name': '${target['name']}',
-        'endpoint': reading['endpoint'],
-        'transport': routeTransport(reading['transport']) ?? 'lan',
-        'interface': network?['interface'],
-        'cidr': network?['cidr'],
-      });
+      _openRemoteTerminal({'peer': id, 'name': '${target['name']}'});
       return;
     }
     if (method == 'auto' && hosts.length == 1) return openHost(hosts.single);
@@ -2541,7 +2514,7 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   DeviceBattery? _peerBattery(Object? id) {
-    final caps = _deviceReadings[id]?['capabilities'];
+    final caps = _currentDeviceReading(id)?['capabilities'];
     return DeviceBattery.from(caps is Map ? caps['battery'] : null);
   }
 

@@ -44,7 +44,9 @@ bool _hasKnownModels(Object? entry) =>
 Map<String, dynamic> mergeKnownModels(Map primary, Map fallback) {
   final out = <String, dynamic>{};
   for (final e in primary.entries) {
-    if (e.value is Map) out['${e.key}'] = Map<String, dynamic>.from(e.value as Map);
+    if (e.value is Map) {
+      out['${e.key}'] = Map<String, dynamic>.from(e.value as Map);
+    }
   }
   for (final e in fallback.entries) {
     final k = '${e.key}';
@@ -169,6 +171,7 @@ Future<Map<String, String>?> showTargetModelPicker(
   required Map knownModels,
   required Map<String, Map<String, String>> choices,
   bool defaultHigh = true,
+  bool requireModel = false,
 }) {
   final k = knownModelsForTarget(knownModels, t);
   final c = choices[targetChoiceKey(t)] ?? const {};
@@ -189,8 +192,9 @@ Future<Map<String, String>?> showTargetModelPicker(
         choices: choices,
         defaultHigh: defaultHigh,
       ),
-      offerDefault: true,
-      defaultModel: '${k['model'] ?? ''}',
+      offerDefault: !requireModel,
+      defaultModel: requireModel ? '' : '${k['model'] ?? ''}',
+      requireModel: requireModel,
       offerCustom: true,
     ),
   );
@@ -210,6 +214,7 @@ class TargetModelChips extends StatelessWidget {
     this.extraChips = const [],
     this.keyPrefix = 'new-chat-model-',
     this.defaultHigh = true,
+    this.requireModel = false,
     this.padding = const EdgeInsets.only(top: 8),
   });
 
@@ -221,6 +226,7 @@ class TargetModelChips extends StatelessWidget {
   final List<Widget> extraChips;
   final String keyPrefix;
   final bool defaultHigh;
+  final bool requireModel;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -247,12 +253,16 @@ class TargetModelChips extends StatelessWidget {
                     fallback != null && sameTarget(t, fallback!)
                         ? 'fallback'
                         : '${i + 1}',
-                  targetModelChoiceLabel(
-                    t,
-                    knownModels: knownModels,
-                    choices: choices,
-                    defaultHigh: defaultHigh,
-                  ),
+                  if (requireModel &&
+                      (choices[targetChoiceKey(t)]?['model'] ?? '').isEmpty)
+                    'Choose model'
+                  else
+                    targetModelChoiceLabel(
+                      t,
+                      knownModels: knownModels,
+                      choices: choices,
+                      defaultHigh: defaultHigh,
+                    ),
                 ].join(' · '),
               ),
               onPressed: () => onPick(t),

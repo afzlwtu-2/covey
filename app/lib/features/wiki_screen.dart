@@ -1252,6 +1252,13 @@ class _WikiScreenState extends State<WikiScreen> {
                         'through Firebase Cloud Messaging so the phone can reconnect.',
                     rows: const [
                       (
+                        'When a device wakes',
+                        'Home’s automatic checks use the local network and update the route and battery when the device answers. '
+                            'Tap Refresh Home on Linux or pull down on Android to check remote routes too. '
+                            'The gateway tries the allowed routes before falling back to the relay and requesting a push. '
+                            'A device with a manually selected transport uses that transport.',
+                      ),
+                      (
                         'Why',
                         'An open relay connection is pinged every 25 s so carrier NAT keeps it alive, and each ping '
                             'wakes the mobile radio. While dozing the phone sends nothing over the internet.',
