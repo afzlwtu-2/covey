@@ -84,6 +84,12 @@ Covey therefore replaces the official Termux app (both cannot be installed toget
 
 ---
 
+## What's new in 0.2.49
+
+- Home now updates paired devices’ LAN routes and battery readings while it is open. Use **Refresh Home** on Linux or pull down on Android to check remote routes.
+- Automatic peer connections try LAN and other allowed routes before using the Covey relay, which can wake a sleeping phone through Firebase. Passive status checks stay on the local network.
+- New Chat requires a model for each selected sign-in, including any fallback, and starts with the model ID you chose.
+
 ## What's new in 0.2.48
 
 - Fixed Android falsely reporting "The Covey agent on this device is not running." when opening chats, resuming from sleep/app switches, or signing in a profile in a browser by fixing the `MainActivity`/`BackgroundService`/`LanCoordinator` handoff order and 5-second background grace, marking interactive sign-ins as busy work immediately, preventing `chat.sock` restart unlink races, and adding connect-time wake/retry in `ChatClient`.

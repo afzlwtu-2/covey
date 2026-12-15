@@ -3,6 +3,12 @@
 Each release has a `## X.Y.Z` heading followed by `- ` items. The app shows
 these notes after an update and when a newer release is offered.
 
+## 0.2.49
+
+- Home now updates paired devices’ LAN routes and battery readings while it is open. Use **Refresh Home** on Linux or pull down on Android to check remote routes.
+- Automatic peer connections try LAN and other allowed routes before using the Covey relay, which can wake a sleeping phone through Firebase. Passive status checks stay on the local network.
+- New Chat requires a model for each selected sign-in, including any fallback, and starts with the model ID you chose.
+
 ## 0.2.48
 
 - Fixed Android reporting "The Covey agent on this device is not running." when opening chats, returning from another app, or signing in a profile: `MainActivity` now marks the UI visible and starts `libcovey_core.so` immediately before `BackgroundService` yields, `LanCoordinator` keeps a 5-second handoff grace on backgrounding and recovers automatically from startup failures, interactive account sign-ins keep `agent_busy` active immediately while you authenticate in a browser, `chat.sock` handles overlapping restarts without unlinking a replacement agent's socket, and `ChatClient` wakes the Android agent and retries connect-time socket errors cleanly across all requests.
