@@ -1,5 +1,20 @@
 # Implementation status
 
+**2026-12-15T10:04Z · 0.2.48 · Fix Android "The Covey agent on this device is not running." across chats, app resume, background handoff, and browser sign-ins.**
+
+- Fix commit `a227e8e`, release commit `2937f9e`. Not pushed or tagged.
+- **Android lifecycle & background handoff**:
+  - `MainActivity.kt`: calls `lan.visible(true)` and `lan.activateIfNeeded()` before `BackgroundService.onUiVisible(true)` on resume (and removed premature `BackgroundService.sync()` in `configureFlutterEngine()`), preventing `BackgroundService.onDestroy()` from killing an active agent on open and starting `libcovey_core.so` immediately on cold launch; exposes `"ensureAgent"` on `dev.covey/core`.
+  - `LanCoordinator.kt`: adds a cancellable 5-second `HIDE_STOP_DELAY_MS` grace (`shouldDelayAgentStop`) when UI hides and no background holder is active yet (bridging async `MainActivity.onStop()` → `BackgroundService.onStartCommand()` handoffs and brief app/browser switches), escalates `stopOrphanedMainAgent()` to SIGKILL after 2 s, retries failed starts via `restartAfterExit`, and adds `ensureRunning()`.
+  - `BackgroundService.kt`: enters foreground in `onCreate()` to prevent `ForegroundServiceDidNotStartInTimeException` if `stopService()` races `startForegroundService()`.
+- **Go agent busy tracking & `chat.sock` handoff**:
+  - `internal/agentchat/{manager,session,agylogin}.go` & `cmd/covey-core/{relay_doze,agentchat}.go`: `Manager.HasWorking()` now includes active interactive sign-ins (`agyLogins`), and `Manager.OnActivity` immediately kicks `agentActivity` so `{"agent_busy":true|false}` reaches Android right away instead of waiting up to 60 s for `relaySettingsPoll`.
+  - `cmd/covey-core/agentchat.go` (`runChatSocket`): retries up to 3 s for a stopping predecessor to release `chat.sock`, disables `SetUnlinkOnClose`, and guards shutdown `os.Remove` with `os.SameFile` so an exiting agent never unlinks a replacement agent's live socket.
+- **Flutter `ChatClient` connect-time wake & retry**:
+  - `app/lib/features/chat/chat_client.dart` & `app/lib/main.dart`: wires `ChatClient.onAgentDown` to Android `ensureAgent` and retries pre-connect `SocketException` (`_ConnectFailed`) with short backoff across all HTTP methods (including `POST` for starting chats and sign-in) without retrying mid-response drops on non-GET requests.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestAgyLoginIntoPrivateKeyring` and `TestRunChatSocketHandoffPreservesNewSocket`, build, `docs/PROJECT_MAP.md`); offline Kotlin `:app:testDebugUnitTest --offline` passed (including `shouldDelayAgentStop` in `KeepAwakeTest.kt`); `flutter analyze lib/ test/chat_client_reconnect_test.dart` clean; all 23 Flutter tests in `chat_client_reconnect_test.dart` + `chat_presence_test.dart` + `home_quick_chats_test.dart` + `roman_voice_mode_test.dart` + `read_aloud_live_test.dart` + `roman_urdu_transcribe_test.dart` passed.
+- Local release `0.2.48+2002048`: signed arm64 APK `artifacts/android-arm64/covey-0.2.48-arm64-v8a.apk` (XXH64 `847e58be8b1cfc1b`, 99.54 MiB). Laptop bundle installed (rollback `.release-0.2.48.rollback.cq9vI6`, `covey-restart-0248` queued). Physical Android evidence: POCO X6 Pro 5G (`10.100.102.36:5555`) upgraded in place to `0.2.48` over unmetered office Wi-Fi ADB at `2026-12-15T10:04Z` (`versionCode=2002048`, battery exemption `user,com.termux,10434` preserved, live `libcovey_core.so` PID `3915` running from `0.2.48` APK, `chat.sock` answering `GET /v1/chat`, zero logcat errors). Vivo V50 not on local ADB (still on `0.2.37`).
+
 **2026-12-15T08:24Z · 0.2.47 · Direct last-chat folder tap + `>` chevron, non-loop sign-in failover & quota wait, de-bloated chat menu + direct screen controls, and Linux alarm stop & tray attention fix.**
 
 - Feature commit `9e12242`, release commit `ec8b972`. Not pushed or tagged.
