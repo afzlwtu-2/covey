@@ -424,10 +424,22 @@ class _DeviceDetailState extends State<DeviceDetail>
     final revision = _loadRevision;
     try {
       if (_androidPeer) {
-        final last = await _probeOne(['peer-status', widget.peer['id'] as String, 'seen']);
+        final id = widget.peer['id'] as String;
+        final local = await _probeOne(['peer-status', id, 'local']);
         if (!mounted || revision != _loadRevision) return;
+        if (local?['transport'] != null && local?['status'] != 'sleeping') {
+          setState(() {
+            _seedRoute(local!);
+            if (_handshakeTime(local) > 0) _lastContact = local;
+            _peerCapsCached = false;
+          });
+          if (_activeReachablePath() case final path?) {
+            unawaited(_fetchRoots(id, path));
+          }
+          return;
+        }
         setState(() {
-          if (_handshakeTime(last) > 0) _lastContact = last;
+          if (_handshakeTime(local) > 0) _lastContact = local;
           if (DateTime.now().millisecondsSinceEpoch ~/ 1000
                   - _handshakeTime(route) >= 45) {
             route = null;
@@ -1126,20 +1138,6 @@ class _DeviceDetailState extends State<DeviceDetail>
         busy = false;
       });
     }
-    if (background && _androidPeer) {
-      if (!mounted) return;
-      setState(() {
-        probingPaths = false;
-        if (route?['status'] == 'sleeping' ||
-            DateTime.now().millisecondsSinceEpoch ~/ 1000 - _handshakeTime(route)
-                >= 45) {
-          route = null;
-          roots = [];
-        }
-      });
-      _savePeerCache();
-      return;
-    }
     if (!refreshPaths) {
       if (_activeReachablePath() case final path? when roots.isEmpty) {
         unawaited(_fetchRoots(peerId, path));
@@ -1148,6 +1146,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       return;
     }
     var storedFailed = false;
+    var androidSleeping = false;
     await Future.wait([
       if (checkStored)
         () async {
@@ -1156,6 +1155,16 @@ class _DeviceDetailState extends State<DeviceDetail>
               await _resolveSelectedRoute(peerId, allowWake: !background),
             );
             if (!mounted || revision != _loadRevision) return;
+            if (resolved['status'] == 'sleeping' ||
+                resolved['transport'] == null) {
+              if (_handshakeTime(resolved) > 0) _lastContact = resolved;
+              route = null;
+              roots = [];
+              offlineNote = null;
+              androidSleeping = true;
+              if (mounted) setState(() {});
+              return;
+            }
             route = resolved;
             if (_handshakeTime(resolved) > 0) _lastContact = resolved;
             if (resolved['capabilities'] case final Map caps) {
@@ -1222,8 +1231,13 @@ class _DeviceDetailState extends State<DeviceDetail>
       }(),
     ]);
     if (!mounted || revision != _loadRevision) return;
+    if (background && androidSleeping) {
+      setState(() => probingPaths = false);
+      _savePeerCache();
+      return;
+    }
     final probed = await _probeReachablePaths(
-      allowRelay: allowRelay && (!background || _lastContact?['os'] == 'linux'),
+      allowRelay: allowRelay && (!background || !_androidPeer),
       onPartial: (partial) {
         if (!mounted || revision != _loadRevision || partial.isEmpty || busy) {
           return;
@@ -1369,6 +1383,9 @@ class _DeviceDetailState extends State<DeviceDetail>
         'peer-status', peerId, allowWake ? 'refresh' : 'check',
       ]) as Map;
       if (reading['transport'] == null) {
+        if (!allowWake && reading['status'] == 'sleeping') {
+          return reading;
+        }
         throw StateError('No verified connection');
       }
       return reading;

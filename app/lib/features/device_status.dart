@@ -3,23 +3,50 @@ import 'package:material_ui/material_ui.dart';
 String deviceNetworkKey(Map<String, dynamic>? network) =>
     '${network?['interface']}:${network?['cidr']}:${network?['ssid']}';
 
-String? deviceHandshakeText(BuildContext context, Map? reading) {
+const _kShortMonths = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+String formatCompactHandshakeTime(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  final ref = (now ?? DateTime.now()).toLocal();
+  final diff = ref.difference(local);
+  if (diff.inSeconds < 60) {
+    final secs = diff.inSeconds < 0 ? 0 : diff.inSeconds;
+    return '${secs}s ago';
+  }
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  final month = _kShortMonths[local.month - 1];
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  if (local.year != ref.year) {
+    return '$month ${local.day} ${local.year}, $hh:$mm';
+  }
+  return '$month ${local.day}, $hh:$mm';
+}
+
+String? deviceHandshakeText(
+  BuildContext context,
+  Map? reading, {
+  DateTime? now,
+}) {
   final seconds = (reading?['last_handshake_at'] as num?)?.toInt() ?? 0;
   if (seconds <= 0) return null;
   final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
-  final l = MaterialLocalizations.of(context);
   final route = switch (
     reading?['last_handshake_transport'] ?? reading?['transport']
   ) {
     'lan' || 'direct-lan-v1' => 'LAN',
-    'relay' => 'Covey relay',
+    'relay' => 'Relay',
     'tailnet' || 'tsnet-v1' || 'tailscaled-v1' => 'Tailscale',
     'wireguard' || 'wireguard-v1' => 'WireGuard',
     'adb' => 'USB',
     'ssh' => 'SSH',
     _ => null,
   };
-  final when = '${l.formatShortDate(time)} ${l.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+  final when = formatCompactHandshakeTime(time, now: now);
   return route == null
       ? 'Last handshake: $when'
       : 'Last handshake: $route · $when';

@@ -664,27 +664,11 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   Future<Map> _probeDeviceReading(String id, {required bool force}) async {
-    final previous = _deviceReadings[id];
-    final android = _androidReading(previous);
     final reading = await widget.core.run([
       'peer-status',
       id,
-      android ? 'seen' : (force ? 'check' : 'local'),
+      force ? 'check' : 'local',
     ]) as Map;
-    if (android) {
-      final fresh = ((reading['last_handshake_at'] as num?) ?? 0) > 0;
-      return {
-        ...reading,
-        'os': 'android',
-        'status': 'sleeping',
-        if (!fresh) ...{
-          'last_handshake_at': previous?['last_handshake_at'],
-          'last_handshake_transport':
-              previous?['last_handshake_transport'] ?? previous?['transport'],
-        },
-        'received_at': DateTime.now().millisecondsSinceEpoch,
-      };
-    }
     return {...reading, 'received_at': DateTime.now().millisecondsSinceEpoch};
   }
 

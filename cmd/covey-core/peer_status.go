@@ -29,6 +29,14 @@ type peerReading struct {
 	OS              string                       `json:"os,omitempty"`
 }
 
+type peerStatusMode string
+
+const (
+	peerStatusLocal   peerStatusMode = "local"
+	peerStatusCheck   peerStatusMode = "check"
+	peerStatusRefresh peerStatusMode = "refresh"
+)
+
 func peerContactReading(s *storage.Store, peer string) peerReading {
 	last := s.LastPeerContact(peer)
 	status := "unverified"
@@ -38,9 +46,11 @@ func peerContactReading(s *storage.Store, peer string) peerReading {
 	return peerReading{LastHandshakeAt: last.At / 1000, LastTransport: last.Transport, Status: status, OS: last.OS}
 }
 
-// Passive status can probe the local LAN but cannot open a relay stream. An explicit
-// refresh may use any configured route and wake an unreachable phone through the relay.
-func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, peer, state, iface, cidr string, demand bool) (peerReading, error) {
+// Passive status ("local") checks LAN only so an awake foreground Android phone is
+// detected immediately without touching the relay or sending FCM. "check" also checks
+// overlays and connects over the relay only if the peer is already online there (zero
+// FCM wake). Only "refresh" may wake a sleeping phone through the relay.
+func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, peer, state, iface, cidr string, mode peerStatusMode) (peerReading, error) {
 	preference := "lan"
 	connection, err := s.Connection(peer, nil)
 	if err != nil {
@@ -49,17 +59,21 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	if err := netgw.CheckDial(ctx, s, peer); err != nil {
 		return peerReading{}, err
 	}
-	if !demand {
-		if last := peerContactReading(s, peer); last.OS == "android" {
-			return last, nil
-		}
-	}
+	last := peerContactReading(s, peer)
 	saved := normalizeAgentSSHTransport(connection.PreferredTransport)
-	if demand {
+	switch mode {
+	case peerStatusRefresh:
 		preference = saved
-	} else if saved != "" && saved != "lan" {
-		return peerReading{}, errors.New("peer prefers a non-LAN route")
-	} else {
+	case peerStatusCheck:
+		preference = saved
+		ctx = netgw.NoPushWake(ctx)
+	default: // peerStatusLocal
+		if saved != "" && saved != "lan" {
+			if last.OS == "android" {
+				return last, nil
+			}
+			return peerReading{}, errors.New("peer prefers a non-LAN route")
+		}
 		ctx = netgw.LocalOnly(ctx)
 	}
 	// The saved active transport is evidence from a prior connection, not a preference.
@@ -72,6 +86,9 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 		return conn, err
 	}, peer, http.MethodGet, "/v1/device", nil, &device)
 	if err != nil {
+		if mode != peerStatusRefresh && last.OS == "android" && !errors.Is(err, netgw.ErrBlocked) {
+			return last, nil
+		}
 		return peerReading{}, err
 	}
 	if device.ID != peer || device.Version != 1 {

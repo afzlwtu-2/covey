@@ -29,6 +29,7 @@ import 'package:covey/features/folder_exclusions.dart';
 import 'package:covey/features/home_dashboard.dart';
 import 'package:covey/features/connections_hub.dart';
 import 'package:covey/features/device_access.dart';
+import 'package:covey/features/device_status.dart';
 import 'package:covey/features/settings_screen.dart';
 import 'package:covey/features/sync_screen.dart';
 import 'package:covey/features/tailnet_panel.dart';
@@ -2027,7 +2028,27 @@ void main() {
     ), hasLength(demands));
   });
 
-  testWidgets('Home shows Android handshake history without waking the phone', (tester) async {
+  test('formatCompactHandshakeTime formats relative seconds/minutes/hours and compact date', () {
+    final now = DateTime(2026, 12, 15, 16, 25, 10);
+    expect(
+      formatCompactHandshakeTime(now.subtract(const Duration(seconds: 5)), now: now),
+      '5s ago',
+    );
+    expect(
+      formatCompactHandshakeTime(now.subtract(const Duration(minutes: 12)), now: now),
+      '12m ago',
+    );
+    expect(
+      formatCompactHandshakeTime(now.subtract(const Duration(hours: 3)), now: now),
+      '3h ago',
+    );
+    expect(
+      formatCompactHandshakeTime(DateTime(2026, 12, 13, 22, 10), now: now),
+      'Dec 13, 22:10',
+    );
+  });
+
+  testWidgets('Home shows sleeping Android handshake history without waking, and switches to live when awake', (tester) async {
     final core = _SleepingAndroidCore();
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
@@ -2046,10 +2067,23 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: phone, matching: find.textContaining('Last handshake: LAN')),
         findsOneWidget);
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone seen'),
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone local'),
         isNotEmpty);
-    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh' ||
-        a.join(' ') == 'peer-status phone check'), isEmpty);
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone check'),
+        isNotEmpty);
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
+        isEmpty);
+
+    // When the Android app is opened in the foreground, refresh shows live route & battery.
+    core.awake = true;
+    await tester.tap(find.byKey(const ValueKey('home-refresh')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: phone, matching: find.text('Sleeping or offline')),
+        findsNothing);
+    expect(find.descendant(of: phone, matching: find.text('Wi-Fi hotspot')),
+        findsOneWidget);
+    expect(find.descendant(of: phone, matching: find.text('84%')),
+        findsOneWidget);
   });
 
   testWidgets('Home names a USB tether route and an unreachable device on refresh', (
@@ -2791,10 +2825,27 @@ class _QuickTerminalCore extends FakeCore {
 }
 
 class _SleepingAndroidCore extends _QuickTerminalCore {
+  bool awake = false;
+
   @override
   Future<dynamic> run(List<String> args, {String? input}) async {
     if (args.first == 'peer-status' && args[1] == 'phone') {
       calls.add(args);
+      if (awake) {
+        return {
+          'os': 'android',
+          'transport': 'lan',
+          'interface': 'wlan0',
+          'endpoint': '10.0.0.2:8731',
+          'last_handshake_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'last_handshake_transport': 'lan',
+          'capabilities': {
+            'os': 'android',
+            'link': {'kind': 'hotspot'},
+            'battery': {'percent': 84, 'charging': false},
+          },
+        };
+      }
       return {
         'os': 'android',
         'status': 'sleeping',

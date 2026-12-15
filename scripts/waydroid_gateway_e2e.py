@@ -88,15 +88,19 @@ with ExitStack() as cleanup:
         def status(mode):
             return json.loads(core(serial, "--interface", "eth0", "--lan-cidr", lans[serial],
                                    "peer-status", peer, mode).stdout)
+        # While the peer agent is running on LAN, refresh/local/check all detect it as live.
         refreshed = status("refresh")
         if refreshed["transport"] != "lan" or refreshed["interface"] != "eth0":
             raise RuntimeError("targeted status refresh did not use the verified LAN")
-        for mode in ("local", "check", "seen"):
-            cached = status(mode)
-            if (cached["status"] != "sleeping" or cached["last_handshake_transport"] != "lan" or
-                    cached["last_handshake_at"] != refreshed["last_handshake_at"] or
-                    cached.get("transport") or cached.get("capabilities")):
-                raise RuntimeError(f"peer-status {mode} did not use Android handshake history")
+        for mode in ("local", "check"):
+            live = status(mode)
+            if live.get("transport") != "lan" or live.get("status") == "sleeping":
+                raise RuntimeError(f"peer-status {mode} reported an awake LAN Android peer as sleeping")
+        seen = status("seen")
+        if (seen["status"] != "sleeping" or seen["last_handshake_transport"] != "lan" or
+                seen["last_handshake_at"] < refreshed["last_handshake_at"] or
+                seen.get("transport") or seen.get("capabilities")):
+            raise RuntimeError("peer-status seen did not return saved Android handshake history")
     core(first, "network-rule", peer_b, "files", "deny")
     if not if_blocked(local_route(first, second, "speedtest", peer_b, "1", check=False)):
         raise RuntimeError("the file stream was not blocked")
@@ -112,5 +116,17 @@ with ExitStack() as cleanup:
     if not if_blocked(local_route(first, second, "roots", peer_b, check=False)):
         raise RuntimeError("a whole-device block did not stop the request")
     local_route(second, first, "resolve", peer_a)
+    # Re-allow peer_b and stop its agent to verify sleeping status + last handshake fallback.
+    core(first, "network-rule", peer_b, "all", "allow")
+    q_b = shlex.quote(states[second])
+    shell(second, f'if test -s {q_b}/pid; then p=$(cat {q_b}/pid); kill "$p" 2>/dev/null || true; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.3; done; kill -9 "$p" 2>/dev/null || true; fi', check=False)
+    time.sleep(0.3)
+    for mode in ("local", "check"):
+        asleep = json.loads(core(first, "--interface", "eth0", "--lan-cidr", lans[first],
+                                 "peer-status", peer_b, mode).stdout)
+        if (asleep.get("status") != "sleeping" or
+                asleep.get("last_handshake_transport") not in ("lan", "direct-lan-v1") or
+                asleep.get("transport") or asleep.get("capabilities")):
+            raise RuntimeError(f"stopped Android peer was not reported sleeping on {mode}: {asleep}")
 
-print("Waydroid LAN passed: mutual pairing, feature block, restore and one-sided device block.")
+print("Waydroid LAN passed: mutual pairing, awake/sleeping status, feature block, restore and one-sided device block.")

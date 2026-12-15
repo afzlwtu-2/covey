@@ -782,11 +782,12 @@ func run() error {
 		if a[2] == "seen" {
 			return output(peerContactReading(s, peer.ID))
 		}
-		// Refresh is a targeted user action. A check can use a relay only for
-		// a known non-Android device, so refreshing Home cannot wake a phone.
-		demand := a[2] == "refresh" || (a[2] == "check" && s.LastPeerContact(peer.ID).OS == "linux")
+		mode := peerStatusMode(a[2])
 		budget := 3 * time.Second
-		if demand {
+		switch mode {
+		case peerStatusCheck:
+			budget = 10 * time.Second
+		case peerStatusRefresh:
 			budget = 25 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
@@ -801,7 +802,7 @@ func run() error {
 				}
 			}
 		}
-		reading, err := readPeerStatus(ctx, s, id, peer.ID, *state, *iface, *cidr, demand)
+		reading, err := readPeerStatus(ctx, s, id, peer.ID, *state, *iface, *cidr, mode)
 		if err != nil {
 			return err
 		}

@@ -1253,8 +1253,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'When a device wakes',
-                        'Home and Devices show a sleeping phone’s last verified route and handshake time without contacting it. '
-                            'Tap Connect on the device to try the allowed routes and request a push through the relay if needed. '
+                        'Home and Devices check LAN (and online relay presence on refresh) without sending a push, so a phone open in the foreground shows its live route and battery while a closed idle phone shows Sleeping or offline with its last handshake. '
+                            'Tap Connect on the device to wake a sleeping phone through the relay if needed. '
                             'A device with a manually selected transport uses that transport.',
                       ),
                       (

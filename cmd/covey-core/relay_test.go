@@ -51,20 +51,57 @@ func startTestRelay(t *testing.T, fleet string, extra ...string) storage.RelayEn
 	return storage.RelayEndpoint{Name: "test", URL: "ws://" + addr + relay.Path}
 }
 
-func TestAndroidStatusUsesLastAuthenticatedHandshakeWithoutDialing(t *testing.T) {
+func TestAndroidStatusUsesLastAuthenticatedHandshakeWhenSleepingAndLiveWhenAwake(t *testing.T) {
 	s, id, state := openTestDevice(t, "laptop")
-	_, android, _ := openTestDevice(t, "phone")
-	if _, err := s.DB.Exec("INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)", android.ID, "phone", "paired"); err != nil {
-		t.Fatal(err)
+	ps, android, pstate := openTestDevice(t, "phone")
+	for _, pair := range []struct {
+		st *storage.Store
+		id string
+	}{{s, android.ID}, {ps, id.ID}} {
+		if _, err := pair.st.DB.Exec("INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)", pair.id, "fixture", "paired"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	at := time.Now().UTC().Add(-time.Minute)
 	s.RecordPeerContact(android.ID, "lan", "android", at.Add(-time.Minute))
 	s.RecordPeerContact(android.ID, "relay", "", at)
 	s.RecordPeerContact(android.ID, "lan", "android", at.Add(-time.Second))
-	reading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", false)
-	if err != nil || reading.Status != "sleeping" || reading.OS != "android" ||
-		reading.LastTransport != "relay" || reading.LastHandshakeAt != at.Unix() || reading.Capabilities != nil {
-		t.Fatalf("passive Android status: %+v, %v", reading, err)
+
+	// When the Android phone is closed/sleeping (not listening on LAN or online on relay),
+	// local and check return the saved handshake without waking it.
+	for _, mode := range []peerStatusMode{peerStatusLocal, peerStatusCheck} {
+		reading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", mode)
+		if err != nil || reading.Status != "sleeping" || reading.OS != "android" ||
+			reading.LastTransport != "relay" || reading.LastHandshakeAt != at.Unix() || reading.Capabilities != nil {
+			t.Fatalf("sleeping Android status (%s): %+v, %v", mode, reading, err)
+		}
+	}
+
+	// When the Android app is open in the foreground and listening on LAN, local and check
+	// must report it as running/connected on LAN rather than sleeping.
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	srv := server.New(ps, android, &filesproviders.Registry{})
+	srv.StateDir = pstate
+	srv.Capabilities = func(context.Context) *protocol.DeviceCapabilities {
+		return &protocol.DeviceCapabilities{OS: "android", LANEndpoints: []string{ln.Addr().String()}}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, ln) }()
+	if err := s.CacheEndpoint(android.ID, "lo:127.0.0.1:127.0.0.0/8", ln.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mode := range []peerStatusMode{peerStatusLocal, peerStatusCheck} {
+		live, err := readPeerStatus(ctx, s, id, android.ID, state, "lo", "127.0.0.1/8", mode)
+		if err != nil || live.Candidate == nil || live.Transport != "lan" || live.Status == "sleeping" ||
+			live.OS != "android" || live.LastTransport != "lan" {
+			t.Fatalf("awake foreground Android status (%s): %+v, %v", mode, live, err)
+		}
 	}
 }
 
@@ -154,12 +191,16 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 		t.Fatalf("LAN endpoints not reported: %+v", device.Capabilities)
 	}
 
-	// Even when a relay answers, passive status must not dial it. A demand
-	// check can use the relay and must try the authenticated LAN hint.
-	if _, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "", false); err == nil {
-		t.Fatal("passive status fell back to relay")
+	// Even when a relay answers, local status must not dial it. A non-waking check
+	// sees the already-online peer on the relay, and refresh learns the LAN hint.
+	if _, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "", peerStatusLocal); err == nil {
+		t.Fatal("passive local status fell back to relay")
 	}
-	status, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "127.0.0.1/8", true)
+	checked, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "", peerStatusCheck)
+	if err != nil || checked.Candidate == nil || checked.Transport != relay.ID {
+		t.Fatalf("non-waking check did not reach already-online relay peer: %+v, %v", checked, err)
+	}
+	status, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "127.0.0.1/8", peerStatusRefresh)
 	if err != nil || status.Candidate == nil || !status.Direct || status.Endpoint != lan.Addr().String() {
 		t.Fatalf("gateway did not use the advertised LAN endpoint: %+v, %v", status, err)
 	}

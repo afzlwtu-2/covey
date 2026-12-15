@@ -29,10 +29,12 @@ through the allowlist in `DeviceSettings.kt`.
 
 Go peer requests and upgraded streams share `internal/netgw` for outbound rules and
 traffic attribution. The peer gateway in `cmd/covey-core/agent_ssh.go` selects routes
-for chat, SSH and peer status. `peer-status PEER local` checks the LAN for other devices
-and reads saved handshake history for known Android devices. Home's `check` can refresh
-remote Linux peers. `peer-status PEER refresh` is a targeted action that can request a
-push wake through the relay. Verified routes and handshake times are stored together.
+for chat, SSH and peer status. `peer-status PEER local` checks LAN only (detecting awake
+foreground phones and falling back to saved handshake history when an Android peer is
+sleeping). Home's `check` also checks overlays and already-online relay presence without
+triggering FCM wakes (`netgw.NoPushWake`). `peer-status PEER refresh` is a targeted action
+that can request a push wake through the relay. Verified routes and handshake times are
+stored together.
 Transport providers open OS sockets and resolve DNS through
 `internal/netgw/socket`. `covey network-rule` edits the local per-peer rules and
 `covey doctor` reports them.
@@ -357,7 +359,7 @@ first comment does not describe it yet; adding one improves this map.
 - `agent_main.go` — agentMain runs the background agent (`covey agent …`). · resolveInterfaceCIDR, runAgent, agentMain
 - `agent_relay.go` — runRelayListener serves the agent API on covey-relay streams while relay settings are enabled. · runRelayListener, runRelayListenerEvery
 - `agent_service.go` — agentServiceCommand: agent-service status\|ensure. · agentServiceCommand
-- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +8
+- `agent_ssh.go` — sshPeerNames is how `ssh NAME` reaches one paired device. · slugifyPeerName, sshPeerNames, peerSSHNames, pairedSSHNames, trimCoveyHost, matchAgentSSHPeer, normalizeAgentSSHTransport, agentStreamDialer, dialAgentSSHStream, dialAgentStream +9
 - `agent_wake.go` — Wake markers: files the app and CLI touch so the agent reacts at once instead of polling often. · statusInterval, agentWakeDir, touchAgentWake
 - `agentchat.go` — Agent chats in the Covey agent: the chat manager with the device's agent environment (login shell on Linux, Termux on Android), the app's private socket STATE/chat.sock… · chatSocket, newChatManager, chatAlert, chatTargets, sendChatAlert, chatResolved, chatResolvedLocal, showChatAlert, chatNotice, chatLauncher +10
 - `agents_cmd.go` — `covey agents`: follows a paired device's alerts (on, paused, off) and removes the terminal agent hooks older Covey versions installed; chat alerts are answered through… · peerAPIError, peerJSON, agentsCommand, removeAlertHooks, errString, explicitRouteFlag, runningAgentStatus, agentLANContext, agentEndpoint, peerProjectRequest
@@ -416,7 +418,7 @@ first comment does not describe it yet; adding one improves this map.
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `peer_os.go` — Remembers each paired device's operating system (from its /v1/device) for a while, so a chat can say which kind of device operates it. · peerOSCache
-- `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, peerContactReading, readPeerStatus, verifyAdvertisedLAN
+- `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, peerStatusMode, peerContactReading, readPeerStatus, verifyAdvertisedLAN
 - `port_forward.go` — `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a l… · portForwardDial, portForwarder, portForwardCommand
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -768,7 +770,7 @@ Package migrate carries a device's Covey state forward across releases.
 
 Package netgw applies local outbound policy before Covey opens a peer stream or sends a request.
 
-- `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, LocalOnly, WithFeature, CheckDial, Check, AllowsTransport, Dial
+- `gateway.go` — Features returns the rule names supported by this version of the gateway. · Features, Feature, LocalOnly, NoPushWake, IsNoPushWake, WithFeature, CheckDial, Check, AllowsTransport, Dial
 - `switch.go` — Coordinates unified peer link/transport switching and pauses concurrent requests while a dropped route recovers. · LinkSwitcher, NewLinkSwitcher, IsTransientLinkError
 - tests: `gateway_test.go`, `switch_test.go`
 

@@ -244,6 +244,15 @@ func dialPeerRoute(
 		}
 		return nil, linkUse{}, errors.New("covey-relay is not set up or is disabled in Network settings")
 	}
+	if netgw.IsNoPushWake(ctx) {
+		rprov, ok := rp.(*relay.Provider)
+		if !ok || rprov.Client == nil || !relayPeerOnline(ctx, rprov.Client, peerID) {
+			if directErr != nil {
+				return nil, linkUse{}, directErr
+			}
+			return nil, linkUse{}, errors.New("peer is offline on relay (push wake skipped)")
+		}
+	}
 	cand := transport.Candidate{DeviceID: peerID, Endpoint: relay.EndpointHost, Transport: relay.ID,
 		PathKind: "relay", Cost: rp.NetworkCost(transport.Candidate{})}
 	start := time.Now()
@@ -253,6 +262,19 @@ func dialPeerRoute(
 	}
 	cand.RTT = time.Since(start)
 	return conn, linkUse{cand: cand}, nil
+}
+
+// relayPeerOnline queries relay presence without triggering an FCM push wake.
+func relayPeerOnline(ctx context.Context, c *relay.Client, peerID string) bool {
+	lctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	peers, _ := c.List(lctx)
+	for _, p := range peers {
+		if strings.EqualFold(p.ID, peerID) {
+			return true
+		}
+	}
+	return false
 }
 
 // dialAgentStreamDirect races the peer's LAN candidates (saved endpoints on this subnet, the

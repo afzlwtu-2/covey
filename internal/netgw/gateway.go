@@ -48,11 +48,23 @@ func Feature(path string) string {
 
 type featureKey struct{}
 type localOnlyKey struct{}
+type noPushWakeKey struct{}
 
 // LocalOnly limits passive peer status checks to LAN. In particular, they
 // cannot open a relay stream and request an Android push wake.
 func LocalOnly(ctx context.Context) context.Context {
 	return context.WithValue(ctx, localOnlyKey{}, true)
+}
+
+// NoPushWake allows direct/overlay routes and connecting through the relay only
+// when the peer is already online there, so status checks never trigger FCM wakes.
+func NoPushWake(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noPushWakeKey{}, true)
+}
+
+// IsNoPushWake reports whether relay dials must verify live presence instead of waking.
+func IsNoPushWake(ctx context.Context) bool {
+	return ctx.Value(noPushWakeKey{}) == true
 }
 
 func WithFeature(ctx context.Context, feature string) context.Context {
