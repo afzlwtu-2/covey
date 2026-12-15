@@ -1,4 +1,6 @@
+import 'package:covey/features/appearance.dart';
 import 'package:covey/features/covey_keyboard.dart';
+import 'package:covey/features/local_terminal.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,6 +176,52 @@ void main() {
       connection.close();
       await tester.pump();
       expect(kb.visible.value, isFalse);
+    },
+  );
+
+  testWidgets(
+    'UnexpectedTextKeyboard renders Settings gear icon on 123+ key outside terminal',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      String? fired;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: UnexpectedTextKeyboard(
+                config: const TerminalKeyboardConfig(),
+                appearance: 'dark',
+                amoled: AmoledStyleConfig.defaults(),
+                layer: UnexpectedKeyboardLayer.qwerty,
+                shift: false,
+                capsLock: false,
+                ctrl: false,
+                fn: false,
+                onKey: (token, {isRepeat = false}) => fired = token,
+                onFeedback: (_, {isSwipeSlot = false, isRepeat = false}) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The 123+ key carries the bottom-right Settings gear glyph (\uE004).
+      expect(find.text('123+'), findsWidgets);
+      expect(find.text('\uE004'), findsOneWidget);
+
+      // Flicking SE on the 123+ key emits the 'config' token.
+      final center = tester.getCenter(find.text('123+').last);
+      final gesture = await tester.startGesture(center);
+      await gesture.moveBy(const Offset(24, 24));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(fired, 'config');
     },
   );
 }

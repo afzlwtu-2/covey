@@ -135,8 +135,37 @@ type Server struct {
 	// Ring plays a ring, notification or vibration a paired device asked for (ring.go).
 	Ring func(context.Context, ring.Event) error
 	// Operate serves agents of chats this device operates on other devices (operate.go).
-	Operate *OperateHooks
-	slots   chan struct{}
+	Operate        *OperateHooks
+	slots          chan struct{}
+	inboundMu      sync.Mutex
+	inboundContact map[string]time.Time
+}
+
+func (s *Server) noteInboundContact(r *http.Request) {
+	if s.Store == nil || r.TLS == nil || len(r.TLS.PeerCertificates) != 1 {
+		return
+	}
+	id := peerID(r)
+	if id == "" {
+		return
+	}
+	transport := ""
+	if m, _ := r.Context().Value(meterKey{}).(*netstats.Meter); m != nil {
+		transport = m.Transport()
+	}
+	now := time.Now().UTC()
+	s.inboundMu.Lock()
+	if s.inboundContact == nil {
+		s.inboundContact = map[string]time.Time{}
+	}
+	prev := s.inboundContact[id]
+	if now.Sub(prev) < 10*time.Second {
+		s.inboundMu.Unlock()
+		return
+	}
+	s.inboundContact[id] = now
+	s.inboundMu.Unlock()
+	s.Store.RecordPeerContact(id, transport, "", now)
 }
 
 func New(s *storage.Store, id *auth.Identity, providers *filesproviders.Registry) *Server {
@@ -210,6 +239,25 @@ func (s *Server) Handler() http.Handler {
 			// The connection's bytes count as this request's service until the next request
 			// arrives: the response is flushed after the handler returns.
 			m.SetService(netstats.ServiceForPath(r.URL.Path))
+		}
+		s.noteInboundContact(r)
+		if strings.HasPrefix(r.URL.Path, "/v1/chat/") {
+			stopBeat := make(chan struct{})
+			defer close(stopBeat)
+			go func() {
+				t := time.NewTicker(10 * time.Second)
+				defer t.Stop()
+				for {
+					select {
+					case <-stopBeat:
+						return
+					case <-r.Context().Done():
+						return
+					case <-t.C:
+						s.noteInboundContact(r)
+					}
+				}
+			}()
 		}
 		// A paired device using SSH, remote desktop or files here (Home shows it while it lasts).
 		if svc := netstats.ServiceForPath(r.URL.Path); svc != netstats.ServiceCovey && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {

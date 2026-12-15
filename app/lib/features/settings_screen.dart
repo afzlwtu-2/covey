@@ -8,10 +8,13 @@ import '../core/bridge.dart';
 import '../core/debug_trace.dart';
 import '../core/dev_server.dart';
 import '../core/linux_shell.dart';
+import 'appearance.dart';
 import 'app_backup.dart';
 import 'app_updates.dart';
 import 'changelog.dart';
 import 'circuit_theme.dart';
+import 'covey_keyboard_settings.dart';
+import 'keyboard_decoration.dart';
 import 'settings_section.dart';
 import 'chat/chat_device_stats.dart' show ChatStatsSettings;
 import 'read_aloud.dart';
@@ -42,12 +45,14 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.core,
     this.appearance,
+    this.amoledConfig,
     this.onAppearance,
   });
   final CoreBridge core;
 
   /// The current theme ('system', 'light', 'dark', 'amoled', 'matte' or Circuit).
   final String? appearance;
+  final AmoledStyleConfig? amoledConfig;
 
   /// Applies a theme; Matte, AMOLED and Circuit open their editors on the given context.
   final Future<void> Function(BuildContext context, String value)? onAppearance;
@@ -647,10 +652,50 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ],
                   ]),
-                if (android)
-                  section('Keyboard', Icons.keyboard_outlined, [
+                section('Keyboard', Icons.keyboard_outlined, [
+                  if (android) ...[
                     KeyboardVoiceSettings(core: widget.core),
-                  ]),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-covey-keyboard'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 6,
+                      ),
+                      leading: const Icon(Icons.tune_outlined),
+                      title: const Text('Covey keyboard settings'),
+                      subtitle: const Text(
+                        'Layout, row height, corner flicks, haptics, voice typing and key mappings',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => CoveyKeyboardSettingsScreen(
+                            core: widget.core,
+                            appearance: _appearance ?? 'system',
+                            amoled: widget.amoledConfig,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                  ],
+                  KeyboardDecorationTile(
+                    tileKey: const ValueKey('settings-keyboard-decoration'),
+                    core: widget.core,
+                    appearance: _appearance ?? 'system',
+                    amoled:
+                        widget.amoledConfig ??
+                        AmoledStyleConfig.defaults(
+                          red: _appearance == 'amoled-red',
+                        ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 6,
+                    ),
+                  ),
+                ]),
                 section('Agent chats', Icons.forum_outlined, [
                   ChatStatsSettings(core: widget.core),
                 ]),

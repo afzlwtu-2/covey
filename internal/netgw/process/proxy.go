@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -172,8 +173,13 @@ func ServeProcessProxy(ctx context.Context, state string) error {
 			_ = os.Remove(proxyFile(state))
 		}
 		_ = os.Remove(proxyStatsFile(state))
+		_ = os.Remove(ProxyFlowsPath(state))
 	}()
 	var blockedCount atomic.Int64
+	tracker := NewFlowTracker("proxy")
+	publishCtx, stopPublish := context.WithCancel(ctx)
+	defer stopPublish()
+	go publishProxyFlows(publishCtx, state, tracker)
 	d := &gwsocket.Dialer{Timeout: 12 * time.Second, KeepAlive: 30 * time.Second}
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := DialProcess(ctx, state, network, addr, d.DialContext)
@@ -195,8 +201,9 @@ func ServeProcessProxy(ctx context.Context, state string) error {
 				http.Error(w, "Covey proxy authorization required", http.StatusProxyAuthRequired)
 				return
 			}
+			pid, proc := lookupRemoteAddrOwner(r.RemoteAddr)
 			if r.Method == http.MethodConnect {
-				tunnelProcess(w, r, dial)
+				tunnelProcess(w, r, dial, tracker, pid, proc)
 				return
 			}
 			if r.URL.Scheme != "http" || r.URL.Host == "" || r.URL.User != nil {
@@ -207,18 +214,30 @@ func ServeProcessProxy(ctx context.Context, state string) error {
 			out := r.Clone(r.Context())
 			out.RequestURI, out.Close = "", true
 			removeHopHeaders(out.Header)
+			target := r.URL.Host
+			if !strings.Contains(target, ":") {
+				target += ":80"
+			}
 			res, err := transport.RoundTrip(out)
 			if err != nil {
+				if errors.Is(err, ErrBlocked) {
+					tracker.Start("tcp", target, pid, proc, true)
+				}
 				http.Error(w, "Cannot reach the destination", http.StatusBadGateway)
 				return
 			}
 			defer res.Body.Close()
+			flow := tracker.Start("tcp", target, pid, proc, false)
+			defer flow.Close()
+			if r.ContentLength > 0 {
+				flow.AddTx(r.ContentLength)
+			}
 			removeHopHeaders(res.Header)
 			for k, v := range res.Header {
 				w.Header()[k] = v
 			}
 			w.WriteHeader(res.StatusCode)
-			_, _ = io.Copy(w, res.Body)
+			_, _ = io.Copy(FlowWriter{Writer: w, Flow: flow, IsTx: false}, res.Body)
 		}),
 	}
 	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
@@ -240,7 +259,55 @@ func removeHopHeaders(header http.Header) {
 	}
 }
 
-func tunnelProcess(w http.ResponseWriter, r *http.Request, dial func(context.Context, string, string) (net.Conn, error)) {
+func lookupRemoteAddrOwner(remoteAddr string) (int, string) {
+	_, portStr, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return 0, ""
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return 0, ""
+	}
+	return LookupLocalPortOwner("tcp", uint16(port))
+}
+
+func publishProxyFlows(ctx context.Context, state string, tracker *FlowTracker) {
+	if state == "" {
+		return
+	}
+	path := ProxyFlowsPath(state)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	lastCount := -1
+	for {
+		flows := tracker.Snapshot()
+		if len(flows) > 0 || lastCount != 0 {
+			lastCount = len(flows)
+			if f, err := os.CreateTemp(state, ".network-proxy-flows-*"); err == nil {
+				err = json.NewEncoder(f).Encode(map[string]any{
+					"pid":   os.Getpid(),
+					"flows": flows,
+				})
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+				if err == nil {
+					err = os.Rename(f.Name(), path)
+				}
+				if err != nil {
+					_ = os.Remove(f.Name())
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func tunnelProcess(w http.ResponseWriter, r *http.Request, dial func(context.Context, string, string) (net.Conn, error), tracker *FlowTracker, pid int, proc string) {
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "Tunnels unavailable", http.StatusServiceUnavailable)
@@ -248,6 +315,9 @@ func tunnelProcess(w http.ResponseWriter, r *http.Request, dial func(context.Con
 	}
 	upstream, err := dial(r.Context(), "tcp", r.Host)
 	if err != nil {
+		if errors.Is(err, ErrBlocked) {
+			tracker.Start("tcp", r.Host, pid, proc, true)
+		}
 		http.Error(w, "Cannot reach the destination", http.StatusBadGateway)
 		return
 	}
@@ -263,13 +333,15 @@ func tunnelProcess(w http.ResponseWriter, r *http.Request, dial func(context.Con
 	if err := buffered.Flush(); err != nil {
 		return
 	}
+	flow := tracker.Start("tcp", r.Host, pid, proc, false)
+	defer flow.Close()
 	done := make(chan struct{}, 1)
 	go func() {
-		_, _ = io.Copy(upstream, buffered)
+		_, _ = io.Copy(FlowWriter{Writer: upstream, Flow: flow, IsTx: true}, buffered)
 		closeWrite(upstream)
 		done <- struct{}{}
 	}()
-	_, _ = io.Copy(client, upstream)
+	_, _ = io.Copy(FlowWriter{Writer: client, Flow: flow, IsTx: false}, upstream)
 	closeWrite(client)
 	_ = client.Close()
 	<-done

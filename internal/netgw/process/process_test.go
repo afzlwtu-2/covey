@@ -116,3 +116,19 @@ func TestProxyRequiresCredentialsAndBlocksDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFlowTrackerRecordsActiveAndRecentFlows(t *testing.T) {
+	tr := NewFlowTracker("vpn")
+	f := tr.Start("tcp", "140.82.121.4:443", 4321, "curl", false)
+	f.AddTx(512)
+	f.AddRx(2048)
+	snap := tr.Snapshot()
+	if len(snap) != 1 || snap[0].PID != 4321 || snap[0].Process != "curl" || snap[0].Rx != 2048 || snap[0].Tx != 512 || !snap[0].Active || snap[0].Source != "vpn" {
+		t.Fatalf("unexpected active snapshot: %+v", snap)
+	}
+	f.Close()
+	snap = tr.Snapshot()
+	if len(snap) != 1 || snap[0].Active {
+		t.Fatalf("closed flow should remain visible for recent window: %+v", snap)
+	}
+}

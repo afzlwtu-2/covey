@@ -45,6 +45,7 @@ class QuickTerminal {
     this.openTabs = 0,
     this.onClose,
     this.onWake,
+    this.wakeIcon = false,
     this.waking = false,
   });
 
@@ -63,6 +64,8 @@ class QuickTerminal {
 
   /// Manual wake & route verification (e.g. send one FCM wake to verify LAN/relay & battery).
   final VoidCallback? onWake;
+  /// Shows a wake bolt only for sleeping/unreachable Android peers; non-Android/live peers use refresh.
+  final bool wakeIcon;
   final bool waking;
 }
 
@@ -758,13 +761,20 @@ class _HomeDashboardState extends State<HomeDashboard>
                               key: ValueKey(
                                 'home-quick-terminal-wake-${terminal.id}',
                               ),
-                              tooltip: 'Wake and refresh link',
+                              tooltip: terminal.wakeIcon
+                                  ? 'Wake and refresh link'
+                                  : 'Refresh link',
                               constraints: const BoxConstraints.tightFor(
                                 width: 40,
                                 height: 40,
                               ),
                               padding: EdgeInsets.zero,
-                              icon: const Icon(Icons.bolt_outlined, size: 20),
+                              icon: Icon(
+                                terminal.wakeIcon
+                                    ? Icons.bolt_outlined
+                                    : Icons.refresh,
+                                size: 20,
+                              ),
                               onPressed: terminal.onWake,
                             ),
                           if (terminal.openTabs > 0 && terminal.onClose != null)

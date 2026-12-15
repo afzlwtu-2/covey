@@ -38,13 +38,33 @@ const (
 	peerStatusRefresh peerStatusMode = "refresh"
 )
 
-func peerContactReading(s *storage.Store, peer string) peerReading {
+func peerContactReading(s *storage.Store, state, peer string) peerReading {
 	last := s.LastPeerContact(peer)
+	at := last.At
+	transport := last.Transport
+	liveOpen := false
+	if state != "" {
+		if links, err := peerlink.Read(state, peer, time.Now()); err == nil {
+			for _, l := range links {
+				if l.Open && l.Seen > 0 {
+					liveOpen = true
+					if l.Seen > at {
+						at = l.Seen
+						if norm := peerlink.NormalizeTransport(l.Transport); norm != "" {
+							transport = norm
+						}
+					}
+				}
+			}
+		}
+	}
 	status := "unverified"
-	if last.OS == "android" {
+	if liveOpen {
+		status = "online"
+	} else if last.OS == "android" {
 		status = "sleeping"
 	}
-	return peerReading{LastHandshakeAt: last.At / 1000, LastTransport: last.Transport, Status: status, OS: last.OS}
+	return peerReading{LastHandshakeAt: at / 1000, LastTransport: transport, Status: status, OS: last.OS}
 }
 
 // Passive status ("local") checks LAN only so an awake foreground Android phone is
@@ -60,7 +80,7 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	if err := netgw.CheckDial(ctx, s, peer); err != nil {
 		return peerReading{}, err
 	}
-	last := peerContactReading(s, peer)
+	last := peerContactReading(s, state, peer)
 	saved := normalizeAgentSSHTransport(connection.PreferredTransport)
 	switch mode {
 	case peerStatusRefresh:
@@ -94,6 +114,11 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	}, peer, http.MethodGet, "/v1/device", nil, &device)
 	if err != nil {
 		if mode != peerStatusRefresh && !errors.Is(err, netgw.ErrBlocked) {
+			if mode == peerStatusLocal && last.Status == "online" {
+				// An open authenticated peer link (for example, an active hosted chat stream)
+				// is live right now even though it is not on this LAN.
+				return last, nil
+			}
 			if mode == peerStatusLocal && last.LastTransport == "relay" {
 				// Not on this LAN does not mean sleeping when the peer was last reached remotely
 				// over a relay (e.g. an older phone always online on relay, or a foreground phone

@@ -2074,7 +2074,11 @@ void main() {
     expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh'),
         isEmpty);
 
-    // Tapping the per-device Wake button runs `peer-status phone refresh` to wake via FCM.
+    // Sleeping Android peer shows the Wake bolt icon; once woken & live it switches to Refresh.
+    expect(
+      find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
+      findsOneWidget,
+    );
     core.awake = true;
     await tester.tap(find.byKey(const ValueKey('home-quick-terminal-wake-phone')));
     await tester.pumpAndSettle();
@@ -2086,6 +2090,52 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: phone, matching: find.text('84%')),
         findsOneWidget);
+    expect(
+      find.descendant(of: phone, matching: find.byIcon(Icons.bolt_outlined)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: phone, matching: find.byIcon(Icons.refresh)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Linux peers show Refresh instead of Wake bolt, and global Settings holds Keyboard section', (
+    tester,
+  ) async {
+    final core = _LinuxPeerCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    final laptop = find.byKey(const ValueKey('home-quick-terminal-laptop'));
+    await tester.scrollUntilVisible(
+      laptop,
+      140,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('home-dashboard')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    expect(
+      find.descendant(of: laptop, matching: find.byIcon(Icons.bolt_outlined)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: laptop, matching: find.byIcon(Icons.refresh)),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('top-settings-button')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings-keyboard-decoration')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Keyboard'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-keyboard-decoration')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Home names a USB tether route and an unreachable device on refresh', (
@@ -5714,29 +5764,25 @@ void _syncModeTests() {
       expect(find.text('Show GPU usage'), findsOneWidget);
       expect(find.text('Monitor update interval'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('TouchFx press & swipe vector animation'),
-        140,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('Show dedicated number row (1–0)'), findsOneWidget);
-      expect(find.text('Floating key & swipe preview popup'), findsOneWidget);
-      expect(
-        find.text('TouchFx press & swipe vector animation'),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
         find.text(r"Bell (printf '\a')"),
         160,
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text(r"Bell (printf '\a')"), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Key & Gesture Mappings'),
+        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
         160,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('Key & Gesture Mappings'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Key & Gesture Mappings'))).pop();
+      expect(
+        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
+        findsOneWidget,
+      );
+      Navigator.of(
+        tester.element(
+          find.byKey(const ValueKey('terminal-open-keyboard-settings')),
+        ),
+      ).pop();
       await tester.pumpAndSettle();
 
       // Returning to Home via Back button restores the 4-tab NavigationBar and reopening Termux preserves the session
@@ -5842,12 +5888,12 @@ void _syncModeTests() {
         containsPair('stats_interval_ms', 5000),
       );
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('terminal-keyboard-decoration')),
+        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
         80,
         scrollable: find.byType(Scrollable).last,
       );
       expect(
-        find.byKey(const ValueKey('terminal-keyboard-decoration')),
+        find.byKey(const ValueKey('terminal-open-keyboard-settings')),
         findsOneWidget,
       );
     },
@@ -5945,7 +5991,7 @@ void _syncModeTests() {
       await tester.pumpWidget(MaterialApp(home: SettingsScreen(core: core)));
       await tester.pumpAndSettle();
       expect(find.text('Tailscale (tsnet)'), findsNothing);
-      expect(find.text('Keyboard decoration'), findsNothing);
+      expect(find.text('Keyboard decoration'), findsOneWidget);
 
       // Root features submenu renders switches OFF and disabled while root_enabled is false.
       await tester.scrollUntilVisible(find.text('Root features'), 200);
@@ -7646,6 +7692,29 @@ class _RelayAccessCore extends FakeCore {
     }
     if (arguments.isNotEmpty && arguments[0] == 'access') {
       return {'decisions': [], 'explicit': false, 'tags': []};
+    }
+    return super.run(arguments, input: input);
+  }
+}
+
+class _LinuxPeerCore extends FakeCore {
+  @override
+  Future<dynamic> run(List<String> arguments, {String? input}) async {
+    if (arguments.isNotEmpty && arguments.first == 'list') {
+      return [
+        {'id': 'laptop', 'name': 'probook-450-g9', 'status': 'paired'},
+      ];
+    }
+    if (arguments.length >= 2 &&
+        arguments[0] == 'peer-status' &&
+        arguments[1] == 'laptop') {
+      return {
+        'status': 'unverified',
+        'os': 'linux',
+        'last_handshake_transport': 'relay',
+        'last_handshake_at':
+            DateTime.now().millisecondsSinceEpoch ~/ 1000 - 15,
+      };
     }
     return super.run(arguments, input: input);
   }

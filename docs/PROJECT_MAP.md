@@ -243,6 +243,7 @@ first comment does not describe it yet; adding one improves this map.
 - `circuit_theme.dart` — Circuit: a dark, precise console look for Covey (docs/THEME_CIRCUIT.md). · CircuitPalette, CircuitConfig, CircuitBackdrop, CircuitBackdropState, CoveyHaptics, CircuitHapticsOptOut, CircuitTapHaptics
 - `connections_hub.dart` — (no header) · ConnectionsHub
 - `covey_keyboard.dart` — Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard). · CoveyKeySink, CoveyKeyboardService, KeyboardBackHandler, CoveyKeyboardScope, CoveyKeyboard
+- `covey_keyboard_settings.dart` — App-wide Covey keyboard settings screen (layout, sizing, haptics, sound, voice typing, decoration, and key/gesture mappings), shared between Global Settings, the 123+ /… · CoveyKeyboardSettingsScreen
 - `covey_mark.dart` — The launcher's covey of machines, drawn at app-bar size. · CoveyMark, LauncherIcon
 - `covey_traffic_card.dart` — Compact Home card with Covey's own traffic (tsnet, Covey, terminal with SSH, files) by service, transport or link, a totals reset, and a red warning for heavy relay traf… · TrafficView, TrafficRow, TrafficActivity, CoveyTrafficCard, ActivityDot
 - `debug_log_screen.dart` — Displays captured runtime errors, screen transitions, and transport/link flows recorded while Global `debug_mode` is enabled. · DebugLogScreen
@@ -410,7 +411,7 @@ first comment does not describe it yet; adding one improves this map.
 - `media_serve.go` — mediaServer streams local and vault files to the app's own viewers over 127.0.0.1. · mediaServer, mediaCommand, mediaServeCommand, pathEscape
 - `migrate_cmd.go` — runMigrations carries this device's state forward to the running version. · runMigrations
 - `netstats_cmd.go` — Covey-only traffic accounting for CLI processes and the `netstats` command the Home traffic card reads. · cliTrafficService, cliTerminalCommand, startTrafficFlush, netstatsCommand, enrichGatewaySnapshot, cachedMetered, startTrafficHistory
-- `netstats_procs.go` — Lists the programs in Covey's terminal (descendants of its tmux server) that have network connections open. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, tmuxTerminalPIDs
+- `netstats_procs.go` — Lists the programs in Covey's terminal, managed scopes, agent chats, and Covey app with open or gateway-routed network connections. · terminalConn, terminalProcess, terminalProcesses, loopbackPeer, coveyTerminalPIDs, coveyManagedPIDs, tmuxTerminalPIDs
 - `network_process.go` — Provides the local process network policy CLI and starts managed commands with their scope. · networkProcessCommand, linuxManagedScopes, parseProperties
 - `notify_cmd.go` — `covey notify`: queues alerts for subscribed paired devices, names a tmux tab after a Claude Code prompt (its prompt hook), and lists received alerts. · notifyCommand, tmuxContext
 - `operate_agent.go` — The operating device's side of operator grants in the agent: issuing a token when this device sends a chat on another device a message, and serving that device's localho… · exposer, exposedPort, newExposer, exposeKey, operateHooks, operatorGrantFor, grantedPath, browserOptions, browserQuery, debouncer
@@ -781,6 +782,7 @@ Package netgw applies local outbound policy before Covey opens a peer stream or 
 
 - `android_root.go` — Applies explicit Android destination denies to Covey's app UID using owned iptables chains. · ApplyAndroidRoot
 - `policy.go` — Defines the shared destination rules for terminal and agent processes. · ProcessPolicy, ProcessPolicyPath, LoadProcessPolicy, SaveProcessPolicy, SetProcessProxyEnv
+- `proc_owner.go` — Resolves local socket ports to our own UID's PID and process name via /proc without root, and persists live gateway/proxy flows. · FlowRecord, ProxyFlowsPath, VPNStatusPath, LookupLocalPortOwner, ReadGatewayFlows, TrackedFlow, FlowTracker, NewFlowTracker, FlowWriter
 - `proxy.go` — Runs a private authenticated loopback proxy for managed tools that honor proxy variables. · ProxyBlockedCount, ProcessProxyAddress, DialProcess, ServeProcessProxy
 - `scope.go` — Starts managed Linux tools in dedicated systemd scopes and limits filtering to their sockets. · ProcessCommand, EnterProcess
 - tests: `process_test.go`
@@ -1177,7 +1179,7 @@ Package featureknob provides a facility to control whether features can run base
 
 ### `spikes/wireguard/`
 
-- `gateway_vpn.go` — Forwards one Android app's VPN traffic through Covey's process rules and protected sockets. · androidGatewayVPN, vpnControl, vpnTun, vpnProtect, vpnStats, vpnDestination, forwardVPN, bridgeVPN, vpnWriter
+- `gateway_vpn.go` — Forwards one Android app's VPN traffic through Covey's process rules and protected sockets. · androidGatewayVPN, vpnControl, vpnTun, vpnProtect, vpnStats, vpnDestination, forwardVPN, bridgeVPN
 - `main.go` — App-only userspace WireGuard (wireguard-go + netstack) & kernel (rooted wg) coordinator sidecar. · b64ToHex, resolveEndpoint, buildUAPI, wgBroker, startUserspaceNode, run
 - tests: `gateway_vpn_test.go`, `main_test.go`
 
@@ -1185,4 +1187,4 @@ Package featureknob provides a facility to control whether features can run base
 
 - tests: `media_stream_test.go`, `relay_offer_test.go`, `remote_files_test.go`
 
-_931 files indexed, 100 without a descriptive header._
+_933 files indexed, 100 without a descriptive header._

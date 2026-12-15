@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge.dart';
 import 'appearance.dart';
+import 'covey_keyboard_settings.dart';
 import 'keyboard_decoration.dart';
 import 'local_terminal.dart';
+import 'settings_screen.dart';
 import 'terminal_voice.dart';
 
 /// Covey's own keyboard for every text box in the app (Termux keeps its terminal keyboard).
@@ -675,6 +677,40 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
     _shift = capitalize ? _Shift.once : _Shift.off;
   }
 
+  Future<void> _openKeyboardSettings(TerminalKeyboardConfig config) async {
+    final core = widget.core;
+    final ctx = FocusManager.instance.primaryFocus?.context ?? context;
+    if (core == null || !ctx.mounted) return;
+    final nav =
+        Navigator.maybeOf(ctx) ?? Navigator.maybeOf(context, rootNavigator: true);
+    if (nav == null) return;
+    service.hide();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final action = config.configKeyAction;
+    if (action == 'none') return;
+    if (action == 'app_settings') {
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsScreen(
+            core: core,
+            appearance: widget.appearance,
+            amoledConfig: widget.amoled,
+          ),
+        ),
+      );
+      return;
+    }
+    await nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => CoveyKeyboardSettingsScreen(
+          core: core,
+          appearance: widget.appearance,
+          amoled: widget.amoled,
+        ),
+      ),
+    );
+  }
+
   Future<void> _dictate(TerminalKeyboardConfig config) async {
     final core = widget.core;
     final field = FocusManager.instance.primaryFocus;
@@ -769,6 +805,26 @@ class _CoveyKeyboardState extends State<CoveyKeyboard> {
         service.copy(cut: true);
       case 'paste':
         unawaited(service.paste());
+      case 'config':
+        unawaited(_openKeyboardSettings(config));
+      case 'tool:app.command_palette:󱎱':
+        switch (config.spaceNorthAction) {
+          case 'voice_typing':
+            if (!service.obscured) unawaited(_dictate(config));
+          case 'switch_backward':
+            setState(
+              () => _layer = _layer == UnexpectedKeyboardLayer.qwerty
+                  ? UnexpectedKeyboardLayer.numeric
+                  : UnexpectedKeyboardLayer.qwerty,
+            );
+          case 'terminal_settings' || 'app_settings':
+            unawaited(_openKeyboardSettings(config));
+          case 'paste':
+            unawaited(service.paste());
+          case 'hide_keyboard':
+            service.hide();
+            FocusManager.instance.primaryFocus?.unfocus();
+        }
       case 'tool:voice.dictate:':
         if (!service.obscured) unawaited(_dictate(config));
       case 'space':

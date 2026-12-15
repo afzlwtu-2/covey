@@ -161,6 +161,14 @@ func (m *Meter) Service() string {
 	return m.e.Load().key.Service
 }
 
+// Transport is the link transport recorded on this meter (lan, relay, tailnet, wireguard).
+func (m *Meter) Transport() string {
+	if m == nil {
+		return ""
+	}
+	return m.e.Load().key.Transport
+}
+
 // Add counts bytes on this connection.
 func (m *Meter) Add(rx, tx int64) {
 	if m == nil || (rx == 0 && tx == 0) {

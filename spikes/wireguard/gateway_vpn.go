@@ -139,6 +139,7 @@ func vpnProtect(socket string, fd int) error {
 type vpnStats struct {
 	up, down, blocked atomic.Int64
 	lastError         atomic.Pointer[string]
+	flows             *netprocess.FlowTracker
 }
 
 func vpnDestination(id stack.TransportEndpointID) string {
@@ -167,7 +168,7 @@ func forwardVPN(parent context.Context, state string, tun io.ReadWriteCloser, op
 		return fmt.Errorf("route VPN replies: %v", err)
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
-	stats := &vpnStats{}
+	stats := &vpnStats{flows: netprocess.NewFlowTracker("vpn")}
 	go stats.publish(ctx, state)
 	dial := func(network, target string) (net.Conn, error) {
 		conn, err := netprocess.DialProcess(ctx, state, network, target, open)
@@ -189,8 +190,14 @@ func forwardVPN(parent context.Context, state string, tun io.ReadWriteCloser, op
 			return
 		}
 		defer func() { <-tcpSlots }()
-		upstream, err := dial("tcp", vpnDestination(r.ID()))
+		id := r.ID()
+		target := vpnDestination(id)
+		pid, proc := netprocess.LookupLocalPortOwner("tcp", id.RemotePort)
+		upstream, err := dial("tcp", target)
 		if err != nil {
+			if errors.Is(err, netprocess.ErrBlocked) {
+				stats.flows.Start("tcp", target, pid, proc, true)
+			}
 			r.Complete(true)
 			return
 		}
@@ -201,7 +208,9 @@ func forwardVPN(parent context.Context, state string, tun io.ReadWriteCloser, op
 		if createErr != nil {
 			return
 		}
-		bridgeVPN(ctx, gonet.NewTCPConn(&queue, ep), upstream, stats, false)
+		flow := stats.flows.Start("tcp", target, pid, proc, false)
+		defer flow.Close()
+		bridgeVPN(ctx, gonet.NewTCPConn(&queue, ep), upstream, stats, flow, false)
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForward.HandlePacket)
 	udpSlots := make(chan struct{}, 128)
@@ -217,15 +226,23 @@ func forwardVPN(parent context.Context, state string, tun io.ReadWriteCloser, op
 			<-udpSlots
 			return
 		}
-		target := vpnDestination(r.ID())
+		id := r.ID()
+		target := vpnDestination(id)
+		pid, proc := netprocess.LookupLocalPortOwner("udp", id.RemotePort)
 		go func() {
 			defer func() { <-udpSlots }()
 			client := gonet.NewUDPConn(&queue, ep)
 			defer client.Close()
 			upstream, err := dial("udp", target)
-			if err == nil {
-				bridgeVPN(ctx, client, upstream, stats, true)
+			if err != nil {
+				if errors.Is(err, netprocess.ErrBlocked) {
+					stats.flows.Start("udp", target, pid, proc, true)
+				}
+				return
 			}
+			flow := stats.flows.Start("udp", target, pid, proc, false)
+			defer flow.Close()
+			bridgeVPN(ctx, client, upstream, stats, flow, true)
 		}()
 	})
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, udpForward.HandlePacket)
@@ -273,7 +290,7 @@ func forwardVPN(parent context.Context, state string, tun io.ReadWriteCloser, op
 	}
 }
 
-func bridgeVPN(ctx context.Context, client, upstream net.Conn, stats *vpnStats, packets bool) {
+func bridgeVPN(ctx context.Context, client, upstream net.Conn, stats *vpnStats, flow *netprocess.TrackedFlow, packets bool) {
 	defer client.Close()
 	defer upstream.Close()
 	stop := context.AfterFunc(ctx, func() {
@@ -282,7 +299,7 @@ func bridgeVPN(ctx context.Context, client, upstream net.Conn, stats *vpnStats, 
 	})
 	defer stop()
 	done := make(chan struct{}, 1)
-	copyVPN := func(to, from net.Conn, bytes *atomic.Int64) {
+	copyVPN := func(to, from net.Conn, bytes *atomic.Int64, isTx bool) {
 		if packets {
 			buffer := make([]byte, 65535)
 			for {
@@ -292,13 +309,20 @@ func bridgeVPN(ctx context.Context, client, upstream net.Conn, stats *vpnStats, 
 					break
 				}
 				written, err := to.Write(buffer[:n])
-				bytes.Add(int64(written))
+				if written > 0 {
+					bytes.Add(int64(written))
+					if isTx {
+						flow.AddTx(int64(written))
+					} else {
+						flow.AddRx(int64(written))
+					}
+				}
 				if err != nil {
 					break
 				}
 			}
 		} else {
-			_, _ = io.Copy(vpnWriter{Writer: to, count: bytes}, from)
+			_, _ = io.Copy(netprocess.FlowWriter{Writer: to, Total: bytes, Flow: flow, IsTx: isTx}, from)
 		}
 		if half, ok := to.(interface{ CloseWrite() error }); ok && !packets {
 			_ = half.CloseWrite()
@@ -307,22 +331,11 @@ func bridgeVPN(ctx context.Context, client, upstream net.Conn, stats *vpnStats, 
 		}
 	}
 	go func() {
-		copyVPN(upstream, client, &stats.up)
+		copyVPN(upstream, client, &stats.up, true)
 		done <- struct{}{}
 	}()
-	copyVPN(client, upstream, &stats.down)
+	copyVPN(client, upstream, &stats.down, false)
 	<-done
-}
-
-type vpnWriter struct {
-	io.Writer
-	count *atomic.Int64
-}
-
-func (w vpnWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	w.count.Add(int64(n))
-	return n, err
 }
 
 func (s *vpnStats) publish(ctx context.Context, state string) {
@@ -330,19 +343,21 @@ func (s *vpnStats) publish(ctx context.Context, state string) {
 	defer os.Remove(path)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	var last [3]int64
+	var last [4]int64
 	var previousError *string
 	first := true
 	for {
-		now := [3]int64{s.up.Load(), s.down.Load(), s.blocked.Load()}
+		flows := s.flows.Snapshot()
+		now := [4]int64{s.up.Load(), s.down.Load(), s.blocked.Load(), int64(len(flows))}
 		lastError := s.lastError.Load()
-		if first || now != last || previousError != lastError {
+		if first || now != last || previousError != lastError || len(flows) > 0 {
 			first, last = false, now
 			previousError = lastError
 			if f, err := os.CreateTemp(state, ".network-vpn-*"); err == nil {
 				err = json.NewEncoder(f).Encode(map[string]any{
 					"sent_bytes": now[0], "received_bytes": now[1], "blocked_connections": now[2], "pid": int64(os.Getpid()),
 					"last_error": lastError,
+					"flows":      flows,
 				})
 				if closeErr := f.Close(); err == nil {
 					err = closeErr

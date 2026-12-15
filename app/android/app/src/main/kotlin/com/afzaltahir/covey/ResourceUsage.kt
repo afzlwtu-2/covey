@@ -4,8 +4,10 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 /** Samples only this Android UID, when the visible Home screen requests status. */
@@ -31,9 +33,11 @@ internal class ResourceUsage {
         val uidPattern = Regex("""\buid:(\d+)""")
         val received = Regex("""\bbytes_received:(\d+)""")
         val sent = Regex("""\bbytes_sent:(\d+)""")
+        val acked = Regex("""\bbytes_acked:(\d+)""")
         val args = listOf("ss", "-H", "-tunaipe")
         val collect: (InputStream) -> Boolean = { input ->
             var owners = emptySet<Int>()
+            var proto = ""
             var peer = ""
             var rx: Long? = null
             var tx: Long? = null
@@ -43,7 +47,14 @@ internal class ResourceUsage {
                     for (owner in owners) {
                         val list = sockets.getOrPut(owner) { mutableListOf() }
                         if (list.size < 64) {
-                            list.add(mapOf("peer" to peer, "bytes_received" to rx, "bytes_sent" to tx))
+                            list.add(
+                                mapOf(
+                                    "proto" to proto,
+                                    "peer" to peer,
+                                    "bytes_received" to rx,
+                                    "bytes_sent" to tx,
+                                ),
+                            )
                         }
                     }
                 }
@@ -62,12 +73,17 @@ internal class ResourceUsage {
                                     runCatching { Os.stat("/proc/$owner").st_uid == uid }.getOrDefault(false)
                             }.toSet()
                     } else emptySet()
-                    peer = text.split(Regex("\\s+"), limit = 7).getOrNull(5).orEmpty()
+                    val parts = text.split(Regex("\\s+"), limit = 7)
+                    proto = parts.getOrNull(0).orEmpty()
+                    peer = parts.getOrNull(5).orEmpty()
                     visible = visible || owners.isNotEmpty()
                 }
                 if (owners.isNotEmpty()) {
                     received.find(text)?.groupValues?.get(1)?.toLongOrNull()?.let { rx = it }
                     sent.find(text)?.groupValues?.get(1)?.toLongOrNull()?.let { tx = it }
+                    if (tx == null) {
+                        acked.find(text)?.groupValues?.get(1)?.toLongOrNull()?.let { tx = it }
+                    }
                 }
             }
             flush()
@@ -78,20 +94,162 @@ internal class ResourceUsage {
             sockets.clear()
             visible = runRootRead("test \"\$(id -u)\" = 0 && ss -H -tunaipe", collect) == true
         }
-        val termuxPaths = listOf(TermuxPaths.prefix(filesDir), TermuxPaths.home(filesDir)).map { it.path + "/" }
-        val processes = (children.mapValues { it.value.name } + (pid to "Covey"))
-            .entries.sortedBy { it.key }.take(128).map { (owner, name) ->
-                val exe = runCatching { Os.readlink("/proc/$owner/exe") }.getOrDefault("")
-                val cwd = runCatching { Os.readlink("/proc/$owner/cwd") }.getOrDefault("")
-                val group = when {
-                    owner == pid || name.startsWith("libcovey_core") || name.startsWith("agent_") ||
-                        exe.substringAfterLast('/') == "libcovey_core.so" -> "app"
-                    termuxPaths.any { exe.startsWith(it) || cwd.startsWith(it) } -> "termux"
-                    else -> "bundled"
-                }
-                mapOf("pid" to owner, "name" to name, "group" to group, "connections" to sockets[owner].orEmpty())
+        if (!visible) {
+            if (readProcNetSockets(children, sockets)) {
+                visible = true
             }
+        }
+        val extraProcessNames = mutableMapOf<Int, String>()
+        val stateDir = File(filesDir, "covey")
+        if (mergeGatewayFlows(stateDir, sockets, extraProcessNames)) {
+            visible = true
+        }
+        val termuxPaths = listOf(TermuxPaths.prefix(filesDir), TermuxPaths.home(filesDir)).map { it.path + "/" }
+        val allOwners = LinkedHashMap<Int, String>()
+        for ((owner, sample) in children) allOwners[owner] = sample.name
+        allOwners[pid] = "Covey"
+        for ((owner, name) in extraProcessNames) {
+            allOwners.putIfAbsent(owner, name)
+        }
+        val processes = allOwners.entries.sortedBy { it.key }.take(128).map { (owner, name) ->
+            val exe = if (owner > 0) runCatching { Os.readlink("/proc/$owner/exe") }.getOrDefault("") else ""
+            val cwd = if (owner > 0) runCatching { Os.readlink("/proc/$owner/cwd") }.getOrDefault("") else ""
+            val group = when {
+                owner == pid || name.startsWith("libcovey_core") || name.startsWith("libcovey_tailne") ||
+                    name.startsWith("libcovey_wg") || name.startsWith("agent_") ||
+                    exe.substringAfterLast('/') == "libcovey_core.so" -> "app"
+                owner < 0 || termuxPaths.any { exe.startsWith(it) || cwd.startsWith(it) } -> "termux"
+                else -> "bundled"
+            }
+            mapOf("pid" to owner, "name" to name, "group" to group, "connections" to sockets[owner].orEmpty())
+        }
         return mapOf("processes" to processes, "socket_access" to visible)
+    }
+
+    /** Non-root fallback: maps this UID's /proc/net/{tcp,tcp6,udp,udp6} inodes via /proc/<pid>/fd. */
+    private fun readProcNetSockets(
+        children: Map<Int, ProcessSample>,
+        sockets: MutableMap<Int, MutableList<Map<String, Any?>>>,
+    ): Boolean {
+        val inodeToOwner = mutableMapOf<String, Int>()
+        val candidatePids = children.keys + pid
+        for (p in candidatePids) {
+            val fds = runCatching { File("/proc/$p/fd").listFiles() }.getOrNull() ?: continue
+            for (fd in fds) {
+                val target = runCatching { Os.readlink(fd.path) }.getOrNull() ?: continue
+                if (target.startsWith("socket:[") && target.endsWith("]")) {
+                    val inode = target.substring(8, target.length - 1)
+                    inodeToOwner[inode] = p
+                }
+            }
+        }
+        if (inodeToOwner.isEmpty()) return false
+        var any = false
+        val tables = listOf(
+            "tcp" to "/proc/net/tcp",
+            "tcp" to "/proc/net/tcp6",
+            "udp" to "/proc/net/udp",
+            "udp" to "/proc/net/udp6",
+        )
+        for ((proto, path) in tables) {
+            val lines = runCatching { File(path).readLines() }.getOrNull() ?: continue
+            for (line in lines.drop(1)) {
+                val fields = line.trim().split(Regex("\\s+"))
+                if (fields.size < 10) continue
+                if (fields[7].toIntOrNull() != uid) continue
+                val inode = fields[9]
+                val owner = inodeToOwner[inode] ?: continue
+                val peer = decodeProcAddr(fields[2]) ?: continue
+                if (peer.endsWith(":0") || peer.startsWith("0.0.0.0:") || peer.startsWith("[::]:")) continue
+                val list = sockets.getOrPut(owner) { mutableListOf() }
+                if (list.size < 64) {
+                    list.add(
+                        mapOf(
+                            "proto" to proto,
+                            "peer" to peer,
+                            "bytes_received" to null,
+                            "bytes_sent" to null,
+                        ),
+                    )
+                    any = true
+                }
+            }
+        }
+        return any
+    }
+
+    private fun decodeProcAddr(hexAddrPort: String): String? {
+        val parts = hexAddrPort.split(':')
+        if (parts.size != 2) return null
+        val port = parts[1].toIntOrNull(16) ?: return null
+        val hex = parts[0]
+        return when (hex.length) {
+            8 -> {
+                val b = ByteArray(4) { i -> hex.substring((3 - i) * 2, (4 - i) * 2).toInt(16).toByte() }
+                val ip = runCatching { InetAddress.getByAddress(b).hostAddress }.getOrNull() ?: return null
+                "$ip:$port"
+            }
+            32 -> {
+                val b = ByteArray(16)
+                for (w in 0 until 4) {
+                    val word = hex.substring(w * 8, (w + 1) * 8)
+                    for (i in 0 until 4) {
+                        b[w * 4 + i] = word.substring((3 - i) * 2, (4 - i) * 2).toInt(16).toByte()
+                    }
+                }
+                val ip = runCatching { InetAddress.getByAddress(b).hostAddress }.getOrNull() ?: return null
+                "[$ip]:$port"
+            }
+            else -> null
+        }
+    }
+
+    /** Merges active/recent flows recorded by Covey VPN (network-vpn-status.json) and process proxy. */
+    private fun mergeGatewayFlows(
+        stateDir: File,
+        sockets: MutableMap<Int, MutableList<Map<String, Any?>>>,
+        extraProcessNames: MutableMap<Int, String>,
+    ): Boolean {
+        val cutoff = System.currentTimeMillis() - 30_000L
+        var mergedAny = false
+        for (name in listOf("network-vpn-status.json", "network-proxy-flows.json")) {
+            val file = File(stateDir, name)
+            if (!file.isFile) continue
+            val doc = runCatching { JSONObject(file.readText()) }.getOrNull() ?: continue
+            val pubPid = doc.optInt("pid", 0)
+            if (pubPid > 0 && !File("/proc/$pubPid").exists()) continue
+            val flows = doc.optJSONArray("flows") ?: continue
+            for (i in 0 until flows.length()) {
+                val f = flows.optJSONObject(i) ?: continue
+                val active = f.optBoolean("active", false)
+                val lastSeen = f.optLong("last_seen_ms", 0L)
+                if (!active && lastSeen < cutoff) continue
+                val source = f.optString("source", if (name.contains("vpn")) "vpn" else "proxy")
+                val flowPid = f.optInt("pid", 0)
+                val owner = if (flowPid > 0) flowPid else if (source == "vpn") -1 else -2
+                val procName = f.optString("process", "").ifEmpty {
+                    if (flowPid > 0) flowPid.toString()
+                    else if (source == "vpn") "Covey VPN gateway"
+                    else "Covey process proxy"
+                }
+                extraProcessNames.putIfAbsent(owner, procName)
+                val list = sockets.getOrPut(owner) { mutableListOf() }
+                if (list.size < 64) {
+                    list.add(
+                        mapOf(
+                            "proto" to f.optString("proto", "tcp"),
+                            "peer" to f.optString("peer", ""),
+                            "bytes_received" to f.optLong("bytes_received", 0L),
+                            "bytes_sent" to f.optLong("bytes_sent", 0L),
+                            "source" to source,
+                            "blocked" to f.optBoolean("blocked", false),
+                        ),
+                    )
+                    mergedAny = true
+                }
+            }
+        }
+        return mergedAny
     }
 
     @Synchronized

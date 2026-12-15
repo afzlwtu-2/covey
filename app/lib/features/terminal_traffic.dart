@@ -17,8 +17,11 @@ class TerminalProgram {
     this.rx,
     this.tx,
     this.rxRate,
-    this.txRate,
-  );
+    this.txRate, {
+    this.group = 'termux',
+    this.sources = const {},
+    this.blocked = 0,
+  });
 
   final int pid;
   final String name;
@@ -27,6 +30,9 @@ class TerminalProgram {
   final int tx;
   final double rxRate;
   final double txRate;
+  final String group;
+  final Set<String> sources;
+  final int blocked;
 
   double get rate => rxRate + txRate;
 }
@@ -37,31 +43,53 @@ class TerminalRates {
   final Map<String, (int, int)> _previous = {};
   DateTime? _previousAt;
 
-  List<TerminalProgram> update(Map listing, DateTime now) {
+  List<TerminalProgram> update(
+    Map listing,
+    DateTime now, {
+    bool includeApp = false,
+  }) {
     final secs = _previousAt == null
         ? 0.0
         : now.difference(_previousAt!).inMilliseconds / 1000;
     final next = <String, (int, int)>{};
     final out = <TerminalProgram>[];
     for (final p in (listing['processes'] as List? ?? const [])) {
-      if (p is! Map || p['group'] == 'app') continue;
+      if (p is! Map) continue;
+      final group = '${p['group'] ?? 'termux'}';
+      if (!includeApp && group == 'app') continue;
       final pid = (p['pid'] as num?)?.toInt() ?? 0;
       var rx = 0, tx = 0;
       var drx = 0, dtx = 0;
+      var blocked = 0;
       final peers = <String>[];
+      final sources = <String>{};
+      final seenConn = <String>{};
       for (final c in (p['connections'] as List? ?? const [])) {
         if (c is! Map) continue;
         final peer = '${c['peer'] ?? ''}';
+        final proto = '${c['proto'] ?? ''}';
+        final source = '${c['source'] ?? ''}';
+        final isBlocked = c['blocked'] == true;
         final crx = (c['bytes_received'] as num?)?.toInt() ?? 0;
         final ctx = (c['bytes_sent'] as num?)?.toInt() ?? 0;
-        final key = '$pid|${c['proto'] ?? ''}|$peer';
+        final key = '$pid|$proto|$source|$peer';
+        if (!seenConn.add(key)) continue;
         next[key] = (crx, ctx);
         rx += crx;
         tx += ctx;
+        if (isBlocked) blocked++;
+        if (source.isNotEmpty) sources.add(source);
         final (prx, ptx) = _previous[key] ?? (crx, ctx);
         drx += (crx - prx).clamp(0, 1 << 52);
         dtx += (ctx - ptx).clamp(0, 1 << 52);
-        if (peer.isNotEmpty) peers.add(peer);
+        if (peer.isNotEmpty) {
+          final tag = [
+            if (source == 'vpn') 'VPN',
+            if (source == 'proxy') 'Proxy',
+            if (isBlocked) 'Blocked',
+          ].join(' · ');
+          peers.add(tag.isEmpty ? peer : '$peer ($tag)');
+        }
       }
       if (peers.isEmpty) continue;
       out.add(
@@ -73,6 +101,9 @@ class TerminalRates {
           tx,
           secs > 0 ? drx / secs : 0,
           secs > 0 ? dtx / secs : 0,
+          group: group,
+          sources: sources,
+          blocked: blocked,
         ),
       );
     }
@@ -104,6 +135,7 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
   bool _busy = false;
   final _rates = TerminalRates();
   List<TerminalProgram> _programs = const [];
+  List<TerminalProgram> _appPrograms = const [];
   bool? _socketAccess;
   Map _snapshot = const {};
   final List<(DateTime, int, int)> _terminalSamples = [];
@@ -168,8 +200,10 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
         TrafficView.service,
         terminalMeasured: true,
       ).where((r) => r.id == 'terminal').firstOrNull;
+      final all = _rates.update(listing, now, includeApp: true);
       setState(() {
-        _programs = _rates.update(listing, now);
+        _programs = all.where((p) => p.group != 'app').toList();
+        _appPrograms = all.where((p) => p.group == 'app').toList();
         _socketAccess = listing.isEmpty
             ? false
             : listing['socket_access'] == true;
@@ -243,17 +277,69 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
     );
   }
 
+  Widget _programListCard(
+    ThemeData theme,
+    TextStyle? muted,
+    List<TerminalProgram> items,
+  ) => Card(
+    child: Column(
+      children: [
+        for (final p in items.take(30))
+          ExpansionTile(
+            key: ValueKey('terminal-program-${p.pid}'),
+            dense: true,
+            leading: p.rate > 1
+                ? const ActivityDot(
+                    incoming: false,
+                    flowing: true,
+                    tooltip: 'Moving data now',
+                  )
+                : const SizedBox(width: 16),
+            title: Text(
+              p.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                if (p.pid > 0) 'PID ${p.pid}',
+                '${p.connections.length} connection${p.connections.length == 1 ? '' : 's'}',
+                formatBytesCompact(p.rx + p.tx),
+                if (p.sources.contains('vpn')) 'Covey VPN',
+                if (p.sources.contains('proxy')) 'Proxy',
+                if (p.blocked > 0) '${p.blocked} blocked',
+              ].join(' · '),
+              style: muted,
+            ),
+            trailing: Text(
+              '↓ ${formatRateCompact(p.rxRate)}\n↑ ${formatRateCompact(p.txRate)}',
+              textAlign: TextAlign.end,
+              style: theme.textTheme.bodySmall,
+            ),
+            children: [
+              for (final c in p.connections.take(12))
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  title: Text(c, style: muted),
+                ),
+            ],
+          ),
+      ],
+    ),
+  );
+
   List<Widget> _now(ThemeData theme, TextStyle? muted) {
     final (rx, tx) = _terminalRate();
     return [
       Card(
         child: ListTile(
           leading: const Icon(Icons.terminal),
-          title: const Text('Terminal now'),
+          title: const Text('Terminal & agents now'),
           subtitle: Text(
             Platform.isAndroid
-                ? 'Everything programs in the terminal send and receive'
-                : 'Open connections of programs in Covey\'s terminal',
+                ? 'Programs in Termux and Covey gateway traffic'
+                : 'Open connections of terminal, agent and scoped programs',
           ),
           trailing: Text(
             '↓ ${formatRateCompact(rx)}\n↑ ${formatRateCompact(tx)}',
@@ -276,8 +362,7 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
             padding: const EdgeInsets.all(14),
             child: Text(
               Platform.isAndroid
-                  ? 'Android shows apps only their own total, not which program used it. With Root, '
-                        'turn on Settings → Root → Root link diagnostics to list the programs here.'
+                  ? 'Enable Covey VPN (Process network), the local process proxy, or Settings → Root → Root link diagnostics to list per-program connections here.'
                   : 'Covey could not read the connection list (the ss program from iproute2 is needed).',
               style: muted,
             ),
@@ -292,57 +377,27 @@ class _TerminalTrafficScreenState extends State<TerminalTrafficScreen> {
         Padding(
           padding: const EdgeInsets.all(8),
           child: Text(
-            'No program in the terminal has a network connection open.',
+            'No program in the terminal or agents has an active or recent connection.',
             style: muted,
           ),
         )
       else
-        Card(
-          child: Column(
-            children: [
-              for (final p in _programs.take(30))
-                ExpansionTile(
-                  key: ValueKey('terminal-program-${p.pid}'),
-                  dense: true,
-                  leading: p.rate > 1
-                      ? const ActivityDot(
-                          incoming: false,
-                          flowing: true,
-                          tooltip: 'Moving data now',
-                        )
-                      : const SizedBox(width: 16),
-                  title: Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    'PID ${p.pid} · ${p.connections.length} connection${p.connections.length == 1 ? '' : 's'} · '
-                    '${formatBytesCompact(p.rx + p.tx)} on them',
-                    style: muted,
-                  ),
-                  trailing: Text(
-                    '↓ ${formatRateCompact(p.rxRate)}\n↑ ${formatRateCompact(p.txRate)}',
-                    textAlign: TextAlign.end,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  children: [
-                    for (final c in p.connections.take(12))
-                      ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        title: Text(c, style: muted),
-                      ),
-                  ],
-                ),
-            ],
+        _programListCard(theme, muted, _programs),
+      if (_appPrograms.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Text(
+            'Covey app processes',
+            style: theme.textTheme.titleSmall,
           ),
         ),
+        _programListCard(theme, muted, _appPrograms),
+      ],
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
         child: Text(
-          'Bytes are counted on each open connection, so a program shows here only while it is connected. '
-          'Neither Android nor Linux keeps per-program history.',
+          'Active connections and recent gateway flows (last 30 s) are listed by process.',
           style: muted,
         ),
       ),

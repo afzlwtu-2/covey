@@ -780,7 +780,7 @@ func run() error {
 			return storage.ErrDenied
 		}
 		if a[2] == "seen" {
-			return output(peerContactReading(s, peer.ID))
+			return output(peerContactReading(s, *state, peer.ID))
 		}
 		mode := peerStatusMode(a[2])
 		budget := 3 * time.Second

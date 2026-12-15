@@ -665,6 +665,22 @@ class _BridgeHomeState extends State<BridgeHome> {
     return reading?['os'] == 'android' || (caps is Map && caps['os'] == 'android');
   }
 
+  /// Shows a push-wake bolt only for Android peers that are not currently live.
+  /// Linux/desktop peers and already-online devices get a plain refresh icon.
+  bool _needsWakeIcon(Map? reading, {Map? peer, bool unreachable = false}) {
+    final caps = reading?['capabilities'];
+    final os =
+        '${reading?['os'] ?? (caps is Map ? caps['os'] : null) ?? peer?['os'] ?? ''}'
+            .toLowerCase()
+            .trim();
+    if (os != 'android') return false;
+    final st = '${reading?['status'] ?? ''}';
+    if (st == 'online' || (st.isEmpty && reading?['transport'] != null && !unreachable)) {
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _wakeDevice(Map<String, dynamic> peer) async {
     final id = '${peer['id'] ?? ''}';
     if (id.isEmpty || _wakingDevices.contains(id)) return;
@@ -1323,6 +1339,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           builder: (_) => SettingsScreen(
             core: widget.core,
             appearance: widget.appearance,
+            amoledConfig: widget.amoledConfig,
             onAppearance: _chooseAppearance,
           ),
         ),
@@ -2466,6 +2483,15 @@ class _BridgeHomeState extends State<BridgeHome> {
           onClose: () =>
               unawaited(_closeQuickTerminal(item.target, item.isPeer)),
           waking: item.isPeer && _wakingDevices.contains(item.target['id']),
+          wakeIcon:
+              item.isPeer &&
+              _needsWakeIcon(
+                _deviceReadings[item.target['id']],
+                peer: item.target,
+                unreachable:
+                    _lastDeviceNetwork == _deviceNetwork &&
+                    _unreachableDevices.contains(item.target['id']),
+              ),
           onWake: item.isPeer
               ? () => unawaited(_wakeDevice(item.target))
               : null,
@@ -2608,7 +2634,12 @@ class _BridgeHomeState extends State<BridgeHome> {
     final link = caps is Map ? caps['link'] : null;
     final kinds = {widget.core.network?['kind'], if (link is Map) link['kind']};
     final iface = '${reading['interface'] ?? ''}';
-    return switch (reading['transport']) {
+    final transport =
+        reading['transport'] ??
+        (reading['status'] == 'online'
+            ? reading['last_handshake_transport']
+            : null);
+    return switch (transport) {
       'lan' || 'direct-lan-v1'
           when iface.startsWith('eth') || iface.startsWith('en') => 'Ethernet',
       'lan' ||
@@ -3059,13 +3090,32 @@ class _BridgeHomeState extends State<BridgeHome> {
             else
               IconButton(
                 key: ValueKey('device-wake-${p['id']}'),
-                tooltip: 'Wake and refresh link',
+                tooltip: _needsWakeIcon(
+                          _deviceReadings[p['id']],
+                          peer: p is Map ? p : null,
+                          unreachable:
+                              _lastDeviceNetwork == _deviceNetwork &&
+                              _unreachableDevices.contains(p['id']),
+                        )
+                    ? 'Wake and refresh link'
+                    : 'Refresh link',
                 constraints: const BoxConstraints.tightFor(
                   width: 40,
                   height: 40,
                 ),
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.bolt_outlined, size: 20),
+                icon: Icon(
+                  _needsWakeIcon(
+                        _deviceReadings[p['id']],
+                        peer: p is Map ? p : null,
+                        unreachable:
+                            _lastDeviceNetwork == _deviceNetwork &&
+                            _unreachableDevices.contains(p['id']),
+                      )
+                      ? Icons.bolt_outlined
+                      : Icons.refresh,
+                  size: 20,
+                ),
                 onPressed: () => unawaited(
                   _wakeDevice(Map<String, dynamic>.from(p)),
                 ),

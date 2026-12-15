@@ -75,7 +75,7 @@ func startTrafficFlush(state string) func() {
 func netstatsCommand(state string, args []string) error {
 	const usage = "netstats [reset] [UID_RX_BYTES UID_TX_BYTES] | netstats processes"
 	if len(args) == 1 && args[0] == "processes" {
-		return output(terminalProcesses(context.Background()))
+		return output(terminalProcesses(context.Background(), state))
 	}
 	reset := len(args) > 0 && args[0] == "reset"
 	if reset {

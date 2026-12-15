@@ -43,6 +43,7 @@ func networkProcessCommand(state string, args []string) error {
 			"sessions":        sessions,
 			"proxy_available": netprocess.ProcessProxyAddress(state) != "",
 			"proxy_blocked":   netprocess.ProxyBlockedCount(state),
+			"proxy_flows":     netprocess.ReadGatewayFlows(netprocess.ProxyFlowsPath(state), 30*time.Second),
 			"vpn":             vpn,
 		})
 	case "config":
