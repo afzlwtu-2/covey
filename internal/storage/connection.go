@@ -16,27 +16,58 @@ import (
 const RelayRouteEndpoint = "relay.covey:443"
 
 type Connection struct {
-	Transport          string   `json:"transport"`
-	PreferredTransport string   `json:"preferred_transport,omitempty"`
-	PreferredLink      string   `json:"preferred_link,omitempty"`
-	ActiveLink         string   `json:"active_link,omitempty"`
-	Endpoint           string   `json:"endpoint,omitempty"`
-	FallbackTransports []string `json:"fallback_transports"`
-	LanEndpoint        string   `json:"lan_endpoint,omitempty"`
-	TailnetEndpoint    string   `json:"tailnet_endpoint,omitempty"`
-	AdbEndpoint        string   `json:"adb_endpoint,omitempty"`
-	SshEndpoint        string   `json:"ssh_endpoint,omitempty"`
-	WireGuardEndpoint  string   `json:"wireguard_endpoint,omitempty"`
-	LastMiBPerSecond   float64  `json:"last_mib_per_second,omitempty"`
-	LastRateTransport  string   `json:"last_rate_transport,omitempty"`
-	LastRateObservedAt int64    `json:"last_rate_observed_at,omitempty"`
-	LastHandshakeAt    int64    `json:"last_handshake_at,omitempty"`
+	Transport              string   `json:"transport"`
+	PreferredTransport     string   `json:"preferred_transport,omitempty"`
+	PreferredLink          string   `json:"preferred_link,omitempty"`
+	ActiveLink             string   `json:"active_link,omitempty"`
+	Endpoint               string   `json:"endpoint,omitempty"`
+	FallbackTransports     []string `json:"fallback_transports"`
+	LanEndpoint            string   `json:"lan_endpoint,omitempty"`
+	TailnetEndpoint        string   `json:"tailnet_endpoint,omitempty"`
+	AdbEndpoint            string   `json:"adb_endpoint,omitempty"`
+	SshEndpoint            string   `json:"ssh_endpoint,omitempty"`
+	WireGuardEndpoint      string   `json:"wireguard_endpoint,omitempty"`
+	LastMiBPerSecond       float64  `json:"last_mib_per_second,omitempty"`
+	LastRateTransport      string   `json:"last_rate_transport,omitempty"`
+	LastRateObservedAt     int64    `json:"last_rate_observed_at,omitempty"`
+	LastHandshakeAt        int64    `json:"last_handshake_at,omitempty"`
+	LastHandshakeTransport string   `json:"last_handshake_transport,omitempty"`
 }
 
 type rateRecord struct {
 	MiBPerSecond float64 `json:"mib_per_second"`
 	Transport    string  `json:"transport"`
 	ObservedAt   int64   `json:"observed_at"`
+}
+
+// PeerContact is verified connection history, independent of saved route preferences.
+type PeerContact struct {
+	OS        string `json:"os,omitempty"`
+	Transport string `json:"transport"`
+	At        int64  `json:"at"` // Unix milliseconds
+}
+
+func (s *Store) LastPeerContact(peer string) PeerContact {
+	var raw string
+	var contact PeerContact
+	if s.DB.QueryRow("SELECT value FROM preferences WHERE key=?", "contact."+peer).Scan(&raw) == nil {
+		_ = json.Unmarshal([]byte(raw), &contact)
+	}
+	return contact
+}
+
+// RecordPeerContact keeps the last authenticated route and retains a known OS
+// when the authenticated operation was a stream without device metadata.
+func (s *Store) RecordPeerContact(peer, transport, os string, at time.Time) {
+	_, _ = s.DB.Exec(`
+		INSERT INTO preferences(key,value)
+		SELECT ?, json_object('transport', ?, 'os', ?, 'at', ?)
+		WHERE EXISTS (SELECT 1 FROM peers WHERE id=? AND status='paired')
+		ON CONFLICT(key) DO UPDATE SET value=json_set(excluded.value, '$.os',
+			COALESCE(NULLIF(json_extract(excluded.value, '$.os'), ''),
+			         json_extract(preferences.value, '$.os'), ''))
+		WHERE json_extract(excluded.value, '$.at') >= json_extract(preferences.value, '$.at')
+	`, "contact."+peer, transport, os, at.UnixMilli(), peer)
 }
 
 // RecordHandshake records a successful authenticated connection without changing route preferences.
@@ -282,6 +313,10 @@ func (s *Store) Connection(peer string, update *Connection) (Connection, error) 
 		}
 	}
 	_ = s.DB.QueryRow("SELECT value FROM preferences WHERE key=?", "handshake."+peer).Scan(&out.LastHandshakeAt)
+	if last := s.LastPeerContact(peer); last.At > 0 && last.At/1000 >= out.LastHandshakeAt {
+		out.LastHandshakeAt = last.At / 1000
+		out.LastHandshakeTransport = last.Transport
+	}
 	return out, nil
 }
 

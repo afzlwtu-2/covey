@@ -194,6 +194,7 @@ func dialAgentStream(
 		return nil, "", err
 	}
 	use.record(ctx, peerID)
+	store.RecordPeerContact(peerID, use.cand.Transport, "", time.Now())
 	return conn, use.cand.Endpoint, nil
 }
 

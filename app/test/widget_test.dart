@@ -1989,7 +1989,7 @@ void main() {
     await tester.pumpWidget(CoveyApp(core: core));
     await tester.pumpAndSettle();
     // Opening Home never wakes sleeping paired devices automatically.
-    expect(core.calls.where((a) => a.last == 'refresh'), isEmpty);
+    expect(core.calls.where((a) => a.last == 'check'), isEmpty);
     await tester.tap(find.byKey(const ValueKey('home-refresh')));
     await tester.pumpAndSettle();
     final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
@@ -2012,19 +2012,44 @@ void main() {
       findsOneWidget,
     );
     final demands = core.calls.where(
-      (args) => args.join(' ') == 'peer-status phone refresh',
+      (args) => args.join(' ') == 'peer-status phone check',
     ).length;
     expect(demands, 1);
 
     core.phoneBackOnLan = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: phone, matching: find.text('Direct TCP')),
+    expect(find.descendant(of: phone, matching: find.text('Ethernet')),
         findsOneWidget);
     expect(find.descendant(of: phone, matching: find.text('63%')), findsOneWidget);
     expect(core.calls.where(
-      (args) => args.join(' ') == 'peer-status phone refresh',
+      (args) => args.join(' ') == 'peer-status phone check',
     ), hasLength(demands));
+  });
+
+  testWidgets('Home shows Android handshake history without waking the phone', (tester) async {
+    final core = _SleepingAndroidCore();
+    await tester.pumpWidget(CoveyApp(core: core));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-refresh')));
+    await tester.pumpAndSettle();
+
+    final phone = find.byKey(const ValueKey('home-quick-terminal-phone'));
+    await tester.scrollUntilVisible(
+      phone, 140,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('home-dashboard')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    expect(find.descendant(of: phone, matching: find.text('Sleeping or offline')),
+        findsOneWidget);
+    expect(find.descendant(of: phone, matching: find.textContaining('Last handshake: LAN')),
+        findsOneWidget);
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone seen'),
+        isNotEmpty);
+    expect(core.calls.where((a) => a.join(' ') == 'peer-status phone refresh' ||
+        a.join(' ') == 'peer-status phone check'), isEmpty);
   });
 
   testWidgets('Home names a USB tether route and an unreachable device on refresh', (
@@ -2220,7 +2245,7 @@ void main() {
       findsOneWidget,
     );
     expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop local'), isTrue);
-    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop refresh'), isTrue);
+    expect(core.calls.any((a) => a.join(' ') == 'peer-status laptop check'), isTrue);
 
     await tester.tap(find.text('All devices'));
     await tester.pumpAndSettle();
@@ -2684,14 +2709,16 @@ class _MobileDataCore extends _QuickTerminalCore {
         calls.add(arguments);
         return {
           'transport': 'lan',
+          'interface': 'eth0',
           'endpoint': '192.168.50.3:8731',
           'capabilities': {
+            'link': {'kind': 'usb_net'},
             'battery': {'percent': 63, 'charging': false},
           },
         };
       }
       calls.add(arguments);
-      if (arguments.last != 'refresh') {
+      if (arguments.last != 'check') {
         throw StateError(
           'an explicit IPv4 LAN interface/address CIDR is required',
         );
@@ -2700,7 +2727,7 @@ class _MobileDataCore extends _QuickTerminalCore {
         'transport': 'relay',
         'endpoint': 'relay.covey:443',
         'capabilities': {
-          'os': 'android',
+          'os': 'linux',
           'battery': {'percent': 58, 'charging': false},
         },
       };
@@ -2748,7 +2775,7 @@ class _QuickTerminalCore extends FakeCore {
         'interface': 'test0',
         'features': ['agent-ssh-v1'],
         'capabilities': {
-          'os': peer == 'phone' ? 'android' : 'linux',
+          'os': 'linux',
           if (peer == 'phone') 'link': {'kind': 'hotspot'},
           if (peer != 'server')
             'battery': {
@@ -2760,6 +2787,22 @@ class _QuickTerminalCore extends FakeCore {
       };
     }
     return super.run(arguments, input: input);
+  }
+}
+
+class _SleepingAndroidCore extends _QuickTerminalCore {
+  @override
+  Future<dynamic> run(List<String> args, {String? input}) async {
+    if (args.first == 'peer-status' && args[1] == 'phone') {
+      calls.add(args);
+      return {
+        'os': 'android',
+        'status': 'sleeping',
+        'last_handshake_at': 1797320000,
+        'last_handshake_transport': 'lan',
+      };
+    }
+    return super.run(args, input: input);
   }
 }
 

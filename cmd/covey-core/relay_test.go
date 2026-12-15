@@ -51,6 +51,23 @@ func startTestRelay(t *testing.T, fleet string, extra ...string) storage.RelayEn
 	return storage.RelayEndpoint{Name: "test", URL: "ws://" + addr + relay.Path}
 }
 
+func TestAndroidStatusUsesLastAuthenticatedHandshakeWithoutDialing(t *testing.T) {
+	s, id, state := openTestDevice(t, "laptop")
+	_, android, _ := openTestDevice(t, "phone")
+	if _, err := s.DB.Exec("INSERT INTO peers(id,name,status,expires) VALUES(?,?,?,0)", android.ID, "phone", "paired"); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Minute)
+	s.RecordPeerContact(android.ID, "lan", "android", at.Add(-time.Minute))
+	s.RecordPeerContact(android.ID, "relay", "", at)
+	s.RecordPeerContact(android.ID, "lan", "android", at.Add(-time.Second))
+	reading, err := readPeerStatus(context.Background(), s, id, android.ID, state, "", "", false)
+	if err != nil || reading.Status != "sleeping" || reading.OS != "android" ||
+		reading.LastTransport != "relay" || reading.LastHandshakeAt != at.Unix() || reading.Capabilities != nil {
+		t.Fatalf("passive Android status: %+v, %v", reading, err)
+	}
+}
+
 // The owner's agent is reachable only through the relay; the peer then learns and
 // verifies the owner's LAN listener so later connections can skip the relay.
 func TestAgentOverRelayAndLANLearning(t *testing.T) {
@@ -143,7 +160,7 @@ func TestAgentOverRelayAndLANLearning(t *testing.T) {
 		t.Fatal("passive status fell back to relay")
 	}
 	status, err := readPeerStatus(ctx, ps, peer, owner.ID, peerDir, "lo", "127.0.0.1/8", true)
-	if err != nil || !status.Direct || status.Endpoint != lan.Addr().String() {
+	if err != nil || status.Candidate == nil || !status.Direct || status.Endpoint != lan.Addr().String() {
 		t.Fatalf("gateway did not use the advertised LAN endpoint: %+v, %v", status, err)
 	}
 	recs, err := ps.EndpointRecords(owner.ID)

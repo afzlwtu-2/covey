@@ -40,7 +40,7 @@ class KeepAwakeTest {
     }
 
     @Test
-    fun backgroundServiceYieldsToDeepDozeOnlyWhenClosedIdleAndPushReady() {
+    fun idleBackgroundServiceRequiresExplicitLanFallback() {
         // Closed, idle, FCM push wake ready, offline setting off -> NO BackgroundService (deep Doze).
         assertFalse(
             shouldKeepBackgroundService(
@@ -113,14 +113,25 @@ class KeepAwakeTest {
                 pushWakeGraceActive = true,
             )
         )
-        // Without FCM push (no Play Services / no relay push) -> stays on as classic fallback.
-        assertTrue(
+        // Without FCM, closing the app must still leave it idle unless LAN was enabled.
+        assertFalse(
             shouldKeepBackgroundService(
                 uiVisible = false,
                 enabled = true,
                 pushWakeReady = false,
                 hasInternet = true,
                 offlineSetting = false,
+                agentBusy = false,
+                pushWakeGraceActive = false,
+            )
+        )
+        assertTrue(
+            shouldKeepBackgroundService(
+                uiVisible = false,
+                enabled = true,
+                pushWakeReady = false,
+                hasInternet = true,
+                offlineSetting = true,
                 agentBusy = false,
                 pushWakeGraceActive = false,
             )

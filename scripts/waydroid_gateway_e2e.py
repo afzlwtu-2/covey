@@ -85,11 +85,18 @@ with ExitStack() as cleanup:
     local_route(first, second, "resolve", peer_b)
     local_route(second, first, "resolve", peer_a)
     for serial, peer in ((first, peer_b), (second, peer_a)):
-        for mode in ("local", "refresh"):
-            status = json.loads(core(serial, "--interface", "eth0", "--lan-cidr", lans[serial],
-                                     "peer-status", peer, mode).stdout)
-            if status["transport"] != "lan" or status["interface"] != "eth0":
-                raise RuntimeError(f"peer-status {mode} did not use the verified LAN")
+        def status(mode):
+            return json.loads(core(serial, "--interface", "eth0", "--lan-cidr", lans[serial],
+                                   "peer-status", peer, mode).stdout)
+        refreshed = status("refresh")
+        if refreshed["transport"] != "lan" or refreshed["interface"] != "eth0":
+            raise RuntimeError("targeted status refresh did not use the verified LAN")
+        for mode in ("local", "check", "seen"):
+            cached = status(mode)
+            if (cached["status"] != "sleeping" or cached["last_handshake_transport"] != "lan" or
+                    cached["last_handshake_at"] != refreshed["last_handshake_at"] or
+                    cached.get("transport") or cached.get("capabilities")):
+                raise RuntimeError(f"peer-status {mode} did not use Android handshake history")
     core(first, "network-rule", peer_b, "files", "deny")
     if not if_blocked(local_route(first, second, "speedtest", peer_b, "1", check=False)):
         raise RuntimeError("the file stream was not blocked")

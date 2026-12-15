@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'dart:math' show Random;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +52,7 @@ class DeviceDetail extends StatefulWidget {
     this.forDownload = false,
     this.initialAction,
     this.initialRoute,
+    this.initialContact,
   });
   final CoreBridge core;
   final Map<String, dynamic> peer;
@@ -59,6 +60,7 @@ class DeviceDetail extends StatefulWidget {
   final List<dynamic> candidates;
   final bool forDownload;
   final Map? initialRoute;
+  final Map? initialContact;
 
   /// 'files', 'desktop' or 'terminal': opened once the device is ready
   /// (from the Linux tray). The page stays if it never becomes available.
@@ -164,6 +166,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   bool _lanRefreshPending = false;
   bool _relayConfigured = false;
   bool wgRunning = false;
+  Map? _lastContact;
   Map<String, dynamic>? route;
   Map<String, dynamic>? connectionCfg;
   Map<String, dynamic> platformCaps = {};
@@ -190,6 +193,7 @@ class _DeviceDetailState extends State<DeviceDetail>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _lastContact = widget.initialContact;
     final peerId = widget.peer['id'] as String;
     final snap = _peerCache[widget.core]?[peerId];
     if (snap != null && snap.network == _networkKey) {
@@ -222,7 +226,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       _preferencesReady = true;
     }
     final hint = widget.initialRoute;
-    if (hint != null &&
+    if (hint != null && hint['status'] != 'sleeping' &&
         widget.peer['status'] == 'paired' &&
         (route == null || _handshakeTime(hint) >= _handshakeTime(route))) {
       _seedRoute(hint);
@@ -238,7 +242,7 @@ class _DeviceDetailState extends State<DeviceDetail>
             45;
     unawaited(
       load(
-        background: true,
+        background: widget.initialAction == null,
         checkStored: !routeIsFresh,
         refreshPaths: !routeIsFresh,
       ),
@@ -247,6 +251,11 @@ class _DeviceDetailState extends State<DeviceDetail>
 
   int _handshakeTime(Map? reading) =>
       (reading?['last_handshake_at'] as num?)?.toInt() ?? 0;
+
+  bool get _androidPeer =>
+      _lastContact?['os'] == 'android' ||
+      peerCaps?['os'] == 'android' ||
+      (widget.initialRoute?['capabilities'] as Map?)?['os'] == 'android';
 
   void _seedRoute(Map reading) {
     final previous = route;
@@ -414,13 +423,26 @@ class _DeviceDetailState extends State<DeviceDetail>
     final previous = route;
     final revision = _loadRevision;
     try {
+      if (_androidPeer) {
+        final last = await _probeOne(['peer-status', widget.peer['id'] as String, 'seen']);
+        if (!mounted || revision != _loadRevision) return;
+        setState(() {
+          if (_handshakeTime(last) > 0) _lastContact = last;
+          if (DateTime.now().millisecondsSinceEpoch ~/ 1000
+                  - _handshakeTime(route) >= 45) {
+            route = null;
+            roots = [];
+          }
+        });
+        return;
+      }
       final active = _activeReachablePath();
       if (previous == null || active == null) {
         if (_preferredTransport == 'auto' || _preferredTransport == 'lan') {
           final id = widget.peer['id'] as String;
           final local = await _probeOne(['peer-status', id, 'local']);
-          if (local != null && mounted && revision == _loadRevision) {
-            setState(() => _seedRoute(local));
+          if (local?['transport'] != null && mounted && revision == _loadRevision) {
+            setState(() => _seedRoute(local!));
             if (_activeReachablePath() case final path?) {
               unawaited(_fetchRoots(id, path));
             }
@@ -434,11 +456,11 @@ class _DeviceDetailState extends State<DeviceDetail>
         if (_preferredTransport == 'auto') {
           final id = widget.peer['id'] as String;
           final local = await _probeOne(['peer-status', id, 'local']);
-          if (local != null &&
+          if (local?['transport'] != null &&
               mounted &&
               revision == _loadRevision &&
               identical(route, previous)) {
-            setState(() => _seedRoute(local));
+            setState(() => _seedRoute(local!));
             if (_activeReachablePath() case final path?) {
               unawaited(_recoverPath(path, revision));
             }
@@ -532,7 +554,7 @@ class _DeviceDetailState extends State<DeviceDetail>
       _lanRefresh?.cancel();
       _lanProbeRevision++;
       _lanRefreshPending = false;
-    } else if (state == 'active' || state == 'receiver_error') {
+    } else if (!_androidPeer && (state == 'active' || state == 'receiver_error')) {
       _lanRefresh?.cancel();
       _lanRefreshPending = true;
       final revision = ++_lanProbeRevision;
@@ -568,8 +590,9 @@ class _DeviceDetailState extends State<DeviceDetail>
         route = null;
         roots = [];
       }
-      if (tailnetChanged) _tailnetStarting = true;
+      if (tailnetChanged && !_androidPeer) _tailnetStarting = true;
     });
+    if (_androidPeer) return;
     if (tailnetChanged || (activeLost && _canAutoConnectTailnet)) {
       _retryTailnetPath();
     }
@@ -744,7 +767,9 @@ class _DeviceDetailState extends State<DeviceDetail>
   }
 
   void _retryConnection() {
-    if (connectionCfg?['transport'] == 'tailnet' && _canAutoConnectTailnet) {
+    if (!_androidPeer &&
+        connectionCfg?['transport'] == 'tailnet' &&
+        _canAutoConnectTailnet) {
       _retryTailnetPath(immediate: true);
       return;
     }
@@ -942,6 +967,14 @@ class _DeviceDetailState extends State<DeviceDetail>
     }
     await Future.wait([
       () async {
+        final cached = await _probeOne(['peer-status', peerId, 'seen']);
+        if (!mounted || revision != _loadRevision ||
+            (cached?['os'] == null && _handshakeTime(cached) == 0)) {
+          return;
+        }
+        _lastContact = cached;
+      }(),
+      () async {
         try {
           _linkOperation = Map<String, dynamic>.from(
             await widget.core.run(['link-operation', peerId]) as Map,
@@ -1093,6 +1126,20 @@ class _DeviceDetailState extends State<DeviceDetail>
         busy = false;
       });
     }
+    if (background && _androidPeer) {
+      if (!mounted) return;
+      setState(() {
+        probingPaths = false;
+        if (route?['status'] == 'sleeping' ||
+            DateTime.now().millisecondsSinceEpoch ~/ 1000 - _handshakeTime(route)
+                >= 45) {
+          route = null;
+          roots = [];
+        }
+      });
+      _savePeerCache();
+      return;
+    }
     if (!refreshPaths) {
       if (_activeReachablePath() case final path? when roots.isEmpty) {
         unawaited(_fetchRoots(peerId, path));
@@ -1106,10 +1153,20 @@ class _DeviceDetailState extends State<DeviceDetail>
         () async {
           try {
             final resolved = Map<String, dynamic>.from(
-              await _resolveSelectedRoute(peerId),
+              await _resolveSelectedRoute(peerId, allowWake: !background),
             );
             if (!mounted || revision != _loadRevision) return;
             route = resolved;
+            if (_handshakeTime(resolved) > 0) _lastContact = resolved;
+            if (resolved['capabilities'] case final Map caps) {
+              peerCaps = _mergePeerCaps(
+                caps,
+                features: resolved['features'],
+                software: resolved['software'],
+                desktopUnavailable: resolved['desktop_unavailable'],
+              );
+              _peerCapsCached = false;
+            }
             roots = [];
             offlineNote = null;
             final normTr =
@@ -1166,7 +1223,7 @@ class _DeviceDetailState extends State<DeviceDetail>
     ]);
     if (!mounted || revision != _loadRevision) return;
     final probed = await _probeReachablePaths(
-      allowRelay: allowRelay,
+      allowRelay: allowRelay && (!background || _lastContact?['os'] == 'linux'),
       onPartial: (partial) {
         if (!mounted || revision != _loadRevision || partial.isEmpty || busy) {
           return;
@@ -1304,11 +1361,17 @@ class _DeviceDetailState extends State<DeviceDetail>
       '${address['endpoint'] ?? ''}',
   };
 
-  Future<Map> _resolveSelectedRoute(String peerId) async {
+  Future<Map> _resolveSelectedRoute(String peerId, {required bool allowWake}) async {
     final cidr = widget.core.network?['cidr'] as String?;
     final transport = connectionCfg?['transport'] as String? ?? 'lan';
-    if (transport == 'relay' && _preferredTransport == 'auto') {
-      return await widget.core.run(['peer-status', peerId, 'refresh']) as Map;
+    if (_androidPeer || transport == 'relay') {
+      final reading = await widget.core.run([
+        'peer-status', peerId, allowWake ? 'refresh' : 'check',
+      ]) as Map;
+      if (reading['transport'] == null) {
+        throw StateError('No verified connection');
+      }
+      return reading;
     }
     final endpoints = _knownLanEndpoints(peerId)
         .where((endpoint) => _inSameSubnet(endpoint, cidr));
@@ -4133,14 +4196,12 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
   }
 
   String _lastHandshake(BuildContext context) {
-    final seconds = max(
-      (route?['last_handshake_at'] as num?)?.toInt() ?? 0,
-      (connectionCfg?['last_handshake_at'] as num?)?.toInt() ?? 0,
-    );
-    if (seconds <= 0) return 'Not recorded';
-    final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
-    final localizations = MaterialLocalizations.of(context);
-    return '${localizations.formatShortDate(time)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time))}';
+    final last = _handshakeTime(route) > _handshakeTime(_lastContact)
+        ? route
+        : _lastContact;
+    return deviceHandshakeText(context, last) ??
+        deviceHandshakeText(context, connectionCfg) ??
+        'Last handshake: Not recorded';
   }
 
   Widget _buildOverviewTab({
@@ -4239,6 +4300,8 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                         : (offlineNote ??
                               (isRevoked
                                   ? 'Device revoked'
+                                  : _androidPeer
+                                  ? 'Sleeping or offline'
                                   : 'No verified connection')),
                   ),
                   trailing: route == null && !isRevoked
@@ -4249,7 +4312,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                                   _reconnectingSelectedTailnet
                               ? null
                               : _retryConnection,
-                          child: const Text('Retry'),
+                          child: Text(_androidPeer ? 'Connect' : 'Retry'),
                         )
                       : (route != null
                             ? Icon(
@@ -4329,7 +4392,7 @@ This setup has a two-minute restore deadline. No SSH key or password is needed f
                         children: [
                           Expanded(
                             child: Text(
-                              'Last handshake: ${_lastHandshake(context)}',
+                              _lastHandshake(context),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),

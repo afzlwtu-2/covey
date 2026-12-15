@@ -17,7 +17,7 @@ import java.io.File
  * Wake on demand: gives the agent this phone's push token and turns push wakes into agent
  * wakes. Firebase is configured at runtime from the options the owner's relay announces
  * (relay-status.json "push"), so builds carry no google-services.json, and a phone without
- * Google Play services or without such a relay simply stays always online.
+ * usable push can stay reachable through the explicit offline LAN setting.
  */
 internal object PushWake {
     private const val TAG = "Covey.Push"

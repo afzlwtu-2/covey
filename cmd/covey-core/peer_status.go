@@ -18,12 +18,24 @@ import (
 )
 
 type peerReading struct {
-	transport.Candidate
+	*transport.Candidate
 	Capabilities    *protocol.DeviceCapabilities `json:"capabilities,omitempty"`
 	Software        *protocol.Software           `json:"software,omitempty"`
 	Features        []string                     `json:"features,omitempty"`
 	DesktopReason   string                       `json:"desktop_unavailable,omitempty"`
 	LastHandshakeAt int64                        `json:"last_handshake_at"`
+	LastTransport   string                       `json:"last_handshake_transport,omitempty"`
+	Status          string                       `json:"status,omitempty"`
+	OS              string                       `json:"os,omitempty"`
+}
+
+func peerContactReading(s *storage.Store, peer string) peerReading {
+	last := s.LastPeerContact(peer)
+	status := "unverified"
+	if last.OS == "android" {
+		status = "sleeping"
+	}
+	return peerReading{LastHandshakeAt: last.At / 1000, LastTransport: last.Transport, Status: status, OS: last.OS}
 }
 
 // Passive status can probe the local LAN but cannot open a relay stream. An explicit
@@ -33,6 +45,14 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	connection, err := s.Connection(peer, nil)
 	if err != nil {
 		return peerReading{}, err
+	}
+	if err := netgw.CheckDial(ctx, s, peer); err != nil {
+		return peerReading{}, err
+	}
+	if !demand {
+		if last := peerContactReading(s, peer); last.OS == "android" {
+			return last, nil
+		}
 	}
 	saved := normalizeAgentSSHTransport(connection.PreferredTransport)
 	if demand {
@@ -73,13 +93,22 @@ func readPeerStatus(ctx context.Context, s *storage.Store, id *auth.Identity, pe
 	}
 	handshake := time.Now().UTC()
 	s.RecordHandshake(peer, handshake)
+	os := ""
+	if device.Capabilities != nil {
+		os = device.Capabilities.OS
+	}
+	s.RecordPeerContact(peer, use.cand.Transport, os, handshake)
 	_ = s.RecordPeerSSHName(peer, device.SSHName)
 	recordPeerSSHHostKey(s, state, peer, device.SSHHostKey)
 	if connection.LastMiBPerSecond > 0 {
 		use.cand.MiBPerSecond = connection.LastMiBPerSecond
 		use.cand.BytesPerSecond = connection.LastMiBPerSecond * 1024 * 1024
 	}
-	return peerReading{use.cand, device.Capabilities, device.Software, device.Features, device.DesktopUnavailable, handshake.Unix()}, nil
+	return peerReading{
+		Candidate: &use.cand, Capabilities: device.Capabilities, Software: device.Software,
+		Features: device.Features, DesktopReason: device.DesktopUnavailable,
+		LastHandshakeAt: handshake.Unix(), LastTransport: use.cand.Transport, OS: os,
+	}, nil
 }
 
 func verifyAdvertisedLAN(ctx context.Context, s *storage.Store, id *auth.Identity, peer, iface, cidr string, endpoints []string) (linkUse, protocol.Device, bool) {

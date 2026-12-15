@@ -29,9 +29,10 @@ through the allowlist in `DeviceSettings.kt`.
 
 Go peer requests and upgraded streams share `internal/netgw` for outbound rules and
 traffic attribution. The peer gateway in `cmd/covey-core/agent_ssh.go` selects routes
-for chat, SSH and peer status. `peer-status PEER local` reads the route and battery
-over authenticated LAN. `peer-status PEER refresh` can use remote routes and request
-a push wake through the relay after the other routes fail in automatic mode.
+for chat, SSH and peer status. `peer-status PEER local` checks the LAN for other devices
+and reads saved handshake history for known Android devices. Home's `check` can refresh
+remote Linux peers. `peer-status PEER refresh` is a targeted action that can request a
+push wake through the relay. Verified routes and handshake times are stored together.
 Transport providers open OS sockets and resolve DNS through
 `internal/netgw/socket`. `covey network-rule` edits the local per-peer rules and
 `covey doctor` reports them.
@@ -415,7 +416,7 @@ first comment does not describe it yet; adding one improves this map.
 - `peer_link.go` — Records the link each terminal, file or desktop command uses to reach a paired device, and the `link PEER` command that reads it back. · linkUse, linkRecorderKey, withLinkRecorder, linkCommand
 - `peer_maintain.go` — peer-maintain: upgrades a paired Linux device's agent, installs its desktop app or switches it to ghost mode (agent only) over the Covey Agent SSH stream, direct or rela… · agentStreamDial, peerMaintainCommand, waitForRestart, maintainDialError
 - `peer_os.go` — Remembers each paired device's operating system (from its /v1/device) for a while, so a chat can say which kind of device operates it. · peerOSCache
-- `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, readPeerStatus, verifyAdvertisedLAN
+- `peer_status.go` — Reads a paired device's current capabilities and battery via the same gateway as chat and SSH. · peerReading, peerContactReading, readPeerStatus, verifyAdvertisedLAN
 - `port_forward.go` — `covey-core port-forward PEER PORT`: serves a paired device's loopback port (a dev server an agent started there) on a local loopback port over Covey's agent SSH, so a l… · portForwardDial, portForwarder, portForwardCommand
 - `project.go` — (no header) · projectCommands, runProject, readProjectJSON, revisionSyncApproval
 - `public_share.go` — publicShareCommand manages owner-selected HTTP/FTP shares for unpaired devices. · publicShareView, publicShareCommand, editPublicShares, publicShareListing
@@ -934,7 +935,7 @@ Package storage owns the shared SQLite database and explicit schema migrations.
 
 - `acl.go` — PresetTrustedACLPolicy returns a Tailscale-style starter policy where tag:trusted devices have full access and tag:guest devices only get text sharing + file browse. · ACLRule, ACLPolicy, ACLDecision, PeerACLEvaluation, PresetTrustedACLPolicy, NormalizeACLTag
 - `actions.go` — ActionRequestState handles idempotent remote requests. · ActionRequest
-- `connection.go` — RecordHandshake records a successful authenticated connection without changing route preferences. · Connection, PeerAction, PeerSSHProfile
+- `connection.go` — PeerContact is verified connection history, independent of saved route preferences. · Connection, PeerContact, PeerAction, PeerSSHProfile
 - `device_groups.go` — DeviceGroup is one group. · DeviceGroup
 - `endpoints.go` — Keeps the cached peer endpoints honest: an endpoint that refused a connection is dropped, and a verified one replaces the older ports its host used (an agent listens on…
 - `guest.go` — (no header) · GuestGrant

@@ -137,6 +137,13 @@ func (c *command) connect(id string, authenticate bool) (*client.Client, transpo
 	cl, v, err := c.connectRoute(id, authenticate)
 	if err == nil {
 		c.recordConnectLink(id, v)
+		if authenticate && c.verifiedDevice.ID == id {
+			os := ""
+			if c.verifiedDevice.Capabilities != nil {
+				os = c.verifiedDevice.Capabilities.OS
+			}
+			c.state.RecordPeerContact(id, v.Transport, os, time.Now())
+		}
 	}
 	return cl, v, err
 }
@@ -765,14 +772,19 @@ func run() error {
 		}
 		return agentsCommand(s, *state, a, os.Stdin, dial)
 	case "peer-status":
-		if len(a) != 3 || (a[2] != "local" && a[2] != "refresh") {
-			return errors.New("peer-status PEER local|refresh")
+		if len(a) != 3 || (a[2] != "local" && a[2] != "check" && a[2] != "refresh" && a[2] != "seen") {
+			return errors.New("peer-status PEER local|check|refresh|seen")
 		}
 		peer, err := (&command{state: s}).peer(a[1])
 		if err != nil || peer.Status != "paired" {
 			return storage.ErrDenied
 		}
-		demand := a[2] == "refresh"
+		if a[2] == "seen" {
+			return output(peerContactReading(s, peer.ID))
+		}
+		// Refresh is a targeted user action. A check can use a relay only for
+		// a known non-Android device, so refreshing Home cannot wake a phone.
+		demand := a[2] == "refresh" || (a[2] == "check" && s.LastPeerContact(peer.ID).OS == "linux")
 		budget := 3 * time.Second
 		if demand {
 			budget = 25 * time.Second

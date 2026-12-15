@@ -41,17 +41,14 @@ internal fun shouldKeepBackgroundService(
     if (!enabled) return false
     if (pushWakeGraceActive) return true
     if (!uiVisible && agentBusy) return true
-    if (!pushWakeReady) return true
-    if (!hasInternet && offlineSetting) return true
-    return false
+    return !uiVisible && offlineSetting && (!hasInternet || !pushWakeReady)
 }
 
 /**
  * Keeps the agent, Agent SSH, app Tailscale (tsnet) and WireGuard online when needed in the
  * background (active peer work / chats while closed, brief FCM push-wake handling, offline LAN
- * when "Stay reachable offline" is enabled, or devices without FCM push wake). When closed and
- * idle with FCM push wake ready, this service stops itself so the persistent notification
- * disappears and Android can enter deep Doze.
+ * when "Stay reachable offline" is enabled and push is unavailable). When closed and
+ * idle without that fallback, the service stops so Android can enter deep Doze.
  */
 class BackgroundService : Service() {
     companion object {
@@ -292,7 +289,9 @@ class BackgroundService : Service() {
         if (!uiVisible) {
             scheduleIdleCheck(applicationContext, IDLE_CLOSE_DELAY_MS)
         }
-        return if (PushWake.isWakeReady(this)) START_NOT_STICKY else START_STICKY
+        val stickyOffline = KeepAwake.enabled(this) &&
+            (!hasValidatedInternet(this) || !PushWake.isWakeReady(this))
+        return if (stickyOffline) START_STICKY else START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

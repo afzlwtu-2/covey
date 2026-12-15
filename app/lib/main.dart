@@ -658,12 +658,33 @@ class _BridgeHomeState extends State<BridgeHome> {
 
   String get _deviceNetwork => deviceNetworkKey(widget.core.network);
 
+  bool _androidReading(Map? reading) {
+    final caps = reading?['capabilities'];
+    return reading?['os'] == 'android' || (caps is Map && caps['os'] == 'android');
+  }
+
   Future<Map> _probeDeviceReading(String id, {required bool force}) async {
+    final previous = _deviceReadings[id];
+    final android = _androidReading(previous);
     final reading = await widget.core.run([
       'peer-status',
       id,
-      force ? 'refresh' : 'local',
+      android ? 'seen' : (force ? 'check' : 'local'),
     ]) as Map;
+    if (android) {
+      final fresh = ((reading['last_handshake_at'] as num?) ?? 0) > 0;
+      return {
+        ...reading,
+        'os': 'android',
+        'status': 'sleeping',
+        if (!fresh) ...{
+          'last_handshake_at': previous?['last_handshake_at'],
+          'last_handshake_transport':
+              previous?['last_handshake_transport'] ?? previous?['transport'],
+        },
+        'received_at': DateTime.now().millisecondsSinceEpoch,
+      };
+    }
     return {...reading, 'received_at': DateTime.now().millisecondsSinceEpoch};
   }
 
@@ -752,7 +773,17 @@ class _BridgeHomeState extends State<BridgeHome> {
             unreachable.remove(id);
           } catch (_) {
             if (force) {
-              readings.remove(id);
+              final previous = _deviceReadings[id];
+              if (previous != null) {
+                final android = _androidReading(previous);
+                readings[id] = {
+                  'status': android ? 'sleeping' : 'unverified',
+                  if (android) 'os': 'android',
+                  'last_handshake_at': previous['last_handshake_at'],
+                  'last_handshake_transport':
+                      previous['last_handshake_transport'] ?? previous['transport'],
+                };
+              }
               unreachable.add(id);
             } else if (routeTransport(readings[id]?['transport']) == 'lan') {
               // The old LAN path stopped answering. A short-lived relay reading
@@ -2248,6 +2279,7 @@ class _BridgeHomeState extends State<BridgeHome> {
           candidates: candidates,
           initialAction: initialAction,
           initialRoute: _currentDeviceReading(peer['id']),
+          initialContact: _deviceReadings[peer['id']],
         ),
       ),
     );
@@ -2376,7 +2408,10 @@ class _BridgeHomeState extends State<BridgeHome> {
           name: '${item.target['name']}',
           connection: item.isPeer
               ? _pairedConnectionLabel(
-                  item.reading,
+                  item.reading ??
+                      (_deviceReadings[item.target['id']]?['status'] == 'sleeping'
+                          ? _deviceReadings[item.target['id']]
+                          : null),
                   unreachable:
                       _lastDeviceNetwork == _deviceNetwork &&
                       _unreachableDevices.contains(item.target['id']),
@@ -2389,6 +2424,10 @@ class _BridgeHomeState extends State<BridgeHome> {
                   _ => 'SSH',
                 },
           battery: _peerBattery(item.target['id']),
+          lastHandshake: deviceHandshakeText(
+            context,
+            _deviceReadings[item.target['id']],
+          ),
           openTabs: item.open,
           onOpen: () =>
               unawaited(_openQuickTerminal(item.target, isPeer: item.isPeer)),
@@ -2504,7 +2543,7 @@ class _BridgeHomeState extends State<BridgeHome> {
       return;
     }
     if (method == 'auto' && hosts.length == 1) return openHost(hosts.single);
-    if (reading == null) {
+    if (reading == null || reading['status'] == 'sleeping') {
       // No answer right now: open the terminal on the saved route anyway; it shows its own
       // connection progress and reconnects, instead of a detour through the device page.
       _openRemoteTerminal({'peer': id, 'name': '${target['name']}'});
@@ -2519,13 +2558,17 @@ class _BridgeHomeState extends State<BridgeHome> {
   }
 
   String _pairedConnectionLabel(Map? reading, {bool unreachable = false}) {
+    if (reading?['status'] == 'sleeping') return 'Sleeping or offline';
     if (reading == null) {
       return unreachable ? 'Not reachable' : 'Route unverified';
     }
     final caps = reading['capabilities'];
     final link = caps is Map ? caps['link'] : null;
     final kinds = {widget.core.network?['kind'], if (link is Map) link['kind']};
+    final iface = '${reading['interface'] ?? ''}';
     return switch (reading['transport']) {
+      'lan' || 'direct-lan-v1'
+          when iface.startsWith('eth') || iface.startsWith('en') => 'Ethernet',
       'lan' ||
       'direct-lan-v1' when kinds.contains('hotspot') => 'Wi-Fi hotspot',
       'lan' ||
@@ -2918,6 +2961,13 @@ class _BridgeHomeState extends State<BridgeHome> {
           if (_peerBattery(p['id']) case final battery?
               when p['status'] == 'paired')
             DeviceBatteryLabel(battery),
+          if (p['status'] == 'paired') ...[
+            if (_deviceReadings[p['id']]?['status'] == 'sleeping')
+              const Text('Sleeping or offline'),
+            if (deviceHandshakeText(context, _deviceReadings[p['id']])
+                case final last?)
+              Text(last, style: Theme.of(context).textTheme.bodySmall),
+          ],
           if ((p['tags'] as List?)?.isNotEmpty == true)
             Padding(
               padding: const EdgeInsets.only(top: 4),

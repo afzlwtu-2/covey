@@ -41,6 +41,7 @@ class QuickTerminal {
     required this.connection,
     required this.onOpen,
     this.battery,
+    this.lastHandshake,
     this.openTabs = 0,
     this.onClose,
   });
@@ -49,6 +50,7 @@ class QuickTerminal {
   final String name;
   final String connection;
   final DeviceBattery? battery;
+  final String? lastHandshake;
   final VoidCallback onOpen;
 
   /// Terminal tabs to this device that are open now (tapping returns to them).
@@ -727,6 +729,8 @@ class _HomeDashboardState extends State<HomeDashboard>
                           Text(terminal.connection),
                           if (terminal.battery case final battery?)
                             DeviceBatteryLabel(battery),
+                          if (terminal.lastHandshake case final last?)
+                            Text(last, style: theme.textTheme.bodySmall),
                         ],
                       ),
                       trailing:

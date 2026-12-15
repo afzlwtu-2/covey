@@ -1253,9 +1253,8 @@ class _WikiScreenState extends State<WikiScreen> {
                     rows: const [
                       (
                         'When a device wakes',
-                        'Home’s automatic checks use the local network and update the route and battery when the device answers. '
-                            'Tap Refresh Home on Linux or pull down on Android to check remote routes too. '
-                            'The gateway tries the allowed routes before falling back to the relay and requesting a push. '
+                        'Home and Devices show a sleeping phone’s last verified route and handshake time without contacting it. '
+                            'Tap Connect on the device to try the allowed routes and request a push through the relay if needed. '
                             'A device with a manually selected transport uses that transport.',
                       ),
                       (
@@ -1269,8 +1268,8 @@ class _WikiScreenState extends State<WikiScreen> {
                             'covey-relay, and no terminal tab, file transfer, SOCKS5 proxy, remote desktop or active '
                             'agent session/chat is running, Covey stops its foreground service and clears the '
                             'persistent notification so Android can put the app into deep Doze. Paired devices wake '
-                            'it on demand via high-priority FCM push. Without internet or FCM push, the background '
-                            'service stays up for offline LAN. Standard, Shizuku and Root behave identically here.',
+                            'it on demand via high-priority FCM push. Without usable push, the phone stays idle unless '
+                            'you turned on Stay reachable offline. Standard, Shizuku and Root behave identically here.',
                       ),
                       (
                         'Staying awake for work',
@@ -1286,8 +1285,8 @@ class _WikiScreenState extends State<WikiScreen> {
                       (
                         'Needs',
                         'Google Play services and a relay with a push gateway (the switch appears only then). '
-                            'The app needs no Firebase setup: it takes Firebase settings from the relay. Without '
-                            'either, the phone stays always online as before.',
+                            'The app takes Firebase settings from the relay. If push is unavailable and the LAN fallback is off, '
+                            'open Covey on the phone to make it reachable.',
                       ),
                       (
                         'Tiers',
