@@ -1,5 +1,20 @@
 # Implementation status
 
+**2026-12-15T07:55Z · 0.2.46 · Quick Chat isolated `/tmp` folders & `$HOME` purge, pinned & working folder ordering, `agy acp` mid-turn steering, and static color + app-wide decorated text-box borders.**
+
+- Feature commit `512c95e`, release commit `a4b130a`. Not pushed or tagged.
+- **Quick Chat, `$HOME` cleanup, and folder pinning/management**:
+  - Go (`internal/agentchat/{quick_chat,quick_chat_test,manager,api,accounts,model}.go`): redirects empty/`$HOME`/Quick chat creation into isolated `/tmp/chat-id-xxxxxxx` (or Termux `$PREFIX/tmp/chat-id-xxxxxxx`) directories (`0750`), purges legacy `$HOME` sessions automatically on `NewManager` startup, removes Quick Chat temp directories on delete, and adds `PUT /v1/chat/folders/pinned`, `POST /v1/chat/folders/pin`, and `POST /v1/chat/folders/delete`.
+  - Flutter (`app/lib/features/chat/{chat_client,chat_list,chat_new,folder_chat_tile}.dart`): pins **Quick Chat** at the top of Agents, excludes `$HOME`, adds Pin/Unpin and Delete folder chats menu actions, and defaults `NewChatSheet` to Quick Chat when no project folder is selected.
+- **Working folder & active chat ordering**:
+  - Flutter (`app/lib/features/chat/{folder_chat_tile,chat_list}.dart`): added `isChatActive`, `orderFolderKeys`, and `orderFolderChats` with normalized paths so folders with any `working`, `starting`, or `waiting` chat stay stably promoted right below Quick Chat and pinned folders even when not currently open, and active chats stay on top inside each folder.
+- **`agy acp` concurrent mid-turn steering**:
+  - Go (`internal/agentchat/{acp,acp_steer_test,automation,manager}.go`): dispatches concurrent `session/prompt` (`P2`) on the active `sessionId` for `agy` v1.5.0+ (laptop verified on `agy` `1.5.31`), handles early `P1` resolution while `P2` streams, queues during pending permission/question prompts and flushes via `steerQueued` upon `Answer`, and tracks idle completion if a steered `P2` RPC remains open.
+- **Static color keyboard decoration & app-wide text-box/composer/terminal borders**:
+  - Flutter (`app/lib/features/{keyboard_decoration,covey_keyboard,local_terminal,markdown_viewer}.dart`, `app/lib/features/chat/chat_thread.dart`): added `staticBorder` + `staticColor` (preset swatches + custom RGB/hex dialog; zero animation ticker when used alone), added `KeyboardDecorHost` + `KeyboardDecorInputBorder` inside `CoveyKeyboardScope` (both Linux and Android) to decorate standard `TextField`/`TextFormField` borders on every screen while preserving floating-label gaps and error borders, and kept `KeyboardLitBorder` (agent composer & Send button) and `TerminalWindowDecoration` (`windowEnabled: true`) following active decorations even when the on-screen keyboard is closed.
+- Checks: `scripts/check.sh` passed (gofmt, vet, full Go `-race` suite including `TestQuickChatAndHomeExclusion`, `TestStartupPurgesLegacyHomeSessions`, and `TestACPSteer*`, build, `docs/PROJECT_MAP.md`); `flutter analyze` clean; all 67 tests in `keyboard_decoration_test.dart`, `chat_limits_panel_test.dart`, `agent_chats_test.dart`, and `home_quick_chats_test.dart` plus 100/100 in `widget_test.dart` passed; true 360 dp portrait Waydroid (`agy-decor`, released & deleted) verified Folder Tiles, Keyboard Decoration (Static color + live preview box & keyboard), and Decorated Inputs (`TextField`, `TextFormField` floating-label gap, unfocused composer) with zero overflow and zero runtime errors.
+- Local release `0.2.46+2002046`: signed arm64 APK `artifacts/android-arm64/covey-0.2.46-arm64-v8a.apk` (XXH64 `1d331c4becaa0cd6`, 99.53 MiB). Laptop bundle installed (rollback `.release-0.2.46.rollback.b2WFqf`, `covey-restart-0246` queued). POCO X6 Pro 5G (`10.100.102.36:5555`) queued via `covey-phones-0246` (`phones-idle`, log `~/.local/share/covey/.phones-install-0246.log`). Vivo V50 not on local ADB (still on `0.2.37`).
+
 **2026-12-15T06:50Z · 0.2.45 · Wake paired phones strictly on demand (eliminate laptop background LAN and relay/FCM polling).**
 
 - Feature commit `1142acc`, release commit `621d7cc`. Not pushed or tagged.
